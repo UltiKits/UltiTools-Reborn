@@ -9,17 +9,16 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Serializable;
 import java.lang.reflect.Field;
-import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Paths;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDateTime;
-import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,7 +30,9 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -40,11 +41,11 @@ import org.bukkit.Bukkit;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
-import com.google.gson.reflect.TypeToken;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -96,12 +97,26 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    // Match the old Map<String, Object> reader, including numbers inside objects and arrays.
+    // A tree reader's nextDouble() would widen 0.1f instead of parsing the JSON token "0.1".
+    private static final Gson QUERY_VALUES = new GsonBuilder()
+            .setObjectToNumberStrategy(reader -> {
+                try {
+                    return Double.valueOf(reader.nextString());
+                } catch (NumberFormatException invalid) {
+                    throw new IOException("Invalid JSON number in a query column", invalid);
+                }
+            }).create();
+
     private final EntityJsonReader<T> entityReader;
     private final String storeLocation;
     private final Class<T> type;
     private final Map<Object, T> cache = new ConcurrentHashMap<>();
     /** Populated by the parallel load before any plain or transactional write can run. */
     private final Set<File> unreadableFiles = ConcurrentHashMap.newKeySet();
+    // Binding can supply defaults or convert an old representation. Until an explicit write
+    // publishes the key, the cached entity cannot stand in for the file we read at open.
+    private final Set<Object> loadedFromDisk = ConcurrentHashMap.newKeySet();
     /**
      * SQL column name (lowercase) -&gt; Java field name.
      * <p>
@@ -138,6 +153,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * side and the visibility write side; a checkpoint captures it under the gate's write side.
      */
     private final Map<Object, Long> dirty = new ConcurrentHashMap<>();
+    /** Last publication to this table, guarded by the visibility lock. */
+    private long revision;
 
     /**
      * An operator over the table directory {@code storeLocation}, with an identity of its own: its
@@ -214,6 +231,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                             "JSON id '" + id + "' does not match " + dataFile.getAbsolutePath());
                 }
                 cache.put(key, entity);
+                loadedFromDisk.add(key);
             });
         }
         identity.register(this);
@@ -332,22 +350,68 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * visibility read side; collects references only. Committed values are never changed in
      * place, so the references stay valid after the lock is released.
      */
-    private List<Map.Entry<Object, T>> mergedEntries(JsonTransaction transaction) {
+    private Stream<Map.Entry<Object, T>> mergedEntries(JsonTransaction transaction) {
         JsonTransaction.Overlay<T> overlay = transaction == null ? null : transaction.overlay(this);
-        List<Map.Entry<Object, T>> entries = new ArrayList<>(cache.size());
-        for (Map.Entry<Object, T> entry : cache.entrySet()) {
-            if (overlay == null || !overlay.contains(entry.getKey())) {
-                entries.add(new AbstractMap.SimpleImmutableEntry<>(entry.getKey(), entry.getValue()));
+        Stream<Map.Entry<Object, T>> committed = cache.entrySet().stream();
+        if (overlay == null) {
+            return committed;
+        }
+        return Stream.concat(committed.filter(entry -> !overlay.contains(entry.getKey())), overlay.puts());
+    }
+
+    /**
+     * Take references under the visibility lock, but run Gson (including user adapters) outside it.
+     * Stop collecting at the remaining result limit. If a publication or a reentrant staged write
+     * intervenes, discard the partial result and take one complete snapshot, as for an unfiltered
+     * read. Never combine two versions or retry indefinitely under a busy writer.
+     */
+    private final class Scan {
+        private final JsonTransaction transaction;
+        private final long committedRevision = revision;
+        private final JsonTransaction.Overlay<T> overlay;
+        private final long stagedRevision;
+        private final Iterator<Map.Entry<Object, T>> entries;
+
+        Scan(JsonTransaction transaction) {
+            this.transaction = transaction;
+            overlay = transaction == null ? null : transaction.overlay(SimpleJsonDataOperator.this);
+            stagedRevision = overlay == null ? 0 : overlay.revision();
+            entries = mergedEntries(transaction).iterator();
+        }
+
+        private boolean readBatch(List<Map.Entry<Object, T>> batch, int count) {
+            if (revision != committedRevision
+                    || (transaction != null && transaction.overlay(SimpleJsonDataOperator.this) != overlay)
+                    || (overlay != null && overlay.revision() != stagedRevision)) {
+                return false;
             }
+            while (batch.size() < count && entries.hasNext()) {
+                batch.add(entries.next());
+            }
+            return true;
         }
-        if (overlay != null) {
-            overlay.forEach((key, value) -> {
-                if (value != null) {
-                    entries.add(new AbstractMap.SimpleImmutableEntry<>(key, value));
+
+        List<Map.Entry<Object, T>> collect(int limit, Predicate<Map.Entry<Object, T>> matches) {
+            List<Map.Entry<Object, T>> result = new ArrayList<>();
+            List<Map.Entry<Object, T>> batch = new ArrayList<>();
+            while (result.size() < limit) {
+                batch.clear();
+                int count = Math.min(64, limit - result.size());
+                if (!transactionManager.readUnderVisibilityLock(() -> readBatch(batch, count))) {
+                    var snapshot = transactionManager.readUnderVisibilityLock(() -> mergedEntries(transaction).toList());
+                    return snapshot.stream().filter(matches).limit(limit).toList();
                 }
-            });
+                for (var entry : batch) {
+                    if (matches.test(entry)) {
+                        result.add(entry);
+                    }
+                }
+                if (batch.size() < count) {
+                    break;
+                }
+            }
+            return result;
         }
-        return entries;
     }
 
     /**
@@ -363,11 +427,27 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             transaction.overlayForWrite(this).put(key, detachedValue);
             return;
         }
+        // The table lock excludes other writers. Compare outside the visibility lock: adapters
+        // are user code. Preserve an existing dirty generation, even during a checkpoint.
+        T previous = comparableValue(key);
+        if (previous != null && sameContent(previous, GSON.toJson(detachedValue)) && cache.get(key) == previous) {
+            return;
+        }
         publishPlainWrite(() -> {
             cache.put(key, detachedValue);
             markDirty(key);
             return null;
         });
+    }
+
+    private T comparableValue(Object key) {
+        return loadedFromDisk.contains(key) ? null : cache.get(key);
+    }
+
+    private boolean sameContent(T previous, String afterImage) {
+        // Entity equality may only compare ids. Tree equality also loses precision on some
+        // numbers. Use exactly the representation the journal and checkpoint would write.
+        return previous != null && GSON.toJson(previous).equals(afterImage);
     }
 
     /**
@@ -389,7 +469,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     /** Marks {@code key} changed since the last checkpoint, with a fresh generation. */
     private void markDirty(Object key) {
-        dirty.put(key, transactionManager.journalIdentity().nextGeneration());
+        revision = transactionManager.journalIdentity().nextGeneration();
+        dirty.put(key, revision);
+        // All published puts and deletes come here. A failed checkpoint keeps the dirty
+        // generation, and only a successful checkpoint can make this value clean again.
+        loadedFromDisk.remove(key);
     }
 
     /**
@@ -420,7 +504,17 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * @throws IllegalArgumentException if a key is not one path segment
      */
     void journalEntries(JsonTransaction.Overlay<T> overlay, List<JsonJournal.Entry> record) {
-        overlay.forEach((key, value) -> record.add(checkpointEntry(key, value)));
+        // Compare at commit, not staging: a suspended transaction can be overtaken by another
+        // write on the same thread. A dirty prior value might only be in memory, so even its
+        // identical transactional replacement needs a durable record and a new generation.
+        overlay.removeIf((key, value) -> {
+            JsonJournal.Entry entry = checkpointEntry(key, value);
+            if (value != null && !dirty.containsKey(key) && sameContent(comparableValue(key), entry.afterImage())) {
+                return true;
+            }
+            record.add(entry);
+            return false;
+        });
     }
 
     /**
@@ -620,7 +714,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     public boolean exist(WhereCondition... whereConditions) {
         // getAllRaw, not getAll: an existence check is not a read that returns entities to the
         // caller, so it must not fire onLoad() as a side effect of computing a boolean.
-        return !getAllRaw(whereConditions).isEmpty();
+        return !getAllRaw(1, whereConditions).isEmpty();
     }
 
     @Override
@@ -670,7 +764,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public List<T> getAll(WhereCondition... whereConditions) {
-        return loadAll(getAllRaw(whereConditions));
+        return loadAll(getAllRaw(Integer.MAX_VALUE, whereConditions));
     }
 
     // Validation can fail before the read or write reaches its usual deadline check.
@@ -689,7 +783,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
     }
 
-    private List<Map.Entry<Object, T>> getAllRaw(WhereCondition... whereConditions) {
+    private List<Map.Entry<Object, T>> getAllRaw(int limit, WhereCondition... whereConditions) {
         checkTransactionDeadline();
         // An empty condition means "apply no filter" -- strip it out up front so it can't cause
         // a mid-loop return of the full set if it shows up in a later position.
@@ -704,38 +798,51 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // Conditions were passed but all are empty (including the single empty condition
             // getAll() itself passes): return the full set. Nothing passed at all: keep the
             // historical behavior of returning an empty set -- page() and exist() both rely on it.
-            return whereConditions.length > 0 ? readVisible(this::mergedEntries) : new ArrayList<>();
+            return whereConditions.length > 0
+                    ? readVisible(tx -> mergedEntries(tx).limit(limit).toList()) : List.of();
         }
-        return matchingEntries(effective);
+        return matchingEntries(effective, limit);
     }
 
-    private List<Map.Entry<Object, T>> matchingEntries(List<WhereCondition> conditions) {
+    private List<Map.Entry<Object, T>> matchingEntries(List<WhereCondition> conditions, int limit) {
         List<String> values = new ArrayList<>(conditions.size());
+        String id = null;
         for (WhereCondition condition : conditions) {
-            values.add(comparisonText(condition.getValue()));
+            String text = comparisonText(condition.getValue());
+            values.add(text);
+            if (condition.getComparison() == Comparison.EQUAL && "id".equals(resolveColumn(condition.getColumn()))) {
+                id = text;
+            }
         }
 
-        // Entity equality need not include the storage key. Test the entire conjunction on each row.
-        List<Map.Entry<Object, T>> results = readVisible(this::mergedEntries);
-        results.removeIf(entry -> {
-            Map<String, Object> map = queryFields(entry.getKey(), entry.getValue());
+        Predicate<Map.Entry<Object, T>> matchesAll = entry -> {
+            JsonObject fields = queryFields(entry.getKey(), entry.getValue());
             for (int i = 0; i < conditions.size(); i++) {
-                if (!matches(map, conditions.get(i), values.get(i))) {
-                    return true;
+                if (!matches(fields, conditions.get(i), values.get(i))) {
+                    return false;
                 }
             }
-            return false;
-        });
-        return results;
+            return true;
+        };
+        if (id != null) {
+            String key = id;
+            T row = readVisible(tx -> mergedGet(tx, key));
+            if (row == null || limit == 0) {
+                return List.of();
+            }
+            Map.Entry<Object, T> entry = Map.entry(key, row);
+            return conditions.size() == 1 || matchesAll.test(entry) ? List.of(entry) : List.of();
+        }
+        return readVisible(Scan::new).collect(limit, matchesAll);
     }
 
     @Override
     public List<T> getLike(String column, String value, LikeType likeType) {
         List<Map.Entry<Object, T>> res = new ArrayList<>();
-        for (Map.Entry<Object, T> entry : readVisible(this::mergedEntries)) {
+        for (Map.Entry<Object, T> entry : readVisible(tx -> mergedEntries(tx).toList())) {
             T each = entry.getValue();
-            Map<String, Object> map = queryFields(entry.getKey(), each);
-            String byPath = JsonPathUtil.getStr(map, resolveColumn(column));
+            JsonObject fields = queryFields(entry.getKey(), each);
+            String byPath = Objects.toString(queryValue(fields, column), null);
             if (byPath == null) {
                 continue;
             }
@@ -768,9 +875,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         // the slice actually returned below) would fire the hook for entities outside the
         // requested page -- mirrors AbstractRelationalDataOperator's LIMIT/OFFSET behavior,
         // which only ever materializes the page it returns.
-        List<Map.Entry<Object, T>> all = getAllRaw(whereConditions);
         int start = (page - 1) * size;
         int end = page * size;
+        int limit = start >= 0 && end >= start ? end : Integer.MAX_VALUE;
+        List<Map.Entry<Object, T>> all = getAllRaw(limit, whereConditions);
         if (start > all.size()) {
             return new ArrayList<>();
         }
@@ -897,7 +1005,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     /** {@link #del(WhereCondition...)}'s body after the refusal, run holding this table's write lock. */
     private void delLocked(JsonTransaction transaction, WhereCondition... whereConditions) {
-        List<Map.Entry<Object, T>> results = matchingEntries(Arrays.asList(whereConditions));
+        List<Map.Entry<Object, T>> results = matchingEntries(Arrays.asList(whereConditions), Integer.MAX_VALUE);
         if (results.isEmpty()) {
             return;
         }
@@ -1141,15 +1249,14 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (stored == null) {
             return false;
         }
-        Map<String, Object> map = queryFields(id, stored);
+        JsonObject fields = queryFields(id, stored);
         for (WhereCondition condition : conditions) {
             if (condition.getValue() == null) {
-                // IS NULL (#640): evaluableConditions admitted a null value under EQUAL only. Null
-                // fields are not serialised, so a never-set field is absent from the map.
-                if (JsonPathUtil.getByPath(map, resolveColumn(condition.getColumn())) != null) {
+                // IS NULL (#640): absent and explicit null both satisfy this condition.
+                if (queryValue(fields, condition.getColumn()) != null) {
                     return false;
                 }
-            } else if (!matches(map, condition, comparisonText(condition.getValue()))) {
+            } else if (!matches(fields, condition, comparisonText(condition.getValue()))) {
                 return false;
             }
         }
@@ -1204,12 +1311,34 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return conditions;
     }
 
-    private Map<String, Object> queryFields(Object key, T row) {
-        Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
-        Map<String, Object> map = GSON.fromJson(GSON.toJson(row), mapType);
+    private JsonObject queryFields(Object key, T row) {
+        JsonObject fields = GSON.toJsonTree(row).getAsJsonObject();
         // A derived getId() can leave the inherited field unset. Match the key used by getById.
-        map.put("id", key);
-        return map;
+        fields.addProperty("id", key.toString());
+        return fields;
+    }
+
+    private Object queryValue(JsonObject fields, String column) {
+        String path = resolveColumn(column);
+        if (path == null || path.isEmpty()) {
+            return null;
+        }
+        JsonElement value = fields;
+        if (path.indexOf('.') < 0) {
+            value = fields.get(path);
+        } else {
+            // Keep JsonPathUtil's object-only traversal and treatment of trailing dots.
+            for (String key : path.split("\\.")) {
+                if (!(value instanceof JsonObject object)) {
+                    return null;
+                }
+                value = object.get(key);
+            }
+        }
+        if (value instanceof JsonPrimitive primitive && primitive.isString()) {
+            return primitive.getAsString();
+        }
+        return QUERY_VALUES.fromJson(value, Object.class);
     }
 
     /**
@@ -1219,12 +1348,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * condition's value converted to text, once per condition rather than once per entry; each
      * caller has already checked that the value is serialisable.
      */
-    private boolean matches(Map<String, Object> map, WhereCondition condition, String valueText) {
-        Object byPath = JsonPathUtil.getByPath(map, resolveColumn(condition.getColumn()));
-        if (byPath == null) {
-            return false;
-        }
-        return conditionCal(byPath, valueText, condition);
+    private boolean matches(JsonObject fields, WhereCondition condition, String valueText) {
+        Object byPath = queryValue(fields, condition.getColumn());
+        return byPath != null && conditionCal(byPath, valueText, condition);
     }
 
     /**
