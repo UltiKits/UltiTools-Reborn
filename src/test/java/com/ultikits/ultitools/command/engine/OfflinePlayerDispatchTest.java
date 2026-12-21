@@ -49,6 +49,7 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.RunAsync;
 import com.ultikits.ultitools.annotations.command.UsageLimit;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
@@ -163,6 +164,67 @@ class OfflinePlayerDispatchTest {
         assertThat(fixture.seen).containsExactly(sender);
     }
 
+    @Test void synchronousDispatchDoesNotRequireAListedSender() throws Exception {
+        when(sender.isOnline()).thenReturn(false);
+        dispatch("show Cached");
+        assertThat(fixture.seen).containsExactly(cached);
+    }
+
+    @Test void oneLookupPerSenderEvenWithoutUsageLimit() throws Exception {
+        for (int i = 0; i < 60; i++) dispatch("reward Remote");
+        dispatch("find Other");
+        assertUnlocked();
+        assertThat(workers).hasSize(1);
+        finish();
+        dispatch("reward Cooling");
+        assertThat(workers).isEmpty();
+        assertThat(requests).containsExactly("Remote");
+        assertThat(fixture.calls).isOne();
+    }
+
+    @Test void cooldownStartingDuringLookupRefusesBeforeBodySubmission() throws Exception {
+        dispatch("reward First");
+        worker();
+        global.remove().run(); // First body submitted but has not stamped its cooldown yet.
+        dispatch("reward Second");
+        assertThat(workers).hasSize(2);
+        finish();
+        assertThat(requests).containsExactly("First", "Second");
+        assertThat(fixture.calls).isOne();
+    }
+
+    @Test void globalLimitIncludesConsoleAndPanelAndRecoversAfterCompletion() throws Exception {
+        var console = mock(org.bukkit.command.ConsoleCommandSender.class);
+        var server = mock(org.bukkit.Server.class);
+        bukkit.when(Bukkit::getServer).thenReturn(server);
+        when(server.getCommandMap()).thenReturn(mock(org.bukkit.command.CommandMap.class));
+        for (int i = 0; i < 2; i++) dispatcher.execute("profiles reward Remote", CommandTestSupport.source(console));
+        verify(CommandRuntime.messages()).send(console, Text.of(CommandKeys.SENDER_LOCKED));
+        try (var panel = mockStatic(CommandExecutionManager.class)) {
+            panel.when(CommandExecutionManager::isPanelDispatch).thenReturn(true);
+            for (int i = 0; i < 2; i++) {
+                var feedback = mock(CommandSender.class);
+                dispatcher.execute("profiles reward Remote", CommandTestSupport.source(feedback));
+                if (i == 1) verify(CommandRuntime.messages()).send(feedback, Text.of(CommandKeys.SENDER_LOCKED));
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            var other = mock(Player.class);
+            when(other.getUniqueId()).thenReturn(UUID.randomUUID());
+            when(other.isOnline()).thenReturn(true);
+            dispatcher.execute("profiles reward Remote", CommandTestSupport.source(other));
+        }
+        dispatch("find Refused");
+        verify(CommandRuntime.messages()).send(sender, Text.of(MessageKey.of("ultitools", "command.error.player_lookup_busy")));
+        assertUnlocked();
+        assertThat(workers).hasSize(4);
+        finish();
+        dispatch("find Retry");
+        finish();
+        assertThat(requests).containsExactly("Remote", "Remote", "Remote", "Remote", "Retry");
+        assertThat(fixture.calls).isEqualTo(5);
+    }
+
     @Test void completionNeverResolvesProfiles() {
         var source = CommandTestSupport.source(sender);
         assertThat(CommandTestSupport.clientSuggestions(dispatcher, "profiles show Al", source)).contains("Alex");
@@ -226,6 +288,7 @@ class OfflinePlayerDispatchTest {
         dispatch("find Broken");
         finish();
         assertThat(requests).containsExactly("Broken");
+        verify(CommandRuntime.messages()).send(sender, Text.of(MessageKey.of("ultitools", "command.error.player_lookup_failed")));
         assertThat(fixture.calls).isZero();
         assertUnlocked();
         dispatch("find Retry");
@@ -258,6 +321,23 @@ class OfflinePlayerDispatchTest {
         assertThat(workers).hasSize(1);
         finish();
         assertThat(requests).containsExactly("Old", "New");
+        assertThat(fixture.calls).isOne();
+    }
+
+    @Test void quitDuringBukkitCallRetainsCapacityUntilReturn() throws Exception {
+        dispatch("reward Old");
+        bukkit.when(() -> Bukkit.getOfflinePlayer("Old")).thenAnswer(call -> {
+            CommandRuntime.playerQuit(sender);
+            dispatch("reward WhileResolving");
+            return remote;
+        });
+        workers.remove().run();
+        verify(CommandRuntime.messages()).send(sender, Text.of(CommandKeys.SENDER_LOCKED));
+        assertThat(workers).isEmpty();
+        assertThat(global).isEmpty();
+        dispatch("reward Retry");
+        finish();
+        assertThat(requests).containsExactly("Retry");
         assertThat(fixture.calls).isOne();
     }
 
@@ -369,6 +449,9 @@ class OfflinePlayerDispatchTest {
 
         @CmdMapping(format = "list <names...>") @CmdCD(60) @UsageLimit(UsageLimit.LimitType.SENDER)
         public void list(@CmdParam("names") OfflinePlayer[] names) { record(names); }
+
+        @CmdMapping(format = "reward <name>") @RunAsync @CmdCD(60)
+        public void reward(@CmdParam("name") OfflinePlayer name) { record(name); }
 
         @CmdMapping(format = "find <name>") @RunAsync @CmdCD(60) @UsageLimit(UsageLimit.LimitType.SENDER)
         public void find(@CmdParam("name") OfflinePlayer name) { record(name); }

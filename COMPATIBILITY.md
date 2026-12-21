@@ -445,10 +445,11 @@ console, command blocks and panel feedback use `fallback-language`. The wording 
 of the bundled replies are retained. Module help and custom parser exception details remain
 module-owned; the parser helpers' fixed English details are not translated.
 
-All fourteen framework keys use the `ultitools:` namespace:
+All sixteen framework keys use the `ultitools:` namespace:
 
 - `command.error.op_required`, `command.error.no_permission`, `command.error.player_only`,
   `command.error.console_only`, `command.error.sender_locked`, `command.error.server_locked`,
+  `command.error.player_lookup_busy`, `command.error.player_lookup_failed` (both 7.8.0+),
   `command.error.cooldown`, `command.error.player_not_found` (7.8.0+), `command.error.execution_failed`;
 - `command.async.processing`, `command.async.timeout`;
 - `command.reply.unknown`, `command.reply.usage`, `command.reply.argument_error`.
@@ -915,14 +916,31 @@ worker. Processing feedback and timeouts apply to body dispatch, after lookup. I
 sender leaves, the plugin disables or the registration is replaced during resolution,
 the pending result is discarded. The unload rules for already submitted bodies still apply.
 
-For these parameters, the installed sender, permission, usage-lock and cooldown validators
-run before lookup. Other validators run with the resolved values on the dispatch thread.
-Each group retains its own order. Rejected calls never start a lookup when a built-in check
-fails. A failed lookup releases any acquired lock, skips the body and starts no cooldown.
+As of 7.8.0, one sender can have one async player lookup in flight across all commands.
+The console and panel count as separate senders. The server admits four at once, including
+arrays as one request each. Further attempts receive `command.error.sender_locked` for the
+same sender or `command.error.player_lookup_busy` at capacity. Retry once the lookup ends.
+The framework rechecks the player's cooldown before dispatch. Cooldowns still start when
+the body finishes. Use `@UsageLimit` to prevent overlapping bodies.
 
-**Offline mode (`online-mode=false`).** Synchronous mappings still require an online or
-cached name. Async mappings use the server's offline UUID rules. A returned profile alone
-does not prove the player has joined the server.
+For these parameters, the installed sender, permission, usage-lock and cooldown validators
+and their subclasses run before lookup with player arguments unset. Implement
+`CommandValidator` directly for checks that need resolved players. These checks now run
+after lookup on the dispatch thread, even at order 0, formerly ahead of the defaults.
+This may change the first refusal shown. Each group retains its own order.
+
+A cache miss, null result or thrown lookup exception releases any acquired lock, skips
+the body and starts no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
+**Even in online mode**, an unknown name or network failure can make Paper return an
+`OfflinePlayer` with an offline UUID. The async body then runs and the usual cooldown
+applies. Before transferring money or banning a player, check `hasPlayedBefore()` for a
+prior visit or verify the UUID against your own records.
+
+**Offline mode (`online-mode=false`, no proxy forwarding).** As in online mode, synchronous
+lookups match full names case-insensitively. Paper saves up to 1,000 profiles by default
+(`settings.user-cache-size` in `spigot.yml`), so previous visitors can miss after a restart.
+For a player who is offline, async resolution uses the exact input to derive the offline UUID.
+Synchronous `alex` can therefore match cached `Alex` while async `alex` has a different UUID.
 
 ### User interfaces and messages (7.8)
 

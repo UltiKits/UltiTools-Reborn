@@ -8,15 +8,19 @@ import com.ultikits.ultitools.abstracts.command.validation.validators.SenderType
 import com.ultikits.ultitools.abstracts.command.validation.validators.UsageLockValidator;
 import com.ultikits.ultitools.annotations.command.AsyncCommand;
 import com.ultikits.ultitools.annotations.command.RunAsync;
+import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -26,6 +30,13 @@ final class PendingPlayerLookup {
     // Only invocations still resolving arguments. Removing the entry transfers sole responsibility for
     // the admission hooks to either the continuation or the refusing thread, never both.
     private static final Set<PendingPlayerLookup> PENDING = ConcurrentHashMap.newKeySet();
+
+    // Reject before scheduling. Paper serializes misses, so queueing more work adds latency.
+    private static final int MAX_LOOKUPS = 4;
+    private static final Object PANEL = new Object();
+    private static final Set<Object> SLOTS = new HashSet<>();
+    private Object slot;
+    private boolean resolving;
 
     private final BaseCommandExecutor executor;
     private final CommandContext context;
@@ -96,14 +107,55 @@ final class PendingPlayerLookup {
     private void resolveAndDispatch() {
         var method = context.getMatchedMethod();
         if (method.isAnnotationPresent(RunAsync.class) || method.isAnnotationPresent(AsyncCommand.class)) {
+            Text refusal = reserve();
+            if (refusal != null) {
+                reject(refusal);
+                return;
+            }
             var scheduler = CommandRuntime.scheduler();
             submit(scheduler.async(), () -> {
-                if (!PENDING.contains(this)) return;
-                Result result = resolve(true);
+                Result result = resolveAsync();
                 if (PENDING.contains(this)) submit(scheduler.global(), () -> finish(result));
             });
         } else {
             finish(resolve(false));
+        }
+    }
+
+    private Text reserve() {
+        // Paper creates a new feedback sender for every panel request.
+        Object sender = context.isPlayer() ? context.getPlayer().getUniqueId() : context.getSender();
+        if (!context.isPlayer() && CommandExecutionManager.isPanelDispatch()) sender = PANEL;
+        synchronized (SLOTS) {
+            if (!PENDING.contains(this) || SLOTS.contains(sender)) return Text.of(CommandKeys.SENDER_LOCKED);
+            if (SLOTS.size() >= MAX_LOOKUPS) return Text.of(CommandKeys.PLAYER_LOOKUP_BUSY);
+            SLOTS.add(sender);
+            slot = sender;
+            return null;
+        }
+    }
+
+    private Result resolveAsync() {
+        synchronized (SLOTS) {
+            if (!PENDING.contains(this)) return null;
+            resolving = true;
+        }
+        try {
+            return resolve(true);
+        } finally {
+            synchronized (SLOTS) {
+                resolving = false;
+                // Quit and unload can refuse a dispatch, but cannot interrupt a running Bukkit call.
+                if (!PENDING.contains(this)) SLOTS.remove(slot);
+            }
+        }
+    }
+
+    private boolean take() {
+        synchronized (SLOTS) {
+            if (!PENDING.remove(this)) return false;
+            if (!resolving && slot != null) SLOTS.remove(slot);
+            return true;
         }
     }
 
@@ -114,28 +166,51 @@ final class PendingPlayerLookup {
     }
 
     private void refuse(Throwable failure) {
-        if (PENDING.remove(this)) ValidatorChain.notifyRefused(context, admission.getPassedValidators(), failure);
+        if (take()) ValidatorChain.notifyRefused(context, admission.getPassedValidators(), failure);
+    }
+
+    private void reject(Text message) {
+        if (!take()) return;
+        ValidatorChain.notifyRefused(context, admission.getPassedValidators());
+        CommandRuntime.messages().send(context.getSender(), message);
     }
 
     private void finish(Result result) {
         if (!PENDING.contains(this)) return;
-        if (!active.getAsBoolean() || (context.isPlayer() && !context.getPlayer().isOnline())) {
+        if (!active.getAsBoolean() || (slot != null && context.isPlayer() && !context.getPlayer().isOnline())) {
             refuse(null);
             return;
         }
-        if (result.missing != null) {
-            refuse(null);
-            CommandRuntime.messages().send(context.getSender(),
-                    Text.of(CommandKeys.PLAYER_NOT_FOUND, Arg.string("name", result.missing)));
+        if (result.error != null) {
+            reject(result.error);
+            return;
+        }
+        long seconds = remainingCooldown();
+        if (seconds > 0) {
+            reject(Text.of(CommandKeys.COOLDOWN, Arg.number("seconds", seconds)));
             return;
         }
         var resolved = context.withParsedParams(result.players);
-        if (PENDING.remove(this)) {
+        if (take()) {
             executor.invokeValidated(resolved, remaining.validateAfter(resolved, admission));
         }
     }
 
-    private record Result(Map<String, Object> players, String missing) { }
+    // A previously submitted body can finish during the lookup. Read its stamp without
+    // running validation hooks or acquiring the usage lock a second time.
+    private long remainingCooldown() {
+        if (slot == null || !context.isPlayer()) return 0;
+        for (var validator : admission.getPassedValidators()) {
+            if (validator instanceof CooldownValidator cooldown) {
+                long seconds = cooldown.getRemainingCooldown(context.getPlayer().getUniqueId(),
+                        executor, context.getMatchedMethod().toString());
+                if (seconds > 0) return seconds;
+            }
+        }
+        return 0;
+    }
+
+    private record Result(Map<String, Object> players, Text error) { }
 
     private Result resolve(boolean async) {
         var players = new HashMap<String, Object>();
@@ -149,9 +224,13 @@ final class PendingPlayerLookup {
                 try {
                     resolved[i] = async ? Bukkit.getOfflinePlayer(name) : cached(name);
                 } catch (RuntimeException failure) {
-                    return new Result(Map.of(), name);
+                    Logger.getLogger(PendingPlayerLookup.class.getName()).log(Level.WARNING,
+                            "Command player profile lookup failed", failure);
+                    return new Result(Map.of(), Text.of(CommandKeys.PLAYER_LOOKUP_FAILED));
                 }
-                if (resolved[i] == null) return new Result(Map.of(), name);
+                if (resolved[i] == null) {
+                    return new Result(Map.of(), Text.of(CommandKeys.PLAYER_NOT_FOUND, Arg.string("name", name)));
+                }
             }
             players.put(entry.getKey(), single ? resolved[0] : resolved);
         }
