@@ -1030,6 +1030,10 @@ current parent before adding it to the new one.
 
 ### Framework diagnostics
 
+- As of 7.7.4, `/ulticloud status` localizes the connection detail and both login forms
+  use the same unnamed-server label as status. If UltiCloud rejects the active credential
+  while a different one is saved, `/ulticloud reconnect` advises restarting to load it.
+  Logging out would revoke the saved credential.
 - As of 7.7.3, the bundled Chinese catalogue translates the update notice shown to operators
   on join and 23 previously English UltiCloud messages for login, status, help and panel refusals.
 - As of 7.7.3, both overloads of `PluginManager.register(...)` reject a replacement

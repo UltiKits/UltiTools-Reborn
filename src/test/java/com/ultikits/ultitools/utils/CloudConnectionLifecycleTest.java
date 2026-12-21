@@ -146,8 +146,9 @@ class CloudConnectionLifecycleTest {
         assertNoSecrets();
     }
 
-    @Test
-    void rejectionOfOldCredentialDoesNotDeleteAReplacementOnDisk() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void rejectionOfOldCredentialDoesNotDeleteAReplacementOnDisk(String code) throws Exception {
         openGateway();
         ServerCredentialStore.save(credential("LIFE"));
         assertThat(PluginInitiationUtils.resumeSavedCredentialOnStartup()).isTrue();
@@ -159,6 +160,15 @@ class CloudConnectionLifecycleTest {
         await(() -> !CloudSession.current().hasCredential(), "old credential detached");
         assertThat(ServerCredentialStore.load().getCredentialId()).isEqualTo("cred-NEW");
         assertThat(CredentialStore.read().data()).containsEntry("uuid", UUID);
+        try (var messages = CoreCommandMessageTestSupport.bind(UltiTools.getInstance(), code)) {
+            var sender = org.mockito.Mockito.mock(org.bukkit.command.ConsoleCommandSender.class);
+            var reply = org.mockito.ArgumentCaptor.forClass(Component.class);
+            new com.ultikits.ultitools.commands.CloudLoginCommand().reconnect(sender);
+            org.mockito.Mockito.verify(sender).sendMessage(reply.capture());
+            assertThat(CommandMessageTestSupport.plain(reply.getValue()))
+                    .doesNotContain("logout", " ID")
+                    .contains("zh".equals(code) ? "拒绝" : "rejected", "zh".equals(code) ? "重启" : "Restart");
+        }
         assertNoSecrets();
     }
 
@@ -235,12 +245,13 @@ class CloudConnectionLifecycleTest {
                 .when(sender).sendMessage(org.mockito.ArgumentMatchers.any(Component.class));
         com.ultikits.ultitools.commands.CloudLoginCommand command = new com.ultikits.ultitools.commands.CloudLoginCommand();
         try (var commandMessages = CoreCommandMessageTestSupport.bind(
-                UltiTools.getInstance(), "en")) {
+                UltiTools.getInstance(), code)) {
             command.status(sender);
-            assertThat(lines).anyMatch(line -> line.contains("Connection: stopped — UltiCloud answered with a different server ID"));
+            assertThat(lines).anyMatch(line -> line.contains("zh".equals(code)
+                    ? "连接状态：已停止 — UltiCloud 应答的服务器 ID" : "Connection: stopped — UltiCloud answered with a different server ID"));
             command.reconnect(sender);
-            assertThat(lines.get(lines.size() - 1)).contains(
-                    "Reconnecting stays stopped: UltiCloud answered with a different server ID than this server is linked to.");
+            assertThat(lines.get(lines.size() - 1)).contains("zh".equals(code)
+                    ? "重连保持停止：UltiCloud 应答的服务器 ID" : "Reconnecting stays stopped: UltiCloud answered with a different server ID than this server is linked to.");
         }
         advanceAgentTime(200);
         assertThat(gateway.headers).as("reconnect does not leave the mismatch").hasSize(1);

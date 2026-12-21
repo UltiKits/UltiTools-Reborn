@@ -1,6 +1,9 @@
 package com.ultikits.ultitools.utils;
 
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Text;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -448,8 +451,7 @@ public class CloudAuthManager {
             ServerCredential linked = linkedCredential(session);
             String serverName = linked == null ? null : linked.getServerName();
             String serverId = linked == null ? null : linked.getServerId();
-            String connection = session.connectionDescription();
-            return new CloudStatus("connected".equals(connection), linked != null, serverName, serverId, connection);
+            return new CloudStatus(linked != null, serverName, serverId, session.connectionSnapshot());
         }
     }
 
@@ -460,31 +462,55 @@ public class CloudAuthManager {
      */
     public static final class CloudStatus {
 
-        private final boolean connected;
         private final boolean linked;
         private final String serverName;
         private final String serverId;
-        private final String connectionDescription;
+        private final CloudSession.ConnectionSnapshot connection;
 
-        private CloudStatus(boolean connected, boolean linked, String serverName, String serverId,
-                String connectionDescription) {
-            this.connected = connected;
+        private CloudStatus(boolean linked, String serverName, String serverId,
+                CloudSession.ConnectionSnapshot connection) {
             this.linked = linked;
             this.serverName = serverName;
             this.serverId = serverId;
-            this.connectionDescription = connectionDescription;
+            this.connection = connection;
         }
 
         /** @return a description of the current connection for the operator
          * @since 6.3.1
          */
         public String getConnectionDescription() {
-            return connectionDescription;
+            return connection.description();
+        }
+
+        /** Command rendering defers locale selection to the sender. */
+        @ApiStatus.Internal
+        public Text connectionText() {
+            return switch (connection.state()) {
+                case OPEN -> detail(connection.connected() ? "connected" : "connecting");
+                case CONNECTING -> detail("connecting");
+                case BACKOFF -> detail("backoff", Arg.number("seconds", connection.delay()),
+                        Arg.number("attempt", connection.attempt()));
+                case PLAN_LIMITED -> detail("plan_limited", Arg.number("minutes", connection.delay()));
+                case UPGRADE_REQUIRED -> detail("upgrade_required");
+                case SUPERSEDED -> detail("superseded");
+                case SERVER_ID_MISMATCH -> detail("server_id_mismatch");
+                default -> detail("not_connected");
+            };
+        }
+
+        private static Text detail(String key, Arg... args) {
+            return Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection." + key), args);
+        }
+
+        /** Diagnose the stopped connection independently of the credential now on disk. */
+        @ApiStatus.Internal
+        public boolean credentialRejected() {
+            return connection.state() == AgentConnection.State.CREDENTIAL_REJECTED;
         }
 
         /** @return {@code true} only while the current agent connection is open */
         public boolean isConnected() {
-            return connected;
+            return connection.connected();
         }
 
         /**
