@@ -113,17 +113,18 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
     }
 
     private void create(Connection connection, PreparedStatement statement) throws SQLException {
-        if (!(connection instanceof NonClosingConnectionProxy)) {
+        // SQLite can roll back the entire caller transaction on an I/O error.
+        var before = connection instanceof NonClosingConnectionProxy ? connection.setSavepoint() : null;
+        try {
             // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string -- prepared DDL, only quoted mapped identifiers.
             statement.executeUpdate();
-            return;
-        }
-        // SQLite can roll back the entire caller transaction on an I/O error.
-        var before = connection.setSavepoint();
-        try {
-            statement.executeUpdate();
-            connection.releaseSavepoint(before);
+            if (before != null) {
+                connection.releaseSavepoint(before);
+            }
         } catch (SQLException failure) {
+            if (before == null) {
+                throw failure;
+            }
             try {
                 connection.rollback(before);
                 connection.releaseSavepoint(before);

@@ -98,6 +98,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             new MapMaker().weakKeys().makeMap();
     private final Map<BaseDataEntity<?>, RowKey> storedIds;
     private static final String ID_COLUMN = "id";
+    private static final Pattern TEXT_TYPE = Pattern.compile("(?i)^\\s*(?:VARCHAR|CHAR|TEXT)");
     /** Alias of the row-identifier column {@link #backfillNullIds} selects next to the entity's own. */
     private static final String BACKFILL_ROWID = "ultitools_backfill_rowid";
     /**
@@ -401,8 +402,6 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         return definitions;
     }
-
-    private static final Pattern TEXT_TYPE = Pattern.compile("(?i)^\\s*(?:VARCHAR|CHAR|TEXT)");
 
     private Set<String> numericTextColumns(Map<String, String> definitions) {
         return knownColumns.stream().filter(name -> Number.class.isAssignableFrom(Primitives.wrap(columnTypes.get(name))))
