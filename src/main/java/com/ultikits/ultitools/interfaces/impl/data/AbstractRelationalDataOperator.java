@@ -606,8 +606,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private void readRowsWithoutId(Connection conn, String select, List<Object> rowIds, List<String> candidates,
                                    List<Boolean> fromEntity) throws SQLException {
         queryRunner.query(conn, select, rs -> {
+            if (!rs.next()) {
+                return null;
+            }
             RowMapper<T> mapper = bindColumns(rs);
-            while (rs.next()) {
+            do {
                 rowIds.add(rs.getObject(1));
                 T entity = readEntity(mapper, rs);
                 Object reported = entity == null ? null : entity.getId();
@@ -615,7 +618,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 String candidate = hasReported ? reported.toString() : UUID.randomUUID().toString();
                 candidates.add(entity != null && reportsAs(entity, candidate) ? candidate : null);
                 fromEntity.add(hasReported);
-            }
+            } while (rs.next());
             return null;
         });
     }
@@ -716,13 +719,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private ResultSetHandler<List<T>> getRawListHandler() {
         return rs -> {
-            RowMapper<T> mapper = bindColumns(rs);
             List<T> list = new ArrayList<>();
-            while (rs.next()) {
+            if (!rs.next()) {
+                return list;
+            }
+            RowMapper<T> mapper = bindColumns(rs);
+            do {
                 T entity = mapper.map(rs);
                 storedIds.put(entity, new RowKey(rs.getString(ID_COLUMN), true));
                 list.add(entity);
-            }
+            } while (rs.next());
             return list;
         };
     }

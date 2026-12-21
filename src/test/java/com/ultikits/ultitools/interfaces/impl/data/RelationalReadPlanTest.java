@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -127,6 +128,16 @@ class RelationalReadPlanTest {
             next.text = "42.0";
             replacement.insert(next);
             assertThat(first.getById(next.getId()).amount).isEqualTo(42);
+        }
+    }
+
+    @Test
+    void emptyResultSkipsColumnBinding() throws Exception {
+        try (var pool = RelationalTestEngines.realSqlite(directory)) {
+            var handler = new SQLiteDataOperator<>(pool, Row.class).getListHandler();
+            ResultSet empty = mock(ResultSet.class);
+            assertThat(handler.handle(empty)).isEmpty();
+            verify(empty, never()).getMetaData();
         }
     }
 
