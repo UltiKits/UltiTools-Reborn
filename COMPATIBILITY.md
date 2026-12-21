@@ -908,6 +908,23 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.8)
 
+As of 7.8.0, the connection executor encodes and sends responder results. Previously this
+work ran on the thread completing the future. Module authors and external plugin developers should finish
+building the JSON result before completing the future and leave it unchanged afterwards. Replies
+run in submission order on that executor. Immediate refusals can overtake queued replies, so match
+concurrent requests by `replyTo`. A late reply still belongs only to its original connection.
+
+As of 7.8.0, periodic panel sampling stops during disconnects and while monitoring is disabled.
+Previously the sampler kept running after the first connection. With monitoring enabled, the first
+status and snapshots after reconnect use a fresh sample. Wait for that update before reading them.
+
+As of 7.8.0, a heartbeat timeout gives the peer three seconds to acknowledge a graceful close.
+Previously a silent peer could keep the old socket open indefinitely. The retry policy is unchanged.
+
+As of 7.8.0, startup and successful device login messages use the same localized label as
+`/ulticloud status` for a server without a name. Scripts matching `linked as null` should use
+the server ID instead. Login callbacks still receive a nullable name.
+
 ### Module loading (7.8)
 
 ## 7.7

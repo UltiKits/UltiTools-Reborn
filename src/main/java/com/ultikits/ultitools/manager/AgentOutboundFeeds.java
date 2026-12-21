@@ -10,7 +10,9 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Filter;
 import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -91,8 +93,8 @@ public final class AgentOutboundFeeds {
     private SystemLogHandler capture;
     /** Main thread only. */
     private int secondsSampled;
-    /** Whether the monitor's TPS clock was started by the first run. Main thread only. */
-    private boolean tpsClockPrimed;
+    /** Connection whose ticker started the TPS clock. Main thread only. */
+    private LiveConnection sampling;
 
     /**
      * Builds the feeds with auditing for served snapshot requests.
@@ -119,10 +121,16 @@ public final class AgentOutboundFeeds {
         this.logsEnabled = logsEnabled;
         this.errorsEnabled = errorsEnabled;
         this.errors = errors;
-        this.transmitter = new UltiPanelLogTransmitter(new UltiPanelLogTransmitter.AgentLineSink() {
+        this.transmitter = new LiveTransmitter(new UltiPanelLogTransmitter.AgentLineSink() {
             @Override
             public void offer(long timestamp, Level level, String message) {
-                offerLine(timestamp, level, message);
+                offer(timestamp, level, message, null);
+            }
+            @Override
+            public void offer(long timestamp, Level level, String message, Supplier<String> stack) {
+                if (linesWanted() && logs.enqueue(timestamp, level, message, stack)) {
+                    requestFlush();
+                }
             }
 
             @Override
@@ -215,9 +223,10 @@ public final class AgentOutboundFeeds {
      */
     public void closed(CloudChannel channel) {
         LiveConnection connection = live;
-        if (connection != null && connection.channel() == channel) {
-            live = null;
+        if (connection == null || connection.channel() != channel) {
+            return;
         }
+        live = null;
         logs.reset();
         AgentTelemetry current = telemetry;
         if (current != null) {
@@ -231,25 +240,30 @@ public final class AgentOutboundFeeds {
      * scheduled every 20 ticks so the TPS sample measures ticks, not wall-clock hops.
      */
     public void mainThreadSecond() {
-        AgentTelemetry current = telemetry();
-        ServerMonitorManager sampler = monitor;
-        if (current == null || sampler == null) {
+        LiveConnection connection = live;
+        if (connection == null || !connection.channel().isOpen() || !telemetryEnabled.getAsBoolean()) {
+            sampling = null;
             return;
         }
-        if (tpsClockPrimed) {
-            sampler.sampleTpsAndCpu();
+        AgentTelemetry current = telemetry();
+        if (current == null) {
+            return;
+        }
+        if (sampling != connection) {
+            // Only complete intervals between scheduled ticks count towards TPS.
+            if (!monitor.primeTpsClock()) {
+                return;
+            }
+            sampling = connection;
+            secondsSampled = 0;
         } else {
-            // The first run starts the clock: the time since the monitor was created is not a tick measurement.
-            tpsClockPrimed = sampler.primeTpsClock();
+            monitor.sampleTpsAndCpu();
         }
-        if (secondsSampled % STATE_SAMPLE_PERIOD_SECONDS == 0) {
-            sampler.sampleAndPublishState();
+        if (++secondsSampled == STATE_SAMPLE_PERIOD_SECONDS) {
+            monitor.sampleAndPublishState();
+            secondsSampled = 0;
         }
-        secondsSampled++;
-        LiveConnection connection = live;
-        if (connection != null) {
-            current.tick(connection.channel());
-        }
+        current.tick(connection.channel());
     }
 
     /** The agent timer sends due status, buffered logs and pending error reports. Never throws. */
@@ -270,7 +284,7 @@ public final class AgentOutboundFeeds {
         }
         try {
             AgentTelemetry current = telemetry;
-            if (periodic && current != null) {
+            if (periodic && current != null && connection.channel().isOpen() && telemetryEnabled.getAsBoolean()) {
                 monitor.observePause();
                 current.tickStatus(connection.channel());
             }
@@ -332,6 +346,27 @@ public final class AgentOutboundFeeds {
      */
     public static JsonObject playerCommandPayload(String commandLine) {
         return AgentEventEncoders.playerCommand(SensitiveCommandRegistry.commandName(commandLine));
+    }
+
+    /** Admission for live JUL records only. Startup replay uses the independent replay queue. */
+    private final class LiveTransmitter extends UltiPanelLogTransmitter implements Filter {
+        private LiveTransmitter(AgentLineSink sink) {
+            super(sink);
+        }
+
+        @Override
+        public boolean isLoggable(LogRecord record) {
+            if (!linesWanted()) {
+                return false;
+            }
+            if (logs.admit()) {
+                return true;
+            }
+            if (logs.full()) {
+                requestFlush();
+            }
+            return false;
+        }
     }
 
     /**

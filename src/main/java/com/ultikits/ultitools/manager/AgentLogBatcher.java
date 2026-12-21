@@ -6,8 +6,11 @@ import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudLimits;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -16,7 +19,7 @@ import java.util.logging.Logger;
  * contract's per-line, per-frame and rate limits.
  *
  * <p><b>Redaction.</b> This class never redacts. Its only producer must be the redacting builders
- * of this phase ({@code UltiPanelLogTransmitter#buildLogData}, the error-report collector's
+ * of this phase ({@code UltiPanelLogTransmitter#offerToAgent}, the error-report collector's
  * serialisation and the player-event builders): they hand over text in which a sensitive command's
  * arguments are already replaced by {@code ***} (D-20). Two producers with two redaction paths
  * would let one of them miss, so the batcher takes already-redacted text and states that contract
@@ -71,6 +74,10 @@ final class AgentLogBatcher {
     private final LongSupplier clock;
     private final ArrayDeque<Line> buffered = new ArrayDeque<>();
     private final ArrayDeque<Line> replay = new ArrayDeque<>();
+    // A reset can also happen while a flush reads the channel's limits outside the lock.
+    private volatile long generation;
+    // Detached during a send. A reset invalidates its identity, including any eventual retry.
+    private List<Line> sending;
     private CloudLimits limits = CloudLimits.defaults();
     // Live admission stays independent so a replay flush cannot silence the next warning.
     private double liveTokens = limits.logBurst();
@@ -85,12 +92,23 @@ final class AgentLogBatcher {
     private static final class Line {
         private final long timestamp;
         private final Level level;
-        private final String message;
+        private String message;
+        private Supplier<String> stack;
 
-        private Line(long timestamp, Level level, String message) {
+        private Line(long timestamp, Level level, String message, Supplier<String> stack) {
             this.timestamp = timestamp;
             this.level = level;
             this.message = message;
+            this.stack = stack;
+        }
+
+        // Only the flushing thread owns a detached line. Reuse its redacted text on retry.
+        private String render() {
+            if (stack != null) {
+                message = bounded(message + "\n" + stack.get());
+                stack = null;
+            }
+            return message;
         }
     }
 
@@ -127,19 +145,31 @@ final class AgentLogBatcher {
      *         drops) them clears it
      */
     boolean offer(long ts, Level level, String redactedMessage) {
-        Level effective = level == null ? Level.INFO : level;
-        String message = bounded(redactedMessage == null ? "" : redactedMessage);
-        long now = clock.getAsLong();
+        return admit() ? enqueue(ts, level, redactedMessage, null) : full();
+    }
+
+    synchronized boolean admit() {
+        refill(clock.getAsLong());
+        if (liveTokens < 1.0) {
+            countDrop();
+            return false;
+        }
+        liveTokens -= 1.0;
+        return true;
+    }
+
+    synchronized boolean full() {
+        return buffered.size() >= limits.logBatchMaxLines();
+    }
+
+    boolean enqueue(long ts, Level level, String message, Supplier<String> redactedStack) {
+        String text = bounded(message == null ? "" : message);
+        var line = new Line(ts, level == null ? Level.INFO : level, text,
+                text.length() > MAX_LINE_MAX_BYTES ? null : redactedStack);
         synchronized (this) {
-            refill(now);
-            if (liveTokens < 1.0) {
-                countDrop();
-            } else {
-                liveTokens -= 1.0;
-                buffered.addLast(new Line(ts, effective, message));
-                trimToCapacity();
-            }
-            return buffered.size() >= limits.logBatchMaxLines();
+            buffered.addLast(line);
+            trimToCapacity();
+            return full();
         }
     }
 
@@ -147,13 +177,16 @@ final class AgentLogBatcher {
      * Keep the oldest startup lines until a flush has spare tokens after live traffic.
      * Concurrent arrivals during handoff can exceed the original capture bound.
      */
-    synchronized boolean offerReplay(long ts, Level level, String redactedMessage) {
-        if (replay.size() >= EarlyLogCapture.MAX_RECORDS) {
-            countDrop();
-            return false;
+    boolean offerReplay(long ts, Level level, String redactedMessage) {
+        var line = new Line(ts, level, bounded(redactedMessage), null);
+        synchronized (this) {
+            if (replay.size() >= EarlyLogCapture.MAX_RECORDS) {
+                countDrop();
+                return false;
+            }
+            replay.addLast(line);
+            return replay.size() == limits.logBatchMaxLines();
         }
-        replay.addLast(new Line(ts, level, bounded(redactedMessage)));
-        return replay.size() == limits.logBatchMaxLines();
     }
 
     /**
@@ -171,19 +204,63 @@ final class AgentLogBatcher {
         if (channel == null) {
             return false;
         }
+        long session = generation;
         long now = clock.getAsLong();
+        CloudLimits negotiated = channel.limits();
+        boolean open = channel.isOpen();
+        List<Line> batch;
+        int liveCount;
         synchronized (this) {
-            refill(now);
-            applyLimits(channel.limits());
-            if (!channel.isOpen() || (buffered.isEmpty() && replay.isEmpty())) {
-                reportDrops(now);
+            if (session != generation || sending != null) {
                 return false;
             }
-            boolean sent = sendFrame(channel, buildFrameLines());
-            reportDrops(now);
-            int batch = limits.logBatchMaxLines();
-            return sent && availableLines() >= batch && buffered.size() + replay.size() >= batch;
+            refill(now);
+            applyLimits(negotiated);
+            negotiated = limits;
+            int size = open ? Math.min(limits.logBatchMaxLines(), availableLines()) : 0;
+            size = Math.min(size, buffered.size() + replay.size());
+            liveCount = Math.min(size, buffered.size());
+            batch = new ArrayList<>(size);
+            for (int i = 0; i < size; i++) {
+                batch.add((i < liveCount ? buffered : replay).removeFirst());
+            }
+            sending = batch;
         }
+        int sent = 0;
+        boolean more;
+        try {
+            if (!batch.isEmpty()) {
+                JsonArray lines = buildFrameLines(batch, negotiated);
+                JsonObject payload = new JsonObject();
+                payload.add("lines", lines);
+                if (channel.send("log.lines", payload)) {
+                    sent = lines.size();
+                }
+            }
+        } finally {
+            more = finish(batch, liveCount, sent);
+        }
+        reportDrops(now);
+        return more;
+    }
+
+    private synchronized boolean finish(List<Line> batch, int liveCount, int sent) {
+        if (sending != batch) {
+            return false;
+        }
+        sending = null;
+        sendTokens -= sent;
+        // Restore a refused frame or its unsent suffix ahead of concurrent arrivals.
+        for (int i = batch.size() - 1; i >= sent; i--) {
+            (i < liveCount ? buffered : replay).addFirst(batch.get(i));
+        }
+        trimToCapacity();
+        while (replay.size() > EarlyLogCapture.MAX_RECORDS) {
+            replay.removeLast();
+            countDrop();
+        }
+        int size = limits.logBatchMaxLines();
+        return sent > 0 && availableLines() >= size && buffered.size() + replay.size() >= size;
     }
 
     private void applyLimits(CloudLimits next) {
@@ -205,59 +282,20 @@ final class AgentLogBatcher {
         return Math.min(tokens, Math.max(buffered.size(), tokens - reserve));
     }
 
-    private JsonArray buildFrameLines() {
-        // Inspect both queues in place. Only a successful send consumes their prefixes.
-        var liveLines = buffered.iterator();
-        var startupLines = replay.iterator();
+    private static JsonArray buildFrameLines(List<Line> batch, CloudLimits limits) {
         JsonArray lines = new JsonArray();
-        long budget = (long) limits.maxFrameBytes() - FRAME_OVERHEAD_BYTES;
-        long payloadBytes = 0;
-        int maxLines = Math.min(limits.logBatchMaxLines(), availableLines());
-        int lineMaxBytes = limits.logLineMaxBytes();
-        while (lines.size() < maxLines) {
-            boolean live = liveLines.hasNext();
-            if (!live && !startupLines.hasNext()) {
+        // CloudLimits guarantees that a single line (<=8192 bytes) fits a frame (>=65536).
+        int remaining = limits.maxFrameBytes() - FRAME_OVERHEAD_BYTES;
+        for (Line line : batch) {
+            String level = levelName(line.level);
+            var text = truncate(line.timestamp, level, line.render(), limits.logLineMaxBytes());
+            if (text.bytes() > remaining) {
                 break;
             }
-            var source = live ? liveLines : startupLines;
-            Line line = source.next();
-            String levelName = levelName(line.level);
-            String message = truncate(line.timestamp, levelName, line.message, lineMaxBytes);
-            JsonObject object = lineObject(line.timestamp, levelName, message);
-            long candidate = payloadBytes + utf8Bytes(object.toString()) + (lines.isEmpty() ? 0L : 1L);
-            if (candidate > budget) {
-                if (!lines.isEmpty()) {
-                    // The frame is full; the rest belongs to the next flush.
-                    break;
-                }
-                // A single line larger than a frame can ever be: drop it rather than send an
-                // oversized frame the gateway would reject.
-                source.remove();
-                countDrop();
-                continue;
-            }
-            lines.add(object);
-            payloadBytes = candidate;
+            lines.add(lineObject(line.timestamp, level, text.message()));
+            remaining -= text.bytes() + 1; // comma before the next line
         }
         return lines;
-    }
-
-    private boolean sendFrame(CloudChannel channel, JsonArray lines) {
-        if (lines.isEmpty()) {
-            return false;
-        }
-        // Live lines always precede replay lines in the frame.
-        int liveCount = Math.min(buffered.size(), lines.size());
-        JsonObject payload = new JsonObject();
-        payload.add("lines", lines);
-        if (!channel.send("log.lines", payload)) {
-            return false;
-        }
-        for (int i = 0; i < lines.size(); i++) {
-            (i < liveCount ? buffered : replay).removeFirst();
-        }
-        sendTokens -= lines.size();
-        return true;
     }
 
     /**
@@ -271,6 +309,8 @@ final class AgentLogBatcher {
     void reset(CloudLimits negotiated) {
         long now = clock.getAsLong();
         synchronized (this) {
+            generation++;
+            sending = null;
             buffered.clear();
             replay.clear();
             if (negotiated != null) {
@@ -342,17 +382,20 @@ final class AgentLogBatcher {
      * @param now the current clock value in milliseconds
      */
     private void reportDrops(long now) {
-        if (dropsSinceReport == 0) {
-            return;
+        long total;
+        CloudLimits current;
+        synchronized (this) {
+            if (dropsSinceReport == 0 || (lastDropReportAt >= 0 && now - lastDropReportAt < DROP_REPORT_INTERVAL_MS)) {
+                return;
+            }
+            dropsSinceReport = 0;
+            lastDropReportAt = now;
+            total = dropped;
+            current = limits;
         }
-        if (lastDropReportAt >= 0 && now - lastDropReportAt < DROP_REPORT_INTERVAL_MS) {
-            return;
-        }
-        dropsSinceReport = 0;
-        lastDropReportAt = now;
         LOGGER.fine(String.format(Locale.ROOT,
                 "UltiCloud: dropped %d log line(s) locally: log rate limit %d/s with a burst of %d.",
-                dropped, limits.logRatePerSec(), limits.logBurst()));
+                total, current.logRatePerSec(), current.logBurst()));
     }
 
     /**
@@ -378,36 +421,43 @@ final class AgentLogBatcher {
         return LEVEL_DEBUG;
     }
 
-    /**
-     * Cuts a message so its serialised line fits {@code lineMaxBytes}, appending
-     * {@link #TRUNCATION_SUFFIX}. The cut lands on a code-point boundary, so a surrogate pair is
-     * never split into an unpaired half.
-     *
-     * @param ts           the line's timestamp, whose digits are part of the measured size
-     * @param levelName    the contract level name
-     * @param message      the full redacted message
-     * @param lineMaxBytes the largest UTF-8 size the serialised line object may have
-     * @return the message unchanged when it fits, otherwise a cut message ending in the suffix
-     */
-    private static String truncate(long ts, String levelName, String message, int lineMaxBytes) {
-        if (utf8Bytes(lineObject(ts, levelName, message).toString()) <= lineMaxBytes) {
-            return message;
-        }
-        int codePoints = message.codePointCount(0, message.length());
-        int best = -1;
-        int low = 0;
-        int high = codePoints;
-        while (low <= high) {
-            int middle = (low + high) >>> 1;
-            String candidate = prefix(message, middle) + TRUNCATION_SUFFIX;
-            if (utf8Bytes(lineObject(ts, levelName, candidate).toString()) <= lineMaxBytes) {
-                best = middle;
-                low = middle + 1;
-            } else {
-                high = middle - 1;
+    private record SizedLine(String message, int bytes) { }
+
+    private static final int EMPTY_LINE_BYTES = utf8Bytes(lineObject(1, "", "").toString()) - 1;
+    private static final int SUFFIX_BYTES = utf8Bytes(TRUNCATION_SUFFIX);
+
+    /** Track both the exact size and the last boundary with room for the suffix in one pass. */
+    private static SizedLine truncate(long ts, String level, String message, int limit) {
+        int bytes = EMPTY_LINE_BYTES + Long.toString(AgentEventEncoders.seenAt(ts)).length() + level.length();
+        int cut = 0;
+        int cutBytes = bytes;
+        for (int i = 0; i < message.length();) {
+            int cp = message.codePointAt(i);
+            i += Character.charCount(cp);
+            bytes += escapedBytes(cp);
+            if (bytes > limit) {
+                return new SizedLine(message.substring(0, cut) + TRUNCATION_SUFFIX, cutBytes + SUFFIX_BYTES);
+            }
+            if (bytes + SUFFIX_BYTES <= limit) {
+                cut = i;
+                cutBytes = bytes;
             }
         }
-        return prefix(message, Math.max(best, 0)) + TRUNCATION_SUFFIX;
+        return new SizedLine(message, bytes);
+    }
+
+    // Gson without HTML escaping. The JDK UTF-8 encoder replaces an unpaired surrogate with '?'.
+    private static int escapedBytes(int cp) {
+        return switch (cp) {
+            case '"', '\\', '\b', '\t', '\n', '\f', '\r' -> 2;
+            case 0x2028, 0x2029 -> 6;
+            default -> {
+                if (cp < 0x20) yield 6;
+                if (cp < 0x80 || (cp >= 0xd800 && cp <= 0xdfff)) yield 1;
+                if (cp < 0x800) yield 2;
+                yield cp < 0x10000 ? 3 : 4;
+            }
+        };
     }
 
     /** @return the UTF-16 length of every buffered message added together; tests read it */
@@ -426,7 +476,8 @@ final class AgentLogBatcher {
      */
     private static String bounded(String message) {
         int keep = MAX_LINE_MAX_BYTES + 1;
-        if (message.length() <= keep || message.codePointCount(0, message.length()) <= keep) {
+        if (message.length() <= keep
+                || (message.length() <= keep * 2 && message.codePointCount(0, message.length()) <= keep)) {
             return message;
         }
         return prefix(message, keep);

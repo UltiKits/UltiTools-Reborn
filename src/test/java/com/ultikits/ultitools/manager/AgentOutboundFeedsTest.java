@@ -61,8 +61,77 @@ class AgentOutboundFeedsTest {
     }
 
     private static AgentOutboundFeeds feeds(final ServerMonitorManager monitor) {
-        return new AgentOutboundFeeds(() -> monitor, () -> true, () -> false, () -> false, () -> null,
+        var feeds = new AgentOutboundFeeds(() -> monitor, () -> true, () -> false, () -> false, () -> null,
                 System::currentTimeMillis, Runnable::run, targets -> { });
+        feeds.established(new RecordingChannel(), Runnable::run, false);
+        return feeds;
+    }
+
+    @Test
+    void noSamplingWhenOfflineOrDisabledAndEachWelcomeSamplesFirst() {
+        var enabled = new AtomicBoolean(true);
+        var monitor = org.mockito.Mockito.spy(new ServerMonitorManager(() -> 1000L, () -> false));
+        var feeds = new AgentOutboundFeeds(() -> monitor, enabled::get, () -> false, () -> false,
+                () -> null, () -> 1000L, Runnable::run, targets -> { });
+        var channel = new RecordingChannel();
+        try {
+            feeds.mainThreadSecond();
+            org.mockito.Mockito.verifyNoInteractions(monitor);
+            feeds.established(channel, Runnable::run, false);
+            org.mockito.Mockito.verify(monitor).sampleAndPublishState();
+            enabled.set(false);
+            org.mockito.Mockito.clearInvocations(monitor);
+            for (int i = 0; i < 10; i++) {
+                feeds.mainThreadSecond();
+                feeds.agentSecond();
+            }
+            org.mockito.Mockito.verifyNoInteractions(monitor);
+            feeds.closed(channel);
+            enabled.set(true);
+            feeds.mainThreadSecond();
+            org.mockito.Mockito.verifyNoInteractions(monitor);
+            feeds.established(new RecordingChannel(), Runnable::run, false);
+            var order = org.mockito.Mockito.inOrder(monitor);
+            order.verify(monitor).sampleAndPublishState();
+            order.verify(monitor, org.mockito.Mockito.atLeastOnce()).currentStateSnapshot();
+        } finally {
+            feeds.shutdown();
+        }
+    }
+
+    @Test
+    void overLimitSkipsBothJulFormattingAndStackRenderingButCountsEveryDrop() {
+        var renders = new AtomicInteger();
+        var formats = new AtomicInteger();
+        var record = new LogRecord(Level.WARNING, "message {0}");
+        record.setParameters(new Object[]{new Object() {
+            @Override public String toString() { formats.incrementAndGet(); return "text"; }
+        }});
+        record.setThrown(new IllegalStateException() {
+            @Override public void printStackTrace(java.io.PrintWriter out) {
+                renders.incrementAndGet();
+                out.println("trace");
+            }
+        });
+        var feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> false,
+                () -> null, () -> 1000L, null, targets -> { });
+        var channel = new RecordingChannel();
+        try {
+            feeds.established(channel, Runnable::run, true);
+            var capture = Arrays.stream(Logger.getLogger("").getHandlers())
+                    .filter(com.ultikits.ultitools.handler.SystemLogHandler.class::isInstance)
+                    .findFirst().orElseThrow();
+            int burst = channel.limits().logBurst();
+            for (int i = 0; i < burst + 13; i++) {
+                capture.publish(record);
+            }
+            feeds.agentSecond();
+            assertThat(feeds.logBatcher().droppedByRateLimit()).isEqualTo(13);
+            assertThat(renders.get()).isEqualTo(burst);
+            assertThat(formats.get()).isEqualTo(burst);
+        } finally {
+            feeds.shutdown();
+        }
     }
 
     @Test

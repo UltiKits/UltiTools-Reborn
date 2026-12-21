@@ -42,7 +42,7 @@ import org.junit.jupiter.api.Test;
  * answers the upgrade in the gateway's documented order (contract answer 8: either protocol
  * header missing or an unsupported value, then the framework minimum -> 426; then the credential
  * -> 401; then the plan limit -> 402), and Java-WebSocket servers that accept and then close.
- * Every delay is injected in milliseconds, so no case sleeps for seconds.
+ * The silent peer test also exercises the real graceful-close deadline.
  */
 @DisplayName("AgentConnection over loopback sockets")
 class AgentConnectionLoopbackTest {
@@ -778,6 +778,54 @@ class AgentConnectionLoopbackTest {
         assertThat(connection.state()).isEqualTo(AgentConnection.State.OPEN);
         assertThat(server.received).containsOnly("ping");
         assertThat(recorder.events).doesNotContain("text pong");
+    }
+
+    @Test
+    void silentPeerCannotKeepTheTimedOutSocketAliveAfterAgentShutdown() throws Exception {
+        var release = new CountDownLatch(1);
+        var pingReceived = new CountDownLatch(1);
+        var server = startServer(new LoopbackServer() {
+            @Override public void onMessage(WebSocket conn, String message) {
+                pingReceived.countDown();
+                try {
+                    release.await(15, TimeUnit.SECONDS); // Do not process the client's close frame.
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        var first = new AtomicReference<AgentSocket>();
+        var factory = AgentConnection.realSockets(2000, this::log);
+        recorder.onOpenedHook = () -> connection.markEstablished();
+        connection = new AgentConnection(endpointFor(server.getPort()), bearer::get, "6.3.1", scheduler, recorder,
+                (endpoint, headers, events) -> {
+                    var socket = (AgentSocket) factory.open(endpoint, headers, events);
+                    first.compareAndSet(null, socket);
+                    return socket;
+                }, fastPolicy(), System::currentTimeMillis, fastTiming(5000, 50, 400, 400), this::log);
+        try {
+            connection.start();
+            assertThat(pingReceived.await(5, TimeUnit.SECONDS)).isTrue();
+            await(() -> first.get().isClosing(), "the graceful close");
+            Thread reader = socketThread(first.get(), "connectReadThread");
+            Thread writer = socketThread(first.get(), "writeThread");
+            connection.stop();
+            scheduler.shutdownNow();
+            reader.join(7000);
+            writer.join(1000);
+            assertThat(first.get().getSocket().isClosed()).isTrue();
+            assertThat(reader.isAlive()).as("abandoned socket reader").isFalse();
+            assertThat(writer.isAlive()).as("abandoned socket writer").isFalse();
+        } finally {
+            release.countDown();
+        }
+    }
+
+    // Inspect this client's two threads only. Reconnects and the test server can have other live sockets.
+    private static Thread socketThread(AgentSocket socket, String field) throws ReflectiveOperationException {
+        var member = org.java_websocket.client.WebSocketClient.class.getDeclaredField(field);
+        member.setAccessible(true);
+        return (Thread) member.get(socket);
     }
 
     @Test

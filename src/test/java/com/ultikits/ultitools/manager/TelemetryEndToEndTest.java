@@ -50,7 +50,8 @@ class TelemetryEndToEndTest {
             lenient().when(tools.getDescription()).thenReturn(plugin.getDescription());
         });
         assertThat(ultiTools).isNotNull();
-        monitor = new ServerMonitorManager();
+        // MockBukkit does not implement Server.isPaused(). Run with the server ticking.
+        monitor = new ServerMonitorManager(System::currentTimeMillis, () -> false);
     }
 
     @AfterEach

@@ -5,6 +5,7 @@ import java.io.StringWriter;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 import com.google.gson.JsonArray;
@@ -44,7 +45,7 @@ public class UltiPanelLogTransmitter {
 
     /**
      * Where the v2 connection takes each redacted line (plan 22-22). {@link #sendLog} and {@link #replayLog} hand
-     * every entry {@link #buildLogData} built to this sink and nothing else: no queue, batch or frame is ever built.
+     * every entry {@link #offerToAgent} built to this sink and nothing else: no queue, batch or frame is ever built.
      */
     private final AgentLineSink agentSink;
     private final AtomicBoolean logTransmissionEnabled = new AtomicBoolean(true);
@@ -94,7 +95,7 @@ public class UltiPanelLogTransmitter {
 
     /**
      * The transmitter of the v2 connection (plan 22-22): every entry goes to {@code sink}, already redacted by
-     * {@link #buildLogData}. No batch sender is started and no v1 client is held.
+     * {@link #offerToAgent}. No batch sender is started and no v1 client is held.
      *
      * @param sink receives each line; called on the logging thread, so it must not block
      */
@@ -113,6 +114,11 @@ public class UltiPanelLogTransmitter {
          * @param message   the redacted message, with the redacted stack trace appended on the following lines
          */
         void offer(long timestamp, Level level, String message);
+
+        /** The live agent may defer stack rendering until it drains the admitted lines. */
+        default void offer(long timestamp, Level level, String message, Supplier<String> stack) {
+            offer(timestamp, level, stack == null ? message : message + "\n" + stack.get());
+        }
 
         /** A startup line retains its original time and may need to wait for rate capacity. */
         default void replay(long timestamp, Level level, String message) {
@@ -139,71 +145,28 @@ public class UltiPanelLogTransmitter {
      * @param throwable the exception object (optional)
      */
     public void sendLog(String level, String message, String source, Throwable throwable) {
-        offerToAgent(level, message, source, throwable, System.currentTimeMillis(), false);
+        offerToAgent(level, message, throwable, System.currentTimeMillis(), false);
     }
 
     /**
-     * Builds one log entry as the panel receives it.
-     * <p>
-     * This is the only place a cloud log entry is built, for the live stream ({@link #sendLog}) and
-     * for the start-up replay ({@link #replayLog}) alike, so the message and the stack trace are
-     * passed through {@link SensitiveCommandRegistry#redactText} here and no path can bypass it. The
-     * replay builds its entries when the stream opens, so a command a module registers while it
-     * enables also covers lines captured before it enabled. Only this copy is redacted: the
-     * {@link java.util.logging.LogRecord}, the local console and the log files keep the original.
-     *
-     * @param level     the log level, {@code info} when blank
-     * @param message   the message
-     * @param source    the log source, {@code server} when blank
-     * @param throwable the exception, or {@code null}
-     * @param timestamp the entry's time, in milliseconds since the epoch
-     * @return the entry
+     * The protocol carries timestamp, severity and redacted text. Capture the registry while
+     * publishing so a deferred trace uses the same command rules even if the plugin shuts down.
+     * Startup replay uses the rules registered by the time the stream opens.
      */
-    private JsonObject buildLogData(String level, String message, String source, Throwable throwable,
-                                    long timestamp) {
-        String logLevel = level == null || level.trim().isEmpty() ? "info" : level;
-        String logSource = source == null || source.trim().isEmpty() ? "server" : source;
-        JsonObject logData = new JsonObject();
-        logData.addProperty("level", logLevel);
-        logData.addProperty("message", redact(message != null ? message : ""));
-        logData.addProperty("timestamp", timestamp);
-        logData.addProperty("source", logSource);
-        logData.addProperty("thread", Thread.currentThread().getName());
-
-        // Add the logger name (optional)
-        logData.addProperty("logger", determineLoggerName(logSource));
-
-        // If there is an exception, add the stack trace
-        if (throwable != null) {
-            logData.addProperty("stackTrace", redact(getStackTrace(throwable)));
-        } else {
-            logData.add("stackTrace", null);
-        }
-        return logData;
-    }
-
-    /**
-     * Hands one line to the v2 sink: the message and stack trace {@link #buildLogData} redacted, the stack trace
-     * appended to the message because {@code log.lines} has no stack-trace field. Never throws: a log line must not
-     * break the logging call that produced it.
-     */
-    private void offerToAgent(String level, String message, String source, Throwable throwable, long timestamp,
-                              boolean replay) {
+    private void offerToAgent(String level, String message, Throwable throwable, long timestamp, boolean replay) {
         if (!logTransmissionEnabled.get() || !agentSink.accepting()) {
             return;
         }
         try {
-            JsonObject entry = buildLogData(level, message, source, throwable, timestamp);
-            String text = entry.get("message").getAsString();
-            JsonElement stackTrace = entry.get("stackTrace");
-            if (stackTrace != null && !stackTrace.isJsonNull()) {
-                text = text + "\n" + stackTrace.getAsString();
-            }
-            Level severity = julLevel(entry.get("level").getAsString());
+            UltiTools instance = UltiTools.getInstance();
+            SensitiveCommandRegistry registry = instance == null ? null : instance.getSensitiveCommandRegistry();
+            Level severity = julLevel(level == null || level.trim().isEmpty() ? "info" : level);
+            String text = redact(registry, message == null ? "" : message);
+            Supplier<String> stack = throwable == null ? null : () -> redact(registry, getStackTrace(throwable));
             if (replay) {
-                agentSink.replay(timestamp, severity, text);
+                agentSink.replay(timestamp, severity, stack == null ? text : text + "\n" + stack.get());
             } else {
-                agentSink.offer(timestamp, severity, text);
+                agentSink.offer(timestamp, severity, text, stack);
             }
         } catch (RuntimeException failure) {
             PanelConnectionLog.log(Level.FINE, "[UltiPanel] A log line could not be handed to UltiCloud: "
@@ -231,9 +194,7 @@ public class UltiPanelLogTransmitter {
      * Redacts registered commands' arguments from text bound for the panel. Without a framework
      * instance nothing can have been registered, so the text is returned unchanged.
      */
-    private static String redact(String text) {
-        UltiTools instance = UltiTools.getInstance();
-        SensitiveCommandRegistry registry = instance == null ? null : instance.getSensitiveCommandRegistry();
+    private static String redact(SensitiveCommandRegistry registry, String text) {
         return registry == null ? text : registry.redactText(text);
     }
 
@@ -250,7 +211,7 @@ public class UltiPanelLogTransmitter {
      *                  among the live ones that may arrive while the replay is still being sent
      */
     public void replayLog(String level, String message, String source, Throwable throwable, long timestamp) {
-        offerToAgent(level, message, source, throwable, timestamp, true);
+        offerToAgent(level, message, throwable, timestamp, true);
     }
 
     /**
@@ -499,23 +460,6 @@ public class UltiPanelLogTransmitter {
             return sw.toString();
         } catch (Exception e) {
             return "Failed to get stack trace: " + e.getMessage();
-        }
-    }
-    
-    /**
-     * Determines the logger name.
-     */
-    private String determineLoggerName(String source) {
-        if (source == null) {
-            return "unknown";
-        }
-
-        if (source.startsWith("plugin:")) {
-            return source.substring(7); // Remove the "plugin:" prefix
-        } else if (source.equals("server")) {
-            return "MinecraftServer";
-        } else {
-            return source;
         }
     }
     

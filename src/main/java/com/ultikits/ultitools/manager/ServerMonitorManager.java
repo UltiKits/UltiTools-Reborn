@@ -48,7 +48,7 @@ public class ServerMonitorManager {
      * <p>
      * <b>This is the entire point of issue #179.</b> Before this field existed, {@code
      * sendBatchUpdate} ran on a plain {@code ScheduledThreadPool} but called {@code
-     * Bukkit.getWorlds()}, {@code world.getLoadedChunks()}, {@code Bukkit.getOnlinePlayers()},
+     * Bukkit.getWorlds()}, {@code world.getChunkCount()}, {@code Bukkit.getOnlinePlayers()},
      * {@code player.getLocation()} directly from there -- all mutable world state Paper
      * explicitly does not support touching from an async thread, surfacing as intermittent
      * concurrent-modification exceptions or torn reads.
@@ -189,8 +189,8 @@ public class ServerMonitorManager {
             worldObj.addProperty("name", world.getName());
             worldObj.addProperty("environment", world.getEnvironment().name());
             worldObj.addProperty("difficulty", world.getDifficulty().name());
-            worldObj.addProperty("playerCount", world.getPlayers().size());
-            worldObj.addProperty("loadedChunks", world.getLoadedChunks().length);
+            worldObj.addProperty("playerCount", world.getPlayerCount());
+            worldObj.addProperty("loadedChunks", world.getChunkCount());
             worldObj.addProperty("pvpEnabled", world.getPVP());
 
             JsonObject spawnLoc = new JsonObject();

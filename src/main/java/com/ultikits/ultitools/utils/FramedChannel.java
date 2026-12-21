@@ -105,7 +105,12 @@ final class FramedChannel implements CloudChannel {
         if (!isOpen()) { return null; }
         String id = ids.get();
         Envelope envelope = new Envelope(id, type, clock.getAsLong(), replyTo, payload);
-        String text = envelope.toJson();
+        String text = "module.response".equals(type) && payload.has("data")
+                ? envelope.strictJson() : envelope.toJson();
+        if (text == null) {
+            replyError(replyTo, type, "module_error", "The module's result is not valid JSON (NaN or Infinity).", null);
+            return null;
+        }
         int maxBytes = limits().maxFrameBytes();
         if (text.getBytes(StandardCharsets.UTF_8).length > maxBytes) {
             if (replyTo == null) {

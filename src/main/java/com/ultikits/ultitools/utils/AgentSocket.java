@@ -2,6 +2,8 @@ package com.ultikits.ultitools.utils;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.logging.Level;
@@ -112,6 +114,13 @@ final class AgentSocket extends WebSocketClient implements AgentConnection.Handl
         abandoned = true;
         if (isOpen()) {
             close(code, reason);
+            // A silent peer may never acknowledge the close. The connection scheduler can already
+            // be shut down by then, so use the JDK timer and target only this abandoned socket.
+            CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS).execute(() -> {
+                if (!isClosed()) {
+                    closeConnection(code, reason);
+                }
+            });
         } else {
             closeConnection(code, reason);
         }

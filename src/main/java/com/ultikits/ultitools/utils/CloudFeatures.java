@@ -272,7 +272,7 @@ public final class CloudFeatures {
         registerAll(router, PendingChangesHandler.TYPES,
                 () -> bindings.pendingChanges == null ? null : bindings.pendingChanges.apply(shutdown), worker);
         registerConfig(router);
-        registerModules(router, protocol);
+        registerModules(router, protocol, agent);
         router.register("credential.rotate", new CredentialRotationHandler(rotation));
         playerLinkChannel.register(router);
         registerSnapshots(router);
@@ -550,7 +550,7 @@ public final class CloudFeatures {
         }
     }
 
-    private void registerModules(AgentMessageRouter router, final AgentProtocol connection) {
+    private void registerModules(AgentMessageRouter router, final AgentProtocol connection, Executor agent) {
         if (bindings.responders == null) {
             return;
         }
@@ -558,7 +558,7 @@ public final class CloudFeatures {
         if (registry == null) {
             return;
         }
-        final ModuleRequestHandler modules = new ModuleRequestHandler(registry, bindings.shutdown);
+        final ModuleRequestHandler modules = new ModuleRequestHandler(registry, bindings.shutdown, agent);
         router.register(MODULE_REQUEST, new CloudRequestHandler() {
             @Override
             public void handle(CloudRequest request, CloudChannel reply) {

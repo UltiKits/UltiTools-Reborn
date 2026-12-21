@@ -42,6 +42,30 @@ class ModuleRequestHandlerTest {
     }
 
     @Test
+    void completingThreadDoesNotEncodeAndTheWireVisitsEachNumberOnlyOnce() throws Exception {
+        var future = new CompletableFuture<JsonObject>();
+        registry.registerResponder(TYPE, data -> future, OWNER);
+        var writes = new java.util.concurrent.atomic.AtomicInteger();
+        var result = new JsonObject();
+        result.addProperty("count", new Number() {
+            @Override public int intValue() { return 7; }
+            @Override public long longValue() { return 7; }
+            @Override public float floatValue() { return 7; }
+            @Override public double doubleValue() { return 7; }
+            @Override public String toString() { writes.incrementAndGet(); return "7"; }
+        });
+        var sentBy = new CompletableFuture<Thread>();
+        var channel = new FramedChannel(text -> sentBy.complete(Thread.currentThread()),
+                () -> true, CloudLimits::defaults, Ulid::next, System::currentTimeMillis);
+        new ModuleRequestHandler(registry).handle(request(new JsonObject()), channel);
+        await(() -> future.getNumberOfDependents() > 0 ? Boolean.TRUE : null, "registry subscription");
+        future.complete(result);
+        Thread sender = sentBy.get(5, TimeUnit.SECONDS);
+        assertThat(writes.get()).isOne();
+        assertThat(sender).isNotSameAs(Thread.currentThread());
+    }
+
+    @Test
     void nestedParamsAndArraysPassThroughUnchanged() throws InterruptedException {
         JsonObject params = JsonParser.parseString("{\"nested\":{\"a\":[1,2,{\"b\":null}]},\"list\":[[1,2],[]]}")
                 .getAsJsonObject();
