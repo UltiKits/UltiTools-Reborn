@@ -25,6 +25,11 @@ import java.util.Date;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.logging.Logger;
 
@@ -846,6 +851,69 @@ class ConditionValueParityTest {
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
     class RealMysql extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
+
+        @Table("race_rows")
+        static class RaceRow extends BaseDataEntity<String> {
+            static final List<Integer> EVENTS = new CopyOnWriteArrayList<>();
+            @Column(value = "points", type = "INT") int points;
+
+            @Override public void onDelete() {
+                EVENTS.add(points);
+            }
+        }
+
+        private MysqlDataOperator<RaceRow> seedRace(int size) throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "race_rows");
+            var rows = new MysqlDataOperator<>(pool, RaceRow.class);
+            rows.setTransactionManager(new DataSourceTransactionManager(pool));
+            RaceRow.EVENTS.clear();
+            List<RaceRow> seed = new ArrayList<>();
+            for (int i = 1; i <= size; i++) {
+                RaceRow row = new RaceRow();
+                row.setId("r" + i);
+                row.points = i;
+                seed.add(row);
+            }
+            rows.insertAll(seed);
+            return rows;
+        }
+
+        @Test
+        void deleteObservesConcurrentChangesAfterSelection() throws SQLException {
+            var rows = seedRace(4);
+            var query = new QueryImpl<>(rows) {
+                @Override public List<RaceRow> list() {
+                    var selected = super.list();
+                    CompletableFuture.runAsync(() -> {
+                        rows.update("points", 0, "r2");
+                        rows.delById("r3");
+                    }).orTimeout(10, TimeUnit.SECONDS).join();
+                    return selected;
+                }
+            };
+            assertThat(query.where("points").gt(0).orderBy("points").delete()).isEqualTo(3);
+            assertThat(RaceRow.EVENTS).containsExactly(3, 1, 0, 4);
+            assertThat(rows.getAll()).isEmpty();
+        }
+
+        @Test
+        void oppositeOrderDeletesLockTheSameBatchOnce() throws Exception {
+            var rows = seedRace(100);
+            var start = new CyclicBarrier(2);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var ascending = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return rows.query().where("points").gt(0).orderBy("points").delete();
+                });
+                var descending = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return rows.query().where("points").gt(0).orderByDesc("points").delete();
+                });
+                assertThat(ascending.get(30, TimeUnit.SECONDS) + descending.get(30, TimeUnit.SECONDS)).isEqualTo(100);
+                assertThat(RaceRow.EVENTS).hasSize(100).doesNotHaveDuplicates();
+                assertThat(rows.getAll()).isEmpty();
+            }
+        }
 
         private record NumberResult(String stored, List<String> equalIds, List<String> memberIds) {}
 

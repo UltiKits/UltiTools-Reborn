@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,7 +15,14 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -39,6 +47,7 @@ import com.ultikits.ultitools.aop.ReflectiveMethodInvocation;
 import com.ultikits.ultitools.aop.TransactionInterceptor;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.manager.DataScope;
+import com.zaxxer.hikari.HikariDataSource;
 
 class SQLiteSuspensionTest {
     @TempDir Path directory;
@@ -62,6 +71,25 @@ class SQLiteSuspensionTest {
             statement.executeUpdate("CREATE TABLE first_table (id INTEGER PRIMARY KEY)");
             statement.executeUpdate("CREATE TABLE second_table (id INTEGER)");
         }
+    }
+
+    @Test
+    void lazyPoolRetriesFailedLookupAndExposesTheSamePoolForEviction() throws SQLException {
+        var attempts = new AtomicInteger();
+        var lazy = new SQLiteBusyDataSource.LazyPool(() -> {
+            if (attempts.incrementAndGet() == 1) {
+                throw new IllegalStateException("pool unavailable");
+            }
+            return (HikariDataSource) source;
+        });
+        assertEquals(0, attempts.get());
+        assertThrows(IllegalStateException.class, lazy::getConnection);
+        try (Connection connection = lazy.getConnection()) {
+            assertThat(connection.isClosed()).isFalse();
+            assertThat(lazy.isWrapperFor(HikariDataSource.class)).isTrue();
+            assertSame(source, lazy.unwrap(HikariDataSource.class));
+        }
+        assertEquals(2, attempts.get());
     }
 
     // A second connection holding a read lock prevents the pool from switching to WAL.
@@ -155,11 +183,86 @@ class SQLiteSuspensionTest {
     }
 
     @Test
+    void walDefaultAppliesToEveryPhysicalConnection() throws SQLException {
+        try (var first = source.getConnection(); var second = source.getConnection()) {
+            assertSynchronous(first, 1);
+            assertSynchronous(second, 1);
+        }
+    }
+
+    @Test
+    void rollbackJournalKeepsFullOnEveryPhysicalConnection() throws SQLException {
+        useRollbackJournal();
+        try (var first = source.getConnection(); var second = source.getConnection()) {
+            assertSynchronous(first, 2);
+            assertSynchronous(second, 2);
+        }
+    }
+
+    private static void assertSynchronous(Connection connection, int expected) throws SQLException {
+        try (var statement = connection.createStatement(); var result = statement.executeQuery("PRAGMA synchronous")) {
+            assertThat(result.next()).isTrue();
+            assertThat(result.getInt(1)).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void busyWaitStartsAtOneMillisecondAndCapsAtTen() throws SQLException {
+        List<Long> pauses = new ArrayList<>();
+        try (var holder = source.getConnection(); var lock = holder.createStatement()) {
+            var database = new SQLiteBusyDataSource(directory.resolve("data.db").toString(), false, nanos -> {
+                pauses.add(TimeUnit.NANOSECONDS.toMillis(nanos));
+                if (pauses.size() == 6) {
+                    holder.rollback();
+                }
+            });
+            try (var other = database.getConnection(); var writer = other.createStatement()) {
+                holder.setAutoCommit(false);
+                lock.executeUpdate("INSERT INTO first_table VALUES (1)");
+                assertThat(writer.executeUpdate("INSERT INTO first_table VALUES (2)")).isOne();
+                assertThat(pauses).containsExactly(1L, 2L, 4L, 8L, 10L, 10L);
+            }
+        }
+    }
+
+    @Test
     void poolEnablesWal() throws SQLException {
         try (Connection connection = source.getConnection(); var statement = connection.createStatement();
              var rows = statement.executeQuery("PRAGMA journal_mode")) {
             assertThat(rows.next()).isTrue();
             assertThat(rows.getString(1)).isEqualToIgnoringCase("wal");
+        }
+    }
+
+    @Test
+    void fourSuspendedReadersCanEachCommitRequiresNew() throws Exception {
+        var readers = new CyclicBarrier(4);
+        Callable<Void> task = () -> {
+            manager.begin();
+            try {
+                assertEquals(0, count(manager.getConnection()));
+                readers.await(5, TimeUnit.SECONDS);
+                var inner = new ReflectiveMethodInvocation(this, Service.class.getMethod("requiresNew"), null,
+                        List.of(new TransactionInterceptor(manager)), () -> {
+                            try (var statement = manager.getConnection().createStatement()) {
+                                return statement.executeUpdate("INSERT INTO second_table VALUES (1)");
+                            }
+                        });
+                assertDoesNotThrow(inner::proceed);
+                assertEquals(0, count(manager.getConnection())); // Original snapshot restored.
+            } finally {
+                manager.rollback();
+            }
+            return null;
+        };
+        try (var workers = Executors.newFixedThreadPool(4)) {
+            var results = workers.invokeAll(Collections.nCopies(4, task), 5, TimeUnit.SECONDS);
+            for (var result : results) {
+                result.get();
+            }
+        }
+        try (var connection = source.getConnection()) {
+            assertEquals(4, count(connection));
         }
     }
 

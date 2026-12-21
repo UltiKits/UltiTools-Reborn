@@ -13,8 +13,6 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import javax.sql.DataSource;
-
 import org.bukkit.command.CommandExecutor;
 import org.jetbrains.annotations.Nullable;
 
@@ -57,11 +55,9 @@ final class PluginHostWiring {
      * scan: the resolver participates in instantiation and cannot retroactively proxy a bean.
      * <p>
      * {@code @ExceptionCatch} and {@code @Transactional} are both wired in this release, on all
-     * three backends. {@code DataStore} now exposes the plugin's {@code DataSource} via
-     * {@code getDataSource(DataScope)}, keyed by database file rather than by entity class, and
-     * this method builds one {@code TransactionManager} per plugin container from it and
-     * registers a {@code TransactionInterceptor} advisor for that manager, for the two JDBC
-     * backends (SQLite, MySQL). Issues #195 and #196 are both addressed for the JDBC backends.
+     * three backends. SQLite and MySQL supply the same transaction manager to the
+     * interceptor and the host's operators. Resolving the SQLite manager leaves its
+     * connection pool unopened until the first database request.
      * The JSON backend is served by the per-plugin JSON transaction manager instead (02-05, D-03),
      * obtained from {@code JsonStore} when {@code getDataSource(DataScope)} throws. As of 6.3.0 it
      * stages each transaction's writes apart from committed data, isolates them with table locks,
@@ -172,9 +168,9 @@ final class PluginHostWiring {
      */
     private void wireTransactional(SimpleContainer context, DataScope scope, AopProxyResolver resolver) {
         DataStore dataStore = dataStoreSupplier.get();
-        DataSource dataSource;
+        JdbcTransactionManager transactionManager;
         try {
-            dataSource = dataStore.getDataSource(scope);
+            transactionManager = resolveJdbcTransactionManager(dataStore, scope);
         } catch (UnsupportedOperationException e) {
             // Branch on the store's own capability, not on a string comparison of
             // datasource.type (D-04's split already removed backend-name knowledge from this
@@ -214,7 +210,6 @@ final class PluginHostWiring {
         // SQLiteDataStore/MysqlDataStore wire onto the operators they hand out for this scope's
         // own database file/identity, instead of constructing an independent second manager here
         // - a @Transactional method calling insertAll must open exactly one transaction, not two.
-        JdbcTransactionManager transactionManager = resolveJdbcTransactionManager(dataStore, scope, dataSource);
         context.registerType(TransactionManager.class, transactionManager);
 
         TransactionInterceptor transactionInterceptor = new TransactionInterceptor(transactionManager);
@@ -248,21 +243,20 @@ final class PluginHostWiring {
      * separately (if any) would not join this manager's transactions; there is no seam on the
      * {@code DataStore} interface (out of this plan's file scope) to close that gap generically.
      *
-     * @param dataStore  the store {@link #wireTransactional} resolved a {@code DataSource} from
+     * @param dataStore  the configured store for this host
      * @param scope      the identity token used to resolve the manager
-     * @param dataSource the {@code DataSource} {@code dataStore.getDataSource(scope)} returned,
-     *                    used only for the third-party fallback
      * @return the {@link JdbcTransactionManager} to bind the interceptor to
      */
     private static JdbcTransactionManager resolveJdbcTransactionManager(
-            DataStore dataStore, DataScope scope, DataSource dataSource) {
-        if (dataStore instanceof SQLiteDataStore) {
-            return ((SQLiteDataStore) dataStore).transactionManagerFor(scope);
+            DataStore dataStore, DataScope scope) {
+        // Resolving the SQLite pool eagerly would create a database even for an unused host.
+        if (dataStore instanceof SQLiteDataStore sqlite) {
+            return sqlite.transactionManagerFor(scope);
         }
-        if (dataStore instanceof MysqlDataStore) {
-            return ((MysqlDataStore) dataStore).transactionManagerFor(scope);
+        if (dataStore instanceof MysqlDataStore mysql) {
+            return mysql.transactionManagerFor(scope);
         }
-        return new DataSourceTransactionManager(dataSource);
+        return new DataSourceTransactionManager(dataStore.getDataSource(scope));
     }
 
     /**

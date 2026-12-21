@@ -103,4 +103,24 @@ class EconomyUtilsExternalAttributionTest {
 
         assertThat(onlyWarning()).contains(EconomyUtils.UNKNOWN_MODULE);
     }
+
+    @Test
+    void warmFrameCacheTracksConnectionAndDisconnection() {
+        var plugin = MockBukkit.loadSimple(ExternalEconomyPlugin.class);
+        var adapter = new ExternalPluginAdapter(plugin);
+        var before = pluginManager.getConnectedExternalScanPackages();
+        pluginManager.registerExternal(adapter);
+        ExternalEconomyPlugin.requestEconomy();
+        var attached = pluginManager.getConnectedExternalScanPackages();
+        assertThat(attached).containsKey(plugin.getName());
+        assertThat(pluginManager.getConnectedExternalScanPackages()).isSameAs(attached);
+        pluginManager.unregisterExternal(adapter);
+        assertThat(pluginManager.getConnectedExternalScanPackages()).isEmpty();
+        assertThat(before).isEmpty();
+        ExternalEconomyPlugin.requestEconomy();
+        var messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(2)).warning(messages.capture());
+        assertThat(messages.getAllValues().getFirst()).contains("Module '" + plugin.getName() + "'");
+        assertThat(messages.getAllValues().getLast()).contains(EconomyUtils.UNKNOWN_MODULE);
+    }
 }

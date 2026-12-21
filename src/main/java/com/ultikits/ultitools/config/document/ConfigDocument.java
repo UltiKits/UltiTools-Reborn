@@ -262,6 +262,11 @@ public final class ConfigDocument {
      * @return a copy of the value
      */
     public Object get(List<String> path) {
+        return PlainData.copy(valueAt(path));
+    }
+
+    /** Read-only view for verification. Never expose mutable document data to callers. */
+    Object valueAt(List<String> path) {
         Object current = plain;
         for (String key : path) {
             if (!(current instanceof Map) || !((Map<?, ?>) current).containsKey(key)) {
@@ -269,7 +274,7 @@ public final class ConfigDocument {
             }
             current = ((Map<?, ?>) current).get(key);
         }
-        return PlainData.copy(current);
+        return current;
     }
 
     /**
@@ -433,6 +438,7 @@ public final class ConfigDocument {
         int index = indexOf(mapping, last);
         if (index < 0) {
             mapping.getValue().add(new NodeTuple(representer().represent(last), newNode(copy)));
+            keyConstructor.positions.appended(mapping, last);
             modified = true;
         } else if (!plainMapping.containsKey(last) || !PlainData.plainEquals(plainMapping.get(last), copy)) {
             NodeTuple old = mapping.getValue().get(index);
@@ -459,20 +465,19 @@ public final class ConfigDocument {
      */
     public boolean remove(List<String> path) {
         requireKeys(path);
-        MappingNode mapping = findMapping(path);
-        Map<String, Object> plainMapping = findPlainMapping(path);
-        String last = path.get(path.size() - 1);
-        if (plainMapping == null || !plainMapping.containsKey(last)) {
-            return false;
+        return removeEntries(path.subList(0, path.size() - 1), Collections.singleton(path.getLast()));
+    }
+
+    /** Removes the named entries in one tuple pass, preserving section end comments. */
+    @ApiStatus.Internal
+    public boolean removeEntries(List<String> parent, Set<String> names) {
+        if (!(valueAt(parent) instanceof Map<?, ?> values) || !values.keySet().removeAll(names)) { return false; }
+        MappingNode mapping = findMapping(parent);
+        if (mapping != null) {
+            removeTuples(mapping, tuple -> !Tag.MERGE.equals(tuple.getKeyNode().getTag())
+                    && names.contains(keyIdentity(tuple.getKeyNode())));
+            keyConstructor.positions.invalidate(mapping);
         }
-        if (mapping == null) {
-            plainMapping.remove(last);
-            modified = true;
-            return true;
-        }
-        removeTuples(mapping, tuple -> !Tag.MERGE.equals(tuple.getKeyNode().getTag())
-                && last.equals(keyIdentity(tuple.getKeyNode())));
-        plainMapping.remove(last);
         modified = true;
         return true;
     }
@@ -724,6 +729,7 @@ public final class ConfigDocument {
         }
         MappingNode created = new MappingNode(Tag.MAP, new ArrayList<NodeTuple>(), DumperOptions.FlowStyle.BLOCK);
         mapping.getValue().add(new NodeTuple(representer().represent(key), created));
+        keyConstructor.positions.appended(mapping, key);
         modified = true;
         return created;
     }
@@ -763,35 +769,27 @@ public final class ConfigDocument {
         return created;
     }
 
-    /** The mapping node holding the last key of {@code path}, or {@code null}. */
+    /** The mapping node at {@code path}, or {@code null}. The empty path selects the root. */
     private MappingNode findMapping(List<String> path) {
         MappingNode mapping = root;
-        for (int i = 0; i < path.size() - 1 && mapping != null; i++) {
-            int index = indexOf(mapping, path.get(i));
+        for (String key : path) {
+            if (mapping == null) { return null; }
+            int index = indexOf(mapping, key);
             Node value = index < 0 ? null : mapping.getValue().get(index).getValueNode();
             mapping = value instanceof MappingNode && Tag.MAP.equals(value.getTag()) ? (MappingNode) value : null;
         }
         return mapping;
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> findPlainMapping(List<String> path) {
-        Object current = plain;
-        for (int i = 0; i < path.size() - 1; i++) {
-            current = current instanceof Map ? ((Map<?, ?>) current).get(path.get(i)) : null;
-        }
-        return current instanceof Map ? (Map<String, Object>) current : null;
-    }
-
     private Node findKey(List<String> path) {
-        MappingNode mapping = findMapping(path);
+        MappingNode mapping = findMapping(path.subList(0, path.size() - 1));
         int index = mapping == null ? -1 : indexOf(mapping, path.get(path.size() - 1));
         return index < 0 ? null : mapping.getValue().get(index).getKeyNode();
     }
 
     /** Returns the zero-based line of a list item comment that would move on a same-length write, or -1 if none. */
     int retainedListItemCommentLine(List<String> path, Object updated, List<String> lines) {
-        MappingNode mapping = findMapping(path);
+        MappingNode mapping = findMapping(path.subList(0, path.size() - 1));
         int index = mapping == null ? -1 : indexOf(mapping, path.get(path.size() - 1));
         return index < 0 ? -1 : retainedListItemCommentLine(mapping.getValue().get(index).getValueNode(), updated, lines);
     }
@@ -946,6 +944,9 @@ public final class ConfigDocument {
 
     /** A {@link SafeConstructor} that constructs single nodes and flattens merge keys on request. */
     static final class NodeConstructor extends SafeConstructor {
+
+        final ConfigDocumentNodes.KeyPositions positions = new ConfigDocumentNodes.KeyPositions(
+                key -> ConfigDocumentNodes.keyIdentity(this, key));
 
         NodeConstructor() {
             super(loaderOptions());

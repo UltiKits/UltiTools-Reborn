@@ -33,6 +33,7 @@ import javax.sql.DataSource;
 
 import org.apache.commons.dbutils.QueryRunner;
 import org.apache.commons.dbutils.ResultSetHandler;
+import org.apache.commons.dbutils.handlers.ColumnListHandler;
 import org.apache.commons.dbutils.handlers.ScalarHandler;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -1444,6 +1445,24 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to delete entities", e);
+        }
+    }
+
+    // This must be the first statement of each automatic batch. Keep the per-ID reads:
+    // a preceding hook can change or delete another selected row on this same connection.
+    void lockDeleteBatch(List<String> ids) {
+        try {
+            if (this instanceof SQLiteDataOperator<?>) {
+                // Acquire the writer lock with normal busy handling before taking a read snapshot.
+                queryRunner.update("DELETE FROM " + tableName + " WHERE 1 = 0");
+            } else if (this instanceof MysqlDataOperator<?>) {
+                // Lock in key order regardless of callback order, before the first consistent read.
+                String slots = String.join(", ", Collections.nCopies(ids.size(), "?"));
+                queryRunner.query("SELECT id FROM " + tableName + " WHERE id IN (" + slots
+                        + ") ORDER BY id FOR UPDATE", new ColumnListHandler<>(), ids.toArray());
+            }
+        } catch (SQLException failure) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to lock delete batch", failure);
         }
     }
 

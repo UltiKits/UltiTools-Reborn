@@ -29,6 +29,12 @@ language: "auto"
 # 云主机和容器常用 UTC，自动模式下默认英文；想要中文请在这里写 zh。
 fallback-language: "auto"
 
+sqlite:
+  # WAL only. NORMAL can lose recent commits on power loss or OS crash. Use FULL for a sync per commit.
+  # Without WAL, SQLite uses FULL. Invalid values trigger one warning per database and use FULL.
+  # Restart after changing this setting.
+  synchronous: NORMAL
+
 mysql:
   enable: false
   host: localhost
@@ -36,8 +42,14 @@ mysql:
   username: root
   password: password
   database: ultitools
-  # Synchronous calls can block while acquiring a connection (milliseconds).
+  # Pool acquisition wait (ms). Hikari also derives a JDBC login timeout in whole seconds from it.
   connectionTimeout: 3000
+  # TCP connect limit (ms). The remaining login timeout still applies, even at 0.
+  # Lower this for quicker attempts. To allow longer attempts, raise both connectionTimeout and connectTimeout.
+  connectTimeout: 3000
+  # Per-read timeout (ms), including table creation and column additions. Use 0 for unlimited reads.
+  # Restart after changing pool or driver timeouts.
+  socketTimeout: 30000
   # After two connection failures, fail immediately for this many milliseconds.
   # Then allow one acquisition to test recovery. Set to 0 to disable.
   failFastMillis: 5000

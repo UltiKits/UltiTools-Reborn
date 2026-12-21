@@ -952,14 +952,68 @@ JDBC batching wrapped it in `BatchUpdateException`. Catch `DataAccessException` 
 the SQL state and vendor error code on the `SQLException` cause. The whole batch still
 rolls back. Non-strict sessions retain JDBC batching to preserve constraint errors.
 
-As of 7.8.0, without an active transaction, SQLite and MySQL run `Query.delete()`
-in batches of up to 100 IDs. Previously each row committed separately. The first
-transaction selects and validates all IDs once. Each delete still looks up its ID,
-calls `onDelete()` for an entity it finds and counts the rows actually removed.
-If a hook or statement fails, the current batch rolls back and earlier commits stand.
-External effects of callbacks can survive rollback. Check stored rows after a failed
-commit before retrying. Use a caller transaction to commit or roll back all batches
-together. JSON keeps its previous transaction behavior.
+As of 7.8.0, registering a module or connecting an external plugin no longer opens its
+SQLite pool or creates a database file. The first operator lookup, transaction or direct
+data source request opens the pool. Check for a successful read or write to verify storage
+access. Pool initialization errors such as an unwritable folder now surface at first use
+as `DataAccessException` with code `CONNECTION_FAILED` and the original cause. Correct
+the problem and retry. Each file's pool now keeps a minimum of one idle connection
+instead of ten. The maximum remains ten. A suspended transaction holds its connection.
+Work under `REQUIRES_NEW` or `NOT_SUPPORTED` can need a second connection and wait
+up to 30 seconds for a free slot. Keep transactions short and limit concurrent work.
+
+As of 7.8.0, SQLite defaults to `sqlite.synchronous: NORMAL` in WAL mode. Previously
+each commit used `FULL`. Committed writes survive a process crash. Power loss or an
+operating system crash can lose the last few commits without corrupting the database.
+To restore per-commit synchronization, set `sqlite.synchronous` to `FULL` and restart.
+If WAL is unavailable or the configured value is unrecognized, the framework uses `FULL`.
+An invalid setting also triggers one warning per database when its pool opens.
+
+As of 7.8.0, retryable SQLite lock waits start at 1 ms, double to 2, 4 and 8 ms, then
+use the previous 10 ms interval. The elapsed-time budget remains 3 seconds. Writes
+blocked by a suspended transaction on the same thread still fail immediately. End
+the blocking transaction before attempting an independent write.
+
+As of 7.8.0, `mysql.connectTimeout` (3000 ms) can shorten individual TCP connection
+attempts. Hikari already used the pool acquisition timeout, `mysql.connectionTimeout`,
+to set a JDBC login timeout rounded to whole seconds. Connector/J uses the shorter
+of the remaining login time and the positive TCP limit. With the default 3-second
+login timeout, setting the TCP limit to 1000 ms shortens the attempt. Setting it to
+10000 ms or 0 still leaves the login timeout in force. Raise both to allow longer
+attempts. Restart after changing these settings.
+
+As of 7.8.0, `mysql.socketTimeout` limits each socket read to 30000 ms by default.
+Previously the driver allowed unlimited reads. Even a valid query can time out after
+30 seconds of silence. This includes framework table creation and column additions
+on large tables or while waiting for a metadata lock. MySQL can still complete the
+work after the client times out. Wait for it to finish and check the schema before
+retrying operator creation or restarting. Verify timed-out writes before retrying.
+For longer waits, increase `mysql.socketTimeout` or set it to `0` for unlimited reads
+and restart.
+
+As of 7.8.0, SQLite, MySQL and JSON reuse the data location resolved for a module or
+external plugin registration. Previously each operator lookup resolved it again. Stop
+the server before moving folders or changing symbolic links. An upgrade uses the above
+defaults in memory for missing settings and preserves existing values in `config.yml`.
+
+As of 7.8.0, SQLite and MySQL with a JDBC manager and no active transaction
+select and validate all IDs once, calling `onLoad()` before starting any automatic
+transaction. `Query.delete()` commits up to 100 IDs at a time. Previously each row
+committed separately. A batch takes the SQLite write lock or locks MySQL rows
+in ID order. It then reads current values in query order, skips `onDelete()` for
+missing rows and counts actual deletions. It does not recheck the filter.
+
+`onDelete()` runs inside the batch. On hook or statement failure the batch rolls back,
+including callback writes through the same manager. A failed nested operation such as
+`insertAll` can mark the batch rollback-only even if the callback catches the exception.
+Earlier commits and external effects can survive. To check partial progress, record
+candidate IDs before deletion and recheck each with `getById` after failure, especially
+if commit failed. With concurrent writers, a missing ID cannot identify who removed it.
+Use a caller transaction for all-or-nothing deletion.
+
+Get operators from the same store. Directly constructed operators with separate
+managers can time out waiting for connections or locks during callback writes,
+even on the same pool. Non-JDBC managers retain per-row deletion. JSON is unchanged.
 
 As of 7.8.0, unordered SQLite and MySQL queries with no filters or only `eq` filters
 use SQL for `count()` and `first()`. Both formerly loaded all candidate rows.
@@ -973,6 +1027,12 @@ latter matched none. The former now excludes the UUID text and the latter matche
 it. Check the selected rows with `list()` before using these filters for deletion.
 
 ### Commands (7.8)
+
+As of 7.8.0, when accessible mappings share an argument node and resolve to the same
+completion method, the framework calls that method once per completion request for the
+node. Previously it called the method once per accessible mapping. Return all candidates
+in one call. Named providers still run per accessible mapping and can inspect
+`TabCompletionContext.getMatchedMethod()`.
 
 As of 7.8.0, synchronous annotation mappings in modules and connected external plugins
 resolve `OfflinePlayer` and every element of `OfflinePlayer[]` by exact online name and then
@@ -1021,7 +1081,41 @@ Argument-free catalogue entries can also share an immutable component across cal
 catalogue changes. Module authors and external plugin developers should keep arguments stable
 during delivery and use separate calls when the text varies by recipient.
 
+As of 7.8.0, a declarative chest click that calls `setState` updates the displayed slots one server
+tick after the click, down from three. The handler returns before the rebuild starts. The viewer's
+queue can run the handler, one coalesced frame and the backend update in the same tick. Requests
+made during a build wait for a later tick. Closing the session discards pending frames. Module
+authors and connected plugin developers who need a tick between the handler and a change should
+schedule that change explicitly on the viewer's entity context.
+
+As of 7.8.0, a chest grid update reuses unchanged icons instead of rendering every icon again.
+Changing the action alone installs the new action without rendering the icon. A different
+`ItemSpec`, resolved locale, fallback language or message catalogue version invalidates the
+rendered icon. The backend still checks the live inventory and restores changed display copies.
+Use immutable message arguments and component values. Pass `counter.get()` to `Arg.number`
+instead of reusing a mutable counter. Mutating the same object could previously change the
+next render, but a reused icon can now keep its old value.
+Use `GridSession.update` to change the picture. Closing the screen releases its cached stacks.
+
+As of 7.8.0, container gestures read the player's stacks as needed and write only the slots and
+cursor they change. Previously a successful transfer rewrote all player storage slots and the
+cursor. Template gestures never write player items. Keep the inventory and cursor unchanged in
+transfer policies and refusal callbacks. An edit can affect a later read or be overwritten on commit.
+
 ### Configuration (7.8)
+
+As of 7.8.0, modules and connected plugins can save a nested key directly into
+`rules: {}`. Earlier versions refused `saveOperatorMapEntry("rules", "a", "k1")`
+when `a` was missing. The call now creates every missing parent under the empty
+map and saves only `k1`. Use this call to leave sibling edits in memory.
+The call still refuses a write if a parent map is explicitly `null` or if the line
+is shared with another entry. It replaces a `null` at the named key itself.
+
+As of 7.8.0, a configuration discovery failure identifies missing constructors,
+denied access or the exception type thrown by the selected constructor. Previously
+all three messages suggested a missing constructor. If the class declares a
+`(String)` constructor, make it accessible and fix any exception it throws.
+The framework tries the no-argument constructor only when `(String)` is absent.
 
 ### Events and panel (7.8)
 
@@ -1046,6 +1140,36 @@ Previously a silent peer could keep the old socket open indefinitely. The retry 
 As of 7.8.0, startup and successful device login messages use the same localized label as
 `/ulticloud status` for a server without a name. Scripts matching `linked as null` should use
 the server ID instead. Login callbacks still receive a nullable name.
+
+As of 7.8.0, `EventBus.publishAsync` can use four workers immediately. Previously two
+workers handled the queue until it filled. With 256 events waiting, the server thread
+now queues further events instead of running handlers inline. Other publishers still
+run handlers inline under saturation. A warning reports the backlog depth at most
+once every 30 seconds during overflow. Sustained overload can exhaust memory. Reduce
+the publication rate or shorten handlers when the queue keeps growing. If the queue
+reaches its physical capacity (Integer.MAX_VALUE entries), a server-thread publication
+throws `RejectedExecutionException`. Memory may run out much earlier. A queued event
+skips handlers removed before delivery, including those of unloaded modules and
+disconnected plugins. Later registrations never inherit that delivery. Shutdown stops
+new async submissions and allows up to five seconds for running and queued work.
+It then discards the remaining queue and interrupts workers. A running handler may still finish.
+
+As of 7.8.0, live player and entity selections can filter before sorting and stop
+early for `exists()`. Predicates previously ran in result order. Without a limit,
+`first()` scans once and only tests candidates ahead of the current best match.
+Predicate order can change and calls can increase or decrease. Keep predicates free
+of side effects. Result order is unchanged. With `limit`, evaluation stays ordered
+and stops when the limit is exhausted. `forEach` tests each item just before acting.
+
+As of 7.8.0, `TeleportService.delayTeleport` requests the destination chunk
+asynchronously at countdown start and uses Paper's `teleportAsync` at expiry.
+Previously both steps could load the chunk synchronously. Movement or changing
+worlds at identical coordinates cancels a positive countdown. A zero delay skips
+movement checks. Disconnect, destination world unload or framework disable
+cancels a pending countdown. Once submitted,
+Paper owns the move. Allow time for completion before reading history. A successful
+completion records the pre-move position and signals success only for a still-online player
+while the framework is enabled. Immediate teleports remain synchronous.
 
 ### Module loading (7.8)
 
@@ -3999,7 +4123,8 @@ apply where described below. The scheduling, session and diagnostic guidance her
   entire pending queue synchronously without the per-frame budget, and a task failure can
   propagate to its caller. A task that keeps requeuing itself can keep that drain running.
   Use normal scheduled frames in production, not `flush()` to force an update.
-- **Later frames always run on a later tick in the viewer's entity context.** Ordinary task
+- **Frames run in the viewer's entity context.** Before 7.8.0, each scheduled frame waited for
+  a later tick. See the 7.8 section for the timing of a frame requested by a click. Ordinary task
   exceptions produce a WARNING and are isolated. A JVM `Error` produces one SEVERE record and is
   rethrown unchanged to the scheduling engine; remaining tasks in that frame's budget do not run.
   The last complete grid stays displayed after a failed build. Do not use `Error` for ordinary module
@@ -4008,8 +4133,8 @@ apply where described below. The scheduling, session and diagnostic guidance her
 - **Colliding slots and invalid nodes are author errors.** Out-of-grid nodes and duplicate container
   indexes on different slots are warned about and skipped. Multiple nodes claiming one grid slot
   produce a WARNING and the later node wins. Each diagnostic category is logged at most once per
-  location per page instance, including across reopenings. Keep actions stable when possible:
-  allocating a new action each frame makes otherwise identical `GridItem`s unequal to the backend.
+  location per page instance, including across reopenings. A new action makes otherwise identical
+  `GridItem`s unequal, but as of 7.8.0 the chest backend compares their icons separately.
 - **One `GridView` cell must produce one rendered leaf.** A wrapper may contain that leaf at
   any depth, but several leaves under the same cell all receive the same computed slot and
   collide. A leaf's explicit `.slot(...)` does not reserve a separate position: the grid's

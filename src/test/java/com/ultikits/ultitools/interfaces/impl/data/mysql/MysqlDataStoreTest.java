@@ -137,6 +137,12 @@ class MysqlDataStoreTest {
     }
 
     @BeforeEach
+    void driverTimeouts() {
+        when(mockConfig.getInt("mysql.connectTimeout", 3000)).thenReturn(3000);
+        when(mockConfig.getInt("mysql.socketTimeout", 30000)).thenReturn(30000);
+    }
+
+    @BeforeEach
     void setUp() {
         // dataOperatorMap is instance-scoped since Task 3 (SILENT-04) - each test constructs its own
         // fresh MysqlDataStore(), so there is no shared static cache left to clear here anymore.

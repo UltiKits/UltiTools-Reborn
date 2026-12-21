@@ -14,6 +14,7 @@ import java.util.logging.Logger;
 import javax.sql.DataSource;
 
 import com.google.common.base.Equivalence;
+import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
@@ -25,6 +26,7 @@ import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.manager.DataScope;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.pool.HikariPool.PoolInitializationException;
 
 /**
  * SQLite-backed {@link DataStore}.
@@ -47,6 +49,17 @@ public class SQLiteDataStore implements DataStore {
     // Shutdown excludes cache updates, never table creation or backfill.
     private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
     private boolean closed;
+    private final String synchronous = configuredSync();
+    // Keys use object identity. A replacement gets a new scope even for an equal name and folder.
+    // Values never reference the scope or its entity classes, so unload can release the key.
+    private final Map<DataScope, String> paths = new MapMaker().weakKeys().makeMap();
+
+    private static String configuredSync() {
+        UltiTools plugin = UltiTools.getInstance();
+        var config = plugin == null ? null : plugin.getConfig();
+        String level = config == null ? null : config.getString("sqlite.synchronous");
+        return level == null ? "NORMAL" : level;
+    }
 
     /**
      * Operator cache, keyed by (backing .db file canonical path, entity class). Not static -- see
@@ -190,17 +203,22 @@ public class SQLiteDataStore implements DataStore {
      */
     private JdbcTransactionManager transactionManagerForPath(String dbPath) {
         return whileOpen(() -> transactionManagerMap.computeIfAbsent(dbPath,
-                path -> SQLiteBusyDataSource.managerFor(poolFor(path))));
+                path -> SQLiteBusyDataSource.managerFor(() -> poolFor(path))));
     }
 
     /**
      * Resolves {@code scope}'s backing .db file path: the internal ({@code
      * dbPathForPlugin}) shape when {@code scope} is an internal plugin's own scope (its {@code
      * dataFolder} is exactly the core framework's own data folder, {@code DataScope.forPlugin}'s
-     * construction -- the same disambiguation {@code JsonStore.identityOf(DataScope)} uses, 02-05),
+     * construction -- the same disambiguation {@code JsonStore.locationFor(DataScope)} uses, 02-05),
      * the external ({@code dbPathForFolder}) shape otherwise.
      */
-    private static String dbPathFor(DataScope scope) {
+    private String dbPathFor(DataScope scope) {
+        String cached = paths.get(scope);
+        return cached != null ? cached : whileOpen(() -> paths.computeIfAbsent(scope, SQLiteDataStore::resolvePath));
+    }
+
+    private static String resolvePath(DataScope scope) {
         UltiTools ultiTools = UltiTools.getInstance();
         boolean internal = ultiTools != null && ultiTools.getDataFolder() != null
                 && ultiTools.getDataFolder().equals(scope.getDataFolder());
@@ -213,7 +231,6 @@ public class SQLiteDataStore implements DataStore {
      */
     private static String dbPathForPlugin(String pluginName) {
         File dataFolder = new File(UltiTools.getInstance().getDataFolder(), "sqliteDB");
-        ensureExists(dataFolder);
         return canonicalPath(new File(dataFolder, pluginName + ".db"));
     }
 
@@ -222,7 +239,6 @@ public class SQLiteDataStore implements DataStore {
      * {@link #dbPathFor(DataScope)}.
      */
     private static String dbPathForFolder(File dataFolder) {
-        ensureExists(dataFolder);
         return canonicalPath(new File(dataFolder, "data.db"));
     }
 
@@ -235,12 +251,26 @@ public class SQLiteDataStore implements DataStore {
      */
     private HikariDataSource poolFor(String dbPath) {
         return whileOpen(() -> dataSourceMap.computeIfAbsent(dbPath, path -> {
+            ensureExists(new File(path).getParentFile());
             HikariConfig config = new HikariConfig();
+            config.setMinimumIdle(1);
             config.setMaximumPoolSize(10);
             // The data source alone names the database file and opens its connections; Hikari
             // ignores jdbcUrl and driverClassName once a data source is set, so neither is set.
-            config.setDataSource(new SQLiteBusyDataSource(path));
-            return new HikariDataSource(config);
+            String level = synchronous.trim();
+            boolean fullSync = !"NORMAL".equalsIgnoreCase(level);
+            config.setDataSource(new SQLiteBusyDataSource(path, fullSync));
+            HikariDataSource pool;
+            try {
+                pool = new HikariDataSource(config);
+            } catch (PoolInitializationException failure) {
+                throw DataAccessException.connectionFailed(failure);
+            }
+            if (fullSync && !"FULL".equalsIgnoreCase(level)) {
+                LOGGER.warning("Invalid sqlite.synchronous '" + synchronous + "' for " + path
+                        + ". Expected NORMAL or FULL, using FULL.");
+            }
+            return pool;
         }));
     }
 
@@ -259,7 +289,7 @@ public class SQLiteDataStore implements DataStore {
     }
 
     /**
-     * Attempts to close every pool and clears all three caches. Runtime exceptions alone
+     * Attempts to close every pool and clears the store caches. Runtime exceptions alone
      * are logged so the caller can close other stores. The first Error is rethrown after
      * cleanup, with the first VirtualMachineError taking precedence.
      */
@@ -273,6 +303,7 @@ public class SQLiteDataStore implements DataStore {
             closed = true;
             dataOperatorMap.clear();
             transactionManagerMap.clear();
+            paths.clear();
         } finally {
             lifecycle.writeLock().unlock();
         }

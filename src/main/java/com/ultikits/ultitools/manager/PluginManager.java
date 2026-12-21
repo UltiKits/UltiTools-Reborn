@@ -170,6 +170,9 @@ public class PluginManager {
     final Map<ExternalPluginAdapter, Optional<HostAssembly>> externalHosts =
             Collections.synchronizedMap(new MapMaker().weakKeys().makeMap());
 
+    // String-only snapshot, invalidated under the externalHosts lock on attach or detach.
+    Map<String, String> externalScanPackages;
+
     /**
      * The framework-owned types whose {@link com.ultikits.ultitools.annotations.Scheduled} methods
      * this manager registers.
@@ -1129,6 +1132,7 @@ public class PluginManager {
             }
             if (assembly != null) {
                 externalHosts.put(adapter, Optional.empty());
+                externalScanPackages = null;
             }
         }
         if (assembly == null) {

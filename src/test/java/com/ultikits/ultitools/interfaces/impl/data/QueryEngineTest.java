@@ -11,6 +11,10 @@ import java.io.File;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
@@ -23,6 +27,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariConfig;
@@ -36,6 +41,7 @@ class QueryEngineTest {
     @Table("engine")
     static class Row extends BaseDataEntity<String> {
         @Column("points") int score;
+        static Runnable firstLoad;
         static int loads;
         static int deletes;
         static int failAt;
@@ -43,7 +49,9 @@ class QueryEngineTest {
         static CountingManager manager;
 
         @Override public void onLoad() {
-            loads++;
+            if (++loads == 1 && firstLoad != null) {
+                firstLoad.run();
+            }
             if (manager.hasActiveTransaction()) {
                 transactionalReads++;
             }
@@ -100,6 +108,7 @@ class QueryEngineTest {
 
     @AfterEach
     void close() {
+        Row.firstLoad = null;
         Row.manager = null;
         pool.close();
     }
@@ -167,8 +176,71 @@ class QueryEngineTest {
         assertThat(rows.query().where("points").gte(0).delete()).isEqualTo(205);
         assertThat(Row.deletes).isEqualTo(205);
         assertThat(manager.commits).isEqualTo(3);
-        assertThat(Row.transactionalReads).isEqualTo(205);
+        assertThat(Row.transactionalReads).isZero();
         assertThat(rows.getAll()).isEmpty();
+    }
+
+    @Test
+    void sqliteWriterCommitsDuringSelection() throws Exception {
+        try (var other = java.sql.DriverManager.getConnection(pool.getJdbcUrl());
+             var writer = other.createStatement()) {
+            writer.executeUpdate("CREATE TABLE audit (n INTEGER)");
+            Row.firstLoad = () -> CompletableFuture.runAsync(() -> {
+                try {
+                    writer.executeUpdate("INSERT INTO audit VALUES (1)");
+                } catch (java.sql.SQLException failure) {
+                    throw new IllegalStateException(failure);
+                }
+            }).orTimeout(10, TimeUnit.SECONDS).join();
+            assertThat(rows.query().where("points").lt(5).delete()).isEqualTo(5);
+            assertThat(Row.deletes).isEqualTo(5);
+            try (var result = writer.executeQuery("SELECT n FROM audit")) {
+                assertThat(result.next()).isTrue();
+            }
+        }
+    }
+
+    @Test
+    void sqliteRepeatedDeletesWithConcurrentWrites() throws Exception {
+        try (var other = java.sql.DriverManager.getConnection(pool.getJdbcUrl());
+             var writer = other.createStatement();
+             var executor = Executors.newSingleThreadExecutor()) {
+            writer.executeUpdate("CREATE TABLE audit (n INTEGER)");
+            var start = new CyclicBarrier(2);
+            var writes = executor.submit(() -> {
+                int inserted = 0;
+                for (int i = 0; i < 40; i++) {
+                    start.await(10, TimeUnit.SECONDS);
+                    inserted += writer.executeUpdate("INSERT INTO audit VALUES (1),(2),(3),(4),(5)");
+                }
+                return inserted;
+            });
+            for (int i = 0; i < 40; i++) {
+                start.await(10, TimeUnit.SECONDS);
+                assertThat(rows.query().where("points").lt(5 * (i + 1)).delete()).isEqualTo(5);
+            }
+            assertThat(writes.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(Row.deletes).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void nonJdbcManagersKeepAutoCommit() {
+        TransactionManager custom = mock(TransactionManager.class);
+        rows.setTransactionManager(custom);
+        assertThat(rows.query().where("points").eq(5).delete()).isOne();
+        verify(custom, org.mockito.Mockito.never()).begin();
+    }
+
+    @Test
+    void membershipDoesNotIterateTheLiveCollection() {
+        List<Integer> values = new ArrayList<>(List.of(5)) {
+            @Override public java.util.Iterator<Integer> iterator() {
+                throw new AssertionError("unsynchronized iteration");
+            }
+        };
+        assertThat(rows.query().where("points").in(values).list()).hasSize(1);
+        assertThat(rows.query().where("points").in(values).delete()).isOne();
     }
 
     @Test

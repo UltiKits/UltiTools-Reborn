@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.events;
 
 import java.lang.invoke.MethodHandles;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -9,8 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -19,6 +20,7 @@ import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.bukkit.Bukkit;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiTools;
@@ -43,7 +45,7 @@ public class EventBus {
             new ConcurrentHashMap<>();
     private final Object namedRegistrationLock = new Object();
 
-    private final ExecutorService asyncPool;
+    private final ThreadPoolExecutor asyncPool;
 
     /**
      * The module instance the framework is loading on this thread, if any (#506): set by
@@ -56,8 +58,8 @@ public class EventBus {
 
     public EventBus() {
         this.asyncPool = new ThreadPoolExecutor(
-                2, 4, 60L, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(256),
+                4, 4, 60L, TimeUnit.SECONDS,
+                new DispatchQueue(Integer.MAX_VALUE),
                 r -> {
                     Thread t = new Thread(r, "UltiTools-EventBus-Async");
                     t.setDaemon(true);
@@ -65,6 +67,44 @@ public class EventBus {
                 },
                 new ThreadPoolExecutor.CallerRunsPolicy()
         );
+        asyncPool.allowCoreThreadTimeOut(true);
+    }
+
+    /** Keep CallerRunsPolicy for saturated background producers, never for the server thread. */
+    static final class DispatchQueue extends LinkedBlockingQueue<Runnable> {
+        private static final int SOFT_LIMIT = 256;
+        private static final long WARNING_INTERVAL = TimeUnit.SECONDS.toNanos(30);
+        private long lastWarning = System.nanoTime() - WARNING_INTERVAL;
+
+        DispatchQueue(int capacity) {
+            super(capacity);
+        }
+
+        @Override
+        public boolean offer(Runnable task) {
+            int depth;
+            synchronized (this) {
+                depth = size();
+                if (depth < SOFT_LIMIT) {
+                    return super.offer(task);
+                }
+                if (Bukkit.getServer() == null || !Bukkit.isPrimaryThread()) {
+                    return false;
+                }
+                if (!super.offer(task)) {
+                    // Returning false here would invoke CallerRunsPolicy on the server thread.
+                    throw new RejectedExecutionException("Async event queue capacity exhausted");
+                }
+                long now = System.nanoTime();
+                if (now - lastWarning < WARNING_INTERVAL) {
+                    return true;
+                }
+                lastWarning = now;
+            }
+            LOGGER.warning("[EventBus] Async queue depth " + (depth + 1)
+                    + " exceeds 256. Slow handlers can increase memory use.");
+            return true;
+        }
     }
 
     // --- Registration ---
@@ -419,8 +459,12 @@ public class EventBus {
     }
 
     /**
-     * Publish an event asynchronously. Handlers run on a worker thread.
+     * Publish an event to up to four workers. With 256 events waiting, another server-thread
+     * publication queues and can increase memory use. Other publishers run the handlers inline.
+     * A queued event skips handlers removed before dispatch and never targets later registrations.
      * Cancellable events are rejected — cancellation is only meaningful for sync dispatch.
+     *
+     * @throws RejectedExecutionException if the server thread reaches the queue's physical capacity
      */
     public void publishAsync(ModuleEvent event) {
         if (event instanceof Cancellable) {
@@ -428,15 +472,24 @@ public class EventBus {
                     "Cannot publish Cancellable event asynchronously: " + event.getClass().getName());
         }
         List<HandlerEntry> sorted = collectHandlers(event.getClass());
+        if (sorted.isEmpty()) {
+            return;
+        }
+        // A blocked worker must not keep the subscriber's entire module alive through its backlog.
+        var recipients = sorted.stream().map(WeakReference::new).toList();
         asyncPool.submit(() -> {
-            for (HandlerEntry entry : sorted) {
-                invokeHandler(entry, event);
+            for (var recipient : recipients) {
+                HandlerEntry entry = recipient.get();
+                if (entry != null && handlers.get(entry.getEventType()).contains(entry)) {
+                    invokeHandler(entry, event);
+                }
             }
         });
     }
 
     /**
-     * Shutdown the async thread pool. Called on plugin disable.
+     * Stop accepting work and allow up to five seconds for accepted deliveries to finish.
+     * Then discard any remaining queue and interrupt workers.
      */
     public void shutdown() {
         asyncPool.shutdown();

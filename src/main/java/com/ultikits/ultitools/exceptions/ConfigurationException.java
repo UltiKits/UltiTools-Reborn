@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.exceptions;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 
 /**
@@ -160,14 +161,20 @@ public class ConfigurationException extends UltiToolsException {
      * constructor that hardcodes its path via {@code super(path)}.
      *
      * @param className the fully-qualified name of the config class
-     * @param cause     the reflective failure that surfaced the missing constructor
+     * @param cause     the reflective failure from the selected constructor or its lookup
      * @return a new ConfigurationException
      * @since 6.3.0
      */
     public static ConfigurationException unconstructable(String className, Throwable cause) {
+        String reason = switch (cause) {
+            case NoSuchMethodException _ -> "it declares no (String) or no-arg constructor";
+            case IllegalAccessException _ -> "the selected constructor is not accessible";
+            case InvocationTargetException invocation when invocation.getCause() != null ->
+                    "the selected constructor threw " + invocation.getCause().getClass().getName();
+            case null, default -> "the class could not be instantiated";
+        };
         return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED,
-                "Config class '" + className + "' cannot be constructed: it exposes neither a "
-                        + "(String) constructor nor an accessible no-arg constructor. Add one of "
-                        + "these constructors so the framework can build and validate it.", cause);
+                "Config class '" + className + "' cannot be constructed: " + reason
+                        + ". The framework uses (String) when declared and the no-arg constructor only otherwise.", cause);
     }
 }

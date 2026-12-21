@@ -52,7 +52,7 @@ class EconomyUtilsOwnPackageAttributionTest {
         MockBukkitHelper.ensureCleanState();
         MockBukkit.mock();
         logger = mock(Logger.class);
-        pluginManager = new PluginManager();
+        pluginManager = org.mockito.Mockito.spy(new PluginManager());
         TestHelper.mockUltiToolsInstance(ultiTools -> {
             when(ultiTools.getLogger()).thenReturn(logger);
             when(ultiTools.getPluginManager()).thenReturn(pluginManager);
@@ -94,5 +94,30 @@ class EconomyUtilsOwnPackageAttributionTest {
 
         List<String> warnings = warnings(2);
         assertThat(warnings).allSatisfy(message -> assertThat(message).contains(EconomyUtils.UNKNOWN_MODULE));
+    }
+
+    @Test
+    void repeatedRequestsReuseRootsUntilModuleReplacementOrRemoval() {
+        OwnPackageCaller.requestEconomy();
+        var module = mock(OwnPackageModule.class);
+        when(module.getPluginName()).thenReturn("First");
+        PluginListSeeding.add(pluginManager, module);
+        for (int i = 0; i < 54; i++) {
+            OwnPackageCaller.requestEconomy();
+        }
+        verify(pluginManager, times(1)).getPluginScanPackages(module.getClass());
+        PluginListSeeding.remove(pluginManager, module);
+        var replacement = mock(OwnPackageModule.class);
+        when(replacement.getPluginName()).thenReturn("Second");
+        PluginListSeeding.add(pluginManager, replacement);
+        OwnPackageCaller.requestEconomy();
+        PluginListSeeding.remove(pluginManager, replacement);
+        OwnPackageCaller.requestEconomy();
+        PluginListSeeding.add(pluginManager, module);
+        OwnPackageCaller.requestEconomy();
+        var seen = warnings(3);
+        assertThat(seen.get(0)).contains(EconomyUtils.UNKNOWN_MODULE);
+        assertThat(seen.get(1)).contains("Module 'First'");
+        assertThat(seen.get(2)).contains("Module 'Second'");
     }
 }

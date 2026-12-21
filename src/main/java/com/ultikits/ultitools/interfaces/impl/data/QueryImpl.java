@@ -4,11 +4,11 @@ import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,8 +23,8 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.Query;
-import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
@@ -201,7 +201,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
         private void prepare() {
             onlyConverted = true;
-            for (Object value : values) {
+            for (Object value : values.toArray()) {
                 Object operand = stringOperand(value);
                 if (operand instanceof String text && !(value instanceof String)) {
                     converted.add(text);
@@ -400,37 +400,32 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         }
         // Check live collections at deletion time, since callers may change them after in().
         if (hasNonFiniteOperand || inConditions.stream().anyMatch(membership ->
-                membership.values.stream().anyMatch(ConditionValues::isNonFinite))) {
+                Arrays.stream(membership.values.toArray()).anyMatch(ConditionValues::isNonFinite))) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                     "Query#delete() requires finite comparison values.");
         }
+        // Select and validate once, before opening any automatic write transaction.
+        List<String> ids = selectedIds();
         if (operator instanceof AbstractRelationalDataOperator<?> relational
-                && !relational.queryManager().hasActiveTransaction()) {
-            return deleteBatches(relational.queryManager());
+                && relational.queryManager() instanceof JdbcTransactionManager manager
+                && !manager.hasActiveTransaction()) {
+            return deleteBatches(relational, manager, ids);
         }
-        return removeIds(selectedIds().iterator(), Integer.MAX_VALUE);
+        return removeIds(ids);
     }
 
-    // Validate every selected key in the first transaction, even keys in later batches.
-    // Never issue another list() after a commit: predicates and offsets could shift.
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // The shared transaction helper accepts Callable.
-    private int deleteBatches(TransactionManager manager) {
-        class Batch {
-            private Iterator<String> ids;
-
-            int remove() {
-                if (ids == null) {
-                    ids = selectedIds().iterator();
-                }
-                return removeIds(ids, DELETE_BATCH_SIZE);
-            }
-        }
-        Batch batch = new Batch();
+    private int deleteBatches(AbstractRelationalDataOperator<?> relational, JdbcTransactionManager manager,
+                              List<String> ids) {
         int removed = 0;
         try {
-            do {
-                removed += AbstractRelationalDataOperator.inTransaction(manager, batch::remove);
-            } while (batch.ids.hasNext());
+            for (int start = 0; start < ids.size(); start += DELETE_BATCH_SIZE) {
+                var batch = ids.subList(start, Math.min(start + DELETE_BATCH_SIZE, ids.size()));
+                removed += AbstractRelationalDataOperator.inTransaction(manager, () -> {
+                    relational.lockDeleteBatch(batch);
+                    return removeIds(batch);
+                });
+            }
         } catch (RuntimeException failure) {
             throw failure;
         } catch (Exception failure) {
@@ -455,10 +450,10 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         return ids;
     }
 
-    private int removeIds(Iterator<String> ids, int maximum) {
+    private int removeIds(List<String> ids) {
         int removed = 0;
-        for (int i = 0; i < maximum && ids.hasNext(); i++) {
-            removed += deleteOne(ids.next());
+        for (String id : ids) {
+            removed += deleteOne(id);
         }
         return removed;
     }
