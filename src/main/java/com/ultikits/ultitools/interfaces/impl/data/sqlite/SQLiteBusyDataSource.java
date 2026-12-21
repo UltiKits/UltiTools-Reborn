@@ -36,6 +36,8 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
     private final String address;
     // One source per canonical file. Keep the first blocking handle through deeper suspensions.
     private final ThreadLocal<Object> blocker = new ThreadLocal<>();
+    private final Pause pause;
+    private final boolean fullSync;
     private boolean initialized;
     private boolean wal;
 
@@ -43,9 +45,6 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
     interface Pause {
         void sleep(long nanos) throws InterruptedException, SQLException;
     }
-
-    private final Pause pause;
-    private final boolean fullSync;
 
     SQLiteBusyDataSource(String path) {
         this(path, false);

@@ -204,11 +204,15 @@ class StorageScopeLifecycleTest {
     }
 
     @Test
+    // checkLookups asserts operator identity, folder lookups and ownership checks for SQLite.
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
     void sqliteSkipsFolderResolutionOnHits() {
         checkLookups(sqlite);
     }
 
     @Test
+    // checkLookups makes the same assertions while the JSON registry is isolated.
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
     void jsonSkipsFolderResolutionOnHits() {
         try (var registry = mockStatic(DataStoreManager.class)) {
             checkLookups(new JsonStore(root.toString()));
@@ -216,6 +220,8 @@ class StorageScopeLifecycleTest {
     }
 
     @Test
+    // checkLookups asserts cache hits and ownership even with pool construction mocked.
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
     void mysqlSkipsFolderResolutionOnHits() {
         var plugin = mock(UltiTools.class);
         when(plugin.getConfig()).thenReturn(YamlConfiguration.loadConfiguration(new File("src/main/resources/config.yml")));
