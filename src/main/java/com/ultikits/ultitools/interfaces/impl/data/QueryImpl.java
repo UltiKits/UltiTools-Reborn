@@ -6,11 +6,9 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntPredicate;
-import java.util.regex.Pattern;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -143,11 +141,10 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     @Override
     public Query<T> like(String pattern) {
         final String col = takeColumn(pattern);
-        // Convert SQL LIKE pattern to regex
-        final Pattern regex = compileLike(pattern);
+        final LikePattern compiled = new LikePattern(pattern);
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);
-            return fieldValue != null && regex.matcher(fieldValue.toString()).matches();
+            return fieldValue != null && compiled.matches(fieldValue.toString());
         });
         return this;
     }
@@ -207,18 +204,16 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
                     eqConditions.toArray(new WhereCondition[0])));
         }
 
-        // Step 2: Apply in-memory filters
+        // Step 2: ArrayList compacts the surviving rows once, in encounter order.
         if (!filters.isEmpty()) {
-            Iterator<T> it = results.iterator();
-            while (it.hasNext()) {
-                T entity = it.next();
+            results.removeIf(entity -> {
                 for (Predicate<T> filter : filters) {
                     if (!filter.test(entity)) {
-                        it.remove();
-                        break;
+                        return true;
                     }
                 }
-            }
+                return false;
+            });
         }
 
         // Step 3: Apply ordering
@@ -458,21 +453,6 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             }
         }
         return null;
-    }
-
-    private static Pattern compileLike(String pattern) {
-        StringBuilder regex = new StringBuilder();
-        int start = 0;
-        for (int i = 0; i < pattern.length(); i++) {
-            char c = pattern.charAt(i);
-            if (c == '%' || c == '_') {
-                regex.append(Pattern.quote(pattern.substring(start, i)));
-                regex.append(c == '%' ? ".*" : ".");
-                start = i + 1;
-            }
-        }
-        regex.append(Pattern.quote(pattern.substring(start)));
-        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     }
 
     /**

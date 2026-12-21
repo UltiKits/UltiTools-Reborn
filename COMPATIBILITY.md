@@ -1048,6 +1048,10 @@ current parent before adding it to the new one.
 
 ### Framework diagnostics
 
+- As of 7.7.4, `@Transactional(readOnly = true)` on SQLite skips the unsupported JDBC
+  read-only hint and no longer logs `Failed to set read-only mode` for each transaction
+  (#1689). SQLite still permits writes. MySQL still receives the hint and JSON still
+  rejects writes.
 - As of 7.7.4, if module assembly fails or `registerSelf()` returns `false` or throws, the framework
   releases commands, aliases and Bukkit listeners registered for that instance through
   `CommandManager` and `ListenerManager`. Other owners keep their registrations. The

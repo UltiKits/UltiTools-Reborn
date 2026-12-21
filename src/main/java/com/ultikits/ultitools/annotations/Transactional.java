@@ -39,7 +39,7 @@ import java.lang.annotation.Target;
  *     auditRepository.log(message);
  * }
  *
- * // Read-only transaction (may allow optimizations)
+ * // Request read-only mode where supported
  * @Transactional(readOnly = true)
  * public List<User> findAllUsers() {
  *     return userRepository.findAll();
@@ -155,10 +155,14 @@ public @interface Transactional {
     int timeout() default -1;
 
     /**
-     * Whether the transaction is read-only.
+     * Whether to request read-only mode when starting a transaction.
      * <p>
-     * A read-only transaction may allow database optimizations and is
-     * useful for methods that only query data.
+     * SQLite ignores this setting. Writes can still commit. As of 7.7.4 the framework
+     * skips the unsupported JDBC call and its warning on SQLite.
+     * <p>
+     * On MySQL the framework calls {@link java.sql.Connection#setReadOnly(boolean)}.
+     * With the default driver and pool settings, setting and restoring the flag costs
+     * two extra round trips per new read-only transaction.
      * <p>
      * On the JSON backend every write inside a read-only transaction is rejected with a
      * {@code DataAccessException} before anything is staged or locked.

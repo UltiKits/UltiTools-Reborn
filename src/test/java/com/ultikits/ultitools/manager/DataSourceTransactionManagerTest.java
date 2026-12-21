@@ -48,6 +48,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import com.ultikits.ultitools.annotations.Transactional;
+import com.ultikits.ultitools.aop.MethodInvocation;
+import com.ultikits.ultitools.aop.TransactionInterceptor;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
@@ -422,6 +425,53 @@ class DataSourceTransactionManagerTest {
     class SetReadOnlyTests {
 
         @Test
+        void sqliteSkipsReadOnlyHintAndStillCommitsWrites() throws SQLException {
+            HikariConfig config = new HikariConfig();
+            config.setJdbcUrl("jdbc:sqlite::memory:");
+            config.setMaximumPoolSize(1);
+            try (HikariDataSource pool = new HikariDataSource(config);
+                 CleanupWarnings warnings = new CleanupWarnings()) {
+                Connection connection = spy(pool.getConnection());
+                when(mockDataSource.getConnection()).thenReturn(connection);
+                transactionManager.begin();
+                transactionManager.setReadOnly(true);
+                try (Statement statement = transactionManager.getConnection().createStatement()) {
+                    statement.execute("CREATE TABLE writes (id INTEGER)");
+                    statement.executeUpdate("INSERT INTO writes VALUES (42)");
+                }
+                transactionManager.commit();
+                try (Connection next = pool.getConnection();
+                     Statement statement = next.createStatement();
+                     ResultSet result = statement.executeQuery("SELECT id FROM writes")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getInt(1)).isEqualTo(42);
+                }
+                assertAll(() -> assertThat(warnings.records).isEmpty(),
+                        () -> verify(connection, never()).setReadOnly(anyBoolean()));
+            }
+        }
+
+        interface Reader {
+            @Transactional(readOnly = true)
+            String read();
+        }
+
+        @ParameterizedTest
+        @ValueSource(classes = {SQLException.class, UnsupportedOperationException.class,
+                AbstractMethodError.class, NoClassDefFoundError.class})
+        void stillForwardsReadOnlyWhenDriverCannotIdentifyItsDelegate(Class<? extends Throwable> failure)
+                throws Throwable {
+            when(mockConnection.isWrapperFor(any())).thenThrow(failure);
+            MethodInvocation invocation = mock(MethodInvocation.class);
+            when(invocation.getMethod()).thenReturn(Reader.class.getMethod("read"));
+            when(invocation.proceed()).thenReturn("read result");
+
+            assertThat(new TransactionInterceptor(transactionManager).invoke(invocation)).isEqualTo("read result");
+            verify(mockConnection).setReadOnly(true);
+            verify(mockConnection).commit();
+        }
+
+        @Test
         @DisplayName("没有活动事务时不应该设置只读模式")
         void shouldNotSetReadOnlyWithoutTransaction() throws Exception {
             transactionManager.setReadOnly(true);
@@ -453,13 +503,12 @@ class DataSourceTransactionManagerTest {
         @DisplayName("设置只读模式失败时不应该抛出异常")
         void shouldNotThrowWhenSetReadOnlyFails() throws Exception {
             transactionManager.begin();
-            doThrow(new SQLException("Set read-only failed"))
-                .when(mockConnection).setReadOnly(anyBoolean());
-
-            // 不应该抛出异常
-            transactionManager.setReadOnly(true);
-            // If we reach here, test passes
-            assertThat(true).isTrue();
+            SQLException failure = new SQLException("Set read-only failed");
+            doThrow(failure).when(mockConnection).setReadOnly(anyBoolean());
+            try (CleanupWarnings warnings = new CleanupWarnings()) {
+                transactionManager.setReadOnly(true);
+                assertThat(warnings.failures()).contains(failure);
+            }
         }
     }
 
