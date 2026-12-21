@@ -919,6 +919,12 @@ rolls back. Non-strict sessions retain JDBC batching to preserve constraint erro
 
 ### Commands (7.8)
 
+As of 7.8.0, when accessible mappings share an argument node and resolve to the same
+completion method, the framework calls that method once per completion request for the
+node. Previously it called the method once per accessible mapping. Return all candidates
+in one call. Named providers still run per accessible mapping and can inspect
+`TabCompletionContext.getMatchedMethod()`.
+
 As of 7.8.0, synchronous annotation mappings in modules and connected external plugins
 resolve `OfflinePlayer` and every element of `OfflinePlayer[]` by exact online name and then
 `Bukkit.getOfflinePlayerIfCached`. A miss stops the entire invocation and sends

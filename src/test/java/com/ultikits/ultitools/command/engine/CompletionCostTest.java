@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Test;
@@ -56,6 +57,30 @@ class CompletionCostTest {
         try {
             assertThat(complete("test named ")).containsExactly("first", "second");
             assertThat(names).containsExactly("first", "second");
+        } finally {
+            manager.unregister("@cost-test");
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.parallel.ResourceLock(org.junit.jupiter.api.parallel.Resources.LOCALE)
+    void turkishLowercaseIDoesNotMatchAsciiMaterialNames() {
+        Locale previous = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr"));
+            var materials = new MaterialsCompleter();
+            assertThat(materials.complete(TabCompletionContext.of(sender, "test", new String[]{"i"}))).isEmpty();
+            assertThat(materials.complete(TabCompletionContext.of(sender, "test", new String[]{"I"}))).contains("IRON_INGOT");
+        } finally {
+            Locale.setDefault(previous);
+        }
+    }
+
+    @Test void expandedLowercasePrefixMatchesDottedCapitalI() {
+        var manager = TabCompletionManager.getInstance();
+        manager.register("@cost-test", ctx -> List.of("\u0130x"));
+        try {
+            assertThat(complete("test named i\u0307")).containsExactly("\u0130x");
         } finally {
             manager.unregister("@cost-test");
         }
