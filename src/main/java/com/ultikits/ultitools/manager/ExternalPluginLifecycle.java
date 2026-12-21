@@ -42,7 +42,12 @@ final class ExternalPluginLifecycle {
     static void rememberAssembly(PluginManager manager, HostAssembly assembly) {
         switch (assembly.host()) {
             case ModuleHost module -> manager.attachedModules.put(module.plugin(), assembly);
-            case ExternalHost external -> manager.externalHosts.put(external.adapter(), Optional.of(assembly));
+            case ExternalHost external -> {
+                synchronized (manager.externalHosts) {
+                    manager.externalHosts.put(external.adapter(), Optional.of(assembly));
+                    manager.externalScanPackages = null;
+                }
+            }
         }
     }
 
@@ -119,12 +124,17 @@ final class ExternalPluginLifecycle {
     }
 
     static Map<String, String> getConnectedExternalScanPackages(PluginManager manager) {
-        Map<String, String> scanPackages = new LinkedHashMap<>();
-        for (HostAssembly assembly : externalAssemblies(manager)) {
-            ExternalPluginAdapter adapter = ((ExternalHost) assembly.host()).adapter();
-            scanPackages.put(adapter.getPluginName(), adapter.getScanPackage());
+        synchronized (manager.externalHosts) {
+            if (manager.externalScanPackages == null) {
+                Map<String, String> scanPackages = new LinkedHashMap<>();
+                for (HostAssembly assembly : externalAssemblies(manager)) {
+                    ExternalPluginAdapter adapter = ((ExternalHost) assembly.host()).adapter();
+                    scanPackages.put(adapter.getPluginName(), adapter.getScanPackage());
+                }
+                manager.externalScanPackages = Collections.unmodifiableMap(scanPackages);
+            }
+            return manager.externalScanPackages;
         }
-        return Collections.unmodifiableMap(scanPackages);
     }
 
     private static Map<String, String> connectedExternalVersions(PluginManager manager) {

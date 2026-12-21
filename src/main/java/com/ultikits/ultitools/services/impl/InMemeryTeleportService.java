@@ -12,7 +12,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.Bukkit;
-import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -125,8 +124,7 @@ public class InMemeryTeleportService implements TeleportService {
         if (player == null) {
             return false;
         }
-        Location location = player.getLocation();
-        String currentLocation = location.getX() + "" + location.getY() + "" + location.getZ();
+        String currentLocation = position(player);
         if (locationMap.get(playerUUID) == null) {
             locationMap.put(playerUUID, currentLocation);
             return false;
@@ -140,6 +138,11 @@ public class InMemeryTeleportService implements TeleportService {
         return false;
     }
 
+    private static String position(Player player) {
+        Location location = player.getLocation();
+        return location.getWorld().getUID() + ":" + location.getX() + ":" + location.getY() + ":" + location.getZ();
+    }
+
     @Override
     public void teleport(Player player, Location location) {
         ensurePlayerCacheRegistered();
@@ -148,7 +151,11 @@ public class InMemeryTeleportService implements TeleportService {
 
     private static boolean tryTeleport(Player player, Location location) {
         Location origin = player.getLocation();
-        if (!player.teleport(location)) {
+        return finishTeleport(player, origin, player.teleport(location));
+    }
+
+    private static boolean finishTeleport(Player player, Location origin, boolean success) {
+        if (!success) {
             player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_FAILED_TITLE, player),
                     Component.empty(), times(10, 50, 20)));
             return false;
@@ -163,9 +170,10 @@ public class InMemeryTeleportService implements TeleportService {
         ensurePlayerCacheRegistered();
         initScheduler();
         UUID playerUUID = player.getUniqueId();
-        Chunk chunk = location.getChunk();
-        if (!chunk.isLoaded()) {
-            chunk.load();
+        Location target = location.clone();
+        // This is only a prefetch. Paper's teleportAsync handles a still-cold chunk at expiry.
+        if (target.isWorldLoaded()) {
+            target.getWorld().getChunkAtAsync(target);
         }
         TaskHandle countdown = FrameworkScheduling.scheduler().entity(player).runRepeating(
                 Duration.ZERO, Ticks.of(10), new Consumer<TaskHandle>() {
@@ -179,7 +187,17 @@ public class InMemeryTeleportService implements TeleportService {
                         }
                         DelayTeleportResult result = null;
                         try {
-                            result = processDelayTeleportTick(player, location, time);
+                            if (!player.isOnline()) {
+                                return;
+                            }
+                            if (!target.isWorldLoaded() || Bukkit.getWorld(target.getWorld().getUID()) != target.getWorld()) {
+                                finishTeleport(player, player.getLocation(), false);
+                                return;
+                            }
+                            if (time == 0 && !position(player).equals(locationMap.get(playerUUID))) {
+                                teleportingPlayers.replace(playerUUID, false);
+                            }
+                            result = processDelayTeleportTick(player, target, time);
                             time = result.remainingTime;
                         } finally {
                             // A failed tick must not repeat, especially after teleport() has already moved the player.
@@ -194,11 +212,16 @@ public class InMemeryTeleportService implements TeleportService {
                 });
         TaskHandle previous = activeCountdowns.put(playerUUID, countdown);
         if (previous != null) {
-            locationMap.remove(playerUUID);
             previous.cancel();
         }
+        locationMap.put(playerUUID, position(player));
         teleportingPlayers.put(playerUUID, true);
-        countdown.completion().whenComplete((ignored, failure) -> activeCountdowns.remove(playerUUID, countdown));
+        countdown.completion().whenComplete((ignored, failure) -> {
+            if (activeCountdowns.remove(playerUUID, countdown)) {
+                locationMap.remove(playerUUID);
+                teleportingPlayers.replace(playerUUID, false);
+            }
+        });
     }
 
     /**
@@ -232,10 +255,24 @@ public class InMemeryTeleportService implements TeleportService {
         }
         if (time == 0) {
             teleportingPlayers.put(player.getUniqueId(), false);
-            if (tryTeleport(player, location)) {
-                player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_SUCCESS_TITLE, player),
-                        Component.empty(), times(10, 50, 20)));
-            }
+            Location origin = player.getLocation();
+            UltiTools owner = UltiTools.getInstance();
+            player.teleportAsync(location).whenCompleteAsync((success, failure) -> {
+                if (owner != UltiTools.getInstance() || (owner != null && !owner.isEnabled()) || !player.isOnline()) {
+                    return;
+                }
+                if (finishTeleport(player, origin, failure == null && Boolean.TRUE.equals(success))) {
+                    player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_SUCCESS_TITLE, player),
+                            Component.empty(), times(10, 50, 20)));
+                }
+            }, feedback -> {
+                // A future can also fail on a worker. Only touch the player on the owning thread.
+                if (Bukkit.isPrimaryThread()) {
+                    feedback.run();
+                } else if (owner != null && owner == UltiTools.getInstance() && owner.isEnabled()) {
+                    FrameworkScheduling.scheduler().entity(player).run(feedback);
+                }
+            });
             return new DelayTeleportResult(true, time);
         }
         if ((time / 0.5 % 2) == 0) {

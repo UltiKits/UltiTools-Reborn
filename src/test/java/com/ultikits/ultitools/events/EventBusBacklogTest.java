@@ -1,0 +1,145 @@
+package com.ultikits.ultitools.events;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.mockbukkit.mockbukkit.MockBukkit;
+
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+
+@Timeout(30)
+class EventBusBacklogTest {
+    private static class Block extends ModuleEvent {}
+    private static class Delivery extends ModuleEvent {}
+    private final EventBus bus = new EventBus();
+    private final CountDownLatch gate = new CountDownLatch(1);
+
+    @AfterEach
+    void cleanUp() {
+        gate.countDown();
+        bus.shutdown();
+        MockBukkitHelper.safeUnmock();
+    }
+
+    private void occupyWorkers(int count) throws InterruptedException {
+        var started = new CountDownLatch(4);
+        bus.subscribe(Block.class, blocked -> {
+            started.countDown();
+            try {
+                gate.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        for (int i = 0; i < count; i++) {
+            bus.publishAsync(new Block());
+        }
+        assertThat(started.await(3, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void fourHandlersStartWithoutAQueueAndIdleThreadsCanRetire() throws Exception {
+        occupyWorkers(4);
+        assertThat(pool().allowsCoreThreadTimeOut()).isTrue();
+    }
+
+    @Test
+    void unmatchedEventsDoNotSubmitJobs() throws Exception {
+        bus.publishAsync(new Delivery());
+        assertThat(pool().getTaskCount()).isZero();
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private ThreadPoolExecutor pool() throws Exception {
+        var field = EventBus.class.getDeclaredField("asyncPool");
+        field.setAccessible(true);
+        return (ThreadPoolExecutor) field.get(bus);
+    }
+
+    @Test
+    void onlyServerThreadCanOverflowAndWarningsAreThrottled() throws Exception {
+        MockBukkitHelper.ensureCleanState();
+        MockBukkit.mock();
+        occupyWorkers(260);
+        var logger = Logger.getLogger(EventBus.class.getName());
+        List<String> warnings = new ArrayList<>();
+        var capture = new Handler() {
+            @Override public void publish(LogRecord record) {
+                if (record.getLevel() == Level.WARNING) {
+                    warnings.add(record.getMessage());
+                }
+            }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        logger.addHandler(capture);
+        var thread = new AtomicReference<Thread>();
+        var received = new CountDownLatch(3);
+        bus.subscribe(Delivery.class, event -> {
+            thread.set(Thread.currentThread());
+            received.countDown();
+        });
+        try {
+            bus.publishAsync(new Delivery());
+            bus.publishAsync(new Delivery());
+            assertThat(thread).hasNullValue();
+            assertThat(pool().getQueue()).hasSize(258);
+            assertThat(warnings).singleElement().asString().contains("257");
+            Thread publisher = Thread.startVirtualThread(() -> bus.publishAsync(new Delivery()));
+            publisher.join();
+            assertThat(thread).hasValue(publisher);
+            gate.countDown();
+            assertThat(received.await(3, TimeUnit.SECONDS)).isTrue();
+            assertThat(thread.get()).isNotSameAs(Thread.currentThread()).isNotSameAs(publisher);
+        } finally {
+            logger.removeHandler(capture);
+        }
+    }
+
+    @Test
+    void backlogSkipsUnloadedOwnersAndDoesNotReachReplacements() throws Exception {
+        occupyWorkers(260);
+        var owner = mock(UltiToolsPlugin.class);
+        var skipped = new AtomicInteger();
+        var kept = new CountDownLatch(1);
+        bus.subscribe(Delivery.class, EventPriority.NORMAL, false, "Old", owner, e -> skipped.incrementAndGet());
+        bus.subscribe(ModuleEvent.class, e -> kept.countDown());
+        MockBukkitHelper.ensureCleanState();
+        MockBukkit.mock();
+        bus.publishAsync(new Delivery());
+        bus.unregisterByOwnerInstance(owner);
+        bus.subscribe(Delivery.class, e -> skipped.incrementAndGet());
+        gate.countDown();
+        assertThat(kept.await(3, TimeUnit.SECONDS)).isTrue();
+        bus.shutdown();
+        assertThat(skipped).hasValue(0);
+    }
+
+    @Test
+    void shutdownDiscardsWaitingEventsAndRejectsFurtherPublishes() throws Exception {
+        occupyWorkers(4);
+        var calls = new AtomicInteger();
+        bus.subscribe(Delivery.class, e -> calls.incrementAndGet());
+        bus.publishAsync(new Delivery());
+        bus.shutdown();
+        bus.publishAsync(new Delivery());
+        assertThat(pool().getQueue()).isEmpty();
+        assertThat(calls).hasValue(0);
+    }
+}

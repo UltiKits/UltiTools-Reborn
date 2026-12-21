@@ -25,7 +25,10 @@ public interface TeleportService extends BaseService {
     void teleport(Player player, Location location);
 
     /**
-     * Delay teleport player.
+     * Start a countdown and request an asynchronous chunk load. As of 7.8.0, the framework
+     * submits an asynchronous teleport at expiry, so completion may follow the countdown.
+     * Moving or changing worlds during the countdown cancels it. Once submitted to Paper,
+     * a teleport is no longer a pending countdown.
      * The framework's implementation replaces any pending countdown for the same player
      * without showing a failure title for the replaced countdown.
      * If the server refuses the teleport at the end of the countdown, the implementation shows

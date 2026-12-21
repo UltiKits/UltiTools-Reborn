@@ -908,6 +908,30 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.8)
 
+As of 7.8.0, `EventBus.publishAsync` can use four workers immediately. Previously two
+workers handled the queue until it filled. With 256 events waiting, the server thread
+now queues further events instead of running handlers inline. Other publishers still
+run handlers inline under saturation. A warning reports the backlog depth at most
+once every 30 seconds during overflow. Sustained overload can exhaust memory. Reduce
+the publication rate or shorten handlers when the queue keeps growing. A queued event
+skips handlers removed before delivery, including those of unloaded modules and
+disconnected plugins. Later registrations never inherit that delivery. Shutdown drops
+waiting events and interrupts workers. An already running handler may still finish.
+
+As of 7.8.0, live player and entity selections can filter before sorting and stop
+early for `exists()`. Predicates used to run on ordered results and may now run in
+a different order or fewer times. Keep predicates free of side effects. Result
+ordering and the order of `filter` and `limit` operations are unchanged.
+
+As of 7.8.0, `TeleportService.delayTeleport` requests the destination chunk
+asynchronously at countdown start and uses Paper's `teleportAsync` at expiry.
+Previously both steps could load the chunk synchronously. Detected movement
+(including changing worlds at identical coordinates), disconnect, destination
+world unload or framework disable cancels a pending countdown. Once submitted,
+Paper owns the move. Allow time for completion before reading history. A successful
+completion records the origin and signals success only for a still-online player
+while the framework is enabled. Immediate teleports remain synchronous.
+
 ### Module loading (7.8)
 
 ## 7.7
