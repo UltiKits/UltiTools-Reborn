@@ -22,6 +22,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.events.EventBus;
@@ -338,6 +339,7 @@ final class ModuleLifecycle {
         plugins.get().registerEvents(new Listener() {
             @EventHandler
             public void onPlayerQuit(PlayerQuitEvent event) {
+                CommandRuntime.playerQuit(event.getPlayer());
                 if (manager.playerCacheManager != null) {
                     manager.playerCacheManager.onPlayerQuit(event.getPlayer().getUniqueId());
                 }

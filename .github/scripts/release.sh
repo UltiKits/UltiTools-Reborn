@@ -28,7 +28,7 @@
 #       --authority-receipt <file> [--dry-run] [--yes]
 #
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
-#                             Before building, reject pre-release references in either README and
+#                             Before building, reject stale or pre-release references in either README and
 #                             placeholders or misordered subsections in COMPATIBILITY.md.
 #                             CI allows X.Y.0-SNAPSHOT to start without a compatibility entry.
 #                             Add the COMPATIBILITY.md ## X.Y section and its subsection order
@@ -38,6 +38,8 @@
 #                             the framework's GitHub Packages POM, in a new directory with one
 #                             public manifest per project. Creates no tag and no release.
 #   --framework-only <reason> Explicitly skip building, retaining and publishing the test kit.
+#                             Both READMEs must still use this release's version for test kit
+#                             coordinates. The artifact is unavailable until the backfill.
 #                             Give a short public reason (1-240 printable characters); it is saved
 #                             in the framework manifest, with test kit backfill marked pending.
 #   --publish-approved <file> Pass the framework manifest; the matching test kit manifest must

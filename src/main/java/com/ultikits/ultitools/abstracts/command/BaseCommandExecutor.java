@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -293,6 +294,8 @@ public abstract class BaseCommandExecutor {
             if (!asyncUnloading) {
                 asyncUnloading = true;
                 asyncUnloadBudget = budget;
+                // A lookup has not submitted a body. Never wait on a tick-thread continuation here.
+                PendingPlayerLookup.unload(this);
             }
         }
     }
@@ -466,7 +469,23 @@ public abstract class BaseCommandExecutor {
     @ApiStatus.Internal
     public final boolean invokeTyped(CommandContext context) {
         joinDispatchedExecutors();
-        ValidatorChain.ChainValidationResult validationResult = validatorChain.validate(context);
+        return invokeValidated(context, validatorChain.validate(context));
+    }
+
+    final void invokeWithPlayerNames(CommandContext context, Map<String, Object> names, BooleanSupplier active) {
+        joinDispatchedExecutors();
+        PendingPlayerLookup.start(this, context, names, active);
+    }
+
+    final boolean trackLookup(PendingPlayerLookup lookup) {
+        synchronized (asyncCommandsMonitor) {
+            if (asyncUnloading) return false;
+            lookup.track();
+            return true;
+        }
+    }
+
+    final boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult) {
         if (!validationResult.isValid()) {
             notifyRefused(context, validationResult);
             sendValidationFailure(context.getSender(), validationResult.getErrorText(), validationResult.getErrorMessage());

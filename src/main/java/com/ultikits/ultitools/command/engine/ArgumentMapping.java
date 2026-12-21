@@ -22,6 +22,9 @@ import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 /** One declared Java parameter and its node's parse/result representation. */
 record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, NativeArgumentTypes nativeTypes,
         ArgumentType<?> elementSyntax) {
+    // Preserve token boundaries through parsing. Only an admitted invocation may look up profiles.
+    record PlayerName(String name) { }
+
     private static final Pattern STRING_SEPARATOR = Pattern.compile("\\s+");
 
     static ArgumentMapping of(Class<?> type, boolean greedy, boolean raw, NativeArgumentTypes nativeTypes) {
@@ -120,6 +123,7 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
             values.add(narrow(element, nativeTypes.resolve(element, parsed, context.getSource())));
             reader.skipWhitespace();
         }
+        if (elementSyntax instanceof OfflinePlayerArgumentType) return values.toArray(PlayerName[]::new);
         Object result = Array.newInstance(element, values.size());
         for (int i = 0; i < values.size(); i++) Array.set(result, i, values.get(i));
         return result;

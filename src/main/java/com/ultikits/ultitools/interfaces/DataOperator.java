@@ -344,8 +344,10 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
 
     /**
      * Insert multiple entities atomically: on every shipped backend either all of them are
-     * stored or, if one fails, none is. Uses JDBC batch for SQL backends; on JSON the batch is
-     * one transaction. Inside an active transaction the batch joins it.
+     * stored or, if one fails, none is. The batch joins an active transaction.
+     * SQL backends use JDBC batching or, as of 7.8.0, multi-row inserts in strict MySQL
+     * transactions. An insert failure can wrap a driver {@link java.sql.SQLException}
+     * directly in {@link DataAccessException} without a {@link java.sql.BatchUpdateException}.
      *
      * @param entities the entities to insert, subject to the same key rules as individual inserts
      */
