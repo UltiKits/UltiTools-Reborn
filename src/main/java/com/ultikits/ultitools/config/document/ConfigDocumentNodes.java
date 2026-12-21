@@ -33,8 +33,24 @@ final class ConfigDocumentNodes {
         this.expansions = expansions;
     }
 
+    /** An empty map needs braces on disk. Keeping them for the first entry would put later edits
+     * on a line shared with an unowned key. A block mapping emits the inline comment on its key. */
+    static void prepareForEntries(MappingNode mapping, Node key) {
+        if (mapping.getValue().isEmpty() && mapping.getFlowStyle() == DumperOptions.FlowStyle.FLOW) {
+            mapping.setFlowStyle(DumperOptions.FlowStyle.BLOCK);
+            moveInLineCommentsToKey(mapping, key);
+        }
+    }
+
+    Node updateValue(NodeTuple tuple, Object oldPlain, Object value) {
+        if (value instanceof Map<?, ?> entries && !entries.isEmpty() && tuple.getValueNode() instanceof MappingNode old) {
+            prepareForEntries(old, tuple.getKeyNode());
+        }
+        return update(tuple.getValueNode(), oldPlain, value);
+    }
+
     @SuppressWarnings("PMD.NPathComplexity") // Node updates preserve type, whole-key order, aliases and comment ownership independently.
-    Node update(Node old, Object oldPlain, Object value) {
+    private Node update(Node old, Object oldPlain, Object value) {
         if (value instanceof Map && oldPlain instanceof Map && old instanceof MappingNode && Tag.MAP.equals(old.getTag())) {
             merge((MappingNode) old, (Map<?, ?>) oldPlain, (Map<?, ?>) value);
             return old;
@@ -78,7 +94,7 @@ final class ConfigDocumentNodes {
                 tuples.add(new NodeTuple(representer().represent(key), newNode(entry.getValue())));
             } else if (!oldPlain.containsKey(key) || !PlainData.plainEquals(oldPlain.get(key), entry.getValue())) {
                 NodeTuple tuple = tuples.get(index);
-                Node updated = update(tuple.getValueNode(), oldPlain.get(key), entry.getValue());
+                Node updated = updateValue(tuple, oldPlain.get(key), entry.getValue());
                 if (writtenWithNoValue(tuple.getValueNode()) && isBlockCollection(updated)) {
                     // As in set: a key left with no value keeps the comment after its colon (#620 sweep).
                     moveInLineCommentsToKey(updated, tuple.getKeyNode());

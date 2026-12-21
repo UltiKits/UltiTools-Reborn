@@ -30,6 +30,7 @@ import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
+import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
@@ -659,6 +660,25 @@ class ExternalTypedConfigTest {
 
     private static int runs(Object bean) throws ReflectiveOperationException {
         return bean.getClass().getField("runs").getInt(bean);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked") // The fixture class is loaded by the plugin's own class loader.
+    void connectedPluginCanPersistTwoEntriesFromAnEmptyMap() throws Exception {
+        loadProbe(List.of(ProbeRules.class));
+        UltiToolsAPI.connect(plugin);
+        var config = (AbstractConfigEntity) probeBean(ProbeRules.class);
+        var field = config.getClass().getField("rules");
+        var rules = (Map<String, String>) field.get(config);
+        assertThat(Files.readString(folder.resolve("rules.yml"))).contains("rules: {}");
+        rules.put("first", "hello");
+        config.saveOperatorMapEntry("rules", "first");
+        rules.put("second", "world");
+        config.saveOperatorMapEntry("rules", "second");
+        assertThat(Files.readString(folder.resolve("rules.yml"))).contains("rules:\n  first: hello\n  second: world");
+
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        assertThat(field.get(config)).isEqualTo(Map.of("first", "hello", "second", "world"));
     }
 
     @Test

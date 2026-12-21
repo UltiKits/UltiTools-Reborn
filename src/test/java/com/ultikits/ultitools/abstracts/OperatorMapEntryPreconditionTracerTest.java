@@ -242,7 +242,7 @@ class OperatorMapEntryPreconditionTracerTest {
                 break;
             case "empty-map":
                 onDisk = "autoreply:\n  enabled: true\n  rules: {}\n";
-                expected = "autoreply:\n  enabled: true\n  rules: {b: {keyword: ip, response: here}}\n";
+                expected = "autoreply:\n  enabled: true\n  rules:\n    " + added;
                 break;
             case "comment-only":
                 onDisk = "# only a comment\n# second\n";
