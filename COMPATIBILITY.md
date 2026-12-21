@@ -1070,6 +1070,36 @@ As of 7.8.0, startup and successful device login messages use the same localized
 `/ulticloud status` for a server without a name. Scripts matching `linked as null` should use
 the server ID instead. Login callbacks still receive a nullable name.
 
+As of 7.8.0, `EventBus.publishAsync` can use four workers immediately. Previously two
+workers handled the queue until it filled. With 256 events waiting, the server thread
+now queues further events instead of running handlers inline. Other publishers still
+run handlers inline under saturation. A warning reports the backlog depth at most
+once every 30 seconds during overflow. Sustained overload can exhaust memory. Reduce
+the publication rate or shorten handlers when the queue keeps growing. If the queue
+reaches its physical capacity (Integer.MAX_VALUE entries), a server-thread publication
+throws `RejectedExecutionException`. Memory may run out much earlier. A queued event
+skips handlers removed before delivery, including those of unloaded modules and
+disconnected plugins. Later registrations never inherit that delivery. Shutdown stops
+new async submissions and allows up to five seconds for running and queued work.
+It then discards the remaining queue and interrupts workers. A running handler may still finish.
+
+As of 7.8.0, live player and entity selections can filter before sorting and stop
+early for `exists()`. Predicates previously ran in result order. Without a limit,
+`first()` scans once and only tests candidates ahead of the current best match.
+Predicate order can change and calls can increase or decrease. Keep predicates free
+of side effects. Result order is unchanged. With `limit`, evaluation stays ordered
+and stops when the limit is exhausted. `forEach` tests each item just before acting.
+
+As of 7.8.0, `TeleportService.delayTeleport` requests the destination chunk
+asynchronously at countdown start and uses Paper's `teleportAsync` at expiry.
+Previously both steps could load the chunk synchronously. Movement or changing
+worlds at identical coordinates cancels a positive countdown. A zero delay skips
+movement checks. Disconnect, destination world unload or framework disable
+cancels a pending countdown. Once submitted,
+Paper owns the move. Allow time for completion before reading history. A successful
+completion records the pre-move position and signals success only for a still-online player
+while the framework is enabled. Immediate teleports remain synchronous.
+
 ### Module loading (7.8)
 
 ## 7.7
