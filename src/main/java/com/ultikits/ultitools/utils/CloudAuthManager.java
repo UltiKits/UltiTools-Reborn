@@ -462,6 +462,23 @@ public class CloudAuthManager {
      */
     public static final class CloudStatus {
 
+        private static final MessageKey CONNECTED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.connected");
+        private static final MessageKey CONNECTING =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.connecting");
+        private static final MessageKey BACKOFF =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.backoff");
+        private static final MessageKey PLAN_LIMITED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.plan_limited");
+        private static final MessageKey UPGRADE_REQUIRED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.upgrade_required");
+        private static final MessageKey SUPERSEDED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.superseded");
+        private static final MessageKey SERVER_ID_MISMATCH =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.server_id_mismatch");
+        private static final MessageKey NOT_CONNECTED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.not_connected");
+
         private final boolean linked;
         private final String serverName;
         private final String serverId;
@@ -486,20 +503,16 @@ public class CloudAuthManager {
         @ApiStatus.Internal
         public Text connectionText() {
             return switch (connection.state()) {
-                case OPEN -> detail(connection.connected() ? "connected" : "connecting");
-                case CONNECTING -> detail("connecting");
-                case BACKOFF -> detail("backoff", Arg.number("seconds", connection.delay()),
+                case OPEN -> Text.of(connection.connected() ? CONNECTED : CONNECTING);
+                case CONNECTING -> Text.of(CONNECTING);
+                case BACKOFF -> Text.of(BACKOFF, Arg.number("seconds", connection.delay()),
                         Arg.number("attempt", connection.attempt()));
-                case PLAN_LIMITED -> detail("plan_limited", Arg.number("minutes", connection.delay()));
-                case UPGRADE_REQUIRED -> detail("upgrade_required");
-                case SUPERSEDED -> detail("superseded");
-                case SERVER_ID_MISMATCH -> detail("server_id_mismatch");
-                default -> detail("not_connected");
+                case PLAN_LIMITED -> Text.of(PLAN_LIMITED, Arg.number("minutes", connection.delay()));
+                case UPGRADE_REQUIRED -> Text.of(UPGRADE_REQUIRED);
+                case SUPERSEDED -> Text.of(SUPERSEDED);
+                case SERVER_ID_MISMATCH -> Text.of(SERVER_ID_MISMATCH);
+                default -> Text.of(NOT_CONNECTED);
             };
-        }
-
-        private static Text detail(String key, Arg... args) {
-            return Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection." + key), args);
         }
 
         /** Diagnose the stopped connection independently of the credential now on disk. */
