@@ -6,8 +6,14 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.IntPredicate;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -17,7 +23,10 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
+import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 /**
@@ -25,13 +34,21 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  * <p>
  * Equality conditions are delegated to the underlying DataOperator's getAll() method.
  * Non-equality conditions (ne, gt, lt, gte, lte, like, in) are applied as in-memory filters.
- * Ordering, limit, and offset are applied as in-memory post-processing.
+ * Ordering and slicing run in memory except for unordered SQL counts and first-row reads
+ * with no in-memory filters.
  *
  * @param <T> the entity type
  */
 public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
+    private static final int DELETE_BATCH_SIZE = 100;
     private final DataOperator<T> operator;
+
+    // A query owns these field references. Discarding the builder releases them, even
+    // when a replacement module loads a class with the same name in a new loader.
+    private record FieldKey(Class<?> type, String column) {}
+    private record ResolvedFields(Field sort, Field filter) {}
+    private final Map<FieldKey, ResolvedFields> fields = new HashMap<>();
 
     // Equality conditions delegated to DataOperator.getAll()
     private final List<WhereCondition> eqConditions = new ArrayList<>();
@@ -41,7 +58,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     // Reads keep their numeric ordering. Only deletes require finite filter operands.
     private boolean hasNonFiniteOperand;
-    private final List<Collection<?>> inConditions = new ArrayList<>();
+    private final List<Membership> inConditions = new ArrayList<>();
 
     // Current column being set up (after where/and)
     private String currentColumn;
@@ -110,10 +127,12 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     @Override
     public Query<T> ne(Object value) {
         final String col = takeColumn(value);
+        String uuidText = value instanceof UUID uuid ? uuid.toString() : null;
         hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);
-            return fieldValue != null && !fieldValue.equals(value);
+            Object operand = uuidText != null && stringField(entity, col) ? uuidText : value;
+            return fieldValue != null && !fieldValue.equals(operand);
         });
         return this;
     }
@@ -151,13 +170,52 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> in(Collection<?> values) {
-        final String col = takeColumn(values);
-        inConditions.add(values);
-        filters.add(entity -> {
-            Object fieldValue = getFieldValue(entity, col);
-            return fieldValue != null && values.contains(fieldValue);
-        });
+        Membership membership = new Membership(takeColumn(values), values);
+        inConditions.add(membership);
+        filters.add(membership);
         return this;
+    }
+
+    private boolean stringField(T entity, String column) {
+        return "id".equalsIgnoreCase(column) || resolveField(entity.getClass(), column, true).getType() == String.class;
+    }
+
+    private final class Membership implements Predicate<T> {
+        private final String column;
+        private final Collection<?> values;
+        private final Set<String> uuidText = new HashSet<>();
+        private boolean onlyUuids;
+
+        private Membership(String column, Collection<?> values) {
+            this.column = column;
+            this.values = values;
+        }
+
+        // Rebuild once per execution. A caller may edit the collection between terminals.
+        void prepare() {
+            uuidText.clear();
+            onlyUuids = true;
+            for (Object value : values) {
+                if (value instanceof UUID uuid) {
+                    uuidText.add(uuid.toString());
+                } else if (value != null) {
+                    onlyUuids = false;
+                }
+            }
+        }
+
+        @Override
+        public boolean test(T entity) {
+            Object fieldValue = getFieldValue(entity, column);
+            if (fieldValue == null) {
+                return false;
+            }
+            if (!uuidText.isEmpty() && stringField(entity, column)) {
+                // A sorted set of UUIDs cannot be probed with a String.
+                return uuidText.contains(fieldValue) || (!onlyUuids && values.contains(fieldValue));
+            }
+            return values.contains(fieldValue);
+        }
     }
 
     // === Ordering ===
@@ -206,6 +264,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
         // Step 2: ArrayList compacts the surviving rows once, in encounter order.
         if (!filters.isEmpty()) {
+            inConditions.forEach(Membership::prepare);
             results.removeIf(entity -> {
                 for (Predicate<T> filter : filters) {
                     if (!filter.test(entity)) {
@@ -217,14 +276,20 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         }
 
         // Step 3: Apply ordering
-        if (orderByColumn != null) {
-            final String sortCol = orderByColumn;
-            results.sort((a, b) -> {
-                Object va = getFieldValue(a, sortCol, false);
-                Object vb = getFieldValue(b, sortCol, false);
-                int result = compareValues(va, vb);
+        if (orderByColumn != null && results.size() > 1) {
+            record Keyed<E>(E row, Object key) {}
+            List<Keyed<T>> keyed = new ArrayList<>(results.size());
+            for (T row : results) {
+                keyed.add(new Keyed<>(row, getFieldValue(row, orderByColumn, false)));
+            }
+            keyed.sort((a, b) -> {
+                int result = compareValues(a.key(), b.key());
                 return orderDesc ? -result : result;
             });
+            results.clear();
+            for (Keyed<T> entry : keyed) {
+                results.add(entry.row());
+            }
         }
 
         // Step 4: Apply offset
@@ -244,10 +309,12 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public T first() {
-        // Optimize: use limit(1) to avoid loading all results
+        // Narrow the builder itself, including for subsequent terminal operations.
         this.limitCount = (this.limitCount < 0) ? 1 : Math.min(this.limitCount, 1);
-        List<T> results = list();
-        return results.isEmpty() ? null : results.get(0);
+        AbstractRelationalDataOperator<T> sql = directRead();
+        List<T> results = sql == null ? list() : sql.firstMatch(
+                eqConditions.toArray(WhereCondition[]::new), Math.max(0, offsetStart), limitCount == 0);
+        return results.isEmpty() ? null : results.getFirst();
     }
 
     @Override
@@ -264,7 +331,23 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public long count() {
-        return list().size();
+        AbstractRelationalDataOperator<T> sql = directRead();
+        if (sql == null) {
+            return list().size();
+        }
+        long total = sql.countMatches(eqConditions.toArray(WhereCondition[]::new));
+        long remaining = Math.max(0, total - Math.max(0, offsetStart));
+        return limitCount < 0 ? remaining : Math.min(limitCount, remaining);
+    }
+
+    private AbstractRelationalDataOperator<T> directRead() {
+        requireCompleteCondition();
+        // Custom operators and builders may override getAll or list, changing the candidate set.
+        if (filters.isEmpty() && orderByColumn == null && getClass() == QueryImpl.class
+                && (operator.getClass() == SQLiteDataOperator.class || operator.getClass() == MysqlDataOperator.class)) {
+            return (AbstractRelationalDataOperator<T>) operator;
+        }
+        return null;
     }
 
     /**
@@ -305,11 +388,47 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             ConditionValues.requireFinite(condition, "Query#delete()");
         }
         // Check live collections at deletion time, since callers may change them after in().
-        if (hasNonFiniteOperand || inConditions.stream().anyMatch(values ->
-                values.stream().anyMatch(ConditionValues::isNonFinite))) {
+        if (hasNonFiniteOperand || inConditions.stream().anyMatch(membership ->
+                membership.values.stream().anyMatch(ConditionValues::isNonFinite))) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                     "Query#delete() requires finite comparison values.");
         }
+        if (operator instanceof AbstractRelationalDataOperator<?> relational
+                && !relational.queryManager().hasActiveTransaction()) {
+            return deleteBatches(relational.queryManager());
+        }
+        return removeIds(selectedIds().iterator(), Integer.MAX_VALUE);
+    }
+
+    // Validate every selected key in the first transaction, even keys in later batches.
+    // Never issue another list() after a commit: predicates and offsets could shift.
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // The shared transaction helper accepts Callable.
+    private int deleteBatches(TransactionManager manager) {
+        class Batch {
+            private Iterator<String> ids;
+
+            int remove() {
+                if (ids == null) {
+                    ids = selectedIds().iterator();
+                }
+                return removeIds(ids, DELETE_BATCH_SIZE);
+            }
+        }
+        Batch batch = new Batch();
+        int removed = 0;
+        try {
+            do {
+                removed += AbstractRelationalDataOperator.inTransaction(manager, batch::remove);
+            } while (batch.ids.hasNext());
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "Delete batch failed", failure);
+        }
+        return removed;
+    }
+
+    private List<String> selectedIds() {
         List<T> toDelete = list();
         List<String> ids = new ArrayList<>(toDelete.size());
         for (T entity : toDelete) {
@@ -322,9 +441,13 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             }
             ids.add(id);
         }
+        return ids;
+    }
+
+    private int removeIds(Iterator<String> ids, int maximum) {
         int removed = 0;
-        for (String id : ids) {
-            removed += deleteOne(id);
+        for (int i = 0; i < maximum && ids.hasNext(); i++) {
+            removed += deleteOne(ids.next());
         }
         return removed;
     }
@@ -343,9 +466,28 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     // === Internal Helpers ===
 
     private Field resolveField(Class<?> type, String column, boolean requireMapping) {
+        ResolvedFields resolved = fields.computeIfAbsent(new FieldKey(type, column), this::findFields);
+        Field field = requireMapping ? resolved.filter() : resolved.sort();
+        if (field == null) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Unknown column '" + column + "' for entity " + type.getName());
+        }
+        return field;
+    }
+
+    private ResolvedFields findFields(FieldKey key) {
+        Field[] candidates = ReflectionUtil.getFields(key.type());
+        Field sort = findField(candidates, key.column(), false);
+        // Only ordering can use an unmapped field shadowing a mapped parent field.
+        Field filter = sort != null && !sort.isAnnotationPresent(Column.class)
+                ? findField(candidates, key.column(), true) : sort;
+        return new ResolvedFields(sort, filter);
+    }
+
+    private Field findField(Field[] candidates, String column, boolean requireMapping) {
         // Fields are subclass-first. Within each class a mapped column beats a Java name.
         Field fallback = null;
-        for (Field field : ReflectionUtil.getFields(type)) {
+        for (Field field : candidates) {
             if (fallback != null && field.getDeclaringClass() != fallback.getDeclaringClass()) {
                 return fallback;
             }
@@ -360,11 +502,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
                 fallback = field;
             }
         }
-        if (fallback != null) {
-            return fallback;
-        }
-        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                "Unknown column '" + column + "' for entity " + type.getName());
+        return fallback;
     }
 
     private boolean matchesColumn(String mapped, String column) {
@@ -409,6 +547,11 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         // Both are Comparable
         if (a instanceof Comparable && b instanceof Comparable) {
             if (a instanceof Number && b instanceof Number) {
+                // Same-type JDK wrappers already provide the exact order, including signed zero.
+                if (a.getClass() == b.getClass() && (a instanceof Byte || a instanceof Short
+                        || a instanceof Integer || a instanceof Long || a instanceof Float || a instanceof Double)) {
+                    return ((Comparable) a).compareTo(b);
+                }
                 Number left = (Number) a;
                 Number right = (Number) b;
                 BigDecimal exactLeft = exactFiniteValue(left);

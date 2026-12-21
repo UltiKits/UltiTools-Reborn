@@ -51,7 +51,7 @@ public interface Query<T extends BaseDataEntity<String>> {
     Query<T> eq(Object value);
 
     /**
-     * Not equal to.
+     * Not equal to. On a String field, a UUID operand compares as its text.
      *
      * @param value the value to compare
      * @return this query for chaining
@@ -104,7 +104,7 @@ public interface Query<T extends BaseDataEntity<String>> {
     Query<T> like(String pattern);
 
     /**
-     * Value is in the given collection.
+     * Value is in the given collection. On a String field, UUID elements compare as text.
      *
      * @param values the collection of allowed values
      * @return this query for chaining
@@ -158,6 +158,9 @@ public interface Query<T extends BaseDataEntity<String>> {
 
     /**
      * Execute the query and return the first matching result, or null if none.
+     * This narrows the builder's limit to at most one. On SQLite and MySQL, an
+     * unordered query with no filters or only equality filters loads only the
+     * returned entity and calls its {@code onLoad()} once.
      *
      * @return the first matching entity, or null
      */
@@ -171,7 +174,9 @@ public interface Query<T extends BaseDataEntity<String>> {
     boolean exists();
 
     /**
-     * Count the number of matching results.
+     * Count matching results after applying the offset and limit. On SQLite and
+     * MySQL, unordered queries with no filters or only equality filters count
+     * without calling {@code onLoad()}. Use {@link #list()} to load the candidates.
      *
      * @return the count of matching results
      */
@@ -180,6 +185,11 @@ public interface Query<T extends BaseDataEntity<String>> {
     /**
      * Delete matching results. At least one complete predicate is required.
      * Ordering, limits and offsets alone do not qualify.
+     * <p>
+     * Without an active transaction, SQLite and MySQL select and validate all
+     * IDs once and commit batches of up to 100 IDs. A delete or hook failure
+     * rolls back the current batch. Earlier commits remain in effect. Use an
+     * explicit transaction for all-or-nothing deletion.
      *
      * Each delete checks the current elements of {@link #in(Collection)} along with
      * the other comparison values. In-memory reads and sorting keep their usual numeric order.
