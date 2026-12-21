@@ -3,14 +3,20 @@ package com.ultikits.ultitools.interfaces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExpEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.RegisteredListener;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -58,6 +64,45 @@ class TempListenerTest {
         } finally {
             MockBukkitHelper.safeUnmock();
         }
+    }
+
+    @Test
+    void sharedHandlerListSkipsUnrelatedEventsBeforeFiltering() throws Exception {
+        var filtered = new AtomicInteger();
+        var handled = new AtomicInteger();
+        var listener = TempListener.common(BlockBreakEvent.class)
+                .filter(event -> filtered.incrementAndGet() == 1)
+                .eventHandler(event -> handled.incrementAndGet() == 1)
+                .build();
+        listener.register();
+        var block = mock(Block.class);
+        var other = new BlockExpEvent(block, 1);
+        var match = new BlockBreakEvent(block, mock(Player.class));
+        assertThat(match.getHandlers()).isSameAs(other.getHandlers());
+        var entry = java.util.Arrays.stream(other.getHandlers().getRegisteredListeners())
+                .filter(candidate -> candidate.getListener() == listener).findFirst().orElseThrow();
+
+        assertThatCode(() -> entry.callEvent(other)).doesNotThrowAnyException();
+        assertThat(filtered.get()).isZero();
+        assertThat(handled.get()).isZero();
+        entry.callEvent(match);
+        assertThat(filtered.get()).isOne();
+        assertThat(handled.get()).isOne();
+        assertThat(match.getHandlers().getRegisteredListeners()).doesNotContain(entry);
+    }
+
+    @Test
+    void unregisterOnlyTouchesTheTemporaryListenersOwnList() {
+        var listener = TempListener.common(BlockBreakEvent.class).eventHandler(event -> false).build();
+        listener.register();
+        var other = new RegisteredListener(listener, (ignored, event) -> { }, EventPriority.NORMAL, listenerOwner, false);
+        PlayerQuitEvent.getHandlerList().register(other);
+        assertThat(BlockExpEvent.getHandlerList().getRegisteredListeners())
+                .extracting(RegisteredListener::getListener).contains(listener);
+        listener.unregister();
+        assertThat(BlockExpEvent.getHandlerList().getRegisteredListeners())
+                .extracting(RegisteredListener::getListener).doesNotContain(listener);
+        assertThat(PlayerQuitEvent.getHandlerList().getRegisteredListeners()).contains(other);
     }
 
     @Nested

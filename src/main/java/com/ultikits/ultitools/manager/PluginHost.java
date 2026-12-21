@@ -62,7 +62,7 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     void afterScan(SimpleContainer context, RegistrationLedger ledger);
     void afterRefresh(SimpleContainer context, RegistrationLedger lifetime);
     void validateConfig(SimpleContainer context);
-    default boolean activate() throws IOException { return true; }
+    default boolean activate(RegistrationLedger activation) throws IOException { return true; }
     default void recordActivationCleanup(RegistrationLedger activation, RegistrationLedger lifetime) {
         // The framework does not run the Bukkit plugin's disable lifecycle.
     }
@@ -204,7 +204,14 @@ final class ModuleHost implements PluginHost {
     @Override public void validateConfig(SimpleContainer context) { PluginManager.validateConfigBindings(plugin, context); }
 
     @Override
-    public boolean activate() throws IOException {
+    public boolean activate(RegistrationLedger activation) throws IOException {
+        // Before registerSelf returns true only framework cleanup is safe. Keep the two
+        // inverses separate so a failed command release cannot skip listener cleanup.
+        var framework = UltiTools.getInstance();
+        var listeners = framework.getListenerManager();
+        var commands = framework.getCommandManager();
+        if (listeners != null) activation.pushForRollback(() -> listeners.unregisterAll(plugin));
+        if (commands != null) activation.pushForRollback(() -> commands.unregisterAll(plugin));
         return plugin.registerSelf();
     }
 

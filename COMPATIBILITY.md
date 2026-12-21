@@ -1030,6 +1030,16 @@ current parent before adding it to the new one.
 
 ### Framework diagnostics
 
+- As of 7.7.4, if a module's `registerSelf()` returns `false` or throws, the framework
+  releases commands, aliases and Bukkit listeners registered for that instance through
+  `CommandManager` and `ListenerManager`. Other owners keep their registrations. The
+  failed module's `onUnregister()` does not run. Clean up direct Bukkit registrations
+  and temporary listeners yourself on failure. External plugins using
+  `UltiToolsAPI.connect(this)` have no module activation hook.
+- As of 7.7.4, temporary listeners created with `TempListener.common(...)` or
+  `SimpleTempListener` ignore unrelated events on a shared Bukkit handler list before
+  invoking the filter or handler. Explicit and automatic unregistration affect only
+  that list. This applies to modules and external plugins.
 - As of 7.7.3, the bundled Chinese catalogue translates the update notice shown to operators
   on join and 23 previously English UltiCloud messages for login, status, help and panel refusals.
 - As of 7.7.3, both overloads of `PluginManager.register(...)` reject a replacement

@@ -312,10 +312,12 @@ public class TabCompletionManager {
      * returns the action that gives them back (#562). {@code PluginManager} calls this for a loaded
      * copy of a module just before a newer copy of the same module builds its container and runs
      * {@code registerSelf()}, so the newer copy registers its keys into a registry that holds none
-     * of the older copy's. When the newer copy fails to load, the framework first releases what the
-     * failed copy registered and then runs the returned action, which puts each released completer
-     * back under its key, unchanged; when the newer copy loads, the action is dropped and the older
-     * copy is unloaded. Running the action more than once restores nothing more.
+     * of the older copy's. If loading fails before the new copy's {@code registerSelf()}
+     * returns {@code true}, the framework releases the failed copy's registrations and runs the
+     * returned action to put each completer back under its key. Once the hook returns {@code true},
+     * the framework discards the action and unloads the old copy. A later resource, command or
+     * listener registration failure can leave both copies unloaded. Running the action more than
+     * once restores nothing more.
      * <p>
      * As in the owner sweeps, a key is removed only while it still holds the registration this call
      * matched, and put back only while it is free: a key registered again in between keeps its new

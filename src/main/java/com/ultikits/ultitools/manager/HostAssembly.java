@@ -36,7 +36,6 @@ final class HostAssembly {
     private final Consumer<Step> checkpoint;
     private Runnable writeMessageReferences;
     private boolean assembled;
-    private boolean activated;
 
     HostAssembly(PluginHost host, SimpleContainer context) {
         this(host, context, step -> { /* No assembly checkpoints outside tests. */ });
@@ -130,7 +129,11 @@ final class HostAssembly {
     @SneakyThrows
     boolean activate() {
         try {
-            if (!registrationScope.call(host::activate)) {
+            if (host instanceof ModuleHost) {
+                // Even a refused hook can have exposed commands backed by this container.
+                hostServices.pushForRollback(this::drainCommands);
+            }
+            if (!registrationScope.call(() -> host.activate(activation))) {
                 var refusal = new IllegalStateException("registerSelf() returned false");
                 unwind(refusal);
                 if (refusal.getSuppressed().length != 0) {
@@ -138,7 +141,8 @@ final class HostAssembly {
                 }
                 return false;
             }
-            activated = true;
+            // Successful modules now own teardown through unregisterSelf(), including manual registrations.
+            activation.commit();
             host.recordActivationCleanup(activation, lifetime);
             host.completeActivation(lifetime);
             checkpoint.accept(Step.ACTIVATE);
@@ -230,9 +234,6 @@ final class HostAssembly {
 
     /** Release registrations, then destroy beans while their data and messages are still available. */
     private void unwind(Throwable failure) {
-        if (activated && host instanceof ModuleHost) {
-            RegistrationLedger.attempt(failure, this::drainCommands);
-        }
         hostServices.unwind(failure);
         ledger.unwind(failure);
         activation.unwind(failure);

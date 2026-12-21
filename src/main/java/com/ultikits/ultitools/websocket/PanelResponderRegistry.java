@@ -434,10 +434,12 @@ public class PanelResponderRegistry {
      * before a newer copy of the same module builds its container and runs {@code registerSelf()},
      * so the newer copy can claim the message types the older copy held: while both copies exist,
      * a type belongs to exactly one of them, and the older copy holds none of its types while the
-     * newer copy registers. When the newer copy fails to load, the framework first releases what
-     * the failed copy registered and then runs the returned action, which puts each released
-     * responder back under its type, unchanged; when the newer copy loads, the action is dropped
-     * and the older copy is unloaded. Running the action more than once restores nothing more.
+     * newer copy registers. If loading fails before the new copy's {@code registerSelf()}
+     * returns {@code true}, the framework releases the failed copy's registrations and runs the
+     * returned action to put each responder back under its type. Once the hook returns {@code true},
+     * the framework discards the action and unloads the old copy. A later resource, command or
+     * listener registration failure can leave both copies unloaded. Running the action more than
+     * once restores nothing more.
      * <p>
      * Each responder is removed only while it is still the exact registration this call matched,
      * and put back only while its type is free: a type another registration claimed in between

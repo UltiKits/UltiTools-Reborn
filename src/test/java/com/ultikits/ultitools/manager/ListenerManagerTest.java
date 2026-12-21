@@ -16,7 +16,7 @@ import java.io.FileWriter;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -344,13 +344,13 @@ class ListenerManagerTest {
     class ListenerListMapFieldTests {
 
         @Test
-        @DisplayName("应该是 HashMap")
-        void shouldBeHashMap() throws Exception {
+        @DisplayName("应该是 IdentityHashMap")
+        void shouldBeIdentityHashMap() throws Exception {
             Field mapField = ListenerManager.class.getDeclaredField("listenerListMap");
             mapField.setAccessible(true);
             Object map = mapField.get(listenerManager);
 
-            assertThat(map).isInstanceOf(HashMap.class);
+            assertThat(map).isInstanceOf(IdentityHashMap.class);
         }
 
         @Test

@@ -4,6 +4,7 @@ import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -25,6 +26,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockExpEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -128,6 +132,119 @@ class ConnectorPathRegistrationTest {
         ConnectorModule(String main, File folder) {
             super("Connector", "1.0.0", List.of(), List.of(), 760, main, folder.getPath());
         }
+    }
+
+    // Value equality must not turn cleanup of one copy into cleanup of the other.
+    public record ManualListener() implements Listener {
+        @EventHandler public void onExp(BlockExpEvent event) { event.setExpToDrop(2); }
+    }
+
+    @UltiToolsModule(scanBasePackages = "example.connector.empty", config = false,
+            cmdExecutor = false, eventListener = false)
+    static final class ManualModule extends UltiToolsPlugin {
+        final ManualListener listener = new ManualListener();
+        final String label;
+        final boolean failByThrowing;
+        boolean registered;
+        int unloads;
+
+        ManualModule(String version, String label, boolean failByThrowing, File folder) {
+            super("Manual", version, List.of(), List.of(), 760, ManualModule.class.getName(), folder.getPath());
+            this.label = label;
+            this.failByThrowing = failByThrowing;
+        }
+
+        @Override public boolean registerSelf() {
+            getBeanRegistry().registerSingleton("command", new BaseCommandFixture());
+            getBeanRegistry().registerSingleton("listener", listener);
+            getCommandManager().register(this, BaseCommandFixture.class, "test.manual", "Probe", label, label + "alias");
+            getListenerManager().register(this, ManualListener.class);
+            registered = getCommandManager().getPluginByLabel(label) == this
+                    && getCommandManager().getPluginByLabel(label + "alias") == this && listening();
+            if (!label.equals("live") && getCommandManager().getPluginByLabel("live") != null) {
+                getCommandManager().register(this, BaseCommandFixture.class, "test.manual", "Conflict", "live");
+            }
+            if (failByThrowing) throw new IllegalStateException("manual registration failed");
+            return label.equals("live");
+        }
+
+        boolean listening() {
+            return java.util.Arrays.stream(BlockExpEvent.getHandlerList().getRegisteredListeners())
+                    .anyMatch(entry -> entry.getListener() == listener);
+        }
+
+        @Override protected void onUnregister() { unloads++; }
+        @Override public boolean equals(Object other) { return other instanceof ManualModule; }
+        @Override public int hashCode() { return ManualModule.class.hashCode(); }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void failedActivationReleasesOnlyItsManualRegistrations(
+            boolean replacing, boolean throwing, @TempDir File folder) {
+        var framework = UltiTools.getInstance();
+        var loader = MockBukkit.createMockPlugin().getPluginLoader();
+        when(framework.getPluginLoader()).thenReturn(loader);
+        when(framework.getConfigManager()).thenReturn(mock(ConfigManager.class));
+        when(framework.getListenerManager()).thenReturn(new ListenerManager());
+        var commands = framework.getCommandManager();
+        var live = new ManualModule("1.0.0", "live", false, folder);
+        var incoming = new ManualModule("2.0.0", "rejected", throwing, folder);
+        try {
+            if (replacing) {
+                register(live);
+                assertThat(live.registered).isTrue();
+            }
+            assertThat(ModuleRegistrationFixture.register(pluginManager, incoming)).isFalse();
+            assertThat(incoming.registered).as("both registrations were live inside registerSelf").isTrue();
+            assertAll(
+                    () -> assertThat(incoming.unloads).isZero(),
+                    () -> assertThat(commands.getPluginByLabel("rejected")).isNull(),
+                    () -> assertThat(commands.getPluginByLabel("rejectedalias")).isNull(),
+                    () -> assertThat(incoming.listening()).isFalse(),
+                    () -> assertThat(live.unloads).isZero(),
+                    () -> assertThat(commands.getPluginByLabel("live")).isSameAs(replacing ? live : null),
+                    () -> assertThat(live.listening()).isEqualTo(replacing));
+            if (replacing) {
+                assertThat(pluginManager.getPluginList()).singleElement().isSameAs(live);
+            } else {
+                assertThat(pluginManager.getPluginList()).isEmpty();
+            }
+        } finally {
+            if (replacing) pluginManager.unregister(live);
+            BlockExpEvent.getHandlerList().unregister(incoming.listener);
+            commands.close();
+        }
+    }
+
+    @Test
+    void failedHookLeavesAnExistingRegistrationOfTheSameListenerIntact(@TempDir File folder) throws java.io.IOException {
+        var framework = UltiTools.getInstance();
+        var loader = MockBukkit.createMockPlugin().getPluginLoader();
+        when(framework.getPluginLoader()).thenReturn(loader);
+        when(framework.getConfigManager()).thenReturn(mock(ConfigManager.class));
+        when(framework.getListenerManager()).thenReturn(new ListenerManager());
+        var incoming = new ManualModule("2.0.0", "rejected", false, folder);
+        var owner = module();
+        ModuleRegistrationFixture.configureContainer(owner,
+                context -> context.registerSingleton("shared", incoming.listener));
+        register(owner);
+        var listeners = framework.getListenerManager();
+        listeners.register(owner, ManualListener.class);
+        var handlers = BlockExpEvent.getHandlerList();
+        var original = java.util.Arrays.stream(handlers.getRegisteredListeners())
+                .filter(entry -> entry.getListener() == incoming.listener).findFirst().orElseThrow();
+        try {
+            assertThat(ModuleRegistrationFixture.register(pluginManager, incoming)).isFalse();
+            assertThat(incoming.registered).isTrue();
+            assertThat(handlers.getRegisteredListeners()).filteredOn(entry -> entry.getListener() == incoming.listener)
+                    .containsExactly(original);
+        } finally {
+            listeners.unregisterAll(owner);
+            pluginManager.unregister(owner);
+            framework.getCommandManager().close();
+        }
+        assertThat(incoming.listening()).isFalse();
     }
 
     @Test void declaredMainTakesPrecedenceOverDifferentImplementationClasses(@TempDir File folder) {
