@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -48,10 +49,12 @@ import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariDataSource;
 
 /**
@@ -727,6 +730,98 @@ class ConditionValueParityTest {
             pool = RelationalTestEngines.realMysql();
             RelationalTestEngines.dropTableIfExists(pool, TABLE);
             operator = new MysqlDataOperator<>(pool, ValueRow.class);
+        }
+
+        @Test
+        void nonStrictSessionStillRejectsNullInNotNullColumn() throws SQLException {
+            try (var connection = pool.getConnection(); var schema = connection.createStatement()) {
+                schema.executeUpdate("ALTER TABLE " + TABLE + " MODIFY label VARCHAR(255) NOT NULL");
+            }
+            var manager = new DataSourceTransactionManager(pool);
+            operator.setTransactionManager(manager);
+            ValueRow valid = new ValueRow();
+            valid.setLabel("valid");
+            manager.begin();
+            try (var session = manager.getConnection().createStatement()) {
+                session.execute("SET SESSION sql_mode = ''");
+                assertThatThrownBy(() -> operator.insertAll(List.of(valid, new ValueRow())))
+                        .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(java.sql.BatchUpdateException.class);
+                assertThatThrownBy(manager::commit).isInstanceOf(UnexpectedRollbackException.class);
+            } finally {
+                if (manager.hasActiveTransaction()) {
+                    manager.rollback();
+                }
+            }
+            assertThat(operator.getAll()).isEmpty();
+        }
+
+        @Test
+        void insertAllGroupsRowsOnTheServer() throws Exception {
+            var manager = new DataSourceTransactionManager(pool);
+            operator.setTransactionManager(manager);
+            List<ValueRow> batch = new ArrayList<>();
+            for (int index = 0; index < 1000; index++) {
+                ValueRow row = new ValueRow();
+                row.setLabel("item-" + index);
+                batch.add(row);
+            }
+            manager.begin();
+            try {
+                long before = insertStatements(manager.getConnection());
+                operator.insertAll(batch);
+                long statements = insertStatements(manager.getConnection()) - before;
+                assertThat(statements).isBetween(1L, 10L);
+                assertThat(operator.getAll()).hasSize(batch.size());
+                assertThat(batch).extracting(ValueRow::getId).doesNotContainNull().doesNotHaveDuplicates();
+                ValueRow last = batch.getLast();
+                String key = last.getId();
+                last.setId("changed");
+                last.setLabel("updated");
+                operator.update(last);
+                assertThat(operator.getById(key).getLabel()).isEqualTo("updated");
+            } finally {
+                manager.rollback();
+            }
+            assertThat(operator.getAll()).isEmpty();
+        }
+
+        private long insertStatements(Connection connection) throws SQLException {
+            try (var statement = connection.createStatement();
+                 var result = statement.executeQuery("SHOW SESSION STATUS LIKE 'Com_insert'")) {
+                assertThat(result.next()).isTrue();
+                return result.getLong(2);
+            }
+        }
+
+        @Test
+        void duplicateAfterChunkBoundaryRollsBackEarlierInserts() throws SQLException {
+            var manager = new DataSourceTransactionManager(pool);
+            operator.setTransactionManager(manager);
+            ValueRow existing = insert("kept", 1.0, null);
+            List<ValueRow> batch = new ArrayList<>();
+            for (int index = 0; index < 1200; index++) {
+                ValueRow row = new ValueRow();
+                row.setLabel("雪'\\".repeat(60));
+                row.setNote("雪'\\".repeat(60));
+                batch.add(row);
+            }
+            batch.add(existing);
+            manager.begin();
+            try {
+                long before = insertStatements(manager.getConnection());
+                assertThatThrownBy(() -> operator.insertAll(batch)).isInstanceOf(DataAccessException.class)
+                        .hasRootCauseInstanceOf(java.sql.SQLIntegrityConstraintViolationException.class);
+                assertThat(insertStatements(manager.getConnection()) - before).isBetween(2L, 100L);
+                // The first chunk was written inside the outer transaction before the last failed.
+                ValueRow first = batch.getFirst();
+                assertThat(operator.getById(first.getId()).getLabel()).isEqualTo(first.getLabel());
+                assertThatThrownBy(manager::commit).isInstanceOf(UnexpectedRollbackException.class);
+            } finally {
+                if (manager.hasActiveTransaction()) {
+                    manager.rollback();
+                }
+            }
+            assertThat(operator.getAll()).extracting(ValueRow::getLabel).containsExactly("kept");
         }
 
         @Test

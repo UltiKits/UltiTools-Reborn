@@ -3,11 +3,13 @@ package com.ultikits.ultitools.text.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.ConcurrentModificationException;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -16,6 +18,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.audience.ForwardingAudience;
@@ -42,7 +45,12 @@ class TextEngineRecipientConcurrencyTest {
         Logger logger = Logger.getAnonymousLogger();
         try (TextEngine engine = new TextEngine(
                 new ConfiguredLocaleResolver(() -> "auto", () -> "en", logger), logger)) {
+            engine.publish(new Catalogue.Builder("sample", Locale.ENGLISH)
+                    .put(Locale.ENGLISH, "fixed", "Hello")
+                    .put(Locale.ENGLISH, "welcome", "Hello <who>").build(), this);
             Messages messages = engine.messagesFor("sample");
+            Text fixed = messages.text("fixed");
+            AtomicReference<Component> cached = new AtomicReference<>();
             ExecutorService pool = Executors.newFixedThreadPool(9);
             try {
                 List<Future<Boolean>> results = new ArrayList<>();
@@ -51,6 +59,19 @@ class TextEngineRecipientConcurrencyTest {
                         assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
                         AtomicBoolean firstReceipt = new AtomicBoolean(true);
                         for (int call = 0; call < 200; call++) {
+                            String name = "player" + call;
+                            Text welcome = messages.text("welcome", Arg.string("who", name));
+                            AtomicReference<Component> perCall = new AtomicReference<>();
+                            messages.forEachRecipient(group, fixed, (recipient, rendered) -> {
+                                cached.compareAndSet(null, rendered);
+                                assertThat(rendered).isSameAs(cached.get()).isEqualTo(Component.text("Hello"));
+                                recipient.sendMessage(rendered);
+                            });
+                            messages.forEachRecipient(group, welcome, (recipient, rendered) -> {
+                                perCall.compareAndSet(null, rendered);
+                                assertThat(rendered).isSameAs(perCall.get()).isEqualTo(Component.text("Hello " + name));
+                                recipient.sendMessage(rendered);
+                            });
                             messages.forEachRecipient(group, Text.plain("test"), (recipient, rendered) -> {
                                 if (firstReceipt.compareAndSet(true, false)) {
                                     readersEntered.countDown();
@@ -80,7 +101,7 @@ class TextEngineRecipientConcurrencyTest {
                     assertThat(result.get(15, TimeUnit.SECONDS)).isTrue();
                 }
                 assertThat(changes.get(15, TimeUnit.SECONDS)).isTrue();
-                assertThat(deliveries.get()).isGreaterThanOrEqualTo(1600);
+                assertThat(deliveries.get()).isGreaterThanOrEqualTo(4800);
             } finally {
                 pool.shutdownNow();
                 assertThat(pool.awaitTermination(5, TimeUnit.SECONDS)).isTrue();

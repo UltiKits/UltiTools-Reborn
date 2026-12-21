@@ -20,6 +20,7 @@ import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.commands.CoreCommandKeys;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
 /**
@@ -1409,8 +1410,11 @@ final class CloudSession {
         }
         ApiRateLimiter.reset("login");
         if (instance != null) {
+            String name = granted.getServerName();
             instance.getLogger().log(Level.INFO,
-                "UltiCloud: this server is now linked as " + granted.getServerName() + " (server ID "
+                "UltiCloud: this server is now linked as "
+                    + (name == null ? FrameworkMessages.plain(CoreCommandKeys.ULTICLOUD_STATUS_UNNAMED) : name)
+                    + " (server ID "
                     + granted.getServerId() + ").");
         }
         startConnection();

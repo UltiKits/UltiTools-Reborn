@@ -8,9 +8,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.Objects;
 import java.util.Set;
+import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Framework services for executors constructed outside the root container. */
@@ -69,6 +72,26 @@ public final class CommandRuntime {
             throw new IllegalStateException("Framework messages are not available", unavailable);
         }
         throw new IllegalStateException("Framework messages are not available");
+    }
+
+    /**
+     * Internal bridge for a mapping with one or more profile arguments.
+     * @param executor the registered executor
+     * @param context the matched invocation with its non-profile values
+     * @param names a name or array of names per profile parameter
+     * @param active whether the original command is still bound and enabled
+     */
+    public static void invokeWithPlayerNames(BaseCommandExecutor executor, CommandContext context,
+            Map<String, Object> names, BooleanSupplier active) {
+        executor.invokeWithPlayerNames(context, names, active);
+    }
+
+    /**
+     * Refuses unfinished profile arguments before the quit sweep frees the player's locks.
+     * @param player the departing session
+     */
+    public static void playerQuit(Player player) {
+        PendingPlayerLookup.quit(player);
     }
 
     /** Returns the framework-owned scheduler, not the dispatching module's scheduler. */

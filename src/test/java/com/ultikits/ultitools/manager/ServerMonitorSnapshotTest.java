@@ -65,6 +65,22 @@ class ServerMonitorSnapshotTest {
         manager = new ServerMonitorManager();
     }
 
+    @Test
+    void worldTotalsDoNotEnumeratePlayersOrChunks() {
+        var world = org.mockito.Mockito.spy(server.getWorlds().getFirst());
+        org.mockito.Mockito.doReturn(41).when(world).getChunkCount();
+        org.mockito.Mockito.doReturn(3).when(world).getPlayerCount();
+        try (var bukkit = org.mockito.Mockito.mockStatic(Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getWorlds).thenReturn(java.util.List.of(world));
+            assertThat(manager.sampleAndPublishState()).isTrue();
+            var snapshot = manager.currentStateSnapshot().worlds.get(0).getAsJsonObject();
+            assertThat(snapshot.get("loadedChunks").getAsInt()).isEqualTo(41);
+            assertThat(snapshot.get("playerCount").getAsInt()).isEqualTo(3);
+            verify(world, org.mockito.Mockito.never()).getPlayers();
+            verify(world, org.mockito.Mockito.never()).getLoadedChunks();
+        }
+    }
+
     @AfterEach
     void tearDown() {
         com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();

@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.Supplier;
+import java.util.logging.Filter;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -320,7 +321,12 @@ public class SystemLogHandler extends Handler {
             // for why a mark on the record, not the logger-name filter, catches it.
             if (enabledLevels.contains(level) && !PanelConnectionLog.isPanelConnectionRecord(record)) {
                 // Format the message and send the log
-                String source = determineLogSource(record);
+                // Only the live v2 stream admits by rate. Apply that gate after the ordinary
+                // filters, before JUL can format parameters or the agent can render a trace.
+                if (!replayed && logTransmitter instanceof Filter admission && !admission.isLoggable(record)) {
+                    return;
+                }
+                String source = logTransmitter instanceof Filter ? null : determineLogSource(record);
                 String message = record.getMessage() == null ? "" : JUL_FORMATTER.formatMessage(record);
                 if (replayed) {
                     logTransmitter.replayLog(level, message, source, record.getThrown(), record.getMillis());

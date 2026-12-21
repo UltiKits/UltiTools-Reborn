@@ -8,6 +8,7 @@ import static com.ultikits.ultitools.UltiToolsKeys.*;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import org.jetbrains.annotations.Nullable;
+import com.ultikits.ultitools.commands.CoreCommandKeys;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import java.time.Duration;
@@ -920,7 +921,9 @@ public class UltiTools extends JavaPlugin {
         FrameworkScheduling.scheduler().global().run(() -> {
             CloudAuthManager.CloudStatus status = CloudAuthManager.status();
             if (status.isLinked()) {
-                getLogger().log(Level.INFO, "UltiCloud: linked as " + status.getServerName()
+                String name = status.getServerName();
+                getLogger().log(Level.INFO, "UltiCloud: linked as "
+                        + (name == null ? FrameworkMessages.plain(CoreCommandKeys.ULTICLOUD_STATUS_UNNAMED) : name)
                         + " (server ID " + status.getServerId() + "); connecting.");
             } else {
                 getLogger().log(Level.INFO, "UltiCloud: Not linked. Use /ulticloud login to link this server.");

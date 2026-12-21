@@ -24,8 +24,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import javax.sql.DataSource;
 
@@ -132,7 +134,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * it to {@link #orderedComparisonOperand(String, Class)} for {@code GREATER} and {@code LESS}.
      */
     private final Map<String, Class<?>> columnTypes;
-    private final Gson rowReader;
+    // Owned by this operator only. Replacing the operator also replaces its fields, adapters and SQL.
+    private final List<ColumnMapping> columns;
+    private final Map<String, ReadColumn> readColumns;
+    private final String selectSql;
+    private final String selectByIdSql;
+    private final int idIndex;
+    private final String insertSql;
+    private final String insertTuple;
+    private final String updateSetSql;
+    private final String updateSql;
+    private final Function<JsonObject, T> rowReader;
     private final String enumBinaryType;
     private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
@@ -174,8 +186,18 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.tableName = tableAnnotation.value();
         this.storedIds = KEYS_BY_SOURCE.computeIfAbsent(dataSource, ignored -> new ConcurrentHashMap<>())
                 .computeIfAbsent(tableName, ignored -> new MapMaker().weakKeys().makeMap());
-        this.columnTypes = buildColumnTypes(type);
+        this.columns = List.copyOf(getColumnMappings());
+        this.selectSql = "SELECT * FROM " + tableName;
+        this.selectByIdSql = selectSql + " WHERE id = ?";
+        String names = columns.stream().map(c -> "`" + c.columnName + "`").collect(Collectors.joining(", "));
+        this.insertTuple = "(" + String.join(", ", Collections.nCopies(columns.size(), "?")) + ")";
+        this.insertSql = "INSERT INTO " + tableName + " (" + names + ") VALUES " + insertTuple;
+        this.updateSetSql = "UPDATE " + tableName + " SET " + columns.stream()
+                .map(c -> "`" + c.columnName + "` = ?").collect(Collectors.joining(", "));
+        this.updateSql = updateSetSql + " WHERE id = ?";
+        this.columnTypes = buildColumnTypes();
         this.knownColumns = columnTypes.keySet();
+        this.idIndex = columns.stream().map(ColumnMapping::columnName).toList().indexOf(ID_COLUMN);
         GsonBuilder reader = GSON.newBuilder();
         columnTypes.forEach((column, fieldType) -> {
             if (fieldType.isEnum()) {
@@ -185,30 +207,34 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
             }
         });
-        this.rowReader = enumAliases.isEmpty() ? GSON : reader.create();
+        this.readColumns = buildReadColumns();
+        this.rowReader = buildRowReader(reader);
         this.enumBinaryType = initializeTable();
         reconcileColumns();
     }
 
-    /**
-     * Reflects the entity's {@code @Column} mappings once: their names are
-     * {@link #validateColumn(String)}'s allow-list, and the field type behind each name is what
-     * {@link #orderedComparisonOperand(String, Class)} receives. This mirrors the same reflected
-     * metadata {@link #buildColumnDefinitions(Class)} and {@link #getColumnMappings()} already read
-     * from the entity class — a dedicated pass over it, not a second scan of anything already
-     * cached. When two fields declare the same name, the first one reflected keeps the mapping.
-     *
-     * @param entityType the entity class
-     * @return an unmodifiable map from every {@code @Column} SQL name declared on
-     *         {@code entityType} (including inherited fields, e.g. {@code BaseDataEntity}'s
-     *         {@code id}) to the Java type of its field
-     */
-    private Map<String, Class<?>> buildColumnTypes(Class<?> entityType) {
-        Map<String, Class<?>> columns = new LinkedHashMap<>();
-        for (Field field : mappedFields(entityType)) {
-            columns.put(field.getAnnotation(Column.class).value(), field.getType());
+    private Function<JsonObject, T> buildRowReader(GsonBuilder reader) {
+        // A nested or custom adapter can call nextInt/nextLong anywhere in a row. Preserve
+        // both the original token stream and its unmodified numeric adapters in that case.
+        if (type.isAnnotationPresent(JsonAdapter.class) || !readColumns.values().stream().allMatch(ReadColumn::treeSafe)) {
+            Gson legacy = enumAliases.isEmpty() ? GSON : reader.create();
+            return row -> legacy.fromJson(GSON.toJson(row), type);
         }
-        return Collections.unmodifiableMap(columns);
+        for (Class<?> integer : List.of(int.class, Integer.class, long.class, Long.class,
+                short.class, Short.class, byte.class, Byte.class)) {
+            reader.registerTypeAdapter(integer, (JsonDeserializer<Number>)
+                    (json, target, context) -> readInteger(json, integer));
+        }
+        Gson direct = reader.create();
+        return row -> direct.fromJson(row, type);
+    }
+
+    private Map<String, Class<?>> buildColumnTypes() {
+        Map<String, Class<?>> types = new LinkedHashMap<>();
+        for (ColumnMapping column : columns) {
+            types.put(column.columnName, column.field.getType());
+        }
+        return Collections.unmodifiableMap(types);
     }
 
     /**
@@ -328,7 +354,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     "Failed to inspect table " + tableName + " for columns " + knownColumns, e);
         }
 
-        for (ColumnMapping mapping : getColumnMappings()) {
+        for (ColumnMapping mapping : columns) {
             String name = mapping.columnName;
             if (!existing.add(columnKey(name))) {
                 continue;
@@ -591,9 +617,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private void readRowsWithoutId(Connection conn, String select, List<Object> rowIds, List<String> candidates,
                                    List<Boolean> fromEntity) throws SQLException {
-        RowMapper<T> mapper = getRowMapper();
         queryRunner.query(conn, select, rs -> {
-            while (rs.next()) {
+            if (!rs.next()) {
+                return null;
+            }
+            RowMapper<T> mapper = bindColumns(rs);
+            do {
                 rowIds.add(rs.getObject(1));
                 T entity = readEntity(mapper, rs);
                 Object reported = entity == null ? null : entity.getId();
@@ -601,7 +630,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 String candidate = hasReported ? reported.toString() : UUID.randomUUID().toString();
                 candidates.add(entity != null && reportsAs(entity, candidate) ? candidate : null);
                 fromEntity.add(hasReported);
-            }
+            } while (rs.next());
             return null;
         });
     }
@@ -701,14 +730,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * entity to fire {@code onDelete()} on, but deleting is not loading).
      */
     private ResultSetHandler<List<T>> getRawListHandler() {
-        RowMapper<T> mapper = getRowMapper();
         return rs -> {
             List<T> list = new ArrayList<>();
-            while (rs.next()) {
+            if (!rs.next()) {
+                return list;
+            }
+            RowMapper<T> mapper = bindColumns(rs);
+            do {
                 T entity = mapper.map(rs);
                 storedIds.put(entity, new RowKey(rs.getString(ID_COLUMN), true));
                 list.add(entity);
-            }
+            } while (rs.next());
             return list;
         };
     }
@@ -742,7 +774,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return stored == null ? entity.getId() : stored.id();
     }
 
-    /** Materialises the current row of a result set as an entity; see {@link #getRowMapper()}. */
+    /** Materialises the current row of a result set as an entity; see {@link #bindColumns(ResultSet)}. */
     private interface RowMapper<E> {
         E map(ResultSet rs) throws SQLException;
     }
@@ -769,79 +801,107 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return fields.values();
     }
 
-    /**
-     * Materialises one row as an entity without firing {@code onLoad()}: shared by
-     * {@link #getRawListHandler()} and {@link #backfillNullIds}, so a row is read the same way
-     * whichever needs it. A column labelled {@link #BACKFILL_ROWID} is skipped.
-     */
-    private RowMapper<T> getRowMapper() {
-        var entityType = com.google.common.reflect.TypeToken.of(type);
-        Map<String, String> names = new LinkedHashMap<>();
-        Map<String, Class<?>> types = new LinkedHashMap<>();
-        Set<String> scalarColumns = new HashSet<>();
-        Map<String, Field> treeColumns = new LinkedHashMap<>();
-        for (Field f : mappedFields(type)) {
-            Column col = f.getAnnotation(Column.class);
-            String sqlName = columnKey(col.value());
-            names.put(sqlName, f.getName());
-            Class<?> fieldType = entityType.resolveType(f.getGenericType()).getRawType();
-            types.put(sqlName, fieldType);
-            // The registered enum reader needs the original spelling to resolve alternates.
-            if (isTypedScalar(fieldType) && !enumAliases.containsKey(col.value())) {
-                scalarColumns.add(sqlName);
-            }
-            if (JsonElement.class.isAssignableFrom(fieldType)
-                    && (f.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0) {
-                treeColumns.put(sqlName, f);
-            }
+    private record ReadColumn(Field field, Class<?> type, String key, boolean scalar, boolean tree, boolean json) {
+        boolean treeSafe() {
+            return (tree || BasicTypeUtil.isBasicType(type) || isTypedScalar(type))
+                    && !field.isAnnotationPresent(JsonAdapter.class) && !type.isAnnotationPresent(JsonAdapter.class);
         }
 
-        RowMapper<T> fields = rs -> {
-            ResultSetMetaData meta = rs.getMetaData();
-            int cols = meta.getColumnCount();
-            JsonObject row = new JsonObject();
-            for (int i = 1; i <= cols; i++) {
-                String colName = columnKey(meta.getColumnLabel(i));
-                String name = names.get(colName);
-                if (name == null || BACKFILL_ROWID.equals(colName)) {
-                    continue;
+        JsonElement read(Object raw) {
+            Object value = type == boolean.class || type == Boolean.class ? normaliseBoolean(raw, key) : raw;
+            if (value instanceof String text) {
+                String decoded = scalar ? readScalar(type, text) : text;
+                if (json && (decoded.startsWith("[") || decoded.startsWith("{"))) {
+                    return JsonParser.parseString(decoded);
                 }
-                if (treeColumns.containsKey(colName)) {
-                    continue;
-                }
-                Object value = rs.getObject(i);
-                Class<?> fieldType = types.get(colName);
-                if (fieldType == boolean.class || fieldType == Boolean.class) {
-                    value = normaliseBoolean(value, colName);
-                } else if (value instanceof String text && scalarColumns.contains(colName)) {
-                    value = readScalar(fieldType, text);
-                }
-                // persistedValue stores arrays and objects as JSON but strips scalar quotes.
-                // Let Gson resolve generic element types in the context of the whole entity.
-                if (value instanceof String text && fieldType != null && !ID_COLUMN.equals(colName)
-                        && !BasicTypeUtil.isBasicType(fieldType) && !CharSequence.class.isAssignableFrom(fieldType)
-                        && !fieldType.isEnum() && (text.startsWith("[") || text.startsWith("{"))) {
-                    row.add(name, JsonParser.parseString(text));
-                } else {
-                    row.add(name, GSON.toJsonTree(value));
-                }
+                return new JsonPrimitive(decoded);
             }
-            // The streaming reader checks integer bounds and accepts exact decimal text such as 42.0.
-            return entityReader.read(row, data -> rowReader.fromJson(GSON.toJson(data), type));
-        };
-        if (treeColumns.isEmpty()) {
-            return fields;
+            return readNonText(value);
         }
-        // Bind trees separately so SQL NULL stays distinct from a stored JSON null node.
-        return rs -> {
-            T entity = fields.map(rs);
-            ResultSetMetaData meta = rs.getMetaData();
-            for (int i = 1; i <= meta.getColumnCount(); i++) {
-                String colName = columnKey(meta.getColumnLabel(i));
-                Field field = treeColumns.get(colName);
-                if (field != null) {
-                    ReflectionUtil.setFieldValue(entity, field, readTree(rs.getString(i), types.get(colName)));
+
+        private static JsonElement readNonText(Object value) {
+            if (value instanceof Boolean flag) {
+                return new JsonPrimitive(flag);
+            }
+            if (value instanceof Integer || value instanceof Long || (value instanceof Double d && Double.isFinite(d))) {
+                return new JsonPrimitive((Number) value);
+            }
+            // JDBC FLOAT used to pass through Float.toString before widening to double.
+            if (value instanceof Float f && Float.isFinite(f)) {
+                return JsonParser.parseString(f.toString());
+            }
+            return value == null ? JsonNull.INSTANCE : GSON.toJsonTree(value);
+        }
+    }
+
+    private Map<String, ReadColumn> buildReadColumns() {
+        var entityType = com.google.common.reflect.TypeToken.of(type);
+        Map<String, ReadColumn> result = new HashMap<>();
+        for (ColumnMapping column : columns) {
+            Field field = column.field;
+            String key = columnKey(column.columnName);
+            Class<?> raw = entityType.resolveType(field.getGenericType()).getRawType();
+            boolean scalar = isTypedScalar(raw) && !enumAliases.containsKey(column.columnName);
+            boolean tree = JsonElement.class.isAssignableFrom(raw)
+                    && (field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0;
+            boolean json = !ID_COLUMN.equals(key) && !BasicTypeUtil.isBasicType(raw)
+                    && !CharSequence.class.isAssignableFrom(raw) && !raw.isEnum();
+            result.put(key, new ReadColumn(field, raw, key, scalar, tree, json));
+        }
+        return result;
+    }
+
+    // Gson's tree reader narrows numeric tokens without a bounds check and rejects "42.0".
+    // Use exact parsing for ordinary integers, and the original streaming adapter for unusual
+    // spellings and range checks. Complex rows use the original streaming reader.
+    private static Number readInteger(JsonElement json, Class<?> target) {
+        if (json.isJsonPrimitive()) {
+            String value = json.getAsString();
+            try {
+                if (target == long.class || target == Long.class) {
+                    return Long.parseLong(value);
                 }
+                if (target == int.class || target == Integer.class) {
+                    return Integer.parseInt(value);
+                }
+                if (target == short.class || target == Short.class) {
+                    return Short.parseShort(value);
+                }
+                return Byte.parseByte(value);
+            } catch (NumberFormatException ignored) {
+                // Includes decimal integers, exponents and unsigned byte/short values.
+            }
+        }
+        return (Number) GSON.fromJson(json.toString(), target);
+    }
+
+    private record Binding(int index, ReadColumn column) {}
+
+    // Only the field plan belongs to the operator. Each SELECT has its own projection, including
+    // id repair, reordered columns and schema changes made after the operator was created.
+    private RowMapper<T> bindColumns(ResultSet rs) throws SQLException {
+        ResultSetMetaData meta = rs.getMetaData();
+        List<Binding> values = new ArrayList<>();
+        List<Binding> trees = new ArrayList<>();
+        int count = meta.getColumnCount();
+        for (int index = 1; index <= count; index++) {
+            String key = columnKey(meta.getColumnLabel(index));
+            ReadColumn column = readColumns.get(key);
+            if (column != null && (column.tree || !BACKFILL_ROWID.equals(key))) {
+                (column.tree ? trees : values).add(new Binding(index, column));
+            }
+        }
+        return result -> {
+            JsonObject row = new JsonObject();
+            for (Binding binding : values) {
+                ReadColumn column = binding.column;
+                row.add(column.field.getName(), column.read(result.getObject(binding.index)));
+            }
+            T entity = entityReader.read(row, rowReader);
+            // Bind trees separately so SQL NULL stays distinct from a stored JSON null node.
+            for (Binding binding : trees) {
+                ReflectionUtil.setFieldValue(entity, binding.column.field,
+                        readTree(result.getString(binding.index), binding.column.type));
             }
             return entity;
         };
@@ -910,9 +970,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * {@code onDelete()} instead -- deleting is not loading).
      */
     private T fetchRawById(Object id) {
-        String sql = "SELECT * FROM " + tableName + " WHERE id = ?";
         try {
-            List<T> list = queryRunner.query(sql, getRawListHandler(), columnValue(ID_COLUMN, id));
+            List<T> list = queryRunner.query(selectByIdSql, getRawListHandler(), columnValue(ID_COLUMN, id));
             return list.isEmpty() ? null : list.get(0);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
@@ -1205,22 +1264,15 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return exist(WhereCondition.builder().column("id").value(id).build());
     }
 
-    /**
-     * {@inheritDoc}
-     * <p>
-     * JDBC drivers report {@code COUNT(*)} as an {@code Integer} or a {@code Long} (sqlite-jdbc
-     * returns an {@code Integer}), so the count is read as a Number.
-     */
     @Override
     public boolean exist(WhereCondition... whereConditions) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM ").append(tableName);
+        StringBuilder sql = new StringBuilder("SELECT 1 FROM ").append(tableName);
         List<Object> params = new ArrayList<>();
         if (whereConditions != null && whereConditions.length > 0) {
             appendConditions(sql, params, whereConditions, false);
         }
         try {
-            Number count = queryRunner.query(sql.toString(), new ScalarHandler<Number>(), params.toArray());
-            return count != null && count.longValue() > 0;
+            return queryRunner.query(sql.append(" LIMIT 1").toString(), ResultSet::next, params.toArray());
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to check existence in table '" + tableName + "'", e);
@@ -1243,7 +1295,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     @Override
     public List<T> getAll(WhereCondition... whereConditions) {
-        StringBuilder sql = new StringBuilder("SELECT * FROM ").append(tableName);
+        StringBuilder sql = new StringBuilder(selectSql);
         List<Object> params = new ArrayList<>();
         if (whereConditions != null && whereConditions.length > 0) {
             appendConditions(sql, params, whereConditions, true);
@@ -1258,7 +1310,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     @Override
     public List<T> getLike(String column, String value, LikeType likeType) {
-        String sql = "SELECT * FROM " + tableName + " WHERE " + column + " LIKE ?";
+        String sql = selectSql + " WHERE " + column + " LIKE ?";
         String likeValue = value;
         switch (likeType) {
             case START:
@@ -1281,7 +1333,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     @Override
     public List<T> page(int page, int size, WhereCondition... whereConditions) {
-        StringBuilder sql = new StringBuilder("SELECT * FROM ").append(tableName);
+        StringBuilder sql = new StringBuilder(selectSql);
         List<Object> params = new ArrayList<>();
         if (whereConditions != null && whereConditions.length > 0) {
             appendConditions(sql, params, whereConditions, false);
@@ -1326,37 +1378,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         // Fires before the fields below are read for the SQL parameters, so whatever onCreate()
         // writes (e.g. AuditableDataEntity's createdAt/createdBy) is what actually gets persisted.
         obj.onCreate();
-        StringBuilder sql = new StringBuilder("INSERT INTO ").append(tableName).append(" (");
-        StringBuilder values = new StringBuilder(") VALUES (");
-        List<Object> params = new ArrayList<>();
-        String id = null;
-        boolean first = true;
-        for (Field field : mappedFields(type)) {
-            field.setAccessible(true);
-            Column column = field.getAnnotation(Column.class);
-            if (!first) {
-                sql.append(", ");
-                values.append(", ");
-            }
-            sql.append("`").append(column.value()).append("`");
-            values.append("?");
-            try {
-                Object value = persistedValue(field, column.value(), obj);
-                params.add(value);
-                if (ID_COLUMN.equals(column.value())) {
-                    id = (String) value;
-                }
-            } catch (IllegalAccessException e) {
-                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                        "Failed to access entity fields", e);
-            }
-            first = false;
-        }
-        sql.append(values).append(")");
         try {
-            if (queryRunner.update(sql.toString(), params.toArray()) > 0) {
+            Object[] values = insertValues(obj);
+            String id = (String) values[idIndex];
+            if (queryRunner.update(insertSql, values) > 0) {
                 rememberInsert(obj, id);
             }
+        } catch (IllegalAccessException e) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to insert entity", e);
@@ -1487,13 +1516,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         // persisted. onUpdate() does not touch createdAt/createdBy, so an entity carrying its
         // original creation values in memory persists them unchanged here.
         obj.onUpdate();
-        StringBuilder sql = new StringBuilder();
-        List<Object> params = new ArrayList<>();
-        appendUpdateSet(sql, params, obj, id);
-        sql.append(" WHERE id = ?");
+        List<Object> params = updateValues(obj, id);
         params.add(id);
         try {
-            return warnIfNoRow(queryRunner.update(sql.toString(), params.toArray()), id);
+            return warnIfNoRow(queryRunner.update(updateSql, params.toArray()), id);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to update entity", e);
@@ -1533,10 +1559,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         String id = rowId(entity);
         requireId(id, "update");
         entity.onUpdate();
-        StringBuilder sql = new StringBuilder();
-        List<Object> params = new ArrayList<>();
+        StringBuilder sql = new StringBuilder(updateSetSql);
+        List<Object> params;
         try {
-            appendUpdateSet(sql, params, entity, id);
+            params = updateValues(entity, id);
         } catch (IllegalAccessException e) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
         }
@@ -1569,24 +1595,21 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
-    /**
-     * Appends {@code UPDATE <table> SET `col` = ?, ...} for every {@code @Column} field of
-     * {@code obj}, and the values in the same order, serialised exactly as {@link #insert} does.
-     * Shared by {@link #update(BaseDataEntity)} and {@link #updateIf}.
-     */
-    private void appendUpdateSet(StringBuilder sql, List<Object> params, T obj, String id) throws IllegalAccessException {
-        sql.append("UPDATE ").append(tableName).append(" SET ");
-        boolean first = true;
-        for (Field field : mappedFields(type)) {
-            field.setAccessible(true);
-            Column column = field.getAnnotation(Column.class);
-            if (!first) {
-                sql.append(", ");
-            }
-            sql.append("`").append(column.value()).append("` = ?");
-            params.add(ID_COLUMN.equals(column.value()) ? id : persistedValue(field, column.value(), obj));
-            first = false;
+    private Object[] insertValues(T obj) throws IllegalAccessException {
+        Object[] values = new Object[columns.size()];
+        int index = 0;
+        for (ColumnMapping column : columns) {
+            values[index++] = persistedValue(column.field, column.columnName, obj);
         }
+        return values;
+    }
+
+    private List<Object> updateValues(T obj, String id) throws IllegalAccessException {
+        List<Object> params = new ArrayList<>(columns.size() + 1);
+        for (ColumnMapping column : columns) {
+            params.add(ID_COLUMN.equals(column.columnName) ? id : persistedValue(column.field, column.columnName, obj));
+        }
+        return params;
     }
 
     // ===== Transaction support =====
@@ -1665,51 +1688,130 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
                 entity.onCreate();
             }
-            List<ColumnMapping> columns = getColumnMappings();
-            StringBuilder sql = new StringBuilder("INSERT INTO ").append(tableName).append(" (");
-            StringBuilder placeholders = new StringBuilder(") VALUES (");
-            boolean first = true;
-            for (ColumnMapping col : columns) {
-                if (!first) {
-                    sql.append(", ");
-                    placeholders.append(", ");
-                }
-                sql.append("`").append(col.columnName).append("`");
-                placeholders.append("?");
-                first = false;
-            }
-            sql.append(placeholders).append(")");
-
-            try (Connection conn = dataSource.getConnection();
-                 PreparedStatement pstmt = conn.prepareStatement(sql.toString())) {
-                // D-10: this statement bypasses queryRunner entirely, so it needs the same
-                // per-statement timeout applied explicitly -- see applyStatementTimeout's javadoc.
-                applyStatementTimeout(pstmt);
-                record Insert<E>(E entity, String id) {}
-                List<Insert<T>> inserts = new ArrayList<>(entities.size());
-                for (T entity : entities) {
-                    int idx = 1;
-                    for (ColumnMapping col : columns) {
-                        Object value = persistedValue(col.field, col.columnName, entity);
-                        pstmt.setObject(idx++, value);
-                        if (ID_COLUMN.equals(col.columnName)) {
-                            inserts.add(new Insert<>(entity, (String) value));
-                        }
-                    }
-                    pstmt.addBatch();
-                }
-                int[] counts = pstmt.executeBatch();
-                for (int i = 0; i < counts.length; i++) {
-                    if (counts[i] > 0 || counts[i] == java.sql.Statement.SUCCESS_NO_INFO) {
-                        Insert<T> insert = inserts.get(i);
-                        rememberInsert(insert.entity(), insert.id());
-                    }
+            try (Connection conn = dataSource.getConnection()) {
+                // The store always supplies a transaction. Keep the old JDBC behavior for a
+                // manually constructed auto-commit operator, where chunks cannot roll back together.
+                if (this instanceof MysqlDataOperator<?> && entities.size() > 1 && !conn.getAutoCommit()
+                        && "MySQL".equalsIgnoreCase(conn.getMetaData().getDatabaseProductName())) {
+                    insertMysqlChunks(conn, entities);
+                } else {
+                    insertJdbcBatch(conn, entities);
                 }
             } catch (SQLException | IllegalAccessException e) {
                 throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                         "Batch insert failed", e);
             }
         });
+    }
+
+    private record Insert<E>(E entity, String id) {}
+
+    private void insertJdbcBatch(Connection conn, List<T> entities) throws SQLException, IllegalAccessException {
+        try (PreparedStatement statement = conn.prepareStatement(insertSql)) {
+            applyStatementTimeout(statement);
+            List<Insert<T>> inserts = new ArrayList<>(entities.size());
+            for (T entity : entities) {
+                Object[] values = insertValues(entity);
+                for (int index = 0; index < values.length; index++) {
+                    statement.setObject(index + 1, values[index]);
+                }
+                inserts.add(new Insert<>(entity, (String) values[idIndex]));
+                statement.addBatch();
+            }
+            int[] counts = statement.executeBatch();
+            for (int i = 0; i < counts.length; i++) {
+                if (counts[i] > 0 || counts[i] == java.sql.Statement.SUCCESS_NO_INFO) {
+                    Insert<T> insert = inserts.get(i);
+                    rememberInsert(insert.entity(), insert.id());
+                }
+            }
+        }
+    }
+
+    // Read the session limit on the very connection doing the writes. Connector/J also initializes
+    // maxFieldSize from its client-side maxAllowedPacket, which the caller can set lower.
+    private long mysqlPacketBudget(Connection connection) throws SQLException {
+        try (PreparedStatement probe = connection.prepareStatement(
+                "SELECT @@session.max_allowed_packet, @@session.sql_mode")) {
+            applyStatementTimeout(probe);
+            try (ResultSet result = probe.executeQuery()) {
+                if (!result.next()) {
+                    throw new SQLException("Missing MySQL session packet limit");
+                }
+                // A non-strict multi-row INSERT can coerce NULL in a NOT NULL column to a default.
+                List<String> modes = List.of(result.getString(2).split(","));
+                if (!modes.contains("STRICT_TRANS_TABLES") && !modes.contains("STRICT_ALL_TABLES")) {
+                    return 0;
+                }
+                int client = probe.getMaxFieldSize();
+                long limit = Math.min(result.getLong(1), client > 0 ? client : Long.MAX_VALUE);
+                // Bound the driver's statement buffer even on servers with very large packet limits.
+                return Math.min(limit, 1024 * 1024) - 128 - 4L * insertSql.length();
+            }
+        }
+    }
+
+    // Include separators, quotes, protocol types and numeric literals. Allow four bytes per UTF-16
+    // unit and doubling for escaping or hex literals. Character may be Java-serialized by Connector/J.
+    private static long tupleBytes(Object[] values) {
+        long bytes = 4 + 32L * values.length;
+        for (Object value : values) {
+            if (value instanceof String text) {
+                bytes += 8L * text.length();
+            } else if (value instanceof Character) {
+                bytes += 256;
+            }
+        }
+        return bytes;
+    }
+
+    private void insertMysqlChunks(Connection connection, List<T> entities) throws SQLException, IllegalAccessException {
+        long budget = mysqlPacketBudget(connection);
+        if (budget <= 0) {
+            insertJdbcBatch(connection, entities);
+            return;
+        }
+        int maxRows = 65535 / columns.size();
+        // Preserve the original batch boundary: validate all loaded keys and capture each value
+        // once after the hooks, before executing even the first INSERT.
+        List<T> batch = List.copyOf(entities);
+        List<Object[]> rows = new ArrayList<>(batch.size());
+        for (T entity : batch) {
+            rows.add(insertValues(entity));
+        }
+        int start = 0;
+        long bytes = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            long size = tupleBytes(rows.get(i));
+            // Never reject a single row on an estimate. It gets the original one-row statement.
+            if (i > start && (i - start >= maxRows || bytes + size > budget)) {
+                executeInsertChunk(connection, rows.subList(start, i));
+                start = i;
+                bytes = 0;
+            }
+            bytes += size;
+        }
+        executeInsertChunk(connection, rows.subList(start, rows.size()));
+        // A late duplicate rolls back earlier chunks. Publish bindings only after all writes succeed.
+        for (int i = 0; i < batch.size(); i++) {
+            rememberInsert(batch.get(i), (String) rows.get(i)[idIndex]);
+        }
+    }
+
+    private void executeInsertChunk(Connection connection, List<Object[]> chunk) throws SQLException {
+        String sql = insertSql + (", " + insertTuple).repeat(chunk.size() - 1);
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            int index = 1;
+            for (Object[] row : chunk) {
+                for (Object value : row) {
+                    statement.setObject(index++, value);
+                }
+            }
+            applyStatementTimeout(statement);
+            if (statement.executeUpdate() != chunk.size()) {
+                throw new SQLException("Incomplete MySQL batch insert into " + tableName);
+            }
+        }
     }
 
     @Override
@@ -1728,20 +1830,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         try {
             transaction((Callable<Void>) () -> {
-                List<ColumnMapping> columns = getColumnMappings();
-                StringBuilder sql = new StringBuilder("UPDATE ").append(tableName).append(" SET ");
-                boolean first = true;
-                for (ColumnMapping col : columns) {
-                    if (!first) {
-                        sql.append(", ");
-                    }
-                    sql.append("`").append(col.columnName).append("` = ?");
-                    first = false;
-                }
-                sql.append(" WHERE id = ?");
-
                 try (Connection conn = dataSource.getConnection();
-                     PreparedStatement pstmt = conn.prepareStatement(sql.toString())) {
+                     PreparedStatement pstmt = conn.prepareStatement(updateSql)) {
                     // D-10: this statement bypasses queryRunner entirely -- same reasoning as
                     // insertAll's identical call above.
                     applyStatementTimeout(pstmt);
@@ -1841,15 +1931,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     // ===== Column mapping helper =====
 
-    private static class ColumnMapping {
-        final String columnName;
-        final Field field;
-
-        ColumnMapping(String columnName, Field field) {
-            this.columnName = columnName;
-            this.field = field;
-        }
-    }
+    private record ColumnMapping(String columnName, Field field) {}
 
     private List<ColumnMapping> getColumnMappings() {
         List<ColumnMapping> mappings = new ArrayList<>();

@@ -2,7 +2,6 @@ package com.ultikits.ultitools.text;
 
 import java.time.temporal.TemporalAccessor;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import net.kyori.adventure.text.ComponentLike;
 
 /**
@@ -117,7 +116,13 @@ public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.L
 
     private static void validateName(String name) {
         Objects.requireNonNull(name, "name");
-        if (!Pattern.matches("[a-z0-9_-]+", name)) {
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (!(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-')) {
+                throw new IllegalArgumentException("Invalid argument name: " + name);
+            }
+        }
+        if (name.isEmpty()) {
             throw new IllegalArgumentException("Invalid argument name: " + name);
         }
     }
