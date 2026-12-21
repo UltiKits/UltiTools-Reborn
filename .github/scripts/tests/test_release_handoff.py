@@ -732,10 +732,10 @@ class ReleaseReadmeTests(HandoffTestCase):
         (self.fx.work / "README.md").write_text(english, encoding="utf-8")
         (self.fx.work / "README.zh-CN.md").write_text(chinese, encoding="utf-8")
 
-    def check_readmes(self):
+    def check_readmes(self, version=VERSION):
         helper = runpy.run_path(str(HELPER))
         problems = helper["Problems"]()
-        helper["check_release_readmes"](self.fx.work, problems)
+        helper["check_release_readmes"](self.fx.work, version, problems)
         return problems
 
     def test_readme_check_rejects_leftovers_in_both_readmes(self):
@@ -782,19 +782,21 @@ class ReleaseReadmeTests(HandoffTestCase):
         with patch.dict(helper["RELEASE_README_ALLOWLIST"], {"README.md": {allowed}}):
             self.write_readmes(english=allowed + "\n")
             accepted = helper["Problems"]()
-            helper["check_release_readmes"](self.fx.work, accepted)
+            helper["check_release_readmes"](self.fx.work, VERSION, accepted)
             self.assertFalse(accepted)
 
             self.write_readmes(english=allowed + " and `7.1.0-SNAPSHOT`\n", chinese=allowed + "\n")
             rejected = helper["Problems"]()
-            helper["check_release_readmes"](self.fx.work, rejected)
+            helper["check_release_readmes"](self.fx.work, VERSION, rejected)
             self.assertEqual([detail.split(":", 1)[0] for _, detail in rejected.items],
                              ["README.md", "README.zh-CN.md"])
 
-    def checkout_historical_readmes(self, revision):
+    def checkout_historical_readmes(self, revision, align_version=False):
         for filename in ("README.md", "README.zh-CN.md"):
             readme = subprocess.check_output([REAL_GIT, "-C", str(REPO_ROOT), "show", f"{revision}:{filename}"],
                                              env=self.fx.env)
+            if align_version:
+                readme = readme.replace(revision[1:].encode(), VERSION.encode())
             (self.fx.work / filename).write_bytes(readme)
         self.fx.git_raw("add", "README.md", "README.zh-CN.md")
         self.fx.git_raw("commit", "-q", "-m", "Historic release READMEs")
@@ -809,8 +811,55 @@ class ReleaseReadmeTests(HandoffTestCase):
         self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
         self.assertFalse(self.retain.exists())
 
-    def test_prepare_accepts_v7_1_0_readmes_from_outside_checkout(self):
-        self.checkout_historical_readmes("v7.1.0")
+    def test_only_release_references_are_checked(self):
+        self.write_readmes(
+            english="Since UltiTools-API 7.3.0, see Paper 26.3.0.\n"
+                    "<groupId>other</groupId><artifactId>other</artifactId><version>1.0.0</version>\n"
+                    "compileOnly 'com.ultikits:UltiTools-API:7.7.3'\n"
+                    "https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.7.3 "
+                    "https://img.shields.io/badge/Maven_Central-7.7.3-blue\n",
+            chinese="早在 7.0.0 就已支持。\n"
+                    "`com.ultikits:ultitools-testkit:7.7.3`\n"
+                    "https://dev.ultikits.com/zh/guide/release-notes/7.7.3\n"
+                    "https://dev.ultikits.com/api/7.7.3/index.html\n",
+        )
+        self.assertFalse(self.check_readmes("7.7.3"))
+        self.assertEqual(self.check_readmes("7.7.4").items, [
+            ("readme_version", f"{location}: expected 7.7.4, found 7.7.3")
+            for location in ("README.md:3", "README.md:4", "README.zh-CN.md:2", "README.zh-CN.md:3",
+                             "README.zh-CN.md:4")
+        ])
+
+    def test_framework_jar_filename_must_match_even_when_link_is_current(self):
+        self.write_readmes(
+            english="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.7.4\n"
+                    "Download `UltiTools-API-7.7.3.jar`.\n",
+            chinese="`target/UltiTools-API-7.7.4.jar` 和 `other-UltiTools-API-7.0.0.jar`\n",
+        )
+        self.assertEqual(self.check_readmes("7.7.4").items, [
+            ("readme_version", "README.md:2: expected 7.7.4, found 7.7.3")
+        ])
+
+    def test_same_numeric_prefix_is_not_a_matching_release(self):
+        self.write_readmes(english="com.ultikits:UltiTools-API:7.7.4-rc1\n")
+        self.assertEqual(self.check_readmes("7.7.4").items, [
+            ("readme_version", "README.md:1: expected 7.7.4, found 7.7.4-rc1")
+        ])
+
+    def test_prepare_blocks_stale_v7_7_3_readmes_before_build(self):
+        self.checkout_historical_readmes("v7.7.3")
+        self.assertFalse(self.check_readmes("7.7.3"))
+        self.assertIn(("readme_version", "README.md:161: expected 7.7.4, found 7.7.3"),
+                      self.check_readmes("7.7.4").items)
+        result = self.prepare()
+        self.assert_blocked_without_writes(result, "readme_version")
+        for location in ("README.md:161:", "README.zh-CN.md:157:", "README.md:22:", "README.zh-CN.md:22:"):
+            self.assertIn(location, result.stdout.decode())
+        self.assertFalse(self.retain.exists())
+        self.assertFalse(any("verify" in argv for argv in self.fx.calls("mvn")))
+
+    def test_prepare_accepts_matching_readmes_from_outside_checkout(self):
+        self.checkout_historical_readmes("v7.1.0", align_version=True)
         result = self.prepare(cwd=self.fx.origin)
         self.assertEqual(result.returncode, 0, result.stdout.decode())
         self.assertTrue((self.retain / MANIFEST).is_file())
