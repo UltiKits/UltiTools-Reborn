@@ -1,4 +1,12 @@
 {
+  "7.8": [
+    "Data and storage (7.8)",
+    "Commands (7.8)",
+    "User interfaces and messages (7.8)",
+    "Configuration (7.8)",
+    "Events and panel (7.8)",
+    "Module loading (7.8)"
+  ],
   "7.7": [
     "Additional changes in 7.7.2",
     "SQLite and MySQL string IDs (#1441)",
