@@ -913,11 +913,11 @@ No migration period, because an incomplete or invalid filter could silently sele
 As of 7.7.2, the default `mysql.connectionTimeout` drops from 30000 to 3000 ms.
 Upgrading preserves the value in `config.yml`, even if nobody edited it. To use the shorter
 timeout, manually change `mysql.connectionTimeout` from `30000` to `3000` in that file.
-Restart the server for the change to take effect. `/ul reload` does not rebuild the connection pool.
 If `mysql.failFastMillis` is absent, the framework uses 5000 ms.
 After two consecutive connection failures, acquisition fails immediately
 during that interval, then one caller probes for recovery. Set it to zero to disable
 the cooldown. Both settings apply to modules and connected external plugins.
+Changes to either setting require a server restart. `/ul reload` does not rebuild the connection pool.
 No migration period, because each synchronous call during an outage could stall its caller for another 30 seconds.
 
 The following 7.7.2 changes have detailed recovery instructions alongside the older contracts.
