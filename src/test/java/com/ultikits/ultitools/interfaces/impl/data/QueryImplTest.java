@@ -305,14 +305,23 @@ class QueryImplTest {
     }
 
     @Test
-    void likeFindsOverlappingPartsAcrossWordAndCodePointBoundaries() {
-        for (int length : List.of(63, 64, 65, 128, 129)) {
-            String run = "a".repeat(length - 2);
-            TestEntity match = TestEntity.of("aaaab" + run + "a😀BZ", "", 0, 0);
-            TestEntity miss = TestEntity.of("aaaab" + run + "😀😀BZ", "", 0, 0);
+    void likeFindsOverlappingMatchesAfterSupplementaryCharacters() {
+        TestEntity match = TestEntity.of("😀aaaabaaa😀BZ", "", 0, 0);
+        TestEntity miss = TestEntity.of("😀aaaabaa😀😀BZ", "", 0, 0);
+        when(operator.getAll()).thenReturn(List.of(miss, match));
+        assertEquals(List.of(match), query.where("id").like("%aab%%aaa_b%z").list());
+    }
+
+    @Test
+    void likeRetriesLongNearMissAfterMostRecentPercent() {
+        for (int length : List.of(255, 4096)) {
+            String run = "a".repeat(length);
+            TestEntity miss = TestEntity.of("miss", run, 0, 0);
+            TestEntity match = TestEntity.of("match", run.substring(1) + "b", 0, 0);
             when(operator.getAll()).thenReturn(List.of(miss, match));
-            Query<TestEntity> filtered = new QueryImpl<>(operator).where("id").like("%aab%%" + run + "_b%z");
-            assertEquals(List.of(match), filtered.list(), "part length " + length);
+            String pattern = "%" + "a".repeat(length / 2) + "b%";
+            Query<TestEntity> filtered = new QueryImpl<>(operator).where("player_name").like(pattern);
+            assertEquals(List.of(match), assertTimeout(Duration.ofSeconds(2), filtered::list));
         }
     }
 
