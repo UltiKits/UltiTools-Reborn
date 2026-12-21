@@ -68,6 +68,19 @@ COORD_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 GITHUB_URL = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 RELEASE_READMES = ("README.md", "README.zh-CN.md")
 RELEASE_README_ALLOWLIST = {}
+# Match version-bearing references, leaving historical prose and third-party dependencies alone.
+README_ARTIFACT = "(?:" + "|".join(re.escape(name) for _, name in RELEASE_PROJECTS.values()) + ")"
+# For intentional links to older release notes, add the exact line to RELEASE_README_ALLOWLIST for that file.
+README_VERSION = re.compile(
+    rf"(?:<groupId>\s*com\.ultikits\s*</groupId>\s*<artifactId>\s*{README_ARTIFACT}\s*</artifactId>\s*<version>\s*"
+    rf"|(?<![\w.-])com\.ultikits:{README_ARTIFACT}:"
+    rf"|central\.sonatype\.com/artifact/com\.ultikits/{README_ARTIFACT}/"
+    r"|github\.com/UltiKits/UltiTools-Reborn/releases/(?:tag|download)/v?"
+    r"|dev\.ultikits\.com/(?:zh/)?(?:api|guide/release-notes)/)"
+    r"(\d+\.\d+\.\d+(?:[.+-][a-z0-9_-]+)*)"
+    r"|(?<![\w.-])UltiTools-API-(\d+\.\d+\.\d+)\.jar\b"
+    r"|img\.shields\.io/badge/Maven_Central-(\d+\.\d+\.\d+)", re.IGNORECASE
+)
 SNAPSHOT_SUFFIX = re.compile(r"-snapshot\b", re.IGNORECASE)
 CENTRAL_SNAPSHOT_URL = re.compile(
     r"(?i)(?<![\w.-])central\.sonatype\.com/repository/maven-snapshots(?=$|[/#?\s<>\[\]()'\"`])"
@@ -227,7 +240,7 @@ def origin_repo(checkout):
 
 # ------------------------------------------------------------------- content checks
 
-def check_release_readmes(checkout, problems):
+def check_release_readmes(checkout, version, problems):
     """Allow only exact, intentional lines listed for each README."""
     for filename in RELEASE_READMES:
         allowed = RELEASE_README_ALLOWLIST.get(filename, ())
@@ -239,7 +252,16 @@ def check_release_readmes(checkout, problems):
         except UnicodeDecodeError:
             problems.add("readme_not_utf8", "%s must be UTF-8" % filename)
             continue
-        for number, line in enumerate(text.splitlines(), 1):
+        lines = text.splitlines()
+        reported = set()  # A badge and its link may repeat the same version on one line.
+        for match in README_VERSION.finditer(text):
+            actual = match.group(match.lastindex)
+            if actual != version:
+                number = text.count("\n", 0, match.start(match.lastindex)) + 1
+                if lines[number - 1] not in allowed and (number, actual) not in reported:
+                    reported.add((number, actual))
+                    problems.add("readme_version", f"{filename}:{number}: expected {version}, found {actual}")
+        for number, line in enumerate(lines, 1):
             if line in allowed:
                 continue
             if SNAPSHOT_SUFFIX.search(line):
@@ -923,7 +945,7 @@ def cmd_plan(args):
         for pom in projects:
             checked_project_pom(args.source_checkout, args.source_head, pom, args.version, problems)
         if args.check_readmes:
-            check_release_readmes(Path(args.source_checkout), problems)
+            check_release_readmes(Path(args.source_checkout), args.version, problems)
         if args.check_compatibility:
             check_release_compatibility(Path(args.source_checkout), args.version, problems)
     if problems:
@@ -2105,7 +2127,8 @@ def main(argv=None):
     plan.add_argument("--source-checkout", required=True)
     plan.add_argument("--source-head", required=True)
     plan.add_argument("--version", required=True)
-    plan.add_argument("--check-readmes", action="store_true", help="reject pre-release references before building")
+    plan.add_argument("--check-readmes", action="store_true",
+                      help="reject stale versions and pre-release references before building")
     plan.add_argument("--check-compatibility", action="store_true", help="check the release's compatibility notes")
     plan_mode = plan.add_mutually_exclusive_group()
     plan_mode.add_argument("--framework-only", action="store_true")

@@ -901,6 +901,15 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.8)
 
+As of 7.8.0, an update that matches the JSON already checkpointed by the current operator
+still counts as a match but leaves the clean row file untouched. A transaction containing
+only such updates writes no journal record. Previously these updates scheduled another
+file replacement and a transaction wrote a record. The first explicit save of a row
+loaded from disk still writes it, so a new field default or a converted value survives
+restart. Reading alone does not rewrite old files. A transaction that saves a pending
+plain write still journals it. Use the update result instead of a file timestamp to
+detect matches, and stop the server before editing data files.
+
 ### Commands (7.8)
 
 As of 7.8.0, synchronous annotation mappings in modules and connected external plugins
@@ -943,6 +952,12 @@ For a player who is offline, async resolution uses the exact input to derive the
 Synchronous `alex` can therefore match cached `Alex` while async `alex` has a different UUID.
 
 ### User interfaces and messages (7.8)
+
+As of 7.8.0, a group send or `forEachRecipient` call renders once per resolved locale.
+Previously each recipient triggered a separate render. The callback still runs once per recipient.
+Argument-free catalogue entries can also share an immutable component across calls until the
+catalogue changes. Module authors and external plugin developers should keep arguments stable
+during delivery and use separate calls when the text varies by recipient.
 
 ### Configuration (7.8)
 
