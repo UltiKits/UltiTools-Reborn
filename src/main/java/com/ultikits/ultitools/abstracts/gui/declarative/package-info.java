@@ -13,9 +13,8 @@
  * {@code GuiRenderer} re-derives the Widget tree from a {@code Supplier<Widget>} on every
  * {@code performBuild()} call, not just once from {@code open()}; {@code Element.update()}
  * marks itself dirty unconditionally; and {@code State.setState()} — including a call on a
- * nested {@code StatefulWidget} — now reliably reaches a scheduled repaint. The
- * <i>setState triggers a partial rebuild</i> bullet below now holds, and the navigation
- * subsystem that depends on it ({@code Navigator.push} / {@code pop}) is usable. Click
+ * nested {@code StatefulWidget} — schedules a repaint of the whole tree. Navigation
+ * via {@code Navigator.push} and {@code pop} uses this mechanism. Click
  * dispatch uses actions carried by immutable {@code GridItem}s; {@code UiService} dispatches
  * only actions belonging to the displayed grid, without an engine-owned inventory-event map.
  * {@code GridView} writes its computed slot onto any
@@ -36,8 +35,8 @@
  *   <li>Element tree manages Widget instances and their lifecycle</li>
  *   <li>RenderNode tree describes immutable Grid snapshots; the backend diffs slots</li>
  *   <li>Supports both StatelessWidget and StatefulWidget</li>
- *   <li>setState triggers a partial rebuild</li>
- *   <li>State mutations run on the calling thread; rebuilds run in the viewer's entity context.
+ *   <li>{@code setState} schedules a full widget tree rebuild. The backend diffs slots.</li>
+ *   <li>State mutations run on the calling thread. Rebuilds run in the viewer's entity context.
  *       Hand off background results with the module's scheduler before mutating state.</li>
  *   <li>UiService owns screen sessions, actions and close results</li>
  * </ul>

@@ -112,11 +112,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         YamlConfiguration pluginConfig = loadPluginConfiguration();
 
         if (!pluginConfig.contains("name")) {
-            // D-16: a module with no `name:` key used to silently become "unknown" and share
-            // sqliteDB/unknown.db with every other name-less module (measured on-disk: 10 tables
-            // from 8 modules, one of them - world_settings - holding the same logical rows as a
-            // properly-named module's own .db file). Fail fast at load instead, naming the JAR, so
-            // the operator sees this at startup rather than discovering it as missing data later.
+            // Reject unnamed modules before they can share sqliteDB/unknown.db.
+            // Include the JAR name so the operator can identify the faulty descriptor.
             throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
                     "Module JAR '" + resolveJarFileNameForError() + "' has no 'name:' key in its "
                             + "plugin.yml. Refusing to load rather than silently sharing "

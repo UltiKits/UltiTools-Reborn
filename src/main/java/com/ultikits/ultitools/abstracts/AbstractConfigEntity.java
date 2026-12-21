@@ -457,7 +457,7 @@ public abstract class AbstractConfigEntity {
      * reload.
      * <p>
      * Thread contract: the marker is set by {@code init} and read by the binding step on the main
-     * server thread, where the framework and the first-party modules run both. An {@code init} or
+     * server thread. An {@code init} or
      * {@link #reload()} run off the main thread is not synchronized with the binding step; confining
      * them to the main thread is tracked in UltiKits/UltiTools-Reborn#538.
      * <p>

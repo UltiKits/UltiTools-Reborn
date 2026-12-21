@@ -5,7 +5,7 @@ import java.lang.annotation.*;
 /**
  * Enable auto register annotation.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/advanced/auto-register.html">Auto Register</a>
+ * @see <a href="https://dev.ultikits.com/guide/advanced/auto-register">Auto Register</a>
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)

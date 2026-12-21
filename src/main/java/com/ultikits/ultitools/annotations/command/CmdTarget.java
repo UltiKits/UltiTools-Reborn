@@ -16,7 +16,7 @@ import java.lang.annotation.Target;
  * CONSOLE, are both ambiguous and are refused at plugin load, naming the offending class and
  * method - never silently resolved to either reading.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#sender-limitation">@CmdTarget</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#access-and-feedback">@CmdTarget</a>
  */
 @Target({ElementType.TYPE, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)

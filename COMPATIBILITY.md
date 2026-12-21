@@ -1048,6 +1048,7 @@ current parent before adding it to the new one.
 
 ### Framework diagnostics
 
+- As of 7.7.4, diagnostics clarify configuration registration, construction and ownership. After a failed SQLite or MySQL commit (ULTI-3006), the outcome is unknown. Re-read the affected data or use a conditional write before retrying.
 - As of 7.7.4, `/ulticloud status` localizes the connection detail and both login forms
   use the same unnamed-server label as status. If UltiCloud rejects the active credential
   while a different one is saved, `/ulticloud reconnect` advises restarting to load it.

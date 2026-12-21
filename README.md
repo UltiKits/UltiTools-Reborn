@@ -252,7 +252,7 @@ Earlier JARs, including 7.0.0, contain neither the framework reference nor the m
 - **Migration check ([Maven plugin](https://dev.ultikits.com/guide/advanced/maven-plugin)):** run `mvn com.ultikits:ultitools-maven-plugin:2.1.0:check-migration`
   to check class and annotation references in main and test Java sources against the framework JAR’s copy of [`compatibility/migrations.json`](compatibility/migrations.json).
   If you bind the goal in your POM, pass `-Dultitools.migration.skip=true` to skip it for one build.
-- **[Error codes](https://dev.ultikits.com/guide/reference/errors):** for a framework message such as `[ULTI-3001]`, open `target/ultitools-docs/errors/ULTI-3001.md` after running `docs` to find the cause and fix.
+- **[Error codes](https://dev.ultikits.com/guide/reference/errors):** for a framework message such as `[ULTI-3006]`, open `target/ultitools-docs/errors/ULTI-3006.md` after running `docs` to find the cause and fix.
 
 ## For server operators
 
@@ -282,7 +282,7 @@ If you need to load new module JARs without restarting the server, this release 
 
 The [public API policy](COMPATIBILITY.md#what-the-version-number-means) gives a named deprecation warning at least one minor version before removal.
 
-Migrating a module from 6.x? Follow [Upgrading from 6.x to 7.0](https://dev.ultikits.com/guide/advanced/upgrading-to-7) and rebuild against the new API. Changing the descriptor alone does not make a 6.x JAR compatible.
+Migrating a module from 6.x? Follow [Upgrading from 6.x to 7.0](https://dev.ultikits.com/guide/advanced/upgrading-to-7) and rebuild against the new API. Changing the descriptor alone does not make a 6.x JAR compatible. For an external plugin, follow the [standalone Paper plugin migration steps](https://dev.ultikits.com/guide/advanced/upgrading-to-7#external-paper-plugins).
 
 See the [support matrix](COMPATIBILITY.md#support-matrix), [startup limitations](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700), and [7.7.3 release notes](https://dev.ultikits.com/guide/release-notes/7.7.3).
 
@@ -291,6 +291,8 @@ See the [support matrix](COMPATIBILITY.md#support-matrix), [startup limitations]
 Ask questions in the [QQ group](https://qm.qq.com/q/i5GeDH6a7C) or on [Discord](https://discord.gg/rXCSNSc), and report reproducible bugs in [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues).
 
 ## Contributing
+
+Read the [contribution guide](CONTRIBUTING.md). To report a security issue, follow the [security policy](SECURITY.md).
 
 Include the framework version, Paper build and Java version in bug reports.
 

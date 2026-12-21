@@ -237,7 +237,7 @@ public class ErrorReportCollector {
      * Report an error. Thread-safe. Returns immediately if disabled.
      *
      * @param throwable  the exception
-     * @param moduleName which UltiTools module caused it (e.g., "UltiChat")
+     * @param moduleName which UltiTools module caused it (e.g., "ExampleShop")
      * @param ctx        trigger context (who/what caused this)
      */
     public void reportError(Throwable throwable, String moduleName, TriggerContext ctx) {

@@ -314,7 +314,7 @@ public class PluginInitiationUtils {
      * <p>
      * As of 6.3.1 the answer comes from the UltiCloud protocol v2 message registry (the frozen 2.1.0 contract's
      * message table, for example {@code command.execute}, {@code files.read} or {@code module.request}); a
-     * module's responder key ({@code <module>.<action>}, for example {@code ultimail.inbox.list}) is not one of
+     * module's responder key ({@code <module>.<action>}, for example {@code example.inbox.list}) is not one of
      * them, and neither is a removed protocol v1 type name. Exact {@code String} membership: no case folding,
      * no Unicode normalization.
      *

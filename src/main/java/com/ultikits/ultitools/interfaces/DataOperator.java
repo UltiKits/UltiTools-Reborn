@@ -231,7 +231,7 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * Typical use is compare-and-set: read a row, compute the new state, and write it conditioned
      * on the value that was read; if another writer changed the row in between, nothing is
      * written and {@code false} comes back, so the caller re-reads and decides again rather than
-     * writing on top. UltiEconomy's one-time wallet merge uses it this way, conditioned on the
+     * writing on top. For example, a wallet merge can condition its update on the
      * balance it read:
      * <pre>{@code
      * Account read = accounts.getById(id);

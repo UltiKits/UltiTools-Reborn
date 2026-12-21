@@ -197,18 +197,11 @@ public class MethodInvocationCompleter implements TabCompleter {
                             context.getArgs());
                     break;
                 case STRING_ONLY:
-                    // (String) -- the current partial token being completed. Mirrors
-                    // UltiEssentials' BaseEssentialsCommand#suggestOnlinePlayers/
-                    // suggestOfflinePlayers/suggestAllPlayers(String prefix) (T-05-fix Part 1).
+                    // Supply only the partial token.
                     result = suggestMethod.invoke(target, context.getCurrentInput());
                     break;
                 case PLAYER_AND_STRING:
-                    // (Player, String) -- the shape 16 of UltiWorlds' 24 downstream call sites
-                    // use (suggestWorlds, suggestWorldTypes, suggestOptions, suggestBooleans,
-                    // suggestDifficulties). This is the real-machine-UAT regression: every one
-                    // of these previously fell into the unreachable-by-construction branch below
-                    // and was invoked with zero arguments, throwing IllegalArgumentException at
-                    // Tab-press time (T-05-fix Part 1).
+                    // Supply the player and the partial token in declaration order.
                     result = suggestMethod.invoke(target, context.getPlayer(), context.getCurrentInput());
                     break;
                 case PLAYER_COMMAND_ARGS:
