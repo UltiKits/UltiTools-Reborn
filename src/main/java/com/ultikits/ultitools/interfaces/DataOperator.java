@@ -159,6 +159,9 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * Update one non-key field of one record. To change the primary key, choose an unused ID,
      * insert the new row and confirm the insert succeeded before deleting the old one.
      * JSON silently ignores duplicate IDs, so a normal return alone does not confirm success.
+     * <p>
+     * As of 7.8.0, on text columns mapped to {@code String}, the built-in operators write finite numbers
+     * and enums in the same text form used by {@link WhereCondition}. Existing data is unchanged.
      *
      * @param column Column name
      * @param value  New value

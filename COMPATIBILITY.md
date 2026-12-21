@@ -901,6 +901,63 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.8)
 
+**Check older MySQL and SQLite writes before upgrading.** If a module or connected external
+plugin passed a number directly to a text column mapped to `String`, for example with
+`update("label", number, id)`, using the same number in `eq` or `del` may now miss the row.
+`updateIf` may return `false`. Check `double` and `float` values whose absolute value is at
+least `1e7` or strictly between `0` and `1e-3`. Java uses scientific notation in those ranges.
+
+| Argument | Earlier MySQL text | Earlier SQLite text | 7.8.0 operand |
+| --- | --- | --- | --- |
+| `12345678.0` | `"12345678"` | `"12345678.0"` | `"1.2345678E7"` |
+| `0.0005` | `"0.0005"` | `"0.0005"` | `"5.0E-4"` |
+| `1e-5` | `"0.00001"` | `"1.0e-05"` | `"1.0E-5"` |
+| `1e15` | `"1e15"` | `"1.0e+15"` | `"1.0E15"` |
+| `new BigDecimal("1E+7")` | `"10000000"` | `"1E+7"` | `"1E+7"` |
+
+Existing rows keep their text. After upgrading, find them with the literal old text,
+for example `getAll(WhereCondition.eq("label", "12345678"))` on MySQL. Verify the IDs
+and intended values, then rewrite each affected row with `update("label", 12345678.0, row.getId())`.
+This lookup applies only to text columns. A numeric SQL column such as `REAL` can store a
+different precision even if its Java field is a `String`.
+
+As of 7.8.0, modules and connected external plugins passing a finite number to
+`WhereCondition`, `Query` or `update(column, value, id)` on a non-key text column mapped to `String`
+use `Number.toString()` on SQLite, MySQL and JSON. The integer `7` still gives
+`"7"`, `7.0` gives `"7.0"` and either sign of floating-point zero gives `"0.0"`.
+`BigDecimal.toString()` preserves the scale of `7.00` and the exponent of `1E+7`.
+The rules for non-finite operands are unchanged. MySQL binds a text parameter and keeps
+the column's collation, so case and accent handling can still differ from JSON
+and Java's in-memory comparisons.
+
+SQLite previously widened `float` arguments to `double`, kept only 15 significant
+digits and used its own scientific notation. For example, `0.1f` changes from
+`"0.100000001490116"` to `"0.1"` and `0.1 + 0.2` from `"0.3"` to `"0.30000000000000004"`.
+
+Columns declared as `JSON` keep their previous parameter types. A JSON number
+and a JSON string can match different rows. ID conditions, `getById`, `delById`
+and single-column updates use the ID's `toString()` on all three backends.
+On JSON storage, a non-String ID can now address the row with that literal key.
+
+For labels `7`, `007`, `7.0`, `10`, `9`, `1`, `true` and `abc`, MySQL previously
+treated `gt("label", 9)` as numeric and selected `10`. It now selects `true` and
+`abc`. In strict mode, `del(lt("label", 10))` previously failed on nonnumeric text
+and deleted nothing. It now deletes exactly `007` and `1`. On the six numeric
+labels alone, the same call used to delete all except `10`. Check matches with
+`getAll` before `del` or `updateIf`. In-memory `ne(7)` now excludes `"7"` and
+`in(List.of(7))` now includes it. Check `list()` before `Query.delete()`.
+To restore numeric comparisons, change the Java field to a numeric type, use a
+matching numeric column and convert existing data separately.
+
+As of 7.8.0, enum arguments on a non-key text column mapped to `String` use the Gson name, including
+`@SerializedName`, for single-column updates, conditions and query filters.
+MySQL could reject the update, SQLite wrote `toString()` and JSON already wrote
+the Gson name. No old text is migrated. If `Mode.OPEN.toString()` returns
+`"Mode OPEN"` and Gson writes `"OPEN"`, find old SQLite rows with
+`getAll(WhereCondition.eq("label", "Mode OPEN"))`. Verify the rows, then call
+`update("label", Mode.OPEN, row.getId())` on each one and check the new value
+with `getById(row.getId())`.
+
 As of 7.8.0, an update that matches the JSON already checkpointed by the current operator
 still counts as a match but leaves the clean row file untouched. A transaction containing
 only such updates writes no journal record. Previously these updates scheduled another

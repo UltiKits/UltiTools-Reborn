@@ -1983,16 +1983,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         if (ID_COLUMN.equals(column)) {
             return value.toString();
         }
-        return encodeValue(columnTypes.getOrDefault(column, value.getClass()), value);
+        Class<?> fieldType = columnTypes.get(column);
+        if (fieldType == String.class && !(value instanceof JsonElement)) {
+            return ConditionValues.forStringField(readColumns.get(columnKey(column)).field(), value, GSON);
+        }
+        return encodeValue(fieldType, value);
     }
 
     private Object encodeValue(Class<?> fieldType, Object value) {
         if (value instanceof JsonElement tree) {
             return treeText(tree);
-        }
-        // Connector/J serializes UUIDs by default. Leave other JDBC bindings unchanged.
-        if (fieldType == String.class && value instanceof UUID uuid) {
-            return uuid.toString();
         }
         if (value != null && !BasicTypeUtil.isBasicType(fieldType)) {
             String json = GSON.toJson(value);

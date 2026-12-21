@@ -8,6 +8,14 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 /**
  * Fluent query builder for data entities.
  * Provides a readable DSL for filtering, ordering, and paginating results.
+ * <p>
+ * As of 7.8.0, the built-in operators compare finite numbers and enum constants
+ * against non-key text columns mapped to String using {@code Number.toString()}
+ * and Gson's serialized names. IDs use {@code toString()}. Columns declared as
+ * JSON retain their earlier bindings.
+ * Both signs of floating-point zero become {@code "0.0"}.
+ * This includes values in {@link #in(Collection)} and filters used by {@link #delete()}.
+ * Equality uses the backend's comparison rules. In-memory filters compare strings in Java.
  *
  * <p>Usage example:
  * <pre>{@code
@@ -51,7 +59,7 @@ public interface Query<T extends BaseDataEntity<String>> {
     Query<T> eq(Object value);
 
     /**
-     * Not equal to. On a String field, a UUID operand compares as its text.
+     * Not equal to. On a String field, a UUID operand also compares as its text.
      *
      * @param value the value to compare
      * @return this query for chaining
@@ -104,7 +112,7 @@ public interface Query<T extends BaseDataEntity<String>> {
     Query<T> like(String pattern);
 
     /**
-     * Value is in the given collection. On a String field, UUID elements compare as text.
+     * Value is in the given collection. On a String field, UUID elements also compare as text.
      *
      * @param values the collection of allowed values
      * @return this query for chaining

@@ -1,13 +1,19 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import java.lang.reflect.Field;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
 import org.jetbrains.annotations.ApiStatus;
 
+import com.google.gson.Gson;
+import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
- * The one rule every storage backend applies to the value of a {@link WhereCondition} before it
+ * Rules every storage backend applies to the value of a {@link WhereCondition} before it
  * compares anything (#815, #696): a {@code null} value and a non-finite number (an infinite or NaN
  * {@code double} or {@code float}) are refused with a {@link DataAccessException} carrying
  * {@link ErrorCode#DATA_ENTITY_INVALID}.
@@ -28,8 +34,45 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 @ApiStatus.Internal
 public final class ConditionValues {
 
+    private static final Pattern JSON_TYPE = Pattern.compile("(?i)JSON\\b");
+
     private ConditionValues() {
         // Static rule only; not instantiated.
+    }
+
+    /**
+     * Normalize a single-column write or operand only after resolving a Java String field.
+     * The caller validates conditions first so non-finite numbers retain their existing policy.
+     * The internal JSON operator lives in a subpackage.
+     */
+    @ApiStatus.Internal
+    public static Object forStringField(Field field, Object value, Gson gson) {
+        if (value instanceof UUID uuid) {
+            return uuid.toString();
+        }
+        Column column = field.getAnnotation(Column.class);
+        // JSON numbers and strings have different types and sort orders in MySQL.
+        if (column != null && JSON_TYPE.matcher(column.type().stripLeading()).lookingAt()) {
+            return value;
+        }
+        if (value instanceof Enum<?>) {
+            return gson.toJsonTree(value).getAsString();
+        }
+        return numericText(value);
+    }
+
+    private static Object numericText(Object value) {
+        if (isNonFinite(value)) {
+            return value;
+        }
+        if ((value instanceof Double d && d == 0.0) || (value instanceof Float f && f == 0.0f)) {
+            return "0.0";
+        }
+        // BigDecimal.toString() keeps both the scale and any exponent of the supplied value.
+        if (value instanceof Number) {
+            return value.toString();
+        }
+        return value;
     }
 
     /**
