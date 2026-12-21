@@ -46,9 +46,28 @@ public class MethodInvocationCompleter implements TabCompleter {
             return Collections.emptyList();
         }
         
-        // Find and invoke the suggest method
-        Method[] suggestMethods = getSuggestMethodsByName(context.getExecutorInstance(), suggestName);
-        if (suggestMethods == null || suggestMethods.length == 0) {
+        return new Compiled(context.getExecutorInstance(), suggestName).complete(context);
+    }
+
+    /** Owned by a compiled argument node. Sender, bean and translated hints remain request-local. */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public static final class Compiled implements TabCompleter {
+        private final String suggestName;
+        private final Method method;
+        private final SuggestSignatureShape shape;
+
+        public Compiled(Object executor, String suggestName) {
+            this.suggestName = suggestName;
+            Method[] found = getSuggestMethodsByName(executor, suggestName);
+            method = found == null || found.length == 0 ? null : found[0];
+            shape = method == null ? SuggestSignatureShape.UNSUPPORTED : classifySuggestSignature(method.getParameterTypes());
+            if (method != null) method.trySetAccessible();
+        }
+
+        public Method method() { return method; }
+
+        @Override public List<String> complete(TabCompletionContext context) {
+            if (method != null) return invokeSuggestMethod(context, method, shape);
             // A missing provider leaves a module message path or literal hint.
             UltiToolsPlugin plugin = pluginForLabel(context.getCommandName());
             if (plugin != null) {
@@ -59,10 +78,8 @@ public class MethodInvocationCompleter implements TabCompleter {
             }
             return Collections.emptyList();
         }
-        
-        return invokeSuggestMethod(context, suggestMethods[0]);
     }
-    
+
     /**
      * Gets the suggest method name for a parameter.
      */
@@ -149,14 +166,12 @@ public class MethodInvocationCompleter implements TabCompleter {
      * Invokes the suggest method and returns the results.
      */
     @SuppressWarnings("unchecked")
-    private List<String> invokeSuggestMethod(TabCompletionContext context, Method suggestMethod) {
+    private static List<String> invokeSuggestMethod(TabCompletionContext context, Method suggestMethod,
+            SuggestSignatureShape shape) {
         try {
-            Class<?>[] paramTypes = suggestMethod.getParameterTypes();
-            SuggestSignatureShape shape = classifySuggestSignature(paramTypes);
             if (requiresPlayer(shape) && context.getPlayer() == null) {
                 return Collections.emptyList();
             }
-            suggestMethod.setAccessible(true);
             
             // Determine the target object
             Object target = context.getExecutorInstance();
@@ -221,7 +236,7 @@ public class MethodInvocationCompleter implements TabCompleter {
                     logger.log(Level.SEVERE, "Refusing to invoke suggest method with an unsupported "
                             + "signature (this should have been refused at load time): "
                             + declaringClass.getName() + "#" + suggestMethod.getName() + " has "
-                            + paramTypes.length + " parameter(s). Supported signatures: (), (Player), "
+                            + suggestMethod.getParameterCount() + " parameter(s). Supported signatures: (), (Player), "
                             + "(String), (Player, String), (Player, Command, String[]), (CommandSender), "
                             + "(CommandSender, String), (CommandSender, Command, String[]).");
                     return Collections.emptyList();
@@ -263,7 +278,7 @@ public class MethodInvocationCompleter implements TabCompleter {
     }
 
     /**
-     * The signature shapes {@link #invokeSuggestMethod(TabCompletionContext, Method)} knows how
+     * The signature shapes {@link #invokeSuggestMethod(TabCompletionContext, Method, SuggestSignatureShape)} knows how
      * to invoke a {@code @CmdParam.suggest()} method-name target with.
      */
     private enum SuggestSignatureShape {
@@ -280,7 +295,7 @@ public class MethodInvocationCompleter implements TabCompleter {
 
     /**
      * Classifies {@code paramTypes} into the signature shape {@link
-     * #invokeSuggestMethod(TabCompletionContext, Method)} dispatches on. This is the SINGLE
+     * #invokeSuggestMethod(TabCompletionContext, Method, SuggestSignatureShape)} dispatches on. This is the SINGLE
      * decision point both invocation and load-time validation (via {@link
      * #isInvocableSuggestSignature(Class[])}) consult -- there is deliberately no second,
      * independently-maintained list of "which signatures are supported" for the two to drift out
@@ -352,7 +367,7 @@ public class MethodInvocationCompleter implements TabCompleter {
     }
 
     /**
-     * Whether {@link #invokeSuggestMethod(TabCompletionContext, Method)} can invoke a method with
+     * Whether {@link #invokeSuggestMethod(TabCompletionContext, Method, SuggestSignatureShape)} can invoke a method with
      * exactly {@code paramTypes}. Exposed so {@code PluginManager}'s load-time contract check
      * (T-05-fix Part 2) can refuse a module whose {@code @CmdParam.suggest()} method-name value
      * resolves to a signature this completer cannot call -- naming the class, the mapping method

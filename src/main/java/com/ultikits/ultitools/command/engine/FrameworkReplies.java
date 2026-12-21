@@ -142,18 +142,46 @@ final class FrameworkReplies {
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         var root = new LiteralCommandNode<CommandSourceStack>(input.completionLabel(), original.getCommand(), original.getRequirement(),
                 original.getRedirect(), original.getRedirectModifier(), original.isFork());
-        original.getChildren().stream().filter(child -> child.canUse(context.getSource()))
-                .forEach(child -> root.addChild(visibleCopy(child, context.getSource())));
+        visibleChildren(original, root, context.getSource());
         dispatcher.getRoot().addChild(root);
         var reader = new StringReader(builder.getInput());
         reader.setCursor(input.labelStart());
         return dispatcher.getCompletionSuggestions(dispatcher.parse(reader, context.getSource()));
     }
 
-    private static CommandNode<CommandSourceStack> visibleCopy(CommandNode<CommandSourceStack> node, CommandSourceStack source) {
-        var copy = node.createBuilder().build();
-        node.getChildren().stream().filter(child -> child.canUse(source)).forEach(child -> copy.addChild(visibleCopy(child, source)));
-        return copy;
+    // Brigadier selects exact literals before checking canUse. Filter siblings before
+    // selection, but only expand a node once its token parsed and more input follows.
+    private static void visibleChildren(CommandNode<CommandSourceStack> node,
+            CommandNode<CommandSourceStack> view, CommandSourceStack source) {
+        for (var child : node.getChildren()) {
+            if (!child.canUse(source)) continue;
+            if (child.getChildren().isEmpty()) view.addChild(child);
+            else if (child instanceof ArgumentCommandNode<CommandSourceStack, ?> argument) {
+                view.addChild(argumentView(argument));
+            } else {
+                view.addChild(new LiteralCommandNode<>(child.getName(), child.getCommand(), child.getRequirement(),
+                        child.getRedirect(), child.getRedirectModifier(), child.isFork()) {
+                    @Override public void parse(StringReader reader, CommandContextBuilder<CommandSourceStack> context)
+                            throws CommandSyntaxException {
+                        super.parse(reader, context);
+                        if (reader.canRead()) visibleChildren(child, this, context.getSource());
+                    }
+                });
+            }
+        }
+    }
+
+    private static <T> ArgumentCommandNode<CommandSourceStack, T> argumentView(
+            ArgumentCommandNode<CommandSourceStack, T> argument) {
+        return new ArgumentCommandNode<>(argument.getName(), argument.getType(), argument.getCommand(),
+                argument.getRequirement(), argument.getRedirect(), argument.getRedirectModifier(),
+                argument.isFork(), argument.getCustomSuggestions()) {
+            @Override public void parse(StringReader reader, CommandContextBuilder<CommandSourceStack> context)
+                    throws CommandSyntaxException {
+                super.parse(reader, context);
+                if (reader.canRead()) visibleChildren(argument, this, context.getSource());
+            }
+        };
     }
 
     private static boolean greedy(CommandNode<CommandSourceStack> node) {
@@ -300,7 +328,7 @@ final class FrameworkReplies {
                 reader.skipWhitespace();
                 if (!reader.canRead()) {
                     return node.getCommand() instanceof CommandTreeCompiler.MappingCommand mapping
-                            ? CommandAccess.missingMappingPermission(executor.getClass(), mapping.method(), source) : null;
+                            ? mapping.access().missingMappingPermission(source) : null;
                 }
                 step = next(node, reader, source, child -> true, true);
             }
@@ -368,7 +396,7 @@ final class FrameworkReplies {
 
     private void collectOwnUsage(CommandNode<CommandSourceStack> node, CommandSourceStack source, Set<String> usages) {
         if (node.getCommand() instanceof CommandTreeCompiler.MappingCommand mapping
-                && CommandAccess.suggestible(executor.getClass(), mapping.method(), source)) {
+                && mapping.access().suggestible(source)) {
             usages.add(mapping.method().getAnnotation(CmdMapping.class).format());
         }
     }

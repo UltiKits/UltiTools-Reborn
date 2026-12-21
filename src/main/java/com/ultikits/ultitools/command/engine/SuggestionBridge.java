@@ -2,6 +2,7 @@ package com.ultikits.ultitools.command.engine;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
@@ -12,6 +13,7 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.commands.tabcomplete.MethodInvocationCompleter;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -21,41 +23,57 @@ final class SuggestionBridge {
     private final BaseCommandExecutor executor;
     SuggestionBridge(BaseCommandExecutor executor) { this.executor = executor; }
 
-    SuggestionProvider<CommandSourceStack> provider(List<Method> methods, String parameter,
+    private record Provider(CommandAccess access, String key, MethodInvocationCompleter.Compiled invocation) {}
+
+    SuggestionProvider<CommandSourceStack> provider(List<CommandAccess> methods, String parameter,
             ArgumentType<?> nativeType, ArgumentMapping mapping) {
+        List<Provider> providers = new ArrayList<>();
+        for (var access : methods) {
+            String key = TabCompletionManager.resolveSuggestValue(access.method(), parameter);
+            var invocation = key == null || key.isEmpty() || key.startsWith("@") ? null
+                    : new MethodInvocationCompleter.Compiled(executor, key);
+            providers.add(new Provider(access, key, invocation));
+        }
         return (context, builder) -> {
-            List<Method> allowed = methods.stream().filter(method ->
-                    CommandAccess.suggestible(executor.getClass(), method, context.getSource())).toList();
+            List<Provider> allowed = new ArrayList<>();
+            for (var provider : providers) {
+                if (provider.access().suggestible(context.getSource())) allowed.add(provider);
+            }
             if (allowed.isEmpty()) return builder.buildFuture();
+            var invoked = new HashSet<Method>();
             int start = builder.getStart() + mapping.completionOffset(builder.getRemaining(), context.getSource());
             Predicate<String> singleElement = value -> mapping.completionOffset(value, context.getSource()) == 0;
             List<CompletableFuture<Suggestions>> results = new ArrayList<>();
-            for (Method method : allowed) {
-                String suggest = TabCompletionManager.resolveSuggestValue(method, parameter);
-                if (suggest != null && !suggest.isEmpty()) {
-                    results.add(explicit(context, builder.createOffset(builder.getStart()), start,
-                            singleElement, method, parameter, suggest));
-                }
+            for (var provider : allowed) {
+                if (provider.key() == null || provider.key().isEmpty()) continue;
+                var invocation = provider.invocation();
+                if (invocation != null && invocation.method() != null && !invoked.add(invocation.method())) continue;
+                results.add(explicit(context, builder.createOffset(builder.getStart()), start,
+                        singleElement, provider, parameter));
             }
             if (results.isEmpty()) {
                 var fallbackType = mapping.elementSyntax() instanceof OfflinePlayerArgumentType players ? players : nativeType;
                 return fallback(context, builder, start, singleElement, fallbackType);
             }
+            if (results.size() == 1) return results.getFirst();
             return CompletableFuture.allOf(results.toArray(CompletableFuture[]::new)).thenApply(ignored ->
                     Suggestions.merge(builder.getInput(), results.stream().map(CompletableFuture::join).toList()));
         };
     }
 
     private CompletableFuture<Suggestions> explicit(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
-            int start, Predicate<String> singleElement, Method method, String parameter, String suggest) {
+            int start, Predicate<String> singleElement, Provider provider, String parameter) {
+        String suggest = provider.key();
         var input = CommandInput.from(context);
         String[] args = input.rawArgs();
         var completion = TabCompletionContext.builder().sender(context.getSource().getSender())
                 .commandName(input.completionLabel()).args(args).currentArgIndex(Math.max(0, args.length - 1))
-                .matchedMethod(method).parameterName(parameter).executorInstance(executor);
+                .matchedMethod(provider.access().method()).parameterName(parameter).executorInstance(executor);
         var manager = TabCompletionManager.getInstance();
         // Preserve named providers that filter full replacements before returning candidates.
-        List<String> candidates = manager.suggest(completion.partialArg(builder.getRemaining()).build(), suggest);
+        var request = completion.partialArg(builder.getRemaining()).build();
+        List<String> candidates = provider.invocation() == null
+                ? manager.suggest(request, suggest) : provider.invocation().complete(request);
         if (start != builder.getStart() && suggest.startsWith("@") && candidates != null && candidates.isEmpty()) {
             candidates = manager.suggest(completion.partialArg(builder.getInput().substring(start)).build(), suggest);
         }
@@ -80,14 +98,24 @@ final class SuggestionBridge {
         String elementPrefix = current == builder ? fullPrefix : current.getRemaining().toLowerCase(Locale.ROOT);
         for (String suggestion : suggestions) {
             if (suggestion == null) continue;
-            String lower = suggestion.toLowerCase(Locale.ROOT);
             // Prefer a deliberate full replacement when both prefixes match.
-            if (lower.startsWith(fullPrefix)) builder.suggest(suggestion);
-            else if (lower.startsWith(elementPrefix) && singleElement.test(suggestion)) {
+            if (matches(suggestion, fullPrefix)) builder.suggest(suggestion);
+            else if (current != builder && matches(suggestion, elementPrefix) && singleElement.test(suggestion)) {
                 current.suggest(suggestion);
             }
         }
         if (current == builder) return builder.buildFuture();
         return CompletableFuture.completedFuture(Suggestions.merge(builder.getInput(), List.of(builder.build(), current.build())));
+    }
+
+    private static boolean matches(String value, String lowerPrefix) {
+        for (int i = 0; i < lowerPrefix.length(); i++) {
+            if (i >= value.length()) return false;
+            char c = value.charAt(i);
+            // Preserve ROOT expansions and contextual casing for non-ASCII suggestions.
+            if (c > 127) return value.toLowerCase(Locale.ROOT).startsWith(lowerPrefix);
+            if (Character.toLowerCase(c) != lowerPrefix.charAt(i)) return false;
+        }
+        return true;
     }
 }

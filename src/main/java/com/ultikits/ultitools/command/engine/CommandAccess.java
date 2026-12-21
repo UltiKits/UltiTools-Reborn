@@ -10,32 +10,25 @@ import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 
 /** Side-effect-free visibility checks; execution still runs the executor's validator chain. */
-final class CommandAccess {
-    private CommandAccess() { /* Static visibility policy. */ }
+record CommandAccess(Method method, CmdTarget.CmdTargetType senderType, String permission, boolean requireOp) {
+    static CommandAccess compile(CmdTarget.CmdTargetType classTarget, Method method, CmdMapping mapping) {
+        return new CommandAccess(method, CmdTargetComposition.resolve(classTarget, method),
+                mapping.permission(), mapping.requireOp());
+    }
 
     static boolean root(String permission, boolean requireOp, CommandSourceStack source) {
         return permission(permission, requireOp, source.getSender());
     }
 
-    static boolean mapping(Method method, CommandSourceStack source) {
-        CmdMapping mapping = method.getAnnotation(CmdMapping.class);
-        return permission(mapping.permission(), mapping.requireOp(), source.getSender());
-    }
-
-    static boolean suggestible(Class<?> executor, Method method, CommandSourceStack source) {
-        return mappingTarget(executor, method, source.getSender()) && mapping(method, source);
-    }
-
-    static String missingMappingPermission(Class<?> executor, Method method, CommandSourceStack source) {
+    boolean suggestible(CommandSourceStack source) {
         CommandSender sender = source.getSender();
-        CmdMapping mapping = method.getAnnotation(CmdMapping.class);
-        if (!mappingTarget(executor, method, sender) || mapping.requireOp() && !sender.isOp()
-                || hasPermission(mapping.permission(), sender)) return null;
-        return mapping.permission();
+        return target(senderType, sender) && permission(permission, requireOp, sender);
     }
 
-    static boolean classVisible(Class<?> executor, CommandSourceStack source) {
-        return target(classTarget(executor), source.getSender());
+    String missingMappingPermission(CommandSourceStack source) {
+        CommandSender sender = source.getSender();
+        if (!target(senderType, sender) || requireOp && !sender.isOp() || hasPermission(permission, sender)) return null;
+        return permission;
     }
 
     static CmdTarget.CmdTargetType classTarget(Class<?> executor) {
@@ -51,11 +44,7 @@ final class CommandAccess {
         return permission == null || permission.isEmpty() || sender.hasPermission(permission);
     }
 
-    private static boolean mappingTarget(Class<?> executor, Method method, CommandSender sender) {
-        return target(CmdTargetComposition.resolve(classTarget(executor), method), sender);
-    }
-
-    private static boolean target(CmdTarget.CmdTargetType target, CommandSender sender) {
+    static boolean target(CmdTarget.CmdTargetType target, CommandSender sender) {
         return switch (target) {
             case BOTH -> true;
             case PLAYER -> sender instanceof Player;
