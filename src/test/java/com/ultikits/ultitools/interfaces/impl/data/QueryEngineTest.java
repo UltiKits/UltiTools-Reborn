@@ -29,6 +29,10 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
 class QueryEngineTest {
+    HikariDataSource pool;
+    SQLiteDataOperator<Row> rows;
+    CountingManager manager;
+
     @Table("engine")
     static class Row extends BaseDataEntity<String> {
         @Column("points") int score;
@@ -70,10 +74,6 @@ class QueryEngineTest {
             super.commit();
         }
     }
-
-    HikariDataSource pool;
-    SQLiteDataOperator<Row> rows;
-    CountingManager manager;
 
     @BeforeEach
     void open(@TempDir File directory) throws Exception {
