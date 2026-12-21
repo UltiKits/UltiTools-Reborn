@@ -979,6 +979,24 @@ As of 7.7.2, each stack in an undelivered batch or a framework delivery result r
 its own maximum stack size. Modules and external plugins that need totals must sum similar
 stacks within each contributor's batch. `ContainerChanges` still reports aggregate amounts.
 
+### Configuration maps and directory registration
+
+As of 7.7.4, modules and connected external plugins can add successive entries to an
+empty map setting with `saveOperatorMapEntry` or `save()`. The empty value stays `{}`.
+When the write owns that map, the first entry goes on its own indented line.
+An older file such as `rules: {first: hello}` still blocks a single-entry write that
+would change the line holding another entry. Back up the file, put each entry on its
+own indented line under `rules:` with its original value, then run `/ul reload` and retry.
+If the operator requests a complete replacement, `saveOperatorChange("rules")` can
+write the whole map without a hand edit. It writes the in-memory contents, so it can
+overwrite hand edits made since the last read and may leave the map inline.
+
+As of 7.7.4, repeating `ConfigManager.register(module, entity)` for a directory
+keeps instances of the same class, loads new files and rebuilds entries whose class
+changed. Registering while a file is absent drops its entry, so registering after
+recreation loads a fresh instance. Deleting and recreating a file between calls looks
+like an edit. Call `reload()` on the retained instance or run `/ul reload` to read it.
+
 ### Scanned components
 
 - A module or connected external plugin now fails to start if two different scanned components
@@ -1034,6 +1052,23 @@ current parent before adding it to the new one.
   read-only hint and no longer logs `Failed to set read-only mode` for each transaction
   (#1689). SQLite still permits writes. MySQL still receives the hint and JSON still
   rejects writes.
+- As of 7.7.4, if module assembly fails or `registerSelf()` returns `false` or throws, the framework
+  releases commands, aliases and Bukkit listeners registered for that instance through
+  `CommandManager` and `ListenerManager`. Other owners keep their registrations. The
+  failed module's `onUnregister()` does not run. Clean up direct Bukkit registrations
+  and temporary listeners yourself on failure. External plugins using
+  `UltiToolsAPI.connect(this)` have no module activation hook.
+- As of 7.7.4, when two hosts register the same listener instance through
+  `ListenerManager`, Bukkit delivers each matching event once instead of twice.
+  The shared registration stays active until the last host unloads.
+- As of 7.7.4, if an external plugin also registers that listener directly with
+  Bukkit under its own `JavaPlugin`, `UltiToolsAPI.disconnect(plugin)` removes
+  only the framework's registration. Unregister the plugin's own entry separately
+  if it should stop receiving events before the plugin is disabled.
+- As of 7.7.4, temporary listeners created with `TempListener.common(...)` or
+  `SimpleTempListener` ignore unrelated events on a shared Bukkit handler list before
+  invoking the filter or handler. Explicit and automatic unregistration affect only
+  that list. This applies to modules and external plugins.
 - As of 7.7.3, the bundled Chinese catalogue translates the update notice shown to operators
   on join and 23 previously English UltiCloud messages for login, status, help and panel refusals.
 - As of 7.7.3, both overloads of `PluginManager.register(...)` reject a replacement

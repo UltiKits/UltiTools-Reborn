@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
+import com.google.common.base.Equivalence;
 import com.ultikits.ultitools.command.BrigadierCommand;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -10,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import com.mojang.brigadier.CommandDispatcher;
@@ -45,7 +45,7 @@ final class CommandBindings {
     synchronized boolean bind(Object owner, String ownerName, Object instance, CompiledCommand command, FrameworkReplies replies) {
         for (String label : labels(command)) {
             for (Binding previous : candidates.values()) {
-                if (!Objects.equals(owner, previous.owner()) && labels(previous.command()).contains(label)) {
+                if (!sameOwner(owner, previous.owner()) && labels(previous.command()).contains(label)) {
                     logger.severe(new Diagnostic(ErrorCode.COMMAND_LABEL_ALREADY_OWNED,
                             "Command /" + label + " from " + subject(ownerName, instance)
                                     + " conflicts with " + subject(previous.ownerName(), previous.instance())
@@ -92,9 +92,14 @@ final class CommandBindings {
         return ownerName + " (" + instance.getClass().getName() + ")";
     }
 
+    // Name tokens compare by value. Host instances are distinct even if their equals methods agree.
+    private static boolean sameOwner(Object owner, Object other) {
+        return owner instanceof String name ? name.equals(other) : Equivalence.identity().equivalent(owner, other);
+    }
+
     synchronized void unbind(Object owner) {
         List<String> labels = candidates.entrySet().stream()
-                .filter(entry -> Objects.equals(owner, entry.getValue().owner())).map(Map.Entry::getKey).toList();
+                .filter(entry -> sameOwner(owner, entry.getValue().owner())).map(Map.Entry::getKey).toList();
         labels.forEach(candidates::remove);
         labels.forEach(active::remove);
         if (!labels.isEmpty()) updatePlayers.run();

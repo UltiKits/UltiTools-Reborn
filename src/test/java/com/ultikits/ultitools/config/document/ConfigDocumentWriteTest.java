@@ -28,6 +28,20 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("ConfigDocument - diff-aware writes")
 class ConfigDocumentWriteTest {
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void replacingAMapExpandsOnlyItsPopulatedEmptyChildren(boolean anchored) throws Exception {
+        String prefix = anchored ? "base: &base {a: 1}\n" : "";
+        ConfigDocument document = ConfigDocument.parse(prefix
+                + "settings:\n  rules: {} # keep\n  other: {}\n  existing: {first: 1}\n");
+        Map<String, Object> settings = new LinkedHashMap<>();
+        settings.put("rules", Map.of("first", 1));
+        settings.put("other", Map.of());
+        settings.put("existing", Map.of("first", 2));
+        document.set(path("settings"), settings);
+        assertThat(document.render()).endsWith("settings:\n  rules: # keep\n    first: 1\n  other: {}\n  existing: {first: 2}\n");
+    }
+
     @ParameterizedTest(name = "section is last: {0}")
     @ValueSource(booleans = {false, true})
     void expandedSectionCommentsStayWithTheirDocumentAcrossRenders(boolean sectionIsLast) throws Exception {

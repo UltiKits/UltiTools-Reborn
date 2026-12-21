@@ -436,7 +436,7 @@ public final class ConfigDocument {
             modified = true;
         } else if (!plainMapping.containsKey(last) || !PlainData.plainEquals(plainMapping.get(last), copy)) {
             NodeTuple old = mapping.getValue().get(index);
-            Node updated = nodes.update(old.getValueNode(), plainMapping.get(last), copy);
+            Node updated = nodes.updateValue(old, plainMapping.get(last), copy);
             mapping.getValue().set(index, new NodeTuple(old.getKeyNode(), updated));
             if (writtenWithNoValue(old.getValueNode()) && isBlockCollection(updated)) {
                 // A key left with no value written whole as a section or a list (#620 sweep): its comment stays the key's.
@@ -705,8 +705,9 @@ public final class ConfigDocument {
         int index = indexOf(mapping, key);
         if (index >= 0) {
             NodeTuple tuple = mapping.getValue().get(index);
-            if (tuple.getValueNode() instanceof MappingNode && Tag.MAP.equals(tuple.getValueNode().getTag())) {
-                return (MappingNode) tuple.getValueNode();
+            if (tuple.getValueNode() instanceof MappingNode existing && Tag.MAP.equals(existing.getTag())) {
+                ConfigDocumentNodes.prepareForEntries(existing, tuple.getKeyNode());
+                return existing;
             }
             MappingNode created = child instanceof Map ? (MappingNode) newNode(child)
                     : new MappingNode(Tag.MAP, new ArrayList<NodeTuple>(), DumperOptions.FlowStyle.BLOCK);
