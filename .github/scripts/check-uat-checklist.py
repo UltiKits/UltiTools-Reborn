@@ -31,11 +31,9 @@ def has_pipe(line):
     return any(match[0] == "|" for match in PIPE.finditer(line))
 
 
-def check(path, *, inventory=False):
-    ids = set()
+def table_blocks(path):
     block = []
     fence = None
-    tables = rows = codex = 0
     lines = path.read_text(encoding="utf-8").splitlines() + [""]
     for number, text in enumerate(lines, 1):
         if fence:
@@ -53,20 +51,32 @@ def check(path, *, inventory=False):
                 )):
             block.append((number, cells(line)))
             continue
-        if not block:
-            continue
-        start, header = block[0]
-        if inventory:
-            if header != FEATURE_HEADER:
-                raise ValueError(f"line {start}: expected feature inventory header")
-        elif header.count("Owned by") != 1:
-            raise ValueError(f"line {start}: expected exactly one 'Owned by' column")
-        if len(block) < 2 or not all(RULE.fullmatch(cell) for cell in block[1][1]):
-            raise ValueError(f"line {start}: missing or invalid header separator")
-        owner_index = None if inventory else header.index("Owned by")
-        for row_number, row in block[1:]:
-            if len(row) != len(header):
-                raise ValueError(f"line {row_number}: expected {len(header)} cells, got {len(row)}")
+        if block:
+            yield block
+            block = []
+
+
+def check_header(block, inventory):
+    start, header = block[0]
+    if inventory:
+        if header != FEATURE_HEADER:
+            raise ValueError(f"line {start}: expected feature inventory header")
+    elif header.count("Owned by") != 1:
+        raise ValueError(f"line {start}: expected exactly one 'Owned by' column")
+    if len(block) < 2 or not all(RULE.fullmatch(cell) for cell in block[1][1]):
+        raise ValueError(f"line {start}: missing or invalid header separator")
+    owner_index = None if inventory else header.index("Owned by")
+    for row_number, row in block[1:]:
+        if len(row) != len(header):
+            raise ValueError(f"line {row_number}: expected {len(header)} cells, got {len(row)}")
+    return owner_index
+
+
+def check(path, *, inventory=False):
+    ids = set()
+    tables = rows = codex = 0
+    for block in table_blocks(path):
+        owner_index = check_header(block, inventory)
         for row_number, row in block[2:]:
             rows += 1
             if inventory:
@@ -79,7 +89,6 @@ def check(path, *, inventory=False):
                 raise ValueError(f"line {row_number}: invalid 'Owned by' value {owner!r}")
             codex += owner == "codex"
         tables += 1
-        block.clear()
     if not tables:
         raise ValueError("no checklist tables found")
     return tables, rows, codex

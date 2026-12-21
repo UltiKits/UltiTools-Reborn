@@ -163,7 +163,7 @@ the framework moves it.
 ## Declaring the dependency
 
 Replace `VERSION` in either example with the exact [Maven Central release](https://central.sonatype.com/artifact/com.ultikits/UltiTools-API)
-you build against. Check the runtime requirements in the version notes above.
+you build against. Check the [Paper and Java baseline](#paper-and-java-baseline-as-of-700).
 For the earlier `6.5.0` release, use the [6.x compatibility guide](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Maven:
@@ -390,7 +390,7 @@ Additional 6.x migration differences:
   same signature rebinds the existing shape. A different owner claiming the same root is refused
   and logged with both owners/classes; the owner's other commands may continue registering.
 - As of 7.7.2, when a module or external plugin reconnects, a handwritten command can rebind immediately
-  if its signature still matches and all arguments use Brigadier's `BoolArgumentType`,
+  only if its signature still matches and all arguments use Brigadier's `BoolArgumentType`,
   `IntegerArgumentType`, `LongArgumentType`, `FloatArgumentType`, `DoubleArgumentType` or
   `StringArgumentType`. Numeric bounds and string parsing modes must match. Any other parser
   requires the next Paper commands event (`/minecraft:reload`) or a restart, even if the
@@ -902,12 +902,18 @@ UltiTools release separately. Its Paper `api-version` does not enforce this floo
 As of 7.7.2, module authors and external plugin developers using `Query` must complete
 each `where` or `and` with a comparison before calling `list()`, `first()`, `exists()`
 or `count()`. An unfinished condition throws `DataAccessException` (`ULTI-3007`).
-SQLite and MySQL reject unknown columns immediately at `where`, even before `in`.
-A null field no longer satisfies `lt` or `lte`. Use mapped columns and explicit predicates.
+SQLite and MySQL reject unknown columns immediately at `where` or `and` with the same error.
+For JSON, an in-memory filter such as `in` reports an unknown column only when a row
+reaches that filter. Use mapped columns. Supply a non-null operand to each comparison.
+Passing `null` to `ne`, `gt`, `gte`, `lt`, `lte` or `in` also throws `ULTI-3007`.
+A stored null no longer satisfies `lt` or `lte`.
+No migration period, because an incomplete or invalid filter could silently select more rows than intended.
 
 As of 7.7.2, the default `mysql.connectionTimeout` drops from 30000 to 3000 ms.
-Existing explicit settings are preserved. The new `mysql.failFastMillis` defaults to
-5000 ms. After two consecutive connection failures, acquisition fails immediately
+Upgrading preserves the value in `config.yml`, even if nobody edited it. To use the shorter
+timeout, manually change `mysql.connectionTimeout` from `30000` to `3000` in that file.
+If `mysql.failFastMillis` is absent, the framework uses 5000 ms.
+After two consecutive connection failures, acquisition fails immediately
 during that interval, then one caller probes for recovery. Set it to zero to disable
 the cooldown. Both settings apply to modules and connected external plugins.
 No migration period, because each synchronous call during an outage could stall its caller for another 30 seconds.
@@ -979,8 +985,8 @@ rows, backfill the intended values when adding the column.
 
 ### Declarative GUI render nodes (experimental)
 
-As of 7.7.2, keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
-A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` explicitly
+Keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
+As of 7.7.2, a keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` explicitly
 when matching positions. Pass the actual child instance to `removeChild`. An equal
 but distinct node leaves the tree unchanged.
 No migration period, because equal nodes could have different hash codes and removing a child could detach its sibling.
@@ -3004,8 +3010,8 @@ OperatorFiles.WriteResult created = CrashSafeYamlFiles.create(newKitFile,
   exact unowned-byte protection (comments, unknown keys, BOM and line endings included). A later operator save is
   `FILE_CHANGED`; malformed, anchored or unpreservable YAML is `REFUSED`, never repaired. A missing target is
   `FILE_CHANGED`, not recreated. An empty edit and a semantic no-op are `UNCHANGED` without staging or metadata changes.
-  As of 7.7.2, both write APIs accept consistent parent and child assignments in either order (#1470).
-  If the requested child is missing from the assigned parent or has a different value, `CrashSafeYamlFiles.write`
+  Both write APIs still accept consistent parent and child assignments in either order (#1470).
+  As of 7.7.2, if the requested child is missing from the assigned parent or has a different value, `CrashSafeYamlFiles.write`
   throws `IllegalArgumentException` before I/O. An explicit `null` requires a present child with a null value.
 - `create(File, Map<String, Object>) throws IOException` validates and copies the complete plain-data root map.
   Keys containing dots are literal keys, null values are valid, and an empty map is a valid creation. Any existing
@@ -4081,8 +4087,8 @@ For a transaction opened by `DataOperator#transaction(...)` or by `@Transactiona
   commit rolls back and throws `UnexpectedRollbackException`. An exception the rules do not accept leaves the
   transaction committable. See [A failing joined `@Transactional` method rolls back the whole transaction](#a-failing-joined-transactional-method-rolls-back-the-whole-transaction-630--changed-without-a-migration-period).
 - **Hooks.** `onCreate`, `onUpdate` and `onDelete` fire when the call is made, not at commit.
-- **Unreadable entity files (#1440).** As of 7.7.2, if a JSON file fails to load, the server logs its path once per load.
-  Periodic and shutdown checkpoints leave unreadable and unrecognized files in place. Only a recorded delete
+- **Unreadable entity files (#1440).** If a JSON file fails to load, the server logs its path once per load.
+  As of 7.7.2, periodic and shutdown checkpoints leave unreadable and unrecognized files in place. Only a recorded delete
   removes an entity file. Calling `Cached.gc()` on a JSON operator now does nothing.
   An `insert` or update that would write to an unreadable file throws `DataAccessException`
   (`DATA_PERSISTENCE_FAILED`) before staging the write, inside or outside a transaction. An update that finds
@@ -4382,7 +4388,7 @@ With WAL, an independent writer can commit while the suspended caller holds a re
 If that snapshot is now stale, the caller must end its transaction and start a new one before writing.
 If SQLite refuses WAL, the pool logs a warning and continues with the existing journal mode.
 
-On the same thread, a `REQUIRES_NEW` or `NOT_SUPPORTED` write fails immediately if its suspended caller
+As of 7.7.2, on the same thread, a `REQUIRES_NEW` or `NOT_SUPPORTED` write fails immediately if its suspended caller
 holds a conflicting lock on the same database. A writer blocks other writers even across tables. Without
 WAL, a reader can also block an independent commit. Use `REQUIRED` when both operations should share
 one commit or rollback.
