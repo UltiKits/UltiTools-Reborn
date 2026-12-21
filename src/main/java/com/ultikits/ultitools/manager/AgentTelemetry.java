@@ -164,6 +164,7 @@ final class AgentTelemetry implements CloudRequestHandler {
         if (!enabled(channel)) {
             return;
         }
+        monitor.sampleAndPublishState();
         long now = clock.getAsLong();
         synchronized (this) {
             statusChannel = channel;

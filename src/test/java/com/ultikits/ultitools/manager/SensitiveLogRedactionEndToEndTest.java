@@ -1,6 +1,9 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 
@@ -19,7 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.websocket.CloudChannel;
+import com.ultikits.ultitools.websocket.CloudLimits;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
@@ -107,6 +113,45 @@ class SensitiveLogRedactionEndToEndTest {
     /** Registers the way a module's enable hook does: through the framework accessor. */
     private static void registerLoginLikeAModule() {
         UltiTools.getInstance().getSensitiveCommandRegistry().register("login", "l");
+    }
+
+    @Test
+    void agentRendersOnceAndRetainsCustomRedactionAcrossARefusedSend() {
+        registry.register("custom");
+        var prints = new java.util.concurrent.atomic.AtomicInteger();
+        var record = new LogRecord(Level.WARNING, "answer /CUSTOM secret");
+        record.setThrown(new IllegalStateException() {
+            @Override public void printStackTrace(java.io.PrintWriter out) {
+                prints.incrementAndGet();
+                out.print("plain text\r\n/custom " + "secret".repeat(4000) + "\nvisible");
+            }
+        });
+        var feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> false,
+                () -> null, () -> 1000L, null, targets -> { });
+        var messages = new ArrayList<String>();
+        var channel = mock(CloudChannel.class);
+        when(channel.isOpen()).thenReturn(true);
+        when(channel.limits()).thenReturn(CloudLimits.defaults());
+        when(channel.send(eq("log.lines"), any())).thenAnswer(call -> {
+            JsonObject payload = call.getArgument(1);
+            messages.add(payload.getAsJsonArray("lines").get(0).getAsJsonObject().get("message").getAsString());
+            return messages.size() > 1;
+        });
+        try {
+            feeds.established(channel, Runnable::run, true);
+            var capture = java.util.Arrays.stream(Logger.getLogger("").getHandlers())
+                    .filter(SystemLogHandler.class::isInstance).findFirst().orElseThrow();
+            capture.publish(record);
+            assertThat(prints.get()).isZero();
+            feeds.agentSecond();
+            feeds.agentSecond();
+            String expected = "answer /CUSTOM ***\nplain text\r\n/custom ***\nvisible";
+            assertThat(messages).containsExactly(expected, expected);
+            assertThat(prints.get()).isOne();
+            assertThat(record.getMessage()).isEqualTo("answer /CUSTOM secret");
+        } finally {
+            feeds.shutdown();
+        }
     }
 
     @Test

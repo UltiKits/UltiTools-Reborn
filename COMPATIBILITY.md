@@ -963,6 +963,28 @@ during delivery and use separate calls when the text varies by recipient.
 
 ### Events and panel (7.8)
 
+As of 7.8.0, the connection executor encodes and sends responder results. Previously this
+work ran on the thread completing the future. Module authors and external plugin developers should finish
+building the JSON result before completing the future and leave it unchanged afterwards. Replies
+run in submission order on that executor. Immediate refusals can overtake queued replies, so match
+concurrent requests by `replyTo`. A late reply still belongs only to its original connection.
+
+As of 7.8.0, periodic panel snapshots pause during disconnects and while monitoring is disabled.
+Once started, the TPS and CPU sampler keeps running, including for TPS readings in error reports.
+With monitoring enabled, the first status and snapshots after reconnect use a fresh sample.
+
+As of 7.8.0, the connection thread renders live log stack traces when it drains the queue.
+Keep exception methods such as `getMessage()` nonblocking so they do not delay heartbeats or
+replies. Leave exceptions unchanged after logging. Later changes, including suppressed exceptions,
+can appear in the panel log. An unreadable trace appears as `[stack trace unavailable]`.
+
+As of 7.8.0, a heartbeat timeout gives the peer three seconds to acknowledge a graceful close.
+Previously a silent peer could keep the old socket open indefinitely. The retry policy is unchanged.
+
+As of 7.8.0, startup and successful device login messages use the same localized label as
+`/ulticloud status` for a server without a name. Scripts matching `linked as null` should use
+the server ID instead. Login callbacks still receive a nullable name.
+
 ### Module loading (7.8)
 
 ## 7.7
