@@ -77,6 +77,8 @@ class UltiCloudUatRowsTest {
             "ultitools.ulticloud.help.neg-bare",
             "ultitools.ulticloud.close-superseded",
             "ultitools.ulticloud.close-long-backoff",
+            "ultitools.ulticloud.login.neg-unnamed",
+            "ultitools.ulticloud.reconnect.neg-rejected",
             "ultitools.ulticloud.server-id-mismatch",
             // 6.4.0, #869: /ulticloud login <code> with the panel's re-pair code
             "ultitools.ulticloud.login-code",

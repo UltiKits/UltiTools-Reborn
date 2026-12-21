@@ -76,6 +76,7 @@ class CloudReconnectCommandTest {
             ReconnectResult result = result(Kind.NOT_LINKED);
             var status = mock(CloudAuthManager.CloudStatus.class);
             when(status.isLinked()).thenReturn(true);
+            when(status.serverIdMismatch()).thenReturn(true);
             auth.when(CloudAuthManager::status).thenReturn(status);
             auth.when(CloudAuthManager::reconnect).thenReturn(result);
             CommandSender sender = mock(ConsoleCommandSender.class);

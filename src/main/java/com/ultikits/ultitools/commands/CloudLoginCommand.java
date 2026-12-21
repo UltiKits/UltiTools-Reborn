@@ -126,17 +126,19 @@ public class CloudLoginCommand extends BaseCommandExecutor {
         return true;
     }
 
+    private static Arg serverName(String argument, String name) {
+        return name == null ? Arg.text(argument, Text.of(ULTICLOUD_STATUS_UNNAMED)) : Arg.string(argument, name);
+    }
+
     @CmdMapping(format = "status")
     public void status(@CmdSender CommandSender sender) {
         CloudAuthManager.CloudStatus status = CloudAuthManager.status();
         if (status.isLinked()) {
-            Arg name = status.getServerName() != null
-                    ? Arg.string("name", status.getServerName())
-                    : Arg.text("name", Text.of(ULTICLOUD_STATUS_UNNAMED));
+            Arg name = serverName("name", status.getServerName());
             CommandRuntime.messages().send(sender, ULTICLOUD_STATUS_LINKED, name,
                     Arg.string("server_id", String.valueOf(status.getServerId())));
             CommandRuntime.messages().send(sender, ULTICLOUD_STATUS_CONNECTION,
-                    Arg.string("connection", String.valueOf(status.getConnectionDescription())));
+                    Arg.text("connection", status.connectionText()));
         } else {
             CommandRuntime.messages().send(sender, ULTICLOUD_STATUS_NOT_LINKED);
             CommandRuntime.messages().send(sender, ULTICLOUD_STATUS_LOGIN_HINT);
@@ -165,10 +167,17 @@ public class CloudLoginCommand extends BaseCommandExecutor {
                 break;
             case NOT_LINKED:
             default:
-                // Still linked yet not reconnectable: the server-ID mismatch stop (plan 22-20).
                 CloudAuthManager.CloudStatus status = CloudAuthManager.status();
-                say(sender, status != null && status.isLinked()
-                    ? ULTICLOUD_RECONNECT_SERVER_ID_MISMATCH : ULTICLOUD_RECONNECT_NOT_LINKED);
+                if (status == null || !status.isLinked()) {
+                    say(sender, ULTICLOUD_RECONNECT_NOT_LINKED);
+                } else if (status.serverIdMismatch()) {
+                    say(sender, ULTICLOUD_RECONNECT_SERVER_ID_MISMATCH);
+                } else if (status.credentialRejected()) {
+                    say(sender, status.hasReplacementCredential()
+                            ? ULTICLOUD_RECONNECT_REJECTED : ULTICLOUD_RECONNECT_CHECK_FILE);
+                } else {
+                    say(sender, ULTICLOUD_RECONNECT_RESTART);
+                }
         }
     }
 
@@ -227,7 +236,7 @@ public class CloudLoginCommand extends BaseCommandExecutor {
 
         @Override
         public void onAlreadyLinked(String serverName) {
-            say(ULTICLOUD_LOGIN_ALREADY_LINKED, Arg.string("server", String.valueOf(serverName)));
+            say(ULTICLOUD_LOGIN_ALREADY_LINKED, serverName("server", serverName));
         }
 
         @Override

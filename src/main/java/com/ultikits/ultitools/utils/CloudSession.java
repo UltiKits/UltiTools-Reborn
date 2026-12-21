@@ -851,27 +851,44 @@ final class CloudSession {
         return agentConnection == null ? AgentConnection.State.STOPPED : agentConnection.state();
     }
 
-    synchronized String connectionDescription() {
-        switch (connectionState()) {
-            case OPEN:
-                // Upgraded is not connected: only a valid welcome establishes the connection (D-12).
-                return agentConnection.isEstablished() ? "connected" : "connecting";
-            case CONNECTING:
-                return "connecting";
-            case BACKOFF:
-                return "reconnecting in " + retryDelayUnits(1000L) + " s (attempt " + agentConnection.attempt() + ")";
-            case UPGRADE_REQUIRED:
-                return "stopped — this UltiTools version is no longer accepted; upgrade UltiTools";
-            case SUPERSEDED:
-                return "stopped — another connection is using this server's credential";
-            case SERVER_ID_MISMATCH:
-                return "stopped — UltiCloud answered with a different server ID than this server is linked to; "
-                        + "contact UltiCloud support, or run /ulticloud logout and then /ulticloud login";
-            case PLAN_LIMITED:
-                return "paused — plan limit reached; retrying every 15 minutes (next in "
-                        + retryDelayUnits(60000L) + " min). Run /ulticloud reconnect after renewing.";
-            default:
-                return "not connected";
+    synchronized ConnectionSnapshot connectionSnapshot(ServerCredential linked) {
+        AgentConnection.State state = connectionState();
+        long delay = switch (state) {
+            case BACKOFF -> retryDelayUnits(1000L);
+            case PLAN_LIMITED -> retryDelayUnits(60000L);
+            default -> 0L;
+        };
+        String attempted = agentListener == null ? null : agentListener.attemptCredentialId;
+        boolean replacement = credential == null && linked != null && attempted != null
+                && linked.getCredentialId() != null && !attempted.equals(linked.getCredentialId());
+        return new ConnectionSnapshot(state, state == AgentConnection.State.OPEN && agentConnection.isEstablished(),
+                delay, state == AgentConnection.State.BACKOFF ? agentConnection.attempt() : 0, replacement);
+    }
+
+    record ConnectionSnapshot(AgentConnection.State state, boolean connected, long delay, int attempt, boolean replacement) {
+        // Preserve the English string accessor for callers without a message service.
+        String description() {
+            switch (state) {
+                case OPEN:
+                    // Upgraded is not connected: only a valid welcome establishes the connection (D-12).
+                    return connected ? "connected" : "connecting";
+                case CONNECTING:
+                    return "connecting";
+                case BACKOFF:
+                    return "reconnecting in " + delay + " s (attempt " + attempt + ")";
+                case UPGRADE_REQUIRED:
+                    return "stopped — this UltiTools version is no longer accepted; upgrade UltiTools";
+                case SUPERSEDED:
+                    return "stopped — another connection is using this server's credential";
+                case SERVER_ID_MISMATCH:
+                    return "stopped — UltiCloud answered with a different server ID than this server is linked to; "
+                            + "contact UltiCloud support, or run /ulticloud logout and then /ulticloud login";
+                case PLAN_LIMITED:
+                    return "paused — plan limit reached; retrying every 15 minutes (next in "
+                            + delay + " min). Run /ulticloud reconnect after renewing.";
+                default:
+                    return "not connected";
+            }
         }
     }
 
