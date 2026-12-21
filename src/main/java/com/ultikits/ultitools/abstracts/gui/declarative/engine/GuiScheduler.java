@@ -38,7 +38,6 @@ public class GuiScheduler {
     private TaskHandle frameHandle;
     private @Nullable GridSession session;
     private @Nullable Object scheduledFrame;
-    private boolean executingFrame;
     private boolean flushing;
     private long generation;
 
@@ -51,7 +50,14 @@ public class GuiScheduler {
     }
 
     void bindSession(@Nullable GridSession session) {
-        synchronized (pendingTasks) { this.session = session; }
+        synchronized (pendingTasks) {
+            this.session = session;
+            // An initial build can request a follow-up before show() supplies the viewer lane.
+            if (session != null && frameHandle != null) {
+                cancelFrame();
+                schedulePendingFrame();
+            }
+        }
     }
 
     /** @return whether the caller currently owns the viewer's entity context */
@@ -90,8 +96,7 @@ public class GuiScheduler {
         scheduledFrame = ticket;
         try {
             Runnable frame = () -> executeFrame(ticket);
-            // The lane drains to empty. A frame requesting another frame must yield a tick.
-            if (session == null || executingFrame || !ViewerLane.enqueueFrame(session, frame)) {
+            if (session == null || !ViewerLane.enqueueFrame(session, frame)) {
                 frameHandle = submit(frame);
             }
         } catch (RuntimeException failure) {
@@ -133,22 +138,17 @@ public class GuiScheduler {
             scheduledFrame = null;
             frameHandle = null;
             frameGeneration = generation;
-            executingFrame = true;
             budget = new ArrayList<>(pendingTasks);
             pendingTasks.clear();
         }
-        try {
-            for (Runnable task : budget) {
-                GridSession bound;
-                synchronized (pendingTasks) {
-                    if (generation != frameGeneration) { return; }
-                    bound = session;
-                }
-                if (bound != null && (!bound.isOpen() || !bound.viewer().isOnline())) { return; }
-                runDeferred(task);
+        for (Runnable task : budget) {
+            GridSession bound;
+            synchronized (pendingTasks) {
+                if (generation != frameGeneration) { return; }
+                bound = session;
             }
-        } finally {
-            synchronized (pendingTasks) { executingFrame = false; }
+            if (bound != null && (!bound.isOpen() || !bound.viewer().isOnline())) { return; }
+            runDeferred(task);
         }
     }
 

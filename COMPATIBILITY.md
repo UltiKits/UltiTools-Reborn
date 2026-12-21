@@ -915,6 +915,9 @@ As of 7.8.0, a chest grid update reuses unchanged icons instead of rendering eve
 Changing the action alone installs the new action without rendering the icon. A different
 `ItemSpec`, resolved locale, fallback language or message catalogue version invalidates the
 rendered icon. The backend still checks the live inventory and restores changed display copies.
+Use immutable message arguments and component values. Pass `counter.get()` to `Arg.number`
+instead of reusing a mutable counter. Mutating the same object could previously change the
+next render, but a reused icon can now keep its old value.
 Use `GridSession.update` to change the picture. Closing the screen releases its cached stacks.
 
 As of 7.8.0, container gestures read the player's stacks as needed and write only the slots and

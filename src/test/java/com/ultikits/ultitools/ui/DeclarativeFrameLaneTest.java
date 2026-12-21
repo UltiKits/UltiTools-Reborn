@@ -5,10 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
 import com.ultikits.ultitools.abstracts.gui.declarative.core.Widget;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.DeclarativeGui;
+import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiScheduler;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
+import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemSlotArea;
 import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.chest.ChestListener;
+import com.ultikits.ultitools.ui.container.FrameworkContainerRuntime;
+import com.ultikits.ultitools.ui.runtime.ContainerRuntime;
+import java.util.ArrayList;
+import java.util.List;
 import org.bukkit.Material;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
@@ -19,11 +25,18 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class DeclarativeFrameLaneTest extends ChestTestFixture {
+    @Override ContainerRuntime createContainerRuntime() {
+        return new FrameworkContainerRuntime(() -> true, (viewer, text) -> { });
+    }
+
     private final class Page extends DeclarativeGui {
         int builds;
         int amount = 1;
         int buildsBeforeReturn;
         int repeatUntil;
+        boolean stock;
+        boolean deliver;
+        boolean requestOnOpen;
         Runnable afterRequest = () -> { };
 
         Page() {
@@ -32,6 +45,17 @@ class DeclarativeFrameLaneTest extends ChestTestFixture {
 
         @Override public Widget build(BuildContext context) {
             builds++;
+            if (builds == 1 && requestOnOpen) { markNeedsBuild(); }
+            if (stock) {
+                SlotContainer box = service.container(ContainerSpec.storage(1)
+                        .disposition(Disposition.RETURN_TO_CONTRIBUTORS)
+                        .baseline(List.of(stack(Material.STONE, 3)))
+                        .undelivered((id, items) -> refreshFromCallback()).build());
+                return ItemSlotArea.builder(box).build();
+            }
+            if (deliver && builds > 1) {
+                service.deliver(player, List.of()).thenAccept(result -> refreshFromCallback());
+            }
             if (builds > 1 && builds < repeatUntil) { markNeedsBuild(); }
             return ItemDisplay.builder(ItemSpec.builder(Material.STONE).amount(amount).build())
                     .onClick(() -> {
@@ -43,6 +67,19 @@ class DeclarativeFrameLaneTest extends ChestTestFixture {
         }
 
         void request() { markNeedsBuild(); }
+        GuiScheduler frames() { return getRenderer().getScheduler(); }
+        void refreshFromCallback() {
+            if (builds < 10) { setState(() -> amount++); }
+        }
+        void passFrameTo(Page next, List<Page> order) {
+            frames().scheduleFrame(() -> {
+                order.add(this);
+                if (order.size() < 4) {
+                    next.open();
+                    next.passFrameTo(this, order);
+                }
+            });
+        }
     }
 
     private void click() {
@@ -77,6 +114,76 @@ class DeclarativeFrameLaneTest extends ChestTestFixture {
             tick();
             assertThat(page.builds).isEqualTo(expected);
         }
+    }
+
+    @Test void undeliveredAfterDetachCanOnlyRefreshOncePerTick() {
+        Page page = new Page();
+        page.stock = true;
+        assertOneBuildEachTick(page);
+    }
+
+    @Test void deliveryContinuationCanOnlyRefreshOncePerTick() {
+        Page page = new Page();
+        page.deliver = true;
+        assertOneBuildEachTick(page);
+    }
+
+    private void assertOneBuildEachTick(Page page) {
+        page.open();
+        tick();
+        page.request();
+        for (int expected = 2; expected <= 5; expected++) {
+            tick();
+            assertThat(page.builds).isEqualTo(expected);
+        }
+    }
+
+    @Test void alternatingPagesCannotExtendTheDrainByRequestingEachOthersFrames() {
+        Page first = new Page();
+        Page second = new Page();
+        List<Page> order = new ArrayList<>();
+        first.open();
+        tick();
+        first.passFrameTo(second, order);
+        for (int count = 1; count <= 4; count++) {
+            tick();
+            assertThat(order).hasSize(count);
+        }
+        assertThat(order).containsExactly(first, second, first, second);
+    }
+
+    @Test void alreadyQueuedAndInitialBuildRequestsShareTheViewerBudget() {
+        Page first = new Page();
+        Page second = new Page();
+        first.open();
+        tick();
+        first.request();
+        second.requestOnOpen = true;
+        second.open();
+        tick();
+        assertThat(first.builds).isEqualTo(2);
+        assertThat(second.builds).isOne();
+        assertThat(first.isInitialized()).isFalse();
+        first.open();
+        first.request();
+        tick();
+        assertThat(second.builds).isEqualTo(2);
+        assertThat(first.builds).isEqualTo(3);
+        tick();
+        assertThat(first.builds).isEqualTo(4);
+    }
+
+    @Test void aFlushedLaneTicketCannotStealWorkQueuedAfterAnInterveningDelivery() {
+        Page page = new Page();
+        page.open();
+        tick();
+        List<String> order = new ArrayList<>();
+        page.frames().scheduleFrame(() -> order.add("flushed"));
+        page.frames().flush();
+        service.deliver(player, List.of()).thenAccept(result -> order.add("delivery"));
+        page.frames().scheduleFrame(() -> order.add("next"));
+        clock.advanceTicks(2);
+        assertThat(order).containsExactly("flushed", "delivery", "next");
     }
 
     @ParameterizedTest
