@@ -48,6 +48,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import com.ultikits.ultitools.annotations.Transactional;
+import com.ultikits.ultitools.aop.MethodInvocation;
+import com.ultikits.ultitools.aop.TransactionInterceptor;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
@@ -448,12 +451,24 @@ class DataSourceTransactionManagerTest {
             }
         }
 
-        @Test
-        void stillForwardsReadOnlyWhenDriverCannotIdentifyItsDelegate() throws SQLException {
-            when(mockConnection.isWrapperFor(any())).thenThrow(new SQLException("unsupported"));
-            transactionManager.begin();
-            transactionManager.setReadOnly(true);
+        interface Reader {
+            @Transactional(readOnly = true)
+            String read();
+        }
+
+        @ParameterizedTest
+        @ValueSource(classes = {SQLException.class, UnsupportedOperationException.class,
+                AbstractMethodError.class, NoClassDefFoundError.class})
+        void stillForwardsReadOnlyWhenDriverCannotIdentifyItsDelegate(Class<? extends Throwable> failure)
+                throws Throwable {
+            when(mockConnection.isWrapperFor(any())).thenThrow(failure);
+            MethodInvocation invocation = mock(MethodInvocation.class);
+            when(invocation.getMethod()).thenReturn(Reader.class.getMethod("read"));
+            when(invocation.proceed()).thenReturn("read result");
+
+            assertThat(new TransactionInterceptor(transactionManager).invoke(invocation)).isEqualTo("read result");
             verify(mockConnection).setReadOnly(true);
+            verify(mockConnection).commit();
         }
 
         @Test

@@ -293,7 +293,7 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
     private static boolean isSQLite(Connection connection) {
         try {
             return connection instanceof SQLiteConnection || connection.isWrapperFor(SQLiteConnection.class);
-        } catch (SQLException ignored) {
+        } catch (SQLException | RuntimeException | LinkageError ignored) {
             // Keep passing the hint to drivers that cannot identify their delegate.
             return false;
         }
