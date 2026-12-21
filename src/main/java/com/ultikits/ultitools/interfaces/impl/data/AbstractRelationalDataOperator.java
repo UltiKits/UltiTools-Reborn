@@ -27,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import javax.sql.DataSource;
@@ -226,10 +227,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.readColumns = buildReadColumns();
         this.rowReader = buildRowReader(reader);
         this.enumBinaryType = initializeTable();
-        Set<String> numericText = reconcileColumns(indexes.length > 0 && this instanceof MysqlDataOperator<?>);
-        if (indexes.length > 0) {
-            new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey, warnings, numericText).reconcile(indexes);
-        }
+        boolean checkTypes = indexes.length > 0 && this instanceof MysqlDataOperator<?>;
+        var definitions = reconcileColumns(checkTypes);
+        Set<String> numericText = checkTypes ? numericTextColumns(definitions) : Set.of();
+        new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey, warnings, numericText).reconcile(indexes);
     }
 
     private Function<JsonObject, T> buildRowReader(GsonBuilder reader) {
@@ -347,8 +348,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return new String(key);
     }
 
-    private Set<String> reconcileColumns(boolean checkTypes) {
-        Set<String> text = checkTypes ? new HashSet<>() : Set.of();
+    private Map<String, String> reconcileColumns(boolean checkTypes) {
+        Map<String, String> definitions = new HashMap<>();
         Set<String> existing;
         try {
             // MySQL omits invisible columns from SELECT *, but still rejects adding them twice.
@@ -361,8 +362,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     while (rs.next()) {
                         String key = columnKey(rs.getString(1));
                         names.add(key);
-                        if (checkTypes && isTextColumn(rs.getString(2))) {
-                            text.add(key);
+                        if (checkTypes) {
+                            definitions.put(key, rs.getString(2));
                         }
                     }
                 } else {
@@ -380,8 +381,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
         for (ColumnMapping mapping : columns) {
             String name = mapping.columnName;
-            String key = columnKey(name);
-            if (!existing.add(key)) {
+            if (!existing.add(columnKey(name))) {
                 continue;
             }
             String definition = mapping.field.getAnnotation(Column.class).type();
@@ -393,25 +393,21 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
             try {
                 queryRunner.update("ALTER TABLE `" + tableName + "` ADD COLUMN `" + name + "` " + definition);
-                if (checkTypes && isTextColumn(definition)) {
-                    text.add(key);
-                }
+                definitions.put(columnKey(name), definition);
             } catch (SQLException e) {
                 throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                         "Failed to add column " + target, e);
             }
         }
-        if (!checkTypes || text.isEmpty()) {
-            return Set.of();
-        }
-        return knownColumns.stream().filter(name -> text.contains(columnKey(name)))
-                .filter(name -> Number.class.isAssignableFrom(Primitives.wrap(columnTypes.get(name))))
-                .collect(Collectors.toSet());
+        return definitions;
     }
 
-    private static boolean isTextColumn(String definition) {
-        String sql = definition.stripLeading().toUpperCase(Locale.ROOT);
-        return sql.startsWith("VARCHAR") || sql.startsWith("CHAR") || sql.startsWith("TEXT");
+    private static final Pattern TEXT_TYPE = Pattern.compile("(?i)^\\s*(?:VARCHAR|CHAR|TEXT)");
+
+    private Set<String> numericTextColumns(Map<String, String> definitions) {
+        return knownColumns.stream().filter(name -> Number.class.isAssignableFrom(Primitives.wrap(columnTypes.get(name))))
+                .filter(name -> TEXT_TYPE.matcher(definitions.getOrDefault(columnKey(name), "")).find())
+                .collect(Collectors.toSet());
     }
 
     /** Only top-level keywords describe the new column's nullability and default. */

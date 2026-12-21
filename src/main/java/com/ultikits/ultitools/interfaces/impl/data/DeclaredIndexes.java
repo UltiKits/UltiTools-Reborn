@@ -28,6 +28,9 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
     private static final Pattern NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
 
     void reconcile(Index[] declarations) {
+        if (declarations.length == 0) {
+            return;
+        }
         Map<String, List<String>> existing;
         try {
             existing = readIndexes();
@@ -69,6 +72,12 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
             return;
         }
 
+        if (build(index, name, names)) {
+            existing.put(key, requested);
+        }
+    }
+
+    private boolean build(Index index, String name, List<String> names) throws SQLException {
         List<String> mismatches = names.stream().filter(numericText::contains).toList();
         if (!mismatches.isEmpty()) {
             warn(index, "building an index on numeric fields stored as text " + mismatches
@@ -79,14 +88,14 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
         try (var connection = runner.getDataSource().getConnection();
              var statement = runner.prepareStatement(connection, sql)) {
             create(connection, statement);
-            existing.put(key, requested);
             // Non-strict MySQL can shorten a key and return a warning instead of failing the DDL.
             var warning = statement.getWarnings();
             if (warning != null) {
                 warn(index, "check the resulting index: " + warning.getMessage());
             }
+            return true;
         } catch (SQLException e) {
-            if (e instanceof SQLTimeoutException || (e.getSQLState() != null && e.getSQLState().startsWith("08"))) {
+            if (connectionLost(e)) {
                 throw e;
             }
             String hint = switch (e.getErrorCode()) {
@@ -95,11 +104,17 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
                 default -> "";
             };
             warn(index, "creation failed (" + e.getMessage() + ")" + hint);
+            return false;
         }
+    }
+
+    private static boolean connectionLost(SQLException e) {
+        return e instanceof SQLTimeoutException || (e.getSQLState() != null && e.getSQLState().startsWith("08"));
     }
 
     private void create(Connection connection, PreparedStatement statement) throws SQLException {
         if (!(connection instanceof NonClosingConnectionProxy)) {
+            // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string -- prepared DDL, only quoted mapped identifiers.
             statement.executeUpdate();
             return;
         }
