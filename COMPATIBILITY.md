@@ -961,6 +961,36 @@ external plugin registration. Previously each operator lookup resolved it again.
 the server before moving folders or changing symbolic links. An upgrade uses the above
 defaults in memory for missing settings and preserves existing values in `config.yml`.
 
+As of 7.8.0, SQLite and MySQL with a JDBC manager and no active transaction
+select and validate all IDs once, calling `onLoad()` before starting any automatic
+transaction. `Query.delete()` commits up to 100 IDs at a time. Previously each row
+committed separately. A batch takes the SQLite write lock or locks MySQL rows
+in ID order. It then reads current values in query order, skips `onDelete()` for
+missing rows and counts actual deletions. It does not recheck the filter.
+
+`onDelete()` runs inside the batch. On hook or statement failure the batch rolls back,
+including callback writes through the same manager. A failed nested operation such as
+`insertAll` can mark the batch rollback-only even if the callback catches the exception.
+Earlier commits and external effects can survive. To check partial progress, record
+candidate IDs before deletion and recheck each with `getById` after failure, especially
+if commit failed. With concurrent writers, a missing ID cannot identify who removed it.
+Use a caller transaction for all-or-nothing deletion.
+
+Get operators from the same store. Directly constructed operators with separate
+managers can time out waiting for connections or locks during callback writes,
+even on the same pool. Non-JDBC managers retain per-row deletion. JSON is unchanged.
+
+As of 7.8.0, unordered SQLite and MySQL queries with no filters or only `eq` filters
+use SQL for `count()` and `first()`. Both formerly loaded all candidate rows.
+Now `count()` calls no `onLoad()` hooks and `first()` calls the hook only on the
+returned entity. Offset and limit still apply. Use `list()` if you need to load all
+candidates, and specify an order if the identity of the first row matters.
+
+As of 7.8.0, `ne(uuid)` and `in(List.of(uuid))` on a String field compare a UUID
+argument as its text. Previously the former kept every non-null string and the
+latter matched none. The former now excludes the UUID text and the latter matches
+it. Check the selected rows with `list()` before using these filters for deletion.
+
 ### Commands (7.8)
 
 As of 7.8.0, when accessible mappings share an argument node and resolve to the same
