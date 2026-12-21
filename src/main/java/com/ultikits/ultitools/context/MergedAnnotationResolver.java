@@ -48,8 +48,8 @@ import java.util.Set;
  * anywhere in this codebase: it would pin every module's {@code Class} objects for the lifetime
  * of the JVM and defeat the plugin class loader's release on module unload (see
  * {@link com.ultikits.ultitools.aop.AnnotationLookupCache}'s class javadoc for the full
- * reasoning). The walk this class performs runs once per class at scan/load time, not on a
- * per-invocation hot path, so a v1 without a cache is a deliberate choice, not an oversight. Any
+ * reasoning). Repeated callers should retain the resolved metadata with its owner, as
+ * the command compiler does for visibility predicates. Any
  * future cache added here must be instance-scoped and owned by the container/scanner instance
  * that uses it -- never a {@code static} field on this class.
  * <p>
