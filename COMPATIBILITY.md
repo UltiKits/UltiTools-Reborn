@@ -979,6 +979,19 @@ As of 7.7.2, each stack in an undelivered batch or a framework delivery result r
 its own maximum stack size. Modules and external plugins that need totals must sum similar
 stacks within each contributor's batch. `ContainerChanges` still reports aggregate amounts.
 
+### Configuration maps and directory registration
+
+As of 7.7.4, modules and connected external plugins can add successive entries to an
+empty map setting with `saveOperatorMapEntry` or `save()`. The empty value stays `{}`.
+When the write owns that map, the first entry goes on its own indented line.
+An older file such as `rules: {first: hello}` still blocks a single-entry write that
+would change the line holding another entry. Back up the file, put each entry on its
+own indented line under `rules:` with its original value, then run `/ul reload` and retry.
+
+As of 7.7.4, repeating `ConfigManager.register(module, entity)` for a directory
+loads only unregistered files. Modules holding a reference to a registered entity
+keep the same instance and values. Use `/ul reload` to apply disk edits to that instance.
+
 ### Scanned components
 
 - A module or connected external plugin now fails to start if two different scanned components

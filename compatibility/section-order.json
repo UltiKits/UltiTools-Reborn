@@ -8,6 +8,7 @@
     "Concurrent data operator lookups",
     "Adding mapped SQL columns (#1447)",
     "Storage returns and item delivery",
+    "Configuration maps and directory registration",
     "Scanned components",
     "Gson tree fields in SQL text columns (#1602)",
     "Bean registry lifetime and instantiation extensions",

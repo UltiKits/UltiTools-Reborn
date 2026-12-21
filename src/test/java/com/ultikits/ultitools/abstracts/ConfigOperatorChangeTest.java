@@ -19,6 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -213,16 +215,81 @@ class ConfigOperatorChangeTest {
     }
 
     @Test
-    @DisplayName("the first rule goes into an empty rules map, which keeps the flow style it was written in")
+    @DisplayName("the first rule expands a hand-written empty map and keeps the operator's comments")
     void firstEntryGoesIntoAnEmptyMap() throws Exception {
-        put(RULES, "autoreply:\n  enabled: true\n  rules: {}\n");
+        String prefix = "autoreply:\n  enabled: true\n  # my rules\n  rules:";
+        put(RULES, prefix + " {} # keep\n");
         AutoReply config = new AutoReply(RULES);
         config.init(plugin);
 
         config.rules.put("server-ip", rule("ip", "here"));
         config.saveOperatorMapEntry("autoreply.rules", "server-ip");
 
-        assertThat(read(RULES)).isEqualTo("autoreply:\n  enabled: true\n  rules: {server-ip: {keyword: ip, response: here}}\n");
+        assertThat(read(RULES)).isEqualTo(prefix + " # keep\n    server-ip:\n      keyword: ip\n      response: here\n");
+        config.reload();
+        config.rules.put("second", rule("two", "there"));
+        config.saveOperatorMapEntry("autoreply.rules", "second");
+        assertThat(read(RULES)).isEqualTo(prefix + " # keep\n    server-ip:\n      keyword: ip\n      response: here\n"
+                + "    second:\n      keyword: two\n      response: there\n");
+    }
+
+    @ParameterizedTest(name = "two saves from an empty default, explicit entry writes: {0}")
+    @ValueSource(booleans = {true, false})
+    void bothRulesSurviveReload(boolean explicit) throws Exception {
+        AutoReply config = new AutoReply(RULES);
+        config.init(plugin);
+        assertThat(read(RULES)).contains("rules: {}");
+        config.reload();
+        assertThat(config.rules).isEmpty();
+
+        for (String key : new String[]{"first", "second"}) {
+            config.rules.put(key, rule(key, "reply"));
+            if (explicit) {
+                config.saveOperatorMapEntry("autoreply.rules", key);
+            } else {
+                config.save();
+            }
+        }
+
+        // A reload can keep unsaved edits in memory. Also read the file into a fresh instance.
+        config.reload();
+        assertThat(config.rules).containsOnlyKeys("first", "second");
+        AutoReply fresh = new AutoReply(RULES);
+        fresh.init(plugin);
+        assertThat(fresh.rules).containsOnlyKeys("first", "second")
+                .containsEntry("first", rule("first", "reply")).containsEntry("second", rule("second", "reply"));
+    }
+
+    @Test
+    void removingTheLastRuleLeavesAnEmptyMapThatCanGrowAgain() throws Exception {
+        AutoReply config = new AutoReply(RULES);
+        config.init(plugin);
+        config.rules.put("old", rule("old", "reply"));
+        config.saveOperatorMapEntry("autoreply.rules", "old");
+        config.rules.remove("old");
+        config.saveOperatorMapEntry("autoreply.rules", "old");
+        assertThat(read(RULES)).contains("rules: {}");
+
+        config.rules.put("a", rule("a", "one"));
+        config.saveOperatorMapEntry("autoreply.rules", "a");
+        config.rules.put("b", rule("b", "two"));
+        config.saveOperatorMapEntry("autoreply.rules", "b");
+        config.reload();
+        assertThat(config.rules).containsOnlyKeys("a", "b");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"autoreply: {enabled: true, rules: {}}\n",
+            "autoreply:\n  enabled: true\n  rules: {first: {keyword: hi, response: hello}}\n"})
+    void aKeyOutsideTheWriteOnTheSameLineStillBlocksTheEdit(String text) throws Exception {
+        put(RULES, text);
+        AutoReply config = new AutoReply(RULES);
+        config.init(plugin);
+        config.rules.put("second", rule("two", "there"));
+
+        assertThatThrownBy(() -> config.saveOperatorMapEntry("autoreply.rules", "second"))
+                .isInstanceOf(ConfigWriteRefusedException.class).hasMessageContaining("shares line");
+        assertThat(read(RULES)).isEqualTo(text);
     }
 
     @Test

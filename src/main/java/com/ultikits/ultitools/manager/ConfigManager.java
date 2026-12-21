@@ -366,7 +366,8 @@ public class ConfigManager {
     }
 
     /**
-     * Register config entity.
+     * Register config entity. For a directory, register only previously unregistered
+     * files. Existing instances keep their values and continue to receive reloads.
      *
      * @param ultiToolsPlugin UltiTools module
      * @param configEntity    Config entity
@@ -422,8 +423,11 @@ public class ConfigManager {
                 // every earlier file's entity stayed registered, un-rolled-back. Construction is
                 // now inside the guarded region too.
                 try {
-                    AbstractConfigEntity abstractConfigEntity = ReflectionUtil.newInstance(configEntity.getClass(), listFile.getPath().replace(folder + File.separator, "").replaceAll("\\\\", "/"));
-                    addConfigEntity(owner, abstractConfigEntity, registry);
+                    String path = listFile.getPath().replace(folder + File.separator, "").replace('\\', '/');
+                    if (registeredBeforeThisCall.containsKey(path)) {
+                        continue;
+                    }
+                    addConfigEntity(owner, ReflectionUtil.newInstance(configEntity.getClass(), path), registry);
                 } catch (RuntimeException e) {
                     rollBackRegisteredEntities(owner.key(), registeredBeforeThisCall);
                     throw e;
