@@ -913,6 +913,12 @@ detect matches, and stop the server before editing data files.
 
 ### User interfaces and messages (7.8)
 
+As of 7.8.0, a group send or `forEachRecipient` call renders once per resolved locale.
+Previously each recipient triggered a separate render. The callback still runs once per recipient.
+Argument-free catalogue entries can also share an immutable component across calls until the
+catalogue changes. Module authors and external plugin developers should keep arguments stable
+during delivery and use separate calls when the text varies by recipient.
+
 ### Configuration (7.8)
 
 ### Events and panel (7.8)
