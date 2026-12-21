@@ -59,7 +59,7 @@ class CloudCommandMessagesTest {
                 when(status.isLinked()).thenReturn(true);
                 when(status.getServerName()).thenReturn(name);
                 when(status.getServerId()).thenReturn("<red>server-id");
-                when(status.getConnectionDescription()).thenReturn("<red>connected");
+                when(status.connectionText()).thenReturn(com.ultikits.ultitools.text.Text.plain("<red>connected"));
                 new CloudLoginCommand().status(sender);
                 var linked = chinese
                         ? assertLines(sender, "UltiCloud：已绑定为 " + (name == null ? "未命名服务器" : name)

@@ -112,6 +112,20 @@ class CloudLoginCommandTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
+    void alreadyLinkedWithoutANameUsesStatusFallback(String language) {
+        try (var fixture = new CoreCommandMessageTestSupport(language)) {
+            for (boolean withCode : new boolean[]{false, true}) {
+                CommandSender sender = mock(ConsoleCommandSender.class);
+                login(sender, withCode, listener -> listener.onAlreadyLinked(null));
+                assertLines(sender, "zh".equals(language)
+                        ? "此服务器已绑定 UltiCloud，名称为 未命名服务器。如需重新绑定，请先执行 /ulticloud logout。"
+                        : "This server is already linked to UltiCloud as an unnamed server. Use /ulticloud logout first to link it again.");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
     void rateLimitedUsesTheExistingTranslatedSentence(String language) {
         try (var fixture = new CoreCommandMessageTestSupport(language)) {
             for (CommandSender sender : senders(language)) {

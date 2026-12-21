@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.utils;
 
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import java.util.Locale;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.lenient;
@@ -151,14 +154,14 @@ class CloudReconnectStateMachineTest {
             startAgent();
             runtime.last().close(1011);
             runtime.advance(1000);
-            assertThat(CloudSession.current().connectionDescription()).isEqualTo("connecting");
+            assertThat(CloudAuthManager.status().getConnectionDescription()).isEqualTo("connecting");
             runtime.last().accept();
             // Plan 22-20: the counters reset at welcome, not at the upgrade.
             runtime.last().welcome();
             runtime.last().close(1011);
             runtime.advance(1000);
             runtime.last().close(1011);
-            assertThat(CloudSession.current().connectionDescription()).isEqualTo("reconnecting in 1 s (attempt 1)");
+            assertThat(CloudAuthManager.status().getConnectionDescription()).isEqualTo("reconnecting in 1 s (attempt 1)");
         }
 
         @Test
@@ -173,7 +176,7 @@ class CloudReconnectStateMachineTest {
             runtime.runDue();
             assertThat(CloudSession.current()).isNotSameAs(old);
             runtime.last().close(1011);
-            assertThat(CloudSession.current().connectionDescription()).isEqualTo("reconnecting in 1 s (attempt 1)");
+            assertThat(CloudAuthManager.status().getConnectionDescription()).isEqualTo("reconnecting in 1 s (attempt 1)");
         }
 
         @Test
@@ -216,6 +219,11 @@ class CloudReconnectStateMachineTest {
             runtime.advance(1);
             assertThat(CloudAuthManager.status().getConnectionDescription()).isEqualTo("reconnecting in 1 s (attempt 1)");
             assertThat(CloudAuthManager.status().isConnected()).isFalse();
+            try (var messages = new CommandMessageTestSupport("en")) {
+                var detail = CloudAuthManager.status().connectionText();
+                assertThat(CommandMessageTestSupport.plain(messages.messages().render(detail, Locale.CHINESE)))
+                        .contains("1 秒后重连（第 1 次尝试）");
+            }
         }
 
         @Test
@@ -226,6 +234,11 @@ class CloudReconnectStateMachineTest {
             assertThat(CloudAuthManager.status().getConnectionDescription()).contains("next in 15 min");
             runtime.advance(60000);
             assertThat(CloudAuthManager.status().getConnectionDescription()).contains("next in 14 min");
+            try (var messages = new CommandMessageTestSupport("en")) {
+                var detail = CloudAuthManager.status().connectionText();
+                assertThat(CommandMessageTestSupport.plain(messages.messages().render(detail, Locale.CHINESE)))
+                        .contains("下次重试在 14 分钟后");
+            }
         }
 
         @Test

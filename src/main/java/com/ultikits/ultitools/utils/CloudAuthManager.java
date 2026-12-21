@@ -1,6 +1,9 @@
 package com.ultikits.ultitools.utils;
 
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Text;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -448,8 +451,7 @@ public class CloudAuthManager {
             ServerCredential linked = linkedCredential(session);
             String serverName = linked == null ? null : linked.getServerName();
             String serverId = linked == null ? null : linked.getServerId();
-            String connection = session.connectionDescription();
-            return new CloudStatus("connected".equals(connection), linked != null, serverName, serverId, connection);
+            return new CloudStatus(linked != null, serverName, serverId, session.connectionSnapshot(linked));
         }
     }
 
@@ -460,31 +462,78 @@ public class CloudAuthManager {
      */
     public static final class CloudStatus {
 
-        private final boolean connected;
+        private static final MessageKey CONNECTED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.connected");
+        private static final MessageKey CONNECTING =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.connecting");
+        private static final MessageKey BACKOFF =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.backoff");
+        private static final MessageKey PLAN_LIMITED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.plan_limited");
+        private static final MessageKey UPGRADE_REQUIRED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.upgrade_required");
+        private static final MessageKey SUPERSEDED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.superseded");
+        private static final MessageKey SERVER_ID_MISMATCH =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.server_id_mismatch");
+        private static final MessageKey NOT_CONNECTED =
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.connection.not_connected");
+
         private final boolean linked;
         private final String serverName;
         private final String serverId;
-        private final String connectionDescription;
+        private final CloudSession.ConnectionSnapshot connection;
 
-        private CloudStatus(boolean connected, boolean linked, String serverName, String serverId,
-                String connectionDescription) {
-            this.connected = connected;
+        private CloudStatus(boolean linked, String serverName, String serverId,
+                CloudSession.ConnectionSnapshot connection) {
             this.linked = linked;
             this.serverName = serverName;
             this.serverId = serverId;
-            this.connectionDescription = connectionDescription;
+            this.connection = connection;
         }
 
         /** @return a description of the current connection for the operator
          * @since 6.3.1
          */
         public String getConnectionDescription() {
-            return connectionDescription;
+            return connection.description();
+        }
+
+        /** Command rendering defers locale selection to the sender. */
+        @ApiStatus.Internal
+        public Text connectionText() {
+            return switch (connection.state()) {
+                case OPEN -> Text.of(connection.connected() ? CONNECTED : CONNECTING);
+                case CONNECTING -> Text.of(CONNECTING);
+                case BACKOFF -> Text.of(BACKOFF, Arg.number("seconds", connection.delay()),
+                        Arg.number("attempt", connection.attempt()));
+                case PLAN_LIMITED -> Text.of(PLAN_LIMITED, Arg.number("minutes", connection.delay()));
+                case UPGRADE_REQUIRED -> Text.of(UPGRADE_REQUIRED);
+                case SUPERSEDED -> Text.of(SUPERSEDED);
+                case SERVER_ID_MISMATCH -> Text.of(SERVER_ID_MISMATCH);
+                default -> Text.of(NOT_CONNECTED);
+            };
+        }
+
+        /** Diagnose the stopped connection independently of the credential now on disk. */
+        @ApiStatus.Internal
+        public boolean credentialRejected() {
+            return connection.state() == AgentConnection.State.CREDENTIAL_REJECTED;
+        }
+
+        @ApiStatus.Internal
+        public boolean serverIdMismatch() {
+            return connection.state() == AgentConnection.State.SERVER_ID_MISMATCH;
+        }
+
+        @ApiStatus.Internal
+        public boolean hasReplacementCredential() {
+            return connection.replacement();
         }
 
         /** @return {@code true} only while the current agent connection is open */
         public boolean isConnected() {
-            return connected;
+            return connection.connected();
         }
 
         /**
