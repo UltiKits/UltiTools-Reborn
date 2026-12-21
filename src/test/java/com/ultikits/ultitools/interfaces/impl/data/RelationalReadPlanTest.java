@@ -39,6 +39,12 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 
 class RelationalReadPlanTest {
+    // Independent oracle for the old whole-row streaming conversion, including the numeric
+    // tokens returned by JDBC (a Float widened to a double differs from its decimal text).
+    private static final Gson LEGACY = new GsonBuilder().serializeNulls()
+            .registerTypeAdapter(LocalDateTime.class, (JsonDeserializer<LocalDateTime>)
+                    (value, type, context) -> LocalDateTime.parse(value.getAsString())).create();
+
     @TempDir File directory;
 
     enum State { ACTIVE }
@@ -57,20 +63,20 @@ class RelationalReadPlanTest {
         @Column("optional_value") Integer optional = 1;
     }
 
-    // Independent oracle for the old whole-row streaming conversion, including the numeric
-    // tokens returned by JDBC (a Float widened to a double differs from its decimal text).
-    private static final Gson LEGACY = new GsonBuilder().serializeNulls()
-            .registerTypeAdapter(LocalDateTime.class, (JsonDeserializer<LocalDateTime>)
-                    (value, type, context) -> LocalDateTime.parse(value.getAsString())).create();
+    @SuppressWarnings("PMD.CheckResultSet") // Stubs the cursor sequence. The handler consumes next().
+    static ResultSet cursor(Boolean... remaining) throws java.sql.SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.next()).thenReturn(true, remaining);
+        return rs;
+    }
 
     @Test
     void matchesStreamingReaderAcrossJdbcTypes() throws Exception {
         try (var pool = RelationalTestEngines.realSqlite(directory)) {
             var rows = new SQLiteDataOperator<>(pool, Row.class);
-            ResultSet rs = mock(ResultSet.class);
+            ResultSet rs = cursor(false);
             ResultSetMetaData metadata = mock(ResultSetMetaData.class);
             when(rs.getMetaData()).thenReturn(metadata);
-            when(rs.next()).thenReturn(true, false);
             String[] labels = {"ID", "amount", "wide", "weight", "precise", "player_id",
                     "event_time", "state_code", "counts", "optional_value", "payload"};
             String[] names = {"id", "amount", "wide", "weight", "precise", "player",
@@ -146,13 +152,12 @@ class RelationalReadPlanTest {
         try (var pool = RelationalTestEngines.realSqlite(directory)) {
             var handler = new SQLiteDataOperator<>(pool, Row.class).getListHandler();
             for (int id : List.of(1, 2)) {
-                ResultSet rs = mock(ResultSet.class);
+                ResultSet rs = cursor(true, true, false);
                 ResultSetMetaData metadata = mock(ResultSetMetaData.class);
                 when(rs.getMetaData()).thenReturn(metadata);
                 when(metadata.getColumnCount()).thenReturn(2);
                 when(metadata.getColumnLabel(id)).thenReturn("id");
                 when(metadata.getColumnLabel(3 - id)).thenReturn("payload");
-                when(rs.next()).thenReturn(true, true, true, false);
                 when(rs.getObject(id)).thenReturn("a", "b", "c");
                 when(rs.getString(3 - id)).thenReturn("{}", null, "null");
                 var results = handler.handle(rs);

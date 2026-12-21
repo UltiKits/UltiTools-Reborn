@@ -900,6 +900,13 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.8)
 
+As of 7.8.0, a transactional MySQL `insertAll` with two or more rows can use multi-row
+`INSERT` statements in strict mode. A duplicate key or other SQL failure can now surface
+the driver's `SQLException` directly as the cause of `DataAccessException`. Previously
+JDBC batching wrapped it in `BatchUpdateException`. Catch `DataAccessException` and inspect
+the SQL state and vendor error code on the `SQLException` cause. The whole batch still
+rolls back. Non-strict sessions retain JDBC batching to preserve constraint errors.
+
 ### Commands (7.8)
 
 ### User interfaces and messages (7.8)

@@ -733,6 +733,29 @@ class ConditionValueParityTest {
         }
 
         @Test
+        void nonStrictSessionStillRejectsNullInNotNullColumn() throws SQLException {
+            try (var connection = pool.getConnection(); var schema = connection.createStatement()) {
+                schema.executeUpdate("ALTER TABLE " + TABLE + " MODIFY label VARCHAR(255) NOT NULL");
+            }
+            var manager = new DataSourceTransactionManager(pool);
+            operator.setTransactionManager(manager);
+            ValueRow valid = new ValueRow();
+            valid.setLabel("valid");
+            manager.begin();
+            try (var session = manager.getConnection().createStatement()) {
+                session.execute("SET SESSION sql_mode = ''");
+                assertThatThrownBy(() -> operator.insertAll(List.of(valid, new ValueRow())))
+                        .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(java.sql.BatchUpdateException.class);
+                assertThatThrownBy(manager::commit).isInstanceOf(UnexpectedRollbackException.class);
+            } finally {
+                if (manager.hasActiveTransaction()) {
+                    manager.rollback();
+                }
+            }
+            assertThat(operator.getAll()).isEmpty();
+        }
+
+        @Test
         void insertAllGroupsRowsOnTheServer() throws Exception {
             var manager = new DataSourceTransactionManager(pool);
             operator.setTransactionManager(manager);

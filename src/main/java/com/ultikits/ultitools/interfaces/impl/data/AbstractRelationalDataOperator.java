@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -143,7 +144,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private final String insertTuple;
     private final String updateSetSql;
     private final String updateSql;
-    private final Gson rowReader;
+    private final Function<JsonObject, T> rowReader;
     private final String enumBinaryType;
     private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
@@ -207,14 +208,25 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
         });
         this.readColumns = buildReadColumns();
+        this.rowReader = buildRowReader(reader);
+        this.enumBinaryType = initializeTable();
+        reconcileColumns();
+    }
+
+    private Function<JsonObject, T> buildRowReader(GsonBuilder reader) {
+        // A nested or custom adapter can call nextInt/nextLong anywhere in a row. Preserve
+        // both the original token stream and its unmodified numeric adapters in that case.
+        if (type.isAnnotationPresent(JsonAdapter.class) || !readColumns.values().stream().allMatch(ReadColumn::treeSafe)) {
+            Gson legacy = enumAliases.isEmpty() ? GSON : reader.create();
+            return row -> legacy.fromJson(GSON.toJson(row), type);
+        }
         for (Class<?> integer : List.of(int.class, Integer.class, long.class, Long.class,
                 short.class, Short.class, byte.class, Byte.class)) {
             reader.registerTypeAdapter(integer, (JsonDeserializer<Number>)
                     (json, target, context) -> readInteger(json, integer));
         }
-        this.rowReader = reader.create();
-        this.enumBinaryType = initializeTable();
-        reconcileColumns();
+        Gson direct = reader.create();
+        return row -> direct.fromJson(row, type);
     }
 
     private Map<String, Class<?>> buildColumnTypes() {
@@ -790,10 +802,13 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     private record ReadColumn(Field field, Class<?> type, String key, boolean scalar, boolean tree, boolean json) {
-        JsonElement read(Object value) {
-            if (type == boolean.class || type == Boolean.class) {
-                value = normaliseBoolean(value, key);
-            }
+        boolean treeSafe() {
+            return (tree || BasicTypeUtil.isBasicType(type) || isTypedScalar(type))
+                    && !field.isAnnotationPresent(JsonAdapter.class) && !type.isAnnotationPresent(JsonAdapter.class);
+        }
+
+        JsonElement read(Object raw) {
+            Object value = type == boolean.class || type == Boolean.class ? normaliseBoolean(raw, key) : raw;
             if (value instanceof String text) {
                 String decoded = scalar ? readScalar(type, text) : text;
                 if (json && (decoded.startsWith("[") || decoded.startsWith("{"))) {
@@ -801,6 +816,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
                 return new JsonPrimitive(decoded);
             }
+            return readNonText(value);
+        }
+
+        private static JsonElement readNonText(Object value) {
             if (value instanceof Boolean flag) {
                 return new JsonPrimitive(flag);
             }
@@ -834,7 +853,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     // Gson's tree reader narrows numeric tokens without a bounds check and rejects "42.0".
     // Use exact parsing for ordinary integers, and the original streaming adapter for unusual
-    // spellings and range checks. This applies inside generic collections and nested objects too.
+    // spellings and range checks. Complex rows use the original streaming reader.
     private static Number readInteger(JsonElement json, Class<?> target) {
         if (json.isJsonPrimitive()) {
             String value = json.getAsString();
@@ -878,7 +897,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 ReadColumn column = binding.column;
                 row.add(column.field.getName(), column.read(result.getObject(binding.index)));
             }
-            T entity = entityReader.read(rowReader, row);
+            T entity = entityReader.read(row, rowReader);
             // Bind trees separately so SQL NULL stays distinct from a stored JSON null node.
             for (Binding binding : trees) {
                 ReflectionUtil.setFieldValue(entity, binding.column.field,
@@ -1712,11 +1731,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     // Read the session limit on the very connection doing the writes. Connector/J also initializes
     // maxFieldSize from its client-side maxAllowedPacket, which the caller can set lower.
     private long mysqlPacketBudget(Connection connection) throws SQLException {
-        try (PreparedStatement probe = connection.prepareStatement("SELECT @@session.max_allowed_packet")) {
+        try (PreparedStatement probe = connection.prepareStatement(
+                "SELECT @@session.max_allowed_packet, @@session.sql_mode")) {
             applyStatementTimeout(probe);
             try (ResultSet result = probe.executeQuery()) {
                 if (!result.next()) {
                     throw new SQLException("Missing MySQL session packet limit");
+                }
+                // A non-strict multi-row INSERT can coerce NULL in a NOT NULL column to a default.
+                List<String> modes = List.of(result.getString(2).split(","));
+                if (!modes.contains("STRICT_TRANS_TABLES") && !modes.contains("STRICT_ALL_TABLES")) {
+                    return 0;
                 }
                 int client = probe.getMaxFieldSize();
                 long limit = Math.min(result.getLong(1), client > 0 ? client : Long.MAX_VALUE);
@@ -1742,6 +1767,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     private void insertMysqlChunks(Connection connection, List<T> entities) throws SQLException, IllegalAccessException {
         long budget = mysqlPacketBudget(connection);
+        if (budget <= 0) {
+            insertJdbcBatch(connection, entities);
+            return;
+        }
         int maxRows = 65535 / columns.size();
         // Preserve the original batch boundary: validate all loaded keys and capture each value
         // once after the hooks, before executing even the first INSERT.
