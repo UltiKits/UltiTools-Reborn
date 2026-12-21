@@ -7,6 +7,8 @@ import com.ultikits.ultitools.manager.TriggerContext;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.runtime.ViewerLane;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -18,10 +20,12 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Marshals GUI work onto the viewer's entity context using the framework scheduler.
- * A frame is always deferred to the next tick. Repeated requests for the same Runnable are coalesced;
+ * A mounted page queues frames on its session's viewer lane. A standalone scheduler uses the next tick.
+ * Repeated requests for the same Runnable are coalesced;
  * distinct tasks share that frame. Tasks queued during a drain run on a later frame, bounding the work
  * of even a widget whose initState requests a rebuild and then throws.
  * @since 6.2.0
@@ -32,7 +36,9 @@ public class GuiScheduler {
     private final Set<Runnable> pendingTasks = new LinkedHashSet<>();
     private final Set<TaskHandle> submitted = Collections.newSetFromMap(new IdentityHashMap<>());
     private TaskHandle frameHandle;
-    private boolean frameScheduled;
+    private @Nullable GridSession session;
+    private @Nullable Object scheduledFrame;
+    private boolean executingFrame;
     private boolean flushing;
     private long generation;
 
@@ -42,6 +48,10 @@ public class GuiScheduler {
      */
     public GuiScheduler(@NotNull Scheduler scheduler, @NotNull Player viewer) {
         context = Objects.requireNonNull(scheduler, "scheduler").entity(Objects.requireNonNull(viewer, "viewer"));
+    }
+
+    void bindSession(@Nullable GridSession session) {
+        synchronized (pendingTasks) { this.session = session; }
     }
 
     /** @return whether the caller currently owns the viewer's entity context */
@@ -73,14 +83,19 @@ public class GuiScheduler {
     }
 
     private void schedulePendingFrame() {
-        if (frameScheduled || flushing || pendingTasks.isEmpty()) {
+        if (scheduledFrame != null || flushing || pendingTasks.isEmpty()) {
             return;
         }
-        frameScheduled = true;
+        Object ticket = new Object();
+        scheduledFrame = ticket;
         try {
-            frameHandle = submit(this::executeFrame);
+            Runnable frame = () -> executeFrame(ticket);
+            // The lane drains to empty. A frame requesting another frame must yield a tick.
+            if (session == null || executingFrame || !ViewerLane.enqueueFrame(session, frame)) {
+                frameHandle = submit(frame);
+            }
         } catch (RuntimeException failure) {
-            frameScheduled = false;
+            scheduledFrame = null;
             throw failure;
         }
     }
@@ -105,27 +120,35 @@ public class GuiScheduler {
         return handle;
     }
 
-    private void executeFrame() {
+    private void executeFrame(Object ticket) {
         if (!isOnMainThread()) {
-            runOnMainThread(this::executeFrame);
+            runOnMainThread(() -> executeFrame(ticket));
             return;
         }
         List<Runnable> budget;
         long frameGeneration;
         synchronized (pendingTasks) {
-            frameScheduled = false;
+            // A cancelled lane entry cannot consume a later frame, even after flush or reopen.
+            if (!ticket.equals(scheduledFrame)) { return; }
+            scheduledFrame = null;
             frameHandle = null;
             frameGeneration = generation;
+            executingFrame = true;
             budget = new ArrayList<>(pendingTasks);
             pendingTasks.clear();
         }
-        for (Runnable task : budget) {
-            synchronized (pendingTasks) {
-                if (generation != frameGeneration) {
-                    return;
+        try {
+            for (Runnable task : budget) {
+                GridSession bound;
+                synchronized (pendingTasks) {
+                    if (generation != frameGeneration) { return; }
+                    bound = session;
                 }
+                if (bound != null && (!bound.isOpen() || !bound.viewer().isOnline())) { return; }
+                runDeferred(task);
             }
-            runDeferred(task);
+        } finally {
+            synchronized (pendingTasks) { executingFrame = false; }
         }
     }
 
@@ -222,7 +245,7 @@ public class GuiScheduler {
             frameHandle.cancel();
             frameHandle = null;
         }
-        frameScheduled = false;
+        scheduledFrame = null;
     }
 
     /** Cancels every submitted handle as well as pending frames; the scheduler may be reused afterwards. */
@@ -235,7 +258,7 @@ public class GuiScheduler {
             }
             submitted.clear();
             frameHandle = null;
-            frameScheduled = false;
+            scheduledFrame = null;
         }
     }
 }

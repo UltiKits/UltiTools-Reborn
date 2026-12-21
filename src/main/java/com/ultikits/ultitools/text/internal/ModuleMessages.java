@@ -28,6 +28,13 @@ public final class ModuleMessages implements Messages {
         this.resolver = resolver;
     }
 
+    /** Equality key for viewer-specific rendering across all published namespaces. */
+    public Object renderVersion(Audience viewer) {
+        return new RenderVersion(resolver.resolve(viewer), resolver.fallback(), engine.catalogueVersion());
+    }
+
+    private record RenderVersion(Locale locale, Locale fallback, Object catalogues) { }
+
     @Override public String namespace() { return namespace; }
 
     @Override public MessageKey key(String path) {

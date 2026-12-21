@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.runtime;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskRetiredException;
+import com.ultikits.ultitools.ui.GridSession;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CompletionException;
@@ -37,6 +38,17 @@ public final class ViewerLane {
     public void execute(Runnable task) {
         tasks.add(Objects.requireNonNull(task, "task"));
         schedule();
+    }
+
+    /** Queues a declarative frame behind the current action, if this session has a runtime lane. */
+    public static boolean enqueueFrame(GridSession session, Runnable frame) {
+        if (!(session instanceof RuntimeGridSession grid)) { return false; }
+        grid.dispatch(new Frame(frame));
+        return true;
+    }
+
+    private record Frame(Runnable task) implements Runnable {
+        @Override public void run() { task.run(); }
     }
 
     private void schedule() {
@@ -80,6 +92,8 @@ public final class ViewerLane {
                 try {
                     task.run();
                 } catch (Throwable failure) {
+                    // The GUI scheduler already reported the Error and promises to propagate it.
+                    if (task instanceof Frame && failure instanceof Error error) { throw error; }
                     logger.log(Level.WARNING, "UI viewer continuation failed for " + viewer.getUniqueId(), failure);
                     UiRuntime.rethrowFatal(failure);
                 }

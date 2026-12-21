@@ -17,7 +17,7 @@ import java.util.Objects;
  * {@code drain}); doing so is not supported. {@link SlotContainer#drain()} is also unsupported in code invoked
  * synchronously by the policy, such as the author's own {@code InventoryCloseEvent} listener.
  * A policy or refusal callback must not change the viewer's inventory or cursor during a gesture; the engine
- * can overwrite those changes when it writes back its own copies.
+ * reads stacks as needed and can overwrite edits to the cursor or slots the gesture changes.
  *
  * <p>As of 7.5.0, a policy may request {@link UiSession#close()} or {@link SlotContainer#end()}. The framework
  * closes the session or runs the disposition only after the gesture has committed or rolled back. Do not wait
