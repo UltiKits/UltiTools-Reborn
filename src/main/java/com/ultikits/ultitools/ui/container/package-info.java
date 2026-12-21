@@ -3,8 +3,8 @@
  *
  * <h2>Gesture callback boundaries</h2>
  * Transfer policies and refusal notifiers must not modify the viewer's inventory or cursor. A gesture
- * snapshots the viewer's items before consulting those callbacks and publishes that snapshot after
- * applying its conserved transfers; inventory edits made by a callback would be overwritten.
+ * reads stacks as needed and publishes only the cursor and slots it changes. Edits by a callback can
+ * affect a later read or be overwritten when a changed stack is published.
  *
  * <h2>Backend implementor requirements</h2>
  * Implementations of {@link com.ultikits.ultitools.ui.ViewerItems} must not throw while writing the cursor

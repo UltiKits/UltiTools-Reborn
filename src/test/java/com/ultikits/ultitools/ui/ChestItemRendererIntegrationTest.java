@@ -23,6 +23,8 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.container.FrameworkContainerRuntime;
 import com.ultikits.ultitools.ui.runtime.ContainerRuntime;
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -42,6 +44,7 @@ import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -51,6 +54,7 @@ import org.mockito.MockedStatic;
 /** Exercises chest slots with the production item, text and container implementations on MockBukkit. */
 class ChestItemRendererIntegrationTest extends ChestTestFixture {
     private String language = "auto";
+    private String fallback = "en";
     private ConfiguredLocaleResolver localeResolver;
     private TextEngine textEngine;
     private MockedStatic<Bukkit> inventoryFactory;
@@ -66,7 +70,7 @@ class ChestItemRendererIntegrationTest extends ChestTestFixture {
 
     @Override Messages createMessages() {
         Logger logger = Logger.getAnonymousLogger();
-        localeResolver = new ConfiguredLocaleResolver(() -> language, () -> "en", logger);
+        localeResolver = new ConfiguredLocaleResolver(() -> language, () -> fallback, logger);
         textEngine = new TextEngine(localeResolver, logger);
         textEngine.publish(new Catalogue.Builder("chest-test", Locale.ENGLISH)
                 .put(Locale.ENGLISH, "icon.name", "Diamond")
@@ -258,6 +262,93 @@ class ChestItemRendererIntegrationTest extends ChestTestFixture {
         assertThat(top()).isNotSameAs(inventory);
         assertThat(top()).isNull();
         verify(player).closeInventory();
+    }
+
+    @Test void oneChangedIconRendersOnceAndTamperedDisplayCopiesAreRestored() {
+        GridSession session = open(fullGrid(1));
+        assertThat(viewerRenders).hasSize(54);
+        top().setItem(8, stack(Material.DIRT, 4));
+        session.update(fullGrid(2));
+        tick();
+        assertThat(viewerRenders).hasSize(55);
+        assertThat(top().getItem(0)).isEqualTo(stack(Material.DIAMOND, 2));
+        assertThat(top().getItem(8)).isEqualTo(stack(Material.DIAMOND, 1));
+        session.update(fullGrid(2));
+        tick();
+        assertThat(viewerRenders).hasSize(55);
+    }
+
+    private Grid fullGrid(int firstAmount) {
+        Grid.Builder grid = Grid.builder(Text.plain("Items"), 6);
+        for (int index = 0; index < 54; index++) {
+            ItemSpec icon = ItemSpec.builder(Material.DIAMOND).amount(index == 0 ? firstAmount : 1)
+                    .name(messages.key("icon.name")).addLore(messages.key("icon.lore")).build();
+            grid.set(index / 9, index % 9, icon, click -> player.sendMessage("frame " + firstAmount));
+        }
+        return grid.build();
+    }
+
+    @Test void changingOnlyTheFallbackLanguageRepaintsTheSameIcon() {
+        player.setLocale(Locale.FRENCH);
+        GridSession session = open(withIcon(localizedIcon()));
+        fallback = "zh";
+        localeResolver.reload();
+        session.update(withIcon(localizedIcon()));
+        tick();
+        assertThat(viewerRenders).extracting(render -> render.item().getData(DataComponentTypes.ITEM_NAME))
+                .containsExactly(Component.text("Diamond"), Component.text("钻石"));
+    }
+
+    @Test void reloadingAnOverrideRepaintsTheSameIcon(@TempDir Path root) throws Exception {
+        player.setLocale(Locale.ENGLISH);
+        Files.writeString(Files.createDirectories(root.resolve("messages")).resolve("en.yml"), "label: Original\n");
+        Path overrides = Files.createDirectories(root.resolve("overrides"));
+        textEngine.publish(textEngine.prepare("reload", "Reload", root.toUri().toURL(), overrides, Locale.ENGLISH), this);
+        ItemSpec icon = ItemSpec.builder(Material.DIAMOND).name(textEngine.messagesFor("reload").key("label")).build();
+        GridSession session = open(withIcon(icon));
+        Files.writeString(overrides.resolve("en.yml"), "label: Edited\n");
+        textEngine.reloadOverrides("reload");
+        session.update(withIcon(icon));
+        tick();
+        assertThat(viewerRenders).extracting(render -> render.item().getData(DataComponentTypes.ITEM_NAME))
+                .containsExactly(Component.text("Original"), Component.text("Edited"));
+    }
+
+    @Test void publicationRollbackAndWithdrawalInvalidateTheSameIconAcrossNamespaces() {
+        player.setLocale(Locale.ENGLISH);
+        ItemSpec icon = ItemSpec.builder(Material.DIAMOND).name(
+                textEngine.messagesFor("other").key("label")).build();
+        Object first = new Object();
+        Object replacement = new Object();
+        textEngine.publish(new Catalogue.Builder("other", Locale.ENGLISH)
+                .put(Locale.ENGLISH, "label", "First").build(), first);
+        GridSession session = open(withIcon(icon));
+        session.update(withIcon(icon));
+        tick();
+        assertThat(viewerRenders).hasSize(1);
+        textEngine.publish(new Catalogue.Builder("other", Locale.ENGLISH)
+                .put(Locale.ENGLISH, "label", "Second").build(), replacement);
+        session.update(withIcon(icon));
+        tick();
+        textEngine.rollback("other", replacement);
+        session.update(withIcon(icon));
+        tick();
+        textEngine.withdraw("other", first);
+        session.update(withIcon(icon));
+        tick();
+        assertThat(viewerRenders).extracting(render -> render.item().getData(DataComponentTypes.ITEM_NAME))
+                .containsExactly(Component.text("First"), Component.text("Second"), Component.text("First"),
+                        Component.text(textEngine.messagesFor("other").key("label").translationKey()));
+    }
+
+    @Test void closingAndReplacingAScreenDoesNotReuseItsRenderedStacks() {
+        GridSession first = open(withIcon(localizedIcon()));
+        first.close();
+        tick();
+        GridSession second = open(withIcon(localizedIcon()));
+        assertThat(second.isOpen()).isTrue();
+        assertThat(viewerRenders).hasSize(2);
+        assertThat(viewerRenders.getLast().item()).isNotSameAs(viewerRenders.getFirst().item());
     }
 
     private ItemSpec localizedIcon() {

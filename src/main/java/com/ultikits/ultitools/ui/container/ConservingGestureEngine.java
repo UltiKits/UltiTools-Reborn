@@ -18,6 +18,7 @@ import com.ultikits.ultitools.ui.TransferDecision;
 import com.ultikits.ultitools.ui.TransferKind;
 import com.ultikits.ultitools.ui.ViewerItems;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -59,7 +60,7 @@ final class ConservingGestureEngine implements GestureEngine {
         try {
             Plan plan = new Plan(viewer, side, gesture instanceof Gesture.Atomic);
             try {
-                return propose(grid, plan, gesture) && plan.publish(side);
+                return propose(grid, plan, gesture) && plan.publish();
             } finally {
                 plan.finish();
             }
@@ -355,9 +356,9 @@ final class ConservingGestureEngine implements GestureEngine {
             transfers.add(new Applied(target, new ContainerChange(viewer, kind, binding.index(), item, moved)));
         }
         private void finishLedgers(boolean commit) { changed.forEach(container -> container.finishLedger(commit)); }
-        boolean publish(ViewerItems target) {
-            if (!isSameView() || transfers.isEmpty() && (!atomic || !side.modified)) { return false; }
-            if (!atomic || side.modified) { side.publish(target); }
+        boolean publish() {
+            if (!isSameView() || transfers.isEmpty() && (!atomic || !side.modified())) { return false; }
+            side.publish();
             if (offhand != null) { viewer.getInventory().setItemInOffHand(offhand); }
             finishLedgers(true);
             published = true;
@@ -375,25 +376,52 @@ final class ConservingGestureEngine implements GestureEngine {
     }
     private record Applied(FrameworkSlotContainer container, ContainerChange change) { }
 
+    /** Read each requested stack once. Only positive transfers stage writes, including a move to empty. */
     private static final class ViewerCopy implements ViewerItems {
-        private ItemStack cursor;
-        private boolean modified;
-        private final List<ItemStack> slots = new ArrayList<>();
+        private final ViewerItems source;
+        private final ItemStack[] slots;
+        private final BitSet changed = new BitSet();
+        private @Nullable ItemStack cursor;
+        private boolean cursorChanged;
+
         ViewerCopy(ViewerItems source) {
-            cursor = StackMath.copy(source.cursor());
-            for (int index = 0; index < source.inventorySize(); index++) { slots.add(StackMath.copy(source.slot(index))); }
+            this.source = source;
+            slots = new ItemStack[source.inventorySize()];
         }
-        @Override public ItemStack cursor() { return StackMath.copy(cursor); }
-        @Override public void cursor(ItemStack item) { cursor = StackMath.copy(item); modified = true; }
-        @Override public int inventorySize() { return slots.size(); }
-        @Override public ItemStack slot(int index) { return StackMath.copy(slots.get(index)); }
-        @Override public void slot(int index, ItemStack item) { slots.set(index, StackMath.copy(item)); modified = true; }
+
+        @Override public ItemStack cursor() {
+            if (cursor == null) { cursor = StackMath.copy(source.cursor()); }
+            return StackMath.copy(cursor);
+        }
+
+        @Override public void cursor(ItemStack item) {
+            cursor = StackMath.copy(item);
+            cursorChanged = true;
+        }
+
+        @Override public int inventorySize() { return slots.length; }
+
+        @Override public ItemStack slot(int index) {
+            if (slots[index] == null) { slots[index] = StackMath.copy(source.slot(index)); }
+            return StackMath.copy(slots[index]);
+        }
+
+        @Override public void slot(int index, ItemStack item) {
+            slots[index] = StackMath.copy(item);
+            changed.set(index);
+        }
+
         void write(int index, ItemStack item) {
             if (index < 0) { cursor(item); } else { slot(index, item); }
         }
-        void publish(ViewerItems target) {
-            target.cursor(cursor());
-            for (int index = 0; index < slots.size(); index++) { target.slot(index, slot(index)); }
+
+        boolean modified() { return cursorChanged || !changed.isEmpty(); }
+
+        void publish() {
+            if (cursorChanged) { source.cursor(cursor()); }
+            for (int index = changed.nextSetBit(0); index >= 0; index = changed.nextSetBit(index + 1)) {
+                source.slot(index, slot(index));
+            }
         }
     }
 }
