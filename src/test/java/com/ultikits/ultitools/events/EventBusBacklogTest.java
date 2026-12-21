@@ -25,10 +25,11 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 
 @Timeout(30)
 class EventBusBacklogTest {
-    private static class Block extends ModuleEvent {}
-    private static class Delivery extends ModuleEvent {}
     private final EventBus bus = new EventBus();
     private final CountDownLatch gate = new CountDownLatch(1);
+
+    private static class Block extends ModuleEvent {}
+    private static class Delivery extends ModuleEvent {}
 
     @AfterEach
     void cleanUp() {
@@ -81,12 +82,16 @@ class EventBusBacklogTest {
         List<String> warnings = new ArrayList<>();
         var capture = new Handler() {
             @Override public void publish(LogRecord record) {
-                if (record.getLevel() == Level.WARNING) {
+                if (Level.WARNING.equals(record.getLevel())) {
                     warnings.add(record.getMessage());
                 }
             }
-            @Override public void flush() {}
-            @Override public void close() {}
+            @Override public void flush() {
+                // publish() writes directly to the list.
+            }
+            @Override public void close() {
+                // This in-memory handler owns no resources.
+            }
         };
         logger.addHandler(capture);
         var thread = new AtomicReference<Thread>();

@@ -494,6 +494,10 @@ public final class EconomyUtils {
     private record Attribution(List<ModuleRoots> modules, Map<String, String> external,
                                EconomyProvider.State state, Map<String, String> roots,
                                Map<String, FrameMatch> frames) {
+        static Attribution unavailable(EconomyProvider.State state) {
+            return new Attribution(List.of(), Map.of(), state, Map.of(), Map.of());
+        }
+
         boolean matches(List<UltiToolsPlugin> loaded, Map<String, String> connected, EconomyProvider.State current) {
             if (current != state || loaded.size() != modules.size() || !external.equals(connected)) {
                 return false;
@@ -514,10 +518,14 @@ public final class EconomyUtils {
     private static Attribution currentAttribution(EconomyProvider.State state) {
         UltiTools framework = UltiTools.getInstance();
         PluginManager manager = framework == null ? null : framework.getPluginManager();
+        if (manager == null) {
+            attribution = null;
+            return Attribution.unavailable(state);
+        }
         Attribution previous = attribution;
-        List<UltiToolsPlugin> loaded = manager == null ? List.of() : manager.getPluginList();
-        Map<String, String> external = manager == null ? Map.of() : manager.getConnectedExternalScanPackages();
-        var registering = manager == null ? null : manager.getModuleBeingRegistered();
+        List<UltiToolsPlugin> loaded = manager.getPluginList();
+        Map<String, String> external = manager.getConnectedExternalScanPackages();
+        var registering = manager.getModuleBeingRegistered();
         if (registering == null && previous != null && previous.matches(loaded, external, state)) {
             return previous;
         }
@@ -535,7 +543,7 @@ public final class EconomyUtils {
             addExternalPluginRoots(roots, external);
         } catch (ConcurrentModificationException | NullPointerException unavailable) {
             // A custom manager can still supply a live or incomplete list. Never cache that view.
-            return new Attribution(List.of(), Map.of(), state, Map.of(), new WeakHashMap<>());
+            return Attribution.unavailable(state);
         }
         var result = new Attribution(modules, external, state, roots,
                 Collections.synchronizedMap(new WeakHashMap<>()));

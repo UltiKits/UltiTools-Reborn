@@ -20,15 +20,15 @@ import com.ultikits.ultitools.selection.internal.SelectionSupport.SpatialAnchor;
 
 /** Apply filters before computing order, until the first limit fixes membership. */
 final class OrderedSelection<T> implements LiveSelection<T> {
+    private final Query<T> query;
+    private final Predicate<T> filter;
+
     private enum Order { ANY, FIRST, ALL }
 
     @FunctionalInterface
     private interface Query<T> {
         Stream<T> run(Predicate<T> filter, Order order);
     }
-
-    private final Query<T> query;
-    private final Predicate<T> filter;
 
     private OrderedSelection(Query<T> query, Predicate<T> filter) {
         this.query = query;
