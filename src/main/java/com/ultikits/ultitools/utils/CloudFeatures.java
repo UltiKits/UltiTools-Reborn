@@ -373,7 +373,7 @@ public final class CloudFeatures {
         return !TELEMETRY.equals(contractCapability) || outbound.telemetryAvailable();
     }
 
-    /** Starts the main-thread sampling task once; it runs until {@link #shutdown()}, so TPS history has no gaps. */
+    /** Keeps TPS running until {@link #shutdown()}. Only the panel snapshots pause between connections. */
     private void startMainTimer() {
         if (bindings.mainTimer == null) {
             return;

@@ -914,9 +914,14 @@ building the JSON result before completing the future and leave it unchanged aft
 run in submission order on that executor. Immediate refusals can overtake queued replies, so match
 concurrent requests by `replyTo`. A late reply still belongs only to its original connection.
 
-As of 7.8.0, periodic panel sampling stops during disconnects and while monitoring is disabled.
-Previously the sampler kept running after the first connection. With monitoring enabled, the first
-status and snapshots after reconnect use a fresh sample. Wait for that update before reading them.
+As of 7.8.0, periodic panel snapshots pause during disconnects and while monitoring is disabled.
+Once started, the TPS and CPU sampler keeps running, including for TPS readings in error reports.
+With monitoring enabled, the first status and snapshots after reconnect use a fresh sample.
+
+As of 7.8.0, the connection thread renders live log stack traces when it drains the queue.
+Keep exception methods such as `getMessage()` nonblocking so they do not delay heartbeats or
+replies. Leave exceptions unchanged after logging. Later changes, including suppressed exceptions,
+can appear in the panel log. An unreadable trace appears as `[stack trace unavailable]`.
 
 As of 7.8.0, a heartbeat timeout gives the peer three seconds to acknowledge a graceful close.
 Previously a silent peer could keep the old socket open indefinitely. The retry policy is unchanged.

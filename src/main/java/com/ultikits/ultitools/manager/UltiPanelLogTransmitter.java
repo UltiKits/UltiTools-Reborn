@@ -158,8 +158,7 @@ public class UltiPanelLogTransmitter {
             return;
         }
         try {
-            UltiTools instance = UltiTools.getInstance();
-            SensitiveCommandRegistry registry = instance == null ? null : instance.getSensitiveCommandRegistry();
+            SensitiveCommandRegistry registry = commandRegistry();
             Level severity = julLevel(level == null || level.trim().isEmpty() ? "info" : level);
             String text = redact(registry, message == null ? "" : message);
             Supplier<String> stack = throwable == null ? null : () -> redact(registry, getStackTrace(throwable));
@@ -172,6 +171,11 @@ public class UltiPanelLogTransmitter {
             PanelConnectionLog.log(Level.FINE, "[UltiPanel] A log line could not be handed to UltiCloud: "
                     + failure.getClass().getSimpleName());
         }
+    }
+
+    private static SensitiveCommandRegistry commandRegistry() {
+        UltiTools instance = UltiTools.getInstance();
+        return instance == null ? null : instance.getSensitiveCommandRegistry();
     }
 
     /** The JUL level of a panel level name, as {@code SystemLogHandler#mapLogLevel} produced it. */
@@ -448,6 +452,7 @@ public class UltiPanelLogTransmitter {
     /**
      * Gets the exception stack trace as a string.
      */
+    @SuppressWarnings("PMD.AvoidCatchingThrowable") // Plugin exceptions control their own rendering.
     private String getStackTrace(Throwable throwable) {
         if (throwable == null) {
             return null;
@@ -458,8 +463,16 @@ public class UltiPanelLogTransmitter {
             PrintWriter pw = new PrintWriter(sw);
             throwable.printStackTrace(pw);
             return sw.toString();
-        } catch (Exception e) {
-            return "Failed to get stack trace: " + e.getMessage();
+        } catch (Throwable failure) {
+            rethrowIfFatal(failure);
+            return "[stack trace unavailable]";
+        }
+    }
+
+    static void rethrowIfFatal(Throwable failure) {
+        // Recursive exception rendering can unwind. Other VM failures may leave no resources to recover.
+        if (failure instanceof VirtualMachineError fatal && !(fatal instanceof StackOverflowError)) {
+            throw fatal;
         }
     }
     

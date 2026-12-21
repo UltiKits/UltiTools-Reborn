@@ -68,32 +68,71 @@ class AgentOutboundFeedsTest {
     }
 
     @Test
-    void noSamplingWhenOfflineOrDisabledAndEachWelcomeSamplesFirst() {
+    void onlyPanelSnapshotsPauseWhenOfflineOrDisabledAndEachWelcomeSamplesFirst() {
         var enabled = new AtomicBoolean(true);
-        var monitor = org.mockito.Mockito.spy(new ServerMonitorManager(() -> 1000L, () -> false));
+        var now = new AtomicLong(1000);
+        var monitor = org.mockito.Mockito.spy(new ServerMonitorManager(now::get, () -> false));
         var feeds = new AgentOutboundFeeds(() -> monitor, enabled::get, () -> false, () -> false,
                 () -> null, () -> 1000L, Runnable::run, targets -> { });
         var channel = new RecordingChannel();
         try {
-            feeds.mainThreadSecond();
-            org.mockito.Mockito.verifyNoInteractions(monitor);
             feeds.established(channel, Runnable::run, false);
             org.mockito.Mockito.verify(monitor).sampleAndPublishState();
+            feeds.mainThreadSecond();
             enabled.set(false);
             org.mockito.Mockito.clearInvocations(monitor);
-            for (int i = 0; i < 10; i++) {
+            for (int i = 0; i < 60; i++) {
+                now.addAndGet(2000);
                 feeds.mainThreadSecond();
                 feeds.agentSecond();
             }
-            org.mockito.Mockito.verifyNoInteractions(monitor);
+            assertThat(monitor.getCurrentTPS()).isEqualTo(10.0);
             feeds.closed(channel);
             enabled.set(true);
-            feeds.mainThreadSecond();
-            org.mockito.Mockito.verifyNoInteractions(monitor);
+            for (int i = 0; i < 60; i++) {
+                now.addAndGet(1000);
+                feeds.mainThreadSecond();
+            }
+            assertThat(monitor.getCurrentTPS()).isEqualTo(20.0);
+            org.mockito.Mockito.verify(monitor, org.mockito.Mockito.never()).sampleAndPublishState();
+            org.mockito.Mockito.clearInvocations(monitor);
             feeds.established(new RecordingChannel(), Runnable::run, false);
             var order = org.mockito.Mockito.inOrder(monitor);
             order.verify(monitor).sampleAndPublishState();
             order.verify(monitor, org.mockito.Mockito.atLeastOnce()).currentStateSnapshot();
+        } finally {
+            feeds.shutdown();
+        }
+    }
+
+    @Test
+    void brokenTracesAndOtherFeedErrorsCannotCancelTheTicker() {
+        var messages = new ArrayList<String>();
+        var channel = new RecordingChannel() {
+            @Override public boolean send(String type, JsonObject payload) {
+                payload.getAsJsonArray("lines").forEach(line ->
+                        messages.add(line.getAsJsonObject().get("message").getAsString()));
+                return true;
+            }
+        };
+        var feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> true,
+                () -> { throw new AssertionError("unavailable error collector"); },
+                () -> 1000L, null, targets -> { });
+        try {
+            feeds.established(channel, Runnable::run, true);
+            var capture = logHandler();
+            for (Error error : List.of(new NoClassDefFoundError(), new StackOverflowError())) {
+                var bad = new LogRecord(Level.WARNING, "bad");
+                bad.setThrown(new RuntimeException() {
+                    @Override public String getMessage() { throw error; }
+                });
+                capture.publish(bad);
+                feeds.agentSecond(channel);
+            }
+            capture.publish(new LogRecord(Level.INFO, "next"));
+            feeds.agentSecond(channel);
+            assertThat(messages).containsExactly("bad\n[stack trace unavailable]",
+                    "bad\n[stack trace unavailable]", "next");
         } finally {
             feeds.shutdown();
         }
@@ -118,9 +157,7 @@ class AgentOutboundFeedsTest {
         var channel = new RecordingChannel();
         try {
             feeds.established(channel, Runnable::run, true);
-            var capture = Arrays.stream(Logger.getLogger("").getHandlers())
-                    .filter(com.ultikits.ultitools.handler.SystemLogHandler.class::isInstance)
-                    .findFirst().orElseThrow();
+            var capture = logHandler();
             int burst = channel.limits().logBurst();
             for (int i = 0; i < burst + 13; i++) {
                 capture.publish(record);
@@ -364,14 +401,12 @@ class AgentOutboundFeedsTest {
         var frames = new ArrayList<String>();
         CloudChannel channel = recordingTypes(frames);
         var agentTasks = new ArrayList<Runnable>();
-        var logs = new AtomicBoolean(false);
-        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, logs::get, () -> true,
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> true,
                 () -> collector, () -> 1L, null, targets -> { });
         try {
             feeds.established(channel, agentTasks::add, true, true, scope);
             collector.reportError(new IllegalStateException("periodic control"), null, null);
-            logs.set(true);
-            offerFullLogBatch(feeds);
+            offerFullLogBatch();
 
             assertThat(frames).as("nothing sent on the logging thread").isEmpty();
             assertThat(agentTasks).as("one flush queued on the agent thread").hasSize(1);
@@ -390,21 +425,17 @@ class AgentOutboundFeedsTest {
         var oldFrames = new ArrayList<String>();
         var newFrames = new ArrayList<String>();
         var oldTasks = new ArrayList<Runnable>();
-        var logs = new AtomicBoolean(false);
         CloudChannel oldChannel = recordingTypes(oldFrames);
         CloudChannel newChannel = recordingTypes(newFrames);
-        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, logs::get, () -> false,
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> false,
                 () -> null, () -> 1L, null, targets -> { });
         try {
             feeds.established(oldChannel, oldTasks::add, true, false, null);
-            logs.set(true);
-            offerFullLogBatch(feeds);
+            offerFullLogBatch();
             assertThat(oldTasks).hasSize(1);
 
-            logs.set(false);
             feeds.established(newChannel, Runnable::run, true, false, null);
-            logs.set(true);
-            feeds.offerLine(1L, Level.INFO, "on the replacement connection");
+            logHandler().publish(new LogRecord(Level.INFO, "on the replacement connection"));
             oldTasks.getFirst().run();
 
             assertThat(oldFrames).as("replaced connection did not send the new line").isEmpty();
@@ -455,14 +486,12 @@ class AgentOutboundFeedsTest {
         };
         final List<Runnable> agentTasks = new ArrayList<>();
         // The log handler may stay attached across reconnects; its lines must go nowhere.
-        // The switch is off while established only so this unit test attaches no handler; it is on for every line.
-        final AtomicBoolean logs = new AtomicBoolean(false);
-        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, logs::get, () -> false,
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> false,
                 () -> null, System::currentTimeMillis, null, targets -> { });
         feeds.established(channel, agentTasks::add, false);
-        logs.set(true);
+        var capture = logHandler();
         for (int i = 0; i < 2000; i++) {
-            feeds.offerLine(System.currentTimeMillis(), Level.INFO, "flood line " + i);
+            capture.publish(new LogRecord(Level.INFO, "flood line " + i));
         }
         feeds.agentSecond();
         assertThat(agentTasks).as("no flush queued").isEmpty();
@@ -547,9 +576,16 @@ class AgentOutboundFeedsTest {
         }
     }
 
-    private static void offerFullLogBatch(AgentOutboundFeeds feeds) {
+    private static java.util.logging.Handler logHandler() {
+        return Arrays.stream(Logger.getLogger("").getHandlers())
+                .filter(com.ultikits.ultitools.handler.SystemLogHandler.class::isInstance)
+                .findFirst().orElseThrow();
+    }
+
+    private static void offerFullLogBatch() {
+        var capture = logHandler();
         for (int line = 0; line < CloudLimits.defaults().logBatchMaxLines(); line++) {
-            feeds.offerLine(1L, Level.INFO, "line " + line);
+            capture.publish(new LogRecord(Level.INFO, "line " + line));
         }
     }
 

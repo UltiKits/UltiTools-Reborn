@@ -44,7 +44,7 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
  * frame, so turning one off stops its frames without a new handshake.
  * <p>
  * <b>Threads.</b> {@link #established} and {@link #closed} run on the agent thread; {@link #mainThreadSecond()} on the
- * Bukkit main thread only; {@link #agentSecond()} on the agent thread; {@link #offerLine} on any logging thread.
+ * Bukkit main thread only; {@link #agentSecond()} on the agent thread; JUL capture on any logging thread.
  * <p>
  * <b>Resolved at first use (22-22 fix).</b> The plugin creates this object before {@code initWebSocketManagers()}
  * creates the {@link ServerMonitorManager}, so the monitor is never read at construction: {@link #telemetryAvailable()}
@@ -93,8 +93,8 @@ public final class AgentOutboundFeeds {
     private SystemLogHandler capture;
     /** Main thread only. */
     private int secondsSampled;
-    /** Connection whose ticker started the TPS clock. Main thread only. */
-    private LiveConnection sampling;
+    /** The public TPS reading and error reports outlive individual connections. Main thread only. */
+    private boolean tpsClockPrimed;
 
     /**
      * Builds the feeds with auditing for served snapshot requests.
@@ -236,28 +236,23 @@ public final class AgentOutboundFeeds {
 
     /**
      * The once-a-second main-thread run: one TPS and CPU sample (the first run only starts the TPS clock), a state
-     * sample every {@value #STATE_SAMPLE_PERIOD_SECONDS} seconds, then the telemetry cadence. Bukkit main thread only;
-     * scheduled every 20 ticks so the TPS sample measures ticks, not wall-clock hops.
+     * sample every {@value #STATE_SAMPLE_PERIOD_SECONDS} seconds while monitoring a live connection, then
+     * the telemetry cadence. Scheduled every 20 Bukkit ticks so TPS measures complete tick intervals.
      */
     public void mainThreadSecond() {
-        LiveConnection connection = live;
-        if (connection == null || !connection.channel().isOpen() || !telemetryEnabled.getAsBoolean()) {
-            sampling = null;
-            return;
-        }
         AgentTelemetry current = telemetry();
         if (current == null) {
             return;
         }
-        if (sampling != connection) {
-            // Only complete intervals between scheduled ticks count towards TPS.
-            if (!monitor.primeTpsClock()) {
-                return;
-            }
-            sampling = connection;
-            secondsSampled = 0;
-        } else {
+        if (tpsClockPrimed) {
             monitor.sampleTpsAndCpu();
+        } else {
+            tpsClockPrimed = monitor.primeTpsClock();
+        }
+        LiveConnection connection = live;
+        if (connection == null || !connection.channel().isOpen() || !telemetryEnabled.getAsBoolean()) {
+            secondsSampled = 0;
+            return;
         }
         if (++secondsSampled == STATE_SAMPLE_PERIOD_SECONDS) {
             monitor.sampleAndPublishState();
@@ -266,7 +261,7 @@ public final class AgentOutboundFeeds {
         current.tick(connection.channel());
     }
 
-    /** The agent timer sends due status, buffered logs and pending error reports. Never throws. */
+    /** The agent timer sends due status, buffered logs and pending error reports. */
     public void agentSecond() {
         flush(live, true);
     }
@@ -278,13 +273,14 @@ public final class AgentOutboundFeeds {
         }
     }
 
+    @SuppressWarnings("PMD.AvoidCatchingThrowable") // A thrown task permanently cancels scheduleAtFixedRate.
     private void flush(LiveConnection connection, boolean periodic) {
         if (connection == null || connection != live) {
             return;
         }
         try {
             AgentTelemetry current = telemetry;
-            if (periodic && current != null && connection.channel().isOpen() && telemetryEnabled.getAsBoolean()) {
+            if (periodic && current != null) {
                 monitor.observePause();
                 current.tickStatus(connection.channel());
             }
@@ -295,9 +291,15 @@ public final class AgentOutboundFeeds {
             if (periodic && connection.errorsAccepted()) {
                 sendErrorReports(connection);
             }
-        } catch (RuntimeException failure) {
-            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the once-a-second send failed ("
-                    + failure.getClass().getSimpleName() + ").");
+        } catch (Throwable failure) {
+            UltiPanelLogTransmitter.rethrowIfFatal(failure);
+            try {
+                PanelConnectionLog.log(Level.WARNING, "UltiCloud: outbound send failed ("
+                        + failure.getClass().getName() + ").");
+            } catch (Throwable loggingFailure) {
+                // A third-party handler can fail too. Do not log recursively.
+                UltiPanelLogTransmitter.rethrowIfFatal(loggingFailure);
+            }
         }
     }
 
@@ -366,19 +368,6 @@ public final class AgentOutboundFeeds {
                 requestFlush();
             }
             return false;
-        }
-    }
-
-    /**
-     * One redacted line from the transmitter; dropped while offline, with the logs switch off, or when the gateway did
-     * not accept {@code logs} on this connection.
-     */
-    void offerLine(long timestamp, Level level, String message) {
-        if (!linesWanted()) {
-            return;
-        }
-        if (logs.offer(timestamp, level, message)) {
-            requestFlush();
         }
     }
 

@@ -16,7 +16,7 @@ import org.jetbrains.annotations.ApiStatus;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
 
@@ -102,7 +102,7 @@ final class ModuleRequestHandler implements CloudRequestHandler {
     /**
      * @param registry the registry holding module responders; never null
      * @param shutdown the shutdown signal ({@link ShutdownGate}): a request is handed to its responder only with a
-     *                 permit, which is returned when the responder's work ends (22-23 second verification), so
+     *                 permit, which is returned after both responder work and reply handoff have ended, so
      *                 {@code UltiTools#onDisable} waits for a responder that started before it, bounded by
      *                 {@link PluginInitiationUtils#PANEL_CHANGE_DRAIN_MS}
      */
@@ -148,20 +148,17 @@ final class ModuleRequestHandler implements CloudRequestHandler {
             channel.replyError(request.id(), RESPONSE_TYPE, "internal_error", ShutdownGate.MESSAGE, null);
             return;
         }
-        final AtomicBoolean returned = new AtomicBoolean();
-        Runnable exit = () -> {
-            if (returned.compareAndSet(false, true)) {
-                shutdown.exit();
-            }
-        };
+        // A timeout can reply before work ends. Normal completion can end work before the agent sends.
+        var workEnded = new CompletableFuture<Void>();
         boolean handedOff = false;
         try {
-            registry.dispatch(messageType, data, request.id(), exit)
+            var sent = registry.dispatch(messageType, data, request.id(), () -> workEnded.complete(null))
                     .whenCompleteAsync((result, failure) -> reply(channel, request.id(), result, failure), replies);
+            CompletableFuture.allOf(workEnded, sent).whenComplete((ignored, failure) -> shutdown.exit());
             handedOff = true;
         } finally {
             if (!handedOff) {
-                exit.run();
+                shutdown.exit();
             }
         }
         publishPanelMessageEvent(request, messageType, data);

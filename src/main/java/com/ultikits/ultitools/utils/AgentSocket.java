@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -117,12 +118,29 @@ final class AgentSocket extends WebSocketClient implements AgentConnection.Handl
             // A silent peer may never acknowledge the close. The connection scheduler can already
             // be shut down by then, so use the JDK timer and target only this abandoned socket.
             CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS).execute(() -> {
-                if (!isClosed()) {
-                    closeConnection(code, reason);
+                try {
+                    if (!isClosed()) {
+                        closeConnection(code, reason);
+                    }
+                } finally {
+                    abortTransport();
                 }
             });
         } else {
             closeConnection(code, reason);
+        }
+    }
+
+    private void abortTransport() {
+        // The writer normally closes the socket, but interrupt cannot free a blocked write.
+        // After the grace period, abort TLS too: close_notify can wait behind that same write.
+        var socket = getSocket();
+        if (socket != null && !socket.isClosed()) {
+            try (socket) {
+                socket.setSoLinger(true, 0);
+            } catch (IOException failure) {
+                log.accept(Level.FINE, "UltiCloud: transport shutdown failed: " + describe(failure));
+            }
         }
     }
 

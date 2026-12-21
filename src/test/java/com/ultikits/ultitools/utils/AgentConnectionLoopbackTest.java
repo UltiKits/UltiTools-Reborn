@@ -14,6 +14,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -29,13 +30,21 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.logging.Level;
 
+import javax.net.ssl.SSLContext;
 import org.java_websocket.WebSocket;
+import org.java_websocket.drafts.Draft;
+import org.java_websocket.drafts.Draft_6455;
+import org.java_websocket.enums.Role;
+import org.java_websocket.handshake.HandshakeImpl1Server;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * End-to-end tests of the v2 agent connection over real loopback sockets: a raw stub that
@@ -821,7 +830,77 @@ class AgentConnectionLoopbackTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void forcedCloseReleasesABlockedWriter(boolean secure, @TempDir Path dir) throws Exception {
+        SSLContext tls = secure ? loopbackTls(dir) : null;
+        var loopback = InetAddress.getByName("127.0.0.1");
+        try (var server = secure ? tls.getServerSocketFactory().createServerSocket(0, 1, loopback)
+                : new ServerSocket(0, 1, loopback)) {
+            server.setSoTimeout(5000);
+            server.setReceiveBufferSize(8192);
+            URI uri = URI.create((secure ? "wss" : "ws") + "://127.0.0.1:" + server.getLocalPort());
+            var client = new AgentSocket(uri, Map.of(), 3000, mock(AgentConnection.SocketEvents.class), this::log);
+            if (secure) {
+                client.setSocketFactory(tls.getSocketFactory());
+            }
+            client.connect();
+            try (Socket peer = server.accept()) {
+                peer.setSoTimeout(5000);
+                String head = RawGateway.readHead(peer.getInputStream());
+                var request = (ClientHandshake) Draft.translateHandshakeHttp(
+                        java.nio.ByteBuffer.wrap(head.getBytes(StandardCharsets.ISO_8859_1)), Role.SERVER);
+                var draft = new Draft_6455();
+                var response = draft.postProcessHandshakeResponseAsServer(request, new HandshakeImpl1Server());
+                peer.getOutputStream().write(draft.createHandshake(response).getFirst().array());
+                await(client::isOpen, "upgrade before stopping all peer reads");
+                client.getSocket().setSendBufferSize(8192);
+                Thread reader = socketThread(client, "connectReadThread");
+                Thread writer = socketThread(client, "writeThread");
+                String data = "x".repeat(100_000);
+                for (int i = 0; i < 16; i++) {
+                    assertThat(client.sendText(data)).isTrue();
+                }
+                await(() -> client.hasBufferedData() && java.util.Arrays.stream(writer.getStackTrace())
+                        .anyMatch(frame -> frame.getClassName().contains("Socket") && frame.getMethodName()
+                                .toLowerCase(Locale.ROOT).contains("write")), "writer blocked on transport");
+                client.closeAttempt(1000, "heartbeat timeout");
+                reader.join(7000);
+                writer.join(1000);
+                assertThat(client.getSocket().isClosed()).isTrue();
+                assertThat(reader.isAlive() || writer.isAlive()).isFalse();
+            }
+        }
+    }
+
+    private static SSLContext loopbackTls(Path dir) throws Exception {
+        Path store = dir.resolve("loopback.p12");
+        String password = java.util.UUID.randomUUID().toString();
+        // Fixed JDK tool and arguments, with a JUnit temporary directory. No shell or remote input.
+        // nosemgrep: java_inject_rule-CommandInjection, java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
+        var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+                "-genkeypair", "-alias", "loopback", "-keyalg", "EC", "-dname", "CN=localhost",
+                "-ext", "SAN=IP:127.0.0.1", "-keystore", store.toString(), "-storepass:env", "TEST_STORE_PASS");
+        builder.environment().put("TEST_STORE_PASS", password);
+        Process child = builder.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        try {
+            assertThat(child.waitFor(15, TimeUnit.SECONDS)).isTrue();
+            assertThat(child.exitValue()).isZero();
+        } finally {
+            child.destroyForcibly();
+        }
+        var keys = java.security.KeyStore.getInstance(store.toFile(), password.toCharArray());
+        var km = javax.net.ssl.KeyManagerFactory.getInstance("PKIX");
+        km.init(keys, password.toCharArray());
+        var tm = javax.net.ssl.TrustManagerFactory.getInstance("PKIX");
+        tm.init(keys);
+        var tls = SSLContext.getInstance("TLS");
+        tls.init(km.getKeyManagers(), tm.getTrustManagers(), null);
+        return tls;
+    }
+
     // Inspect this client's two threads only. Reconnects and the test server can have other live sockets.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Java-WebSocket exposes no per-client thread handles.
     private static Thread socketThread(AgentSocket socket, String field) throws ReflectiveOperationException {
         var member = org.java_websocket.client.WebSocketClient.class.getDeclaredField(field);
         member.setAccessible(true);

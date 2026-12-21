@@ -70,6 +70,8 @@ final class AgentLogBatcher {
      * characters and a real timestamp 13 digits, so this is an upper bound.
      */
     private static final int FRAME_OVERHEAD_BYTES = frameOverheadBytes();
+    private static final int EMPTY_LINE_BYTES = utf8Bytes(lineObject(1, "", "").toString()) - 1;
+    private static final int SUFFIX_BYTES = utf8Bytes(TRUNCATION_SUFFIX);
 
     private final LongSupplier clock;
     private final ArrayDeque<Line> buffered = new ArrayDeque<>();
@@ -244,6 +246,8 @@ final class AgentLogBatcher {
         return more;
     }
 
+    // Only the original detached batch can restore unsent lines after a reset, even if the contents match.
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private synchronized boolean finish(List<Line> batch, int liveCount, int sent) {
         if (sending != batch) {
             return false;
@@ -422,9 +426,6 @@ final class AgentLogBatcher {
     }
 
     private record SizedLine(String message, int bytes) { }
-
-    private static final int EMPTY_LINE_BYTES = utf8Bytes(lineObject(1, "", "").toString()) - 1;
-    private static final int SUFFIX_BYTES = utf8Bytes(TRUNCATION_SUFFIX);
 
     /** Track both the exact size and the last boundary with room for the suffix in one pass. */
     private static SizedLine truncate(long ts, String level, String message, int limit) {

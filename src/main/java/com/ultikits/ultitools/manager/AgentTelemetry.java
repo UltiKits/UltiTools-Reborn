@@ -164,8 +164,6 @@ final class AgentTelemetry implements CloudRequestHandler {
         if (!enabled(channel)) {
             return;
         }
-        // A previous sample may predate a long disconnect. Exclude that gap from the first TPS reading.
-        monitor.primeTpsClock();
         monitor.sampleAndPublishState();
         long now = clock.getAsLong();
         synchronized (this) {
