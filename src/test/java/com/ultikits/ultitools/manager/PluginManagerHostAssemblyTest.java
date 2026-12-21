@@ -1044,6 +1044,31 @@ class PluginManagerHostAssemblyTest {
     }
 
     @Test
+    void disconnectKeepsThePluginsOwnRegistrationOfTheSameListener() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var framework = UltiTools.getInstance();
+        when(framework.getPluginLoader()).thenReturn(plugin.getPluginLoader());
+        when(framework.getListenerManager()).thenReturn(new ListenerManager());
+        var listener = new StandInListener();
+        plugin.product = listener;
+        var handlers = PlayerJoinEvent.getHandlerList();
+        Bukkit.getPluginManager().registerEvents(listener, plugin);
+        try {
+            UltiToolsAPI.connect(plugin);
+            try {
+                assertThat(handlers.getRegisteredListeners()).filteredOn(entry -> entry.getListener() == listener)
+                        .extracting(entry -> entry.getPlugin()).containsExactlyInAnyOrder(plugin, framework);
+            } finally {
+                UltiToolsAPI.disconnect(plugin);
+            }
+            assertThat(handlers.getRegisteredListeners()).filteredOn(entry -> entry.getListener() == listener)
+                    .extracting(entry -> entry.getPlugin()).containsExactly(plugin);
+        } finally {
+            handlers.unregister(listener);
+        }
+    }
+
+    @Test
     void externalListenerStandInIsNotRegistered() {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
         var adapter = new ExternalPluginAdapter(plugin);

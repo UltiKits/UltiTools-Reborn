@@ -9,7 +9,7 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -33,16 +33,16 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
- * Thread contract of {@link SimpleTempListener}'s shared registration set (issue #676, case 39).
+ * Thread contract of {@link SimpleTempListener}'s shared registration map (issue #676, case 39).
  *
- * <p>The set is static and shared by every temporary listener. {@code register()} runs on the
+ * <p>The map is static and shared by every temporary listener. {@code register()} runs on the
  * caller's thread and {@code unregister()} runs on the event's thread when a handler returns
  * {@code true}, which is an asynchronous thread for an asynchronous event. Every access must
- * therefore synchronize on the set's own monitor. The lock tests hold that monitor from the test
+ * therefore synchronize on the map's own monitor. The lock tests hold that monitor from the test
  * thread and observe, through the JVM's thread management interface, that a helper thread is
  * blocked on exactly that monitor.
  */
-@DisplayName("SimpleTempListener registration set thread contract")
+@DisplayName("SimpleTempListener registration map thread contract")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class SimpleTempListenerRegistrationLockTest {
@@ -71,7 +71,7 @@ class SimpleTempListenerRegistrationLockTest {
     }
 
     @Test
-    @DisplayName("register() waits for the shared registration set's monitor before registering with Bukkit")
+    @DisplayName("register() waits for the shared registration map's monitor before registering with Bukkit")
     void registerTakesTheSharedRegistrationLock() throws Exception {
         AtomicInteger delivered = new AtomicInteger();
         SimpleTempListener<SyncProbeEvent> listener = new SimpleTempListener<>(
@@ -82,21 +82,21 @@ class SimpleTempListenerRegistrationLockTest {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Thread helper = newThread("register-helper", listener::register, failure);
 
-        Set<?> registered = registrationSet();
-        boolean blockedOnSet;
+        Map<?, ?> registered = registrationMap();
+        boolean blockedOnMap;
         boolean registeredWithBukkitWhileHeld;
         synchronized (registered) {
             helper.start();
-            blockedOnSet = awaitBlockedOn(helper, registered) != null;
+            blockedOnMap = awaitBlockedOn(helper, registered) != null;
             registeredWithBukkitWhileHeld = isRegisteredWithBukkit(listener, SyncProbeEvent.getHandlerList());
         }
         joinBounded(helper);
 
-        assertThat(blockedOnSet)
-                .as("register() on another thread must block on the shared registration set's monitor")
+        assertThat(blockedOnMap)
+                .as("register() on another thread must block on the shared registration map's monitor")
                 .isTrue();
         assertThat(registeredWithBukkitWhileHeld)
-                .as("register() must not reach Bukkit's registerEvent while the set's monitor is held")
+                .as("register() must not reach Bukkit's registerEvent while the map's monitor is held")
                 .isFalse();
         assertThat(failure.get()).isNull();
 
@@ -105,7 +105,7 @@ class SimpleTempListenerRegistrationLockTest {
     }
 
     @Test
-    @DisplayName("Auto-unregistration on an asynchronous event thread waits for the shared registration set's monitor")
+    @DisplayName("Auto-unregistration on an asynchronous event thread waits for the shared registration map's monitor")
     void asyncAutoUnregisterTakesTheSharedRegistrationLock() throws Exception {
         AtomicInteger delivered = new AtomicInteger();
         SimpleTempListener<AsyncProbeEvent> listener = new SimpleTempListener<>(
@@ -118,7 +118,7 @@ class SimpleTempListenerRegistrationLockTest {
         Thread helper = newThread("async-fire-helper",
                 () -> server.getPluginManager().callEvent(new AsyncProbeEvent(0)), failure);
 
-        Set<?> registered = registrationSet();
+        Map<?, ?> registered = registrationMap();
         ThreadInfo blockedInfo;
         synchronized (registered) {
             helper.start();
@@ -127,7 +127,7 @@ class SimpleTempListenerRegistrationLockTest {
         joinBounded(helper);
 
         assertThat(blockedInfo)
-                .as("an asynchronous event thread auto-unregistering must block on the shared registration set's monitor")
+                .as("an asynchronous event thread auto-unregistering must block on the shared registration map's monitor")
                 .isNotNull();
         assertThat(isInsideUnregister(blockedInfo))
                 .as("the asynchronous event thread must be blocked inside SimpleTempListener.unregister()")
@@ -205,27 +205,27 @@ class SimpleTempListenerRegistrationLockTest {
         }
         assertThat(failure.get()).isNull();
 
-        Set<?> registered = registrationSet();
+        Map<?, ?> registered = registrationMap();
         assertAsyncSideUnregistered(unregisteredSide, asyncDelivered, registered);
         assertRegisteredSideKept(registeredSide, registered);
         assertRepeatedRegisterDeliversOnce(registeredSide, syncDelivered);
     }
 
     private void assertAsyncSideUnregistered(List<SimpleTempListener<AsyncProbeEvent>> unregisteredSide,
-                                             AtomicInteger[] asyncDelivered, Set<?> registered) {
+                                             AtomicInteger[] asyncDelivered, Map<?, ?> registered) {
         for (int i = 0; i < unregisteredSide.size(); i++) {
             SimpleTempListener<AsyncProbeEvent> listener = unregisteredSide.get(i);
             assertThat(asyncDelivered[i].get()).as("async listener %d delivered once", i).isEqualTo(1);
-            assertThat(registered.contains(listener)).as("async listener %d marker cleared", i).isFalse();
+            assertThat(registered.containsKey(listener)).as("async listener %d marker cleared", i).isFalse();
             assertThat(isRegisteredWithBukkit(listener, AsyncProbeEvent.getHandlerList()))
                     .as("async listener %d unregistered from Bukkit", i).isFalse();
         }
     }
 
     private static void assertRegisteredSideKept(List<SimpleTempListener<SyncProbeEvent>> registeredSide,
-                                                 Set<?> registered) {
+                                                 Map<?, ?> registered) {
         for (int i = 0; i < registeredSide.size(); i++) {
-            assertThat(registered.contains(registeredSide.get(i))).as("listener %d marker kept", i).isTrue();
+            assertThat(registered.containsKey(registeredSide.get(i))).as("listener %d marker kept", i).isTrue();
         }
     }
 
@@ -243,9 +243,9 @@ class SimpleTempListenerRegistrationLockTest {
     }
 
     @Test
-    @DisplayName("A listener whose Bukkit registration was removed is not retained by the registration set")
+    @DisplayName("A listener whose Bukkit registration was removed is not retained by the registration map")
     @SuppressWarnings("PMD.DoNotCallGarbageCollectionExplicitly") // the only way to observe a weak key
-    void droppedListenerIsNotRetainedByTheRegistrationSet() throws Exception {
+    void droppedListenerIsNotRetainedByTheRegistrationMap() throws Exception {
         WeakReference<SimpleTempListener<SyncProbeEvent>> ref = registerThenRemoveFromBukkitOnly();
 
         for (int i = 0; i < 50 && ref.get() != null; i++) {
@@ -254,7 +254,7 @@ class SimpleTempListenerRegistrationLockTest {
         }
 
         assertThat(ref.get())
-                .as("the registration set must hold listeners weakly")
+                .as("the registration map must hold listeners weakly")
                 .isNull();
     }
 
@@ -297,9 +297,9 @@ class SimpleTempListenerRegistrationLockTest {
 
         assertThat(failure.get()).isNull();
         assertThat(selfUnregistered.get()).isEqualTo(rounds);
-        Set<?> registered = registrationSet();
+        Map<?, ?> registered = registrationMap();
         for (SimpleTempListener<SyncProbeEvent> listener : selfUnregistering) {
-            assertThat(registered.contains(listener)).isFalse();
+            assertThat(registered.containsKey(listener)).isFalse();
             assertThat(isRegisteredWithBukkit(listener, SyncProbeEvent.getHandlerList())).isFalse();
         }
     }
@@ -310,7 +310,7 @@ class SimpleTempListenerRegistrationLockTest {
 
     /**
      * Registers a listener, then removes only its Bukkit registration (not through
-     * {@code unregister()}), so its marker stays in the set. Kept in its own method so no local
+     * {@code unregister()}), so its marker stays in the map. Kept in its own method so no local
      * variable of the test method keeps the listener reachable.
      */
     private static WeakReference<SimpleTempListener<SyncProbeEvent>> registerThenRemoveFromBukkitOnly()
@@ -318,7 +318,7 @@ class SimpleTempListenerRegistrationLockTest {
         SimpleTempListener<SyncProbeEvent> listener = new SimpleTempListener<>(
                 SyncProbeEvent.class, EventPriority.NORMAL, event -> false, event -> true);
         listener.register();
-        assertThat(registrationSet().contains(listener)).as("marker present after register()").isTrue();
+        assertThat(registrationMap().containsKey(listener)).as("marker present after register()").isTrue();
         HandlerList.unregisterAll(listener);
         assertThat(isRegisteredWithBukkit(listener, SyncProbeEvent.getHandlerList())).isFalse();
         return new WeakReference<>(listener);
@@ -344,14 +344,14 @@ class SimpleTempListenerRegistrationLockTest {
     }
 
     /**
-     * Reads the private static registration set. Production visibility is deliberately not
+     * Reads the private static registration map. Production visibility is deliberately not
      * widened for this test.
      */
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-    private static Set<?> registrationSet() throws ReflectiveOperationException {
+    private static Map<?, ?> registrationMap() throws ReflectiveOperationException {
         Field field = SimpleTempListener.class.getDeclaredField("REGISTERED");
         field.setAccessible(true);
-        return (Set<?>) field.get(null);
+        return (Map<?, ?>) field.get(null);
     }
 
     /**

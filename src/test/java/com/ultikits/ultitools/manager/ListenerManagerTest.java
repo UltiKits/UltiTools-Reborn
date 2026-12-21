@@ -16,7 +16,6 @@ import java.io.FileWriter;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +23,11 @@ import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
+import org.bukkit.block.Block;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockExpEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterEach;
@@ -35,8 +38,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
@@ -339,19 +345,41 @@ class ListenerManagerTest {
         }
     }
 
+    static class CountingListener implements Listener {
+        int hits;
+        @EventHandler public void count(BlockExpEvent event) { hits++; }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void sharedListenerCanBeRegisteredAfterExplicitRemoval(boolean bothAlreadyOwnIt) throws Exception {
+        var loader = MockBukkit.createMockPlugin().getPluginLoader();
+        when(UltiTools.getInstance().getPluginLoader()).thenReturn(loader);
+        var second = mock(UltiToolsPlugin.class);
+        var listener = new CountingListener();
+        registerViaClass(mockPlugin, CountingListener.class, listener);
+        if (bothAlreadyOwnIt) registerViaClass(second, CountingListener.class, listener);
+        fireBlockEvent();
+        assertThat(listener.hits).isOne();
+        if (bothAlreadyOwnIt) HandlerList.unregisterAll(listener);
+        else listenerManager.unregister(listener);
+        fireBlockEvent();
+        assertThat(listener.hits).isOne();
+        registerViaClass(second, CountingListener.class, listener);
+        fireBlockEvent();
+        assertThat(listener.hits).isEqualTo(2);
+        listenerManager.unregisterAll(second);
+        listenerManager.unregisterAll(mockPlugin);
+    }
+
+    private static void fireBlockEvent() throws Exception {
+        var event = new BlockExpEvent(mock(Block.class), 1);
+        for (var entry : event.getHandlers().getRegisteredListeners()) entry.callEvent(event);
+    }
+
     @Nested
     @DisplayName("listenerListMap 字段测试")
     class ListenerListMapFieldTests {
-
-        @Test
-        @DisplayName("应该是 HashMap")
-        void shouldBeHashMap() throws Exception {
-            Field mapField = ListenerManager.class.getDeclaredField("listenerListMap");
-            mapField.setAccessible(true);
-            Object map = mapField.get(listenerManager);
-
-            assertThat(map).isInstanceOf(HashMap.class);
-        }
 
         @Test
         @DisplayName("应该是 final")

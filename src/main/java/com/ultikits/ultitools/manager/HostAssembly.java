@@ -36,7 +36,6 @@ final class HostAssembly {
     private final Consumer<Step> checkpoint;
     private Runnable writeMessageReferences;
     private boolean assembled;
-    private boolean activated;
 
     HostAssembly(PluginHost host, SimpleContainer context) {
         this(host, context, step -> { /* No assembly checkpoints outside tests. */ });
@@ -74,7 +73,7 @@ final class HostAssembly {
     void assemble() {
         try (var startup = host instanceof ExternalHost
                 ? ConfigManager.beginExternalInitialization(host.ownerToken()) : null) {
-            host.prepare(lifetime);
+            host.prepare(lifetime, activation);
             var framework = UltiTools.getInstance();
             var parent = framework.getDependenceManagers().getContext();
             context.setParent(parent);
@@ -138,7 +137,8 @@ final class HostAssembly {
                 }
                 return false;
             }
-            activated = true;
+            // Successful modules now own teardown through unregisterSelf(), including manual registrations.
+            activation.commit();
             host.recordActivationCleanup(activation, lifetime);
             host.completeActivation(lifetime);
             checkpoint.accept(Step.ACTIVATE);
@@ -230,7 +230,8 @@ final class HostAssembly {
 
     /** Release registrations, then destroy beans while their data and messages are still available. */
     private void unwind(Throwable failure) {
-        if (activated && host instanceof ModuleHost) {
+        // Module callbacks can publish commands as soon as the container is bound.
+        if (host instanceof ModuleHost) {
             RegistrationLedger.attempt(failure, this::drainCommands);
         }
         hostServices.unwind(failure);

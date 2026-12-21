@@ -13,12 +13,13 @@ import org.jetbrains.annotations.ApiStatus;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * Listener manager.
  */
 public class ListenerManager {
-    private final Map<UltiToolsPlugin, List<Listener>> listenerListMap = new HashMap<>();
+    private final Map<UltiToolsPlugin, List<Listener>> listenerListMap = new IdentityHashMap<>();
     private final Map<ExternalPluginAdapter, List<Listener>> externalListenerMap = new IdentityHashMap<>();
 
     /**
@@ -72,11 +73,28 @@ public class ListenerManager {
      * @param listener Listener
      */
     private void registerListener(UltiToolsPlugin plugin, Listener listener) {
-        List<Listener> listeners = listenerListMap.computeIfAbsent(plugin, k -> new ArrayList<>());
-        Bukkit.getServer().getPluginManager().registerEvents(listener, UltiTools.getInstance());
-        if (!listeners.contains(listener)) {
+        registerOwned(listenerListMap.computeIfAbsent(plugin, k -> new ArrayList<>()), listener);
+    }
+
+    private void registerOwned(List<Listener> listeners, Listener listener) {
+        // An inherited singleton can be the same object in two containers. Each owner
+        // tracks it, but only the last one to leave should remove its Bukkit handlers.
+        boolean shared = hasOtherOwner(listeners, listener);
+        if (listeners.stream().noneMatch(existing -> existing == listener)) {
             listeners.add(listener);
         }
+        var framework = UltiTools.getInstance();
+        // Explicit unregistration can leave an owner in the map without a live Bukkit entry.
+        if (!shared || HandlerList.getRegisteredListeners(framework).stream()
+                .noneMatch(entry -> entry.getListener() == listener)) {
+            Bukkit.getServer().getPluginManager().registerEvents(listener, framework);
+        }
+    }
+
+    private boolean hasOtherOwner(List<Listener> owner, Listener listener) {
+        return Stream.concat(listenerListMap.values().stream(), externalListenerMap.values().stream())
+                .filter(list -> list != owner)
+                .anyMatch(list -> list.stream().anyMatch(existing -> existing == listener));
     }
 
     /**
@@ -99,9 +117,7 @@ public class ListenerManager {
     public void unregisterAll(UltiToolsPlugin plugin) {
         List<Listener> listeners = listenerListMap.get(plugin);
         if (listeners == null) return;
-        for (Listener listener : listeners) {
-            unregister(listener);
-        }
+        unregisterOwned(listeners);
         // Dropped only after every listener was released: if one release throws, the entry stays and a
         // later call can still release the rest.
         listenerListMap.remove(plugin);
@@ -116,10 +132,8 @@ public class ListenerManager {
      * @since 6.2.2
      */
     public void registerAllExternal(ExternalPluginAdapter adapter) {
-        registerBeans(adapter.getContext(), listener -> {
-            Bukkit.getServer().getPluginManager().registerEvents(listener, UltiTools.getInstance());
-            externalListenerMap.computeIfAbsent(adapter, owner -> new ArrayList<>()).add(listener);
-        });
+        registerBeans(adapter.getContext(), listener ->
+                registerOwned(externalListenerMap.computeIfAbsent(adapter, owner -> new ArrayList<>()), listener));
     }
 
     /**
@@ -141,8 +155,24 @@ public class ListenerManager {
     public void unregisterExternalOwner(ExternalPluginAdapter adapter) {
         List<Listener> listeners = externalListenerMap.remove(adapter);
         if (listeners == null) return;
-        for (Listener listener : listeners) {
-            HandlerList.unregisterAll(listener);
+        unregisterOwned(listeners);
+    }
+
+    private void unregisterOwned(List<Listener> listeners) {
+        // HandlerList.unregister(Listener) uses equals. A different host can have an
+        // equal listener bean, so remove the actual Bukkit entries by identity.
+        Set<Listener> owned = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (var listener : listeners) {
+            if (!hasOtherOwner(listeners, listener)) owned.add(listener);
+        }
+        if (owned.isEmpty()) return;
+        var framework = UltiTools.getInstance();
+        for (var handlers : HandlerList.getHandlerLists()) {
+            for (var entry : handlers.getRegisteredListeners()) {
+                if (entry.getPlugin() == framework && owned.contains(entry.getListener())) {
+                    handlers.unregister(entry);
+                }
+            }
         }
     }
 }
