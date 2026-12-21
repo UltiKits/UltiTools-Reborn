@@ -956,6 +956,32 @@ retrying operator creation or restarting. Verify timed-out writes before retryin
 For longer waits, increase `mysql.socketTimeout` or set it to `0` for unlimited reads
 and restart.
 
+As of 7.8.0, module authors and connected plugins can request non-unique SQLite and
+MySQL indexes with the experimental `@Index("owner_id")` or
+`@Index(value = {"world", "owner_id"}, name = "home_lookup")` on an entity. Previously
+only keys and constraints supplied indexes automatically. Without declarations nothing
+changes. JSON ignores them. Use mapped column names and keep `UNIQUE` in the column
+definition for uniqueness. The first operator open builds missing indexes synchronously
+after adding columns. Declare indexes directly on the table class. They are not inherited.
+Open at startup, outside transactions. The calling thread blocks during the build.
+For MySQL numeric lookups, declare a numeric type first, for example
+`@Column(value = "lvl", type = "INT") int level`. A number compared to a VARCHAR
+requires conversion and cannot use the index for a lookup. The framework warns and
+builds the index anyway. It never changes existing column types. MySQL
+must support the full key size (up to 1,020 bytes per default utf8mb4 column). Use
+bounded scalar columns instead of TEXT or JSON.
+
+Ordinary index errors warn once per operator and leave it usable. If SQLite cannot
+restore the caller's savepoint, opening fails. Abort the entire transaction.
+A connection timeout defers the remaining indexes until the next open.
+MySQL can finish a build after `mysql.socketTimeout` interrupts a read (default 30 seconds).
+Wait for the original statement to finish before checking `SHOW INDEX`. An index can be
+absent from the results while the build is still in progress. On the next start the
+operator inspects the database
+and skips an index with the same name and ordered columns. A name conflict warns and
+keeps the existing index. Removing a declaration never drops an index. Manage obsolete
+indexes separately after checking other users of the table.
+
 As of 7.8.0, SQLite, MySQL and JSON reuse the data location resolved for a module or
 external plugin registration. Previously each operator lookup resolved it again. Stop
 the server before moving folders or changing symbolic links. An upgrade uses the above
