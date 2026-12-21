@@ -909,8 +909,9 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 As of 7.8.0, modules and connected plugins can save a nested key directly into
 `rules: {}`. Earlier versions refused `saveOperatorMapEntry("rules", "a", "k1")`
 when `a` was missing. The call now creates every missing parent under the empty
-map and saves only `k1`. Use this call to leave sibling edits in memory. Explicit
-nulls and lines shared with an unowned key remain protected.
+map and saves only `k1`. Use this call to leave sibling edits in memory.
+The call still refuses a write if a parent map is explicitly `null` or if the line
+is shared with another entry. It replaces a `null` at the named key itself.
 
 As of 7.8.0, a configuration discovery failure identifies missing constructors,
 denied access or the exception type thrown by the selected constructor. Previously

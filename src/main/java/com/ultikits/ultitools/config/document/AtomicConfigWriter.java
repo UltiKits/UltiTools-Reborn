@@ -361,7 +361,7 @@ public final class AtomicConfigWriter {
             for (Path candidate : candidates) {
                 if (recorded != null && candidate.equals(recorded.path) && recorded.matches(files)) {
                     deleteRecorded(destination, candidate, files);
-                } else if (NAMED_LEFTOVERS.add(candidate)) {
+                } else if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS) && NAMED_LEFTOVERS.add(candidate)) {
                     LOGGER.info("Kept " + candidate + ": a config backup this server run did not create, or whose bytes"
                             + " changed after it was written; delete it once it is no longer needed");
                 }

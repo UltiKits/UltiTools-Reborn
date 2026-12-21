@@ -142,9 +142,20 @@ class ConfigWriteScalingTest {
         assertThat(Files.readString(file)).contains("k1: 1\n      k2: 2").doesNotContain("k3");
     }
 
+    @Test
+    void nestedWriteReplacesAnExplicitNullAtTheNamedKey() throws Exception {
+        Path file = Files.writeString(root.resolve("rules.yml"), "rules: {}\n");
+        Rules config = new Rules("rules.yml");
+        config.init(plugin);
+        config.rules.put("a", Map.of("b", Map.of("k1", 1)));
+        Files.writeString(file, "rules:\n  a:\n    b:\n      k1: null\n");
+        config.saveOperatorMapEntry("rules", "a", "b", "k1");
+        assertThat(Files.readString(file)).isEqualTo("rules:\n  a:\n    b:\n      k1: 1\n");
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"rules: null", "rules: ~", "rules: {other: keep}", "rules: {a: {}}"})
-    void nestedInsertCannotOwnOtherKeysOrExplicitNull(String line) throws Exception {
+    @ValueSource(strings = {"rules: null", "rules: ~", "rules:\n  a: null", "rules: {other: keep}", "rules: {a: {}}"})
+    void nestedInsertCannotOwnOtherKeysOrANullParent(String line) throws Exception {
         Path file = Files.writeString(root.resolve("rules.yml"), "rules: {}\n");
         Rules config = new Rules("rules.yml");
         config.init(plugin);
