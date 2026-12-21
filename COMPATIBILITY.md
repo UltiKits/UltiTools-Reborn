@@ -35,6 +35,7 @@ As of `7.7.2-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.1` from Mave
 As of `7.7.3-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.2` from Maven Central.
 As of `7.7.4-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.3` from Maven Central.
 As of `7.8.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.4` from Maven Central.
+As of `7.8.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -906,6 +907,9 @@ plugin passed a number directly to a text column mapped to `String`, for example
 `update("label", number, id)`, using the same number in `eq` or `del` may now miss the row.
 `updateIf` may return `false`. Check `double` and `float` values whose absolute value is at
 least `1e7` or strictly between `0` and `1e-3`. Java uses scientific notation in those ranges.
+On MySQL, also check any `BigDecimal` whose `toString()` contains an exponent, even outside
+those ranges. For `new BigDecimal("100").stripTrailingZeros()`, MySQL stored `"100"` but
+7.8.0 looks for `"1E+2"`.
 
 | Argument | Earlier MySQL text | Earlier SQLite text | 7.8.0 operand |
 | --- | --- | --- | --- |
