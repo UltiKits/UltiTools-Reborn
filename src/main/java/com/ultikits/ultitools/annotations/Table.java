@@ -10,7 +10,7 @@ import java.lang.annotation.Target;
  *
  * @author wisdomme
  * @version 1.0.0
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/data-storage.html#table">@Table</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/data-storage#table">@Table</a>
  */
 @Target({ElementType.TYPE})
 @Retention(RetentionPolicy.RUNTIME)

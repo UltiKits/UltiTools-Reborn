@@ -32,9 +32,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * <b>Matching.</b> A command line matches when its first word, with one leading {@code /} and a
  * {@code namespace:} prefix removed, equals a registered name, compared case-insensitively
  * ({@link Locale#ROOT}, so a Turkish or other default locale does not change the result). With
- * {@code login} registered, all of {@code /login}, {@code /LOGIN}, {@code ultilogin:login} and
- * {@code /ultilogin:Login} match. Names are stored in that normalised form, so registering
- * {@code ultilogin:login} registers {@code login}.
+ * {@code login} registered, all of {@code /login}, {@code /LOGIN}, {@code example:login} and
+ * {@code /example:Login} match. Names are stored in that normalised form, so registering
+ * {@code example:login} registers {@code login}.
  * <p>
  * <b>The table starts empty</b> when constructed. The framework's own registry
  * ({@code UltiTools#getSensitiveCommandRegistry()}) is built by {@link #withFrameworkCommands()} and, as of 6.4.0,
@@ -94,7 +94,7 @@ public final class SensitiveCommandRegistry {
      * Registers command names whose arguments must not reach UltiCloud.
      * <p>
      * Each name is normalised first ({@link #normalize(String)}), so {@code "/Login"},
-     * {@code "login"} and {@code "ultilogin:login"} all register {@code login}. A {@code null}
+     * {@code "login"} and {@code "example:login"} all register {@code login}. A {@code null}
      * array, and {@code null} or blank names, are ignored. Registering a name twice is harmless.
      *
      * @param commandNames the command names and aliases to register
@@ -126,7 +126,7 @@ public final class SensitiveCommandRegistry {
      * Normalises one command token: strips one leading {@code /} and a {@code namespace:} prefix,
      * and lower-cases the rest with {@link Locale#ROOT}.
      * <p>
-     * {@code "/login"} and {@code "/UltiLogin:LOGIN"} give {@code "login"}; {@code "//login"} gives
+     * {@code "/login"} and {@code "/Example:LOGIN"} give {@code "login"}; {@code "//login"} gives
      * {@code "/login"} (only one slash is stripped, so a {@code //} command stays distinct);
      * {@code "login:"} gives an empty string.
      *
@@ -152,7 +152,7 @@ public final class SensitiveCommandRegistry {
      * The normalised name of a command line's command: its first whitespace-delimited token,
      * passed through {@link #normalize(String)}.
      * <p>
-     * {@code "/ultilogin:Login pw"} gives {@code "login"}, {@code "  /spawn"} gives
+     * {@code "/example:Login pw"} gives {@code "login"}, {@code "  /spawn"} gives
      * {@code "spawn"}, {@code "/MSG Alex hi"} gives {@code "msg"}. This is the only part of a
      * player's command that the framework sends to UltiCloud in a command event.
      *

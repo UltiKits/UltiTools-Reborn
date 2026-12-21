@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
  * {@code <table directory>/<id>.json}. On Windows that is a name holding {@code < > : " | ? *},
  * including one that starts with a letter and a colon ({@code c:foo}, {@code p:<uuid>}), which
  * Windows reads as a drive prefix instead of rejecting; on Linux {@code :} stays accepted, so
- * UltiRemoteBag's {@code <uuid>:<page>} ids keep working there. A JSON data folder created on
+ * composite {@code <uuid>:<page>} ids keep working there. A JSON data folder created on
  * Linux with such ids cannot be copied to Windows.
  * <p>
  * These rules apply only when an insert creates a new id. A file that already exists is never

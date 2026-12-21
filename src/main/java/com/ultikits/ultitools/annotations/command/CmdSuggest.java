@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 /**
  * Command suggest annotation.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#cmdsuggest">@CmdSuggest</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#tab-completion">@CmdSuggest</a>
  */
 @Target({ElementType.TYPE, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)

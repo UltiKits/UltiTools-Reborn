@@ -29,7 +29,7 @@ import java.lang.annotation.Target;
  * <p>
  * Use {@link AsyncCommand} when a processing notice or timeout report is also needed.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#asynchronous-execution">Asynchronous commands</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#execution-threads-and-unload">Asynchronous commands</a>
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)

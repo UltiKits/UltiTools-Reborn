@@ -31,11 +31,10 @@ import java.util.function.Function;
  *     .build();
  *
  * // Auto-generate from a data list
- * GridView.<ItemStack>builder()
+ * GridView.<ItemSpec>builder()
  *     .startSlot(10)
  *     .columns(7)
- *     .items(itemList)
- *     .itemBuilder(item -> ItemDisplay.builder(item).build())
+ *     .items(icons, icon -> ItemDisplay.builder(icon).build())
  *     .build();
  * }</pre>
  *

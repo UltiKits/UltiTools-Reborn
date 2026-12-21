@@ -233,6 +233,8 @@ api-version: 700
 并说明了[数据与配置文件的位置](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api#数据与配置文件位置)：
 它们都在插件自己的目录 `plugins/<插件名>/` 下，不会放进 UltiTools 的模块目录。
 
+构建[独立外部插件示例](examples/external-plugin/)，了解如何用 `@UltiToolsTest` 测试这种接入方式。
+
 ## 开发工具
 
 UltiTools-API 7.7.3 为模块作者和外部插件开发者提供以下工具。
@@ -246,7 +248,7 @@ UltiTools-API 7.7.3 为模块作者和外部插件开发者提供以下工具。
 - **迁移检查（[Maven 插件](https://dev.ultikits.com/zh/guide/advanced/maven-plugin)）**：运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0:check-migration`，
   按框架 JAR 中随附的 [`compatibility/migrations.json`](compatibility/migrations.json) 规则表检查 Java 主源码和测试源码中的类与注解引用。
   如果已在 POM 中绑定此目标，可传入 `-Dultitools.migration.skip=true` 跳过本次构建的检查。
-- **[错误码](https://dev.ultikits.com/zh/guide/reference/errors)**：如果框架消息带有 `[ULTI-3001]` 这样的错误码，运行 `docs` 后打开 `target/ultitools-docs/errors/ULTI-3001.md` 即可查看原因和修复方法。
+- **[错误码](https://dev.ultikits.com/zh/guide/reference/errors)**：如果框架消息带有 `[ULTI-3006]` 这样的错误码，运行 `docs` 后打开 `target/ultitools-docs/errors/ULTI-3006.md` 即可查看原因和修复方法。
 
 ## 服务器运维
 
@@ -276,7 +278,7 @@ UltiTools 7.7.3 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这是
 
 [公开 API 政策](COMPATIBILITY.md#what-the-version-number-means)要求至少提前一个次版本，指明将被移除的 API 并发出弃用警告。
 
-要迁移 6.x 模块？请按[从 6.x 升级到 7.0](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7)的说明操作，并用新 API 重新构建。仅修改描述文件无法让 6.x JAR 兼容。
+要迁移 6.x 模块？请按[从 6.x 升级到 7.0](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7)的说明操作，并用新 API 重新构建。仅修改描述文件无法让 6.x JAR 兼容。外部插件开发者请参阅[独立 Paper 插件迁移说明](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7#external-paper-plugins)。
 
 另请参阅[支持矩阵](COMPATIBILITY.md#support-matrix)、[启动限制](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700)和 [7.7.3 更新说明](https://dev.ultikits.com/zh/guide/release-notes/7.7.3)。
 
@@ -285,6 +287,8 @@ UltiTools 7.7.3 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这是
 在 [QQ 群](https://qm.qq.com/q/i5GeDH6a7C)或 [Discord](https://discord.gg/rXCSNSc) 提问，或到 [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues)报告可复现的问题。
 
 ## 参与贡献
+
+请先阅读[贡献指南](CONTRIBUTING.md)。报告安全问题请按[安全政策](SECURITY.md)操作。
 
 报告问题时，请提供框架版本、Paper 构建号和 Java 版本。
 

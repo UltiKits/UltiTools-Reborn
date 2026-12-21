@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 /**
  * Config entity annotation.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/config-file.html">Configuration</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/config-file">Configuration</a>
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)

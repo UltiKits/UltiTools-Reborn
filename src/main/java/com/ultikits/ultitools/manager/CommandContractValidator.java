@@ -172,12 +172,8 @@ final class CommandContractValidator {
      * completion time -- {@link MethodInvocationCompleter#getSuggestMethodsByName(Object, String)}
      * checks the executor's own class first, then any {@code @CmdSuggest}-referenced classes.
      * <p>
-     * A real-machine UAT run on Paper 1.21.11 caught {@code MethodInvocationCompleter
-     * .invokeSuggestMethod} falling into a final {@code else} branch that invoked ANY
-     * unrecognized signature with ZERO arguments -- silently wrong, not a failure, so it surfaced
-     * only as {@code IllegalArgumentException} the first time a player pressed Tab. 16 of 24 real
-     * downstream {@code @CmdParam(suggest=)} call sites (every UltiWorlds suggest method, shaped
-     * {@code (Player, String)}) were broken this way. This check closes the gap at its source:
+     * An unsupported signature would otherwise fail only when a player presses Tab.
+     * Validate it at registration:
      * if the resolved suggest method's signature is not one of the five shapes {@link
      * MethodInvocationCompleter#isInvocableSuggestSignature(Class[])} accepts, the module is
      * refused at load -- naming the class, the mapping method and the offending signature --

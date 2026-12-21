@@ -55,6 +55,12 @@ class ErrorCodeDocumentationTest {
     }
 
     @Test
+    void failedCommitFixRequiresCheckingTheOutcomeBeforeRetry() {
+        assertThat(ErrorCode.TRANSACTION_FAILED.getFixText())
+                .contains("SQLite", "MySQL", "outcome is unknown", "re-read", "conditional write", "before retrying");
+    }
+
+    @Test
     void deferredCommandFixExplainsBothStartupPaths() {
         assertThat(ErrorCode.COMMAND_REGISTRATION_DEFERRED.getFixText())
                 .contains("module startup", "external plugin", "UltiToolsAPI.connect(this)", "onEnable()");

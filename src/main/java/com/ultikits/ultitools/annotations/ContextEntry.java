@@ -11,7 +11,7 @@ import java.lang.annotation.Target;
  * scanned component: context-entry assembly constructs an additional instance,
  * rather than reusing a scanned bean.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/advanced/ioc-container.html">IOC Container</a>
+ * @see <a href="https://dev.ultikits.com/guide/advanced/ioc-container">IOC Container</a>
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)

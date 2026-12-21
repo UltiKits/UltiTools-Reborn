@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 /**
  * UltiTools module annotation.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/advanced/auto-register.html#utitoolsmodule">@UltiToolsModule</a>
+ * @see <a href="https://dev.ultikits.com/guide/advanced/auto-register#ultitoolsmodule">@UltiToolsModule</a>
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)

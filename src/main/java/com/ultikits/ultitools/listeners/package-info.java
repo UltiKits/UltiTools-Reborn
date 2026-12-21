@@ -1,10 +1,9 @@
 /**
  * Framework-owned Bukkit listeners.
  * <p>
- * These listeners back core behaviour (player cache eviction, update
- * notification on join, enhanced player events forwarded to UltiPanel). They are
- * registered by the framework during bootstrap. Modules declare their own
- * listeners with {@code @EventListener} instead of touching these.
+ * These listeners handle join notifications, pending module changes, and UI cleanup
+ * on disconnect or dialog interruption. Module authors and connected plugin developers
+ * can declare their own listeners with {@code @EventListener}.
  *
  * @since 6.2.5
  */

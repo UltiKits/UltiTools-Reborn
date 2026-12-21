@@ -493,7 +493,7 @@ public class SystemLogHandler extends Handler {
     }
     
     /**
-     * Extract module name from the log source string (e.g., "plugin:UltiChat" -> "UltiChat").
+     * Extract module name from the log source string (e.g., "plugin:ExampleShop" -> "ExampleShop").
      */
     private static String extractModuleFromSource(String source) {
         if (source != null && source.startsWith("plugin:")) {

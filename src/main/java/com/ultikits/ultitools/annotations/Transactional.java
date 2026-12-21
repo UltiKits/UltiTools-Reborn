@@ -78,6 +78,11 @@ import java.lang.annotation.Target;
  *       method, which commits or rolls back alone; a joined method's failure marks the caller's
  *       whole transaction rollback-only (see above).</li>
  * </ul>
+ * <p>Class-level advice also intercepts eligible getters and self-calls. Each call pays
+ * interception costs. With default propagation and no active transaction, even a getter
+ * opens a transaction. On SQLite and MySQL that means acquiring a connection, disabling
+ * auto-commit and completing the transaction even when the getter only reads a cache.
+ * Annotate individual methods or move frequent cached reads to a separate bean.</p>
  *
  * @author wisdomme
  * @since 6.2.0

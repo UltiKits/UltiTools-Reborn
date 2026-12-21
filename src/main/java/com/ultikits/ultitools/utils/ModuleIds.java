@@ -17,7 +17,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
  * {@code -}, at most 64 characters). The framework derives it from the module's {@code
  * identify-string} when valid, falling back to a valid, normalized {@code plugin.yml} name as of
  * 6.5.0. A valid identify-string always wins: the two differ for some modules (for example name
- * {@code UltiTools-Chat}, identify-string {@code ultichat}).
+ * {@code ExampleShop}, identify-string {@code example.shop}).
  *
  * @since 6.3.1
  */

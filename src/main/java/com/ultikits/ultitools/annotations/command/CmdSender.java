@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 /**
  * Command sender annotation. <br> Support auto-cast to {@link org.bukkit.command.CommandSender} and {@link org.bukkit.entity.Player}.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#quick-start">Command Excutor</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#basic-usage">Command Executor</a>
  */
 @Target(ElementType.PARAMETER)
 @Retention(RetentionPolicy.RUNTIME)

@@ -81,8 +81,9 @@ import java.lang.annotation.Target;
  *       wall-clock delay (one nominal tick, #535). The body starts about 50 ms after the trigger,
  *       or later under load; the period and reload phase are measured between triggers, not between
  *       worker starts or completions.
- *       Reload leaves already-dispatched work alone. Slow bodies may overlap, as with literal async
- *       tasks, and must not use thread-unsafe Bukkit APIs. Unload or disconnect cancels the trigger and
+ *       Reload leaves already-dispatched work alone. Slow bodies may overlap because each trigger
+ *       submits a separate worker. Literal repeating async tasks serialize successive executions.
+ *       Neither kind may use thread-unsafe Bukkit APIs. Unload or disconnect cancels the trigger and
  *       pending workers; a body already running may finish. Literal async tasks are unchanged.</li>
  * </ul>
  *

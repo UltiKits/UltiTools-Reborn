@@ -7,7 +7,7 @@ import net.kyori.adventure.key.Key;
 
 /**
  * A stable message key of the form {@code namespace:path}, such as
- * {@code ultiessentials:home.set.success}. The namespace identifies a module's
+ * {@code example:home.set.success}. The namespace identifies a module's
  * catalogue and is derived from its {@code plugin.yml} name with {@link #namespaceFor(String)}.
  * The path consists of lowercase, dot-separated {@code [a-z0-9_-]} segments.
  *
