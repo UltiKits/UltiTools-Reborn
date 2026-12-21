@@ -13,9 +13,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.IntPredicate;
 
+import com.google.gson.Gson;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
@@ -59,6 +60,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     // Reads keep their numeric ordering. Only deletes require finite filter operands.
     private boolean hasNonFiniteOperand;
     private final List<Membership> inConditions = new ArrayList<>();
+    private Gson enumWriter;
 
     // Current column being set up (after where/and)
     private String currentColumn;
@@ -126,15 +128,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> ne(Object value) {
-        final String col = takeColumn(value);
-        String uuidText = value instanceof UUID uuid ? uuid.toString() : null;
-        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
-        filters.add(entity -> {
-            Object fieldValue = getFieldValue(entity, col);
-            Object operand = uuidText != null && stringField(entity, col) ? uuidText : value;
-            return fieldValue != null && !fieldValue.equals(operand);
-        });
-        return this;
+        return compare(value, (field, operand) -> !field.equals(operand));
     }
 
     @Override
@@ -180,11 +174,19 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         return "id".equalsIgnoreCase(column) || resolveField(entity.getClass(), column, true).getType() == String.class;
     }
 
+    private Object stringOperand(Object value) {
+        if (value instanceof Enum<?> && enumWriter == null) {
+            enumWriter = new Gson();
+        }
+        return ConditionValues.forStringField(value, enumWriter);
+    }
+
     private final class Membership implements Predicate<T> {
         private final String column;
         private final Collection<?> values;
-        private final Set<String> uuidText = new HashSet<>();
-        private boolean onlyUuids;
+        private final Set<String> converted = new HashSet<>();
+        private boolean onlyConverted;
+        private boolean prepared;
 
         private Membership(String column, Collection<?> values) {
             this.column = column;
@@ -192,16 +194,23 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         }
 
         // Rebuild once per execution. A caller may edit the collection between terminals.
-        void prepare() {
-            uuidText.clear();
-            onlyUuids = true;
+        @Override
+        public void reset() {
+            converted.clear();
+            prepared = false;
+        }
+
+        private void prepare() {
+            onlyConverted = true;
             for (Object value : values) {
-                if (value instanceof UUID uuid) {
-                    uuidText.add(uuid.toString());
+                Object operand = stringOperand(value);
+                if (operand instanceof String text && !(value instanceof String)) {
+                    converted.add(text);
                 } else if (value != null) {
-                    onlyUuids = false;
+                    onlyConverted = false;
                 }
             }
+            prepared = true;
         }
 
         @Override
@@ -210,9 +219,12 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             if (fieldValue == null) {
                 return false;
             }
-            if (!uuidText.isEmpty() && stringField(entity, column)) {
-                // A sorted set of UUIDs cannot be probed with a String.
-                return uuidText.contains(fieldValue) || (!onlyUuids && values.contains(fieldValue));
+            if (fieldValue instanceof String && stringField(entity, column)) {
+                if (!prepared) {
+                    prepare();
+                }
+                // A sorted set of numbers, enums or UUIDs cannot be probed with a String.
+                return converted.contains(fieldValue) || (!onlyConverted && values.contains(fieldValue));
             }
             return values.contains(fieldValue);
         }
@@ -264,7 +276,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
         // Step 2: ArrayList compacts the surviving rows once, in encounter order.
         if (!filters.isEmpty()) {
-            inConditions.forEach(Membership::prepare);
+            filters.forEach(Predicate::reset);
             results.removeIf(entity -> {
                 for (Predicate<T> filter : filters) {
                     if (!filter.test(entity)) {
@@ -525,12 +537,31 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     }
 
     private Query<T> range(Object value, IntPredicate matches) {
+        return compare(value, (field, operand) -> matches.test(compareValues(field, operand)));
+    }
+
+    private Query<T> compare(Object value, BiPredicate<Object, Object> matches) {
         final String col = takeColumn(value);
         hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
-        filters.add(entity -> {
-            Object fieldValue = getFieldValue(entity, col);
-            // Null has a sort position but does not satisfy a range condition.
-            return fieldValue != null && matches.test(compareValues(fieldValue, value));
+        filters.add(new Predicate<>() {
+            private Object text;
+
+            @Override
+            public void reset() {
+                text = null;
+            }
+
+            @Override
+            public boolean test(T entity) {
+                Object field = getFieldValue(entity, col);
+                if (field instanceof String && !(value instanceof String) && stringField(entity, col)) {
+                    if (text == null) {
+                        text = stringOperand(value);
+                    }
+                    return matches.test(field, text);
+                }
+                return field != null && matches.test(field, value);
+            }
         });
         return this;
     }
@@ -603,6 +634,10 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
      */
     @FunctionalInterface
     private interface Predicate<T> {
+        default void reset() {
+            // Stateless filters have nothing to prepare for the next execution.
+        }
+
         boolean test(T entity);
     }
 }

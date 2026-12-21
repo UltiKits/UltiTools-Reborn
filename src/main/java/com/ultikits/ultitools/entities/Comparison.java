@@ -13,7 +13,7 @@ package com.ultikits.ultitools.entities;
  */
 public enum Comparison {
     /**
-     * The stored value equals the value. Its meaning is unchanged; in {@code DataOperator#updateIf}
+     * The stored value equals the condition value. In {@code DataOperator#updateIf}
      * a {@code null} value means the column is unset ({@code IS NULL}).
      */
     EQUAL,

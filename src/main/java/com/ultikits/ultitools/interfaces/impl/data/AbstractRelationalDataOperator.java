@@ -1224,7 +1224,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 params.add(new JsonPrimitive(text).toString());
                 continue;
             }
-            Object value = columnValue(condition.getColumn(), condition.getValue());
+            // The inherited String key erases to Serializable. Direct lookups still take a literal ID.
+            Object value = ID_COLUMN.equals(condition.getColumn())
+                    ? columnValue(ID_COLUMN, ConditionValues.forStringField(condition.getValue(), GSON))
+                    : columnValue(condition.getColumn(), condition.getValue());
             String operand = condition.getColumn();
             if (this instanceof MysqlDataOperator<?>
                     && (comparison == Comparison.INCLUDE || comparison == Comparison.ENDSWITH)) {
@@ -1942,9 +1945,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         if (value instanceof JsonElement tree) {
             return treeText(tree);
         }
-        // Connector/J serializes UUIDs by default. Leave other JDBC bindings unchanged.
-        if (fieldType == String.class && value instanceof UUID uuid) {
-            return uuid.toString();
+        // Bind text on the parameter side so MySQL can use the column's index and collation.
+        if (fieldType == String.class) {
+            return ConditionValues.forStringField(value, GSON);
         }
         if (value != null && !BasicTypeUtil.isBasicType(fieldType)) {
             String json = GSON.toJson(value);

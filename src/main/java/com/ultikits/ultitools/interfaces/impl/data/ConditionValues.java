@@ -1,13 +1,16 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import java.util.UUID;
+
 import org.jetbrains.annotations.ApiStatus;
 
+import com.google.gson.Gson;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
- * The one rule every storage backend applies to the value of a {@link WhereCondition} before it
+ * Rules every storage backend applies to the value of a {@link WhereCondition} before it
  * compares anything (#815, #696): a {@code null} value and a non-finite number (an infinite or NaN
  * {@code double} or {@code float}) are refused with a {@link DataAccessException} carrying
  * {@link ErrorCode#DATA_ENTITY_INVALID}.
@@ -30,6 +33,25 @@ public final class ConditionValues {
 
     private ConditionValues() {
         // Static rule only; not instantiated.
+    }
+
+    /**
+     * Normalize a single-column write or operand only after resolving a Java String field.
+     * The caller validates conditions first so non-finite numbers retain their existing policy.
+     * The internal JSON operator lives in a subpackage.
+     */
+    @ApiStatus.Internal
+    public static Object forStringField(Object value, Gson gson) {
+        if (value instanceof Enum<?>) {
+            return gson.toJsonTree(value).getAsString();
+        }
+        if (value instanceof Float || value instanceof Double) {
+            return SqliteRealText.bind((Number) value);
+        }
+        if (value instanceof Number || value instanceof UUID) {
+            return value.toString();
+        }
+        return value;
     }
 
     /**

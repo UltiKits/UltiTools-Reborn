@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import com.google.gson.Gson;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSyntaxException;
+import com.google.gson.annotations.SerializedName;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -85,7 +87,8 @@ class ConditionValueParityTest {
             Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY));
 
     enum Mode {
-        OPEN, CLOSED;
+        OPEN, CLOSED,
+        @SerializedName("r&d_100%") SPECIAL;
 
         @Override
         public String toString() {
@@ -254,14 +257,110 @@ class ConditionValueParityTest {
                     .containsExactlyInAnyOrder(expected);
         }
 
-        void assertTextComparisons(String booleanMatch) {
+        @Test
+        void numericConditionsCompareLabelsAsText() {
             seedNumericLabels();
             assertMatches(WhereCondition.gt("label", 9), "abc", "true");
             assertMatches(WhereCondition.lt("label", 10), "007", "1");
             assertMatches(WhereCondition.eq("label", 7.0), "7.0");
-            assertMatches(WhereCondition.eq("label", true), booleanMatch);
+            assertThat(operator().page(1, 10, WhereCondition.eq("label", 7)))
+                    .extracting(ValueRow::getLabel).containsExactly("7");
+            assertThat(operator().query().where("label").eq(7).count()).isOne();
+            assertThat(operator().query().where("label").eq(7.0).first().getLabel()).isEqualTo("7.0");
             operator().del(WhereCondition.lt("label", 10));
             assertThat(labels()).containsExactly("10", "7", "7.0", "9", "abc", "true");
+        }
+
+        @Test
+        void numericPreconditionsDoNotMatchOtherSpellings() {
+            ValueRow row = insert("007", 1.0, null);
+            row.setLabel("changed");
+            assertThat(operator().exist(WhereCondition.eq("label", 7))).isFalse();
+            assertThat(operator().updateIf(row, WhereCondition.eq("label", 7))).isFalse();
+            assertThat(labels()).containsExactly("007");
+            assertThat(operator().updateIf(row, WhereCondition.lt("label", 10))).isTrue();
+            assertThat(labels()).containsExactly("changed");
+        }
+
+        @Test
+        void numericLookingLabelsRemainDistinctWhenDeleting() {
+            for (String label : List.of("7", "007", "7.0", "10", "9", "1")) {
+                insert(label, 1.0, null);
+            }
+            operator().del(WhereCondition.lt("label", 10));
+            assertThat(labels()).containsExactly("10", "7", "7.0", "9");
+            assertThat(operator().query().where("label").eq(7).delete()).isOne();
+            assertThat(labels()).containsExactly("10", "7.0", "9");
+        }
+
+        @Test
+        void numberUpdatesAndFiltersUseSqliteText() {
+            String id = insert("before", 1.0, null).getId();
+            assertLabelUpdate(id, 0.1f, "0.100000001490116");
+            assertLabelUpdate(id, 0.1 + 0.2, "0.3");
+            assertLabelUpdate(id, -0.0, "0.0");
+            assertLabelUpdate(id, 1e-5, "1.0e-05");
+            assertLabelUpdate(id, 1e15, "1.0e+15");
+            assertLabelUpdate(id, 9007199254740993L, "9007199254740993");
+            assertLabelUpdate(id, new BigDecimal("7.00"), "7.00");
+        }
+
+        @Test
+        void numericQueryFiltersCompareOnlyStringFieldsAsText() {
+            insert("0.100000001490116", 0.1, null);
+            insert("0.1", 2.0, null);
+            insert("7", 7.0, null);
+            assertThat(operator().query().where("label").ne(0.1f).list())
+                    .extracting(ValueRow::getLabel).containsExactlyInAnyOrder("0.1", "7");
+            assertThat(operator().query().where("label").lt(0.1f).list())
+                    .extracting(ValueRow::getLabel).containsExactly("0.1");
+            assertThat(operator().query().where("score").in(List.of(0.1)).list())
+                    .extracting(ValueRow::getLabel).containsExactly("0.100000001490116");
+            var numbers = new java.util.TreeSet<>(List.of(7));
+            var selection = operator().query().where("label").in(numbers);
+            assertThat(selection.list()).extracting(ValueRow::getLabel).containsExactly("7");
+            numbers.clear();
+            assertThat(selection.delete()).isZero();
+            assertThat(operator().query().where("label").lte(0.1f).delete()).isEqualTo(2);
+            assertThat(labels()).containsExactly("7");
+        }
+
+        @Test
+        void textConditionsIncludeInheritedStringIds() {
+            for (String id : List.of("Mode OPEN", "OPEN", "0.3", "0.30000000000000004")) {
+                ValueRow row = new ValueRow();
+                row.setId(id);
+                row.setLabel(id);
+                operator().insert(row);
+            }
+            assertMatches(WhereCondition.eq("id", Mode.OPEN), "OPEN");
+            assertMatches(WhereCondition.eq("id", 0.1 + 0.2), "0.3");
+            assertThat(operator().query().where("id").in(List.of(Mode.OPEN, 0.1 + 0.2)).delete()).isEqualTo(2);
+            assertThat(labels()).containsExactly("0.30000000000000004", "Mode OPEN");
+        }
+
+        @Test
+        void enumUpdatesAndConditionsUseTheGsonName() {
+            ValueRow legacy = insert("Mode OPEN", 1.0, null);
+            String id = insert("before", 2.0, null).getId();
+            assertLabelUpdate(id, Mode.OPEN, "OPEN");
+            assertMatches(WhereCondition.eq("label", "Mode OPEN"), "Mode OPEN");
+            assertThat(operator().query().where("label").ne(Mode.OPEN).list())
+                    .extracting(ValueRow::getId).containsExactly(legacy.getId());
+            assertThat(operator().query().where("label").gte(Mode.OPEN).list())
+                    .extracting(ValueRow::getLabel).containsExactly("OPEN");
+            assertLabelUpdate(id, Mode.SPECIAL, "r&d_100%");
+            insert("r&dX100Y", 3.0, null);
+            assertMatches(condition("label", Comparison.INCLUDE, Mode.SPECIAL), "r&d_100%");
+            var selected = operator().query().where("label").in(List.of(Mode.SPECIAL, 7, "extra"));
+            assertThat(selected.list()).extracting(ValueRow::getId).containsExactly(id);
+            ValueRow special = operator().getById(id);
+            special.setNote("updated");
+            assertThat(operator().updateIf(special, WhereCondition.eq("label", Mode.SPECIAL))).isTrue();
+            assertThat(operator().getById(id).getNote()).isEqualTo("updated");
+            assertThat(selected.delete()).isOne();
+            assertThat(labels()).containsExactly("Mode OPEN", "r&dX100Y");
+            assertLabelUpdate(legacy.getId(), Mode.OPEN, "OPEN");
         }
 
         void assertLabelUpdate(String id, Object value, String expected) {
@@ -654,19 +753,36 @@ class ConditionValueParityTest {
         private SQLiteDataOperator<ValueRow> operator;
 
         @Test
-        void numericConditionsKeepSqliteTextSemantics() {
-            assertTextComparisons("1");
+        void floatingPointTextMatchesTheBundledDriver() throws SQLException {
+            String id = insert("before", 1.0, null).getId();
+            List<Number> numbers = new ArrayList<>(List.of(-0.0, 0.1f, Float.MAX_VALUE, Float.MIN_VALUE,
+                    Double.MIN_VALUE, Double.MIN_NORMAL, Double.MAX_VALUE, 1e-4, 1e-5, 1e14, 1e15,
+                    Math.nextDown(1e15), 8.098973758039275e-234, -6.775158653896095e132));
+            Random random = new Random(1661);
+            for (int i = 0; i < 128; i++) {
+                double number = Double.longBitsToDouble(random.nextLong());
+                if (Double.isFinite(number)) {
+                    numbers.add(number);
+                }
+            }
+            try (var connection = pool.getConnection();
+                 var statement = connection.prepareStatement("SELECT CAST(? AS TEXT)")) {
+                for (Number number : numbers) {
+                    statement.setObject(1, number);
+                    try (var rows = statement.executeQuery()) {
+                        assertThat(rows.next()).isTrue();
+                        assertLabelUpdate(id, number, rows.getString(1));
+                    }
+                }
+            }
         }
 
         @Test
         void sqliteKeepsExistingStringBindings() {
             String id = insert("before", 1.0, null).getId();
             assertLabelUpdate(id, true, "1");
-            assertLabelUpdate(id, 0.1f, "0.100000001490116");
-            assertLabelUpdate(id, 0.1 + 0.2, "0.3");
             assertLabelUpdate(id, new Date(0), "0");
             assertLabelUpdate(id, LocalDateTime.of(2027, 1, 1, 0, 0), "2027-01-01T00:00");
-            assertLabelUpdate(id, Mode.OPEN, "Mode OPEN");
             assertLabelUpdate(id, new ArrayList<>(List.of("a", "b")), "[a, b]");
         }
 
@@ -755,28 +871,9 @@ class ConditionValueParityTest {
         private MysqlDataOperator<ValueRow> operator;
 
         @Test
-        void numericConditionsKeepMysqlNumericSemantics() {
-            seedNumericLabels();
-            assertMatches(WhereCondition.gt("label", 9), "10");
-            assertMatches(WhereCondition.lt("label", 10), "007", "1", "7", "7.0", "9", "abc", "true");
-            assertMatches(WhereCondition.eq("label", 7.0), "007", "7", "7.0");
-            assertMatches(WhereCondition.eq("label", true), "1");
-        }
-
-        @Test
-        void mysqlNumericDeleteStillRejectsNonNumericLabels() {
-            seedNumericLabels();
-            assertThatThrownBy(() -> operator().del(WhereCondition.lt("label", 10)))
-                    .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class);
-            assertThat(labels()).containsExactly("007", "1", "10", "7", "7.0", "9", "abc", "true");
-        }
-
-        @Test
         void mysqlKeepsExistingStringBindings() {
             String id = insert("before", 1.0, null).getId();
             assertLabelUpdate(id, true, "1");
-            assertLabelUpdate(id, 0.1f, "0.1");
-            assertLabelUpdate(id, 0.1 + 0.2, "0.30000000000000004");
             Date epoch = new Date(0);
             String localTimestamp = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
                     .withZone(ZoneId.systemDefault()).format(epoch.toInstant());
@@ -788,7 +885,7 @@ class ConditionValueParityTest {
         @Test
         void mysqlStillRejectsSerializedObjectsInTextColumns() {
             String id = insert("before", 1.0, null).getId();
-            for (Object value : List.of(Mode.OPEN, new ArrayList<>(List.of("a", "b")), 'x')) {
+            for (Object value : List.of(new ArrayList<>(List.of("a", "b")), 'x')) {
                 assertThatThrownBy(() -> operator().update("label", value, id))
                         .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class);
                 assertThat(operator().getById(id).getLabel()).isEqualTo("before");
@@ -947,16 +1044,9 @@ class ConditionValueParityTest {
         }
 
         @Test
-        void numericConditionsKeepJsonTextSemantics() {
-            assertTextComparisons("true");
-        }
-
-        @Test
         void jsonKeepsExistingStringBindings() {
             String id = insert("before", 1.0, null).getId();
             assertLabelUpdate(id, true, "true");
-            assertLabelUpdate(id, 0.1f, "0.1");
-            assertLabelUpdate(id, 0.1 + 0.2, "0.30000000000000004");
             Date epoch = new Date(0);
             assertLabelUpdate(id, epoch, new Gson().toJsonTree(epoch).getAsString());
             assertLabelUpdate(id, LocalDateTime.of(2027, 1, 1, 0, 0), "2027-01-01T00:00");

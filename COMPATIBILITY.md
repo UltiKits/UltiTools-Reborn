@@ -901,6 +901,34 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.8)
 
+As of 7.8.0, modules and connected external plugins passing a finite number to
+`WhereCondition`, `Query` or `update(column, value, id)` on a Java `String` field
+use SQLite's text form on all three backends. For example, `7`, `7.0` and `0.1f`
+become `"7"`, `"7.0"` and `"0.100000001490116"`. MySQL and JSON could previously
+write `"0.1"` for that float. Existing rows stay unchanged. Pass the exact stored
+string to match a particular spelling. MySQL binds a text parameter and keeps
+the column's collation, so case and accent handling can still differ from JSON
+and Java's in-memory comparisons.
+
+For labels `7`, `007`, `7.0`, `10`, `9`, `1`, `true` and `abc`, MySQL previously
+treated `gt("label", 9)` as numeric and selected `10`. It now selects `true` and
+`abc`. In strict mode, `del(lt("label", 10))` previously failed on nonnumeric text
+and deleted nothing. It now deletes exactly `007` and `1`. On the six numeric
+labels alone, the same call used to delete all except `10`. Check matches with
+`getAll` before `del` or `updateIf`. In-memory `ne(7)` now excludes `"7"` and
+`in(List.of(7))` now includes it. Check `list()` before `Query.delete()`.
+To restore numeric comparisons, change the Java field to a numeric type, use a
+matching numeric column and convert existing data separately.
+
+As of 7.8.0, enum arguments on a `String` field use the Gson name, including
+`@SerializedName`, for single-column updates, conditions and query filters.
+MySQL could reject the update, SQLite wrote `toString()` and JSON already wrote
+the Gson name. No old text is migrated. If `Mode.OPEN.toString()` returns
+`"Mode OPEN"` and Gson writes `"OPEN"`, find old SQLite rows with
+`getAll(WhereCondition.eq("label", "Mode OPEN"))`. Verify the rows, then call
+`update("label", Mode.OPEN, row.getId())` on each one and check the new value
+with `getById(row.getId())`.
+
 As of 7.8.0, an update that matches the JSON already checkpointed by the current operator
 still counts as a match but leaves the clean row file untouched. A transaction containing
 only such updates writes no journal record. Previously these updates scheduled another
