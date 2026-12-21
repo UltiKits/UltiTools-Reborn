@@ -64,27 +64,33 @@ final class OrderedSelection<T> implements LiveSelection<T> {
             if (mode == Order.WALK) {
                 return anchor.<T>nearest(items, radius).stream();
             }
-            var matches = items.stream().<Distance<T>>mapMulti((entity, emit) -> {
-                World current = entity.getWorld();
-                if (current == null || !anchor.worldId().equals(current.getUID())) {
-                    return;
-                }
-                Location location = entity.getLocation();
-                double x = location.getX() - anchor.x();
-                double y = location.getY() - anchor.y();
-                double z = location.getZ() - anchor.z();
-                double squared = x * x + y * y + z * z;
-                // Squaring a tiny non-zero difference can underflow to zero.
-                boolean inside = radius == 0 ? x == 0 && y == 0 && z == 0 : squared <= radius * radius;
-                if (inside && (mode == Order.FIRST || filter.test(entity))) {
-                    emit.accept(new Distance<>(entity, squared));
-                }
-            });
+            Stream<Distance<T>> matches = distances(items, anchor, radius,
+                    mode == Order.FIRST ? item -> true : filter);
             if (mode == Order.FIRST) {
                 return minimum(matches, order, Distance::entity, filter);
             }
             return (mode == Order.ANY ? matches : matches.sorted(order)).map(Distance::entity);
         }, item -> true);
+    }
+
+    private static <T extends Entity> Stream<Distance<T>> distances(Collection<? extends T> items,
+            SpatialAnchor anchor, double radius, Predicate<T> filter) {
+        return items.stream().mapMulti((entity, emit) -> {
+            World current = entity.getWorld();
+            if (current == null || !anchor.worldId().equals(current.getUID())) {
+                return;
+            }
+            Location location = entity.getLocation();
+            double x = location.getX() - anchor.x();
+            double y = location.getY() - anchor.y();
+            double z = location.getZ() - anchor.z();
+            double squared = x * x + y * y + z * z;
+            // Squaring a tiny non-zero difference can underflow to zero.
+            boolean inside = radius == 0 ? x == 0 && y == 0 && z == 0 : squared <= radius * radius;
+            if (inside && filter.test(entity)) {
+                emit.accept(new Distance<>(entity, squared));
+            }
+        });
     }
 
     private static <T, K> Stream<T> minimum(Stream<K> items, Comparator<K> order,
