@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doAnswer;
@@ -33,6 +34,8 @@ import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Index;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.WhereCondition;
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
@@ -136,15 +139,46 @@ public class DeclaredIndexTest {
     static class Single extends Legacy {}
 
     @Test
+    void indexFailureThatEndsSqliteTransactionAbortsOpen() throws SQLException {
+        try (var pool = RelationalTestEngines.realSqlite(directory); var connection = pool.getConnection()) {
+            new SQLiteDataOperator<>(pool, Legacy.class);
+            connection.setAutoCommit(false);
+            new QueryRunner().update(connection, "INSERT INTO homes(id) VALUES ('debit')");
+            // Force the same full transaction rollback as SQLITE_IOERR without a filesystem fault.
+            var borrowed = new NonClosingConnectionProxy(connection) {
+                @Override
+                public PreparedStatement prepareStatement(String sql) throws SQLException {
+                    return super.prepareStatement(sql.startsWith("CREATE INDEX")
+                            ? "INSERT OR ROLLBACK INTO homes(id) VALUES ('debit')" : sql);
+                }
+            };
+            DataSource source = mock(DataSource.class);
+            when(source.getConnection()).thenReturn(borrowed);
+            assertThatThrownBy(() -> new SQLiteDataOperator<>(source, Single.class))
+                    .isInstanceOfSatisfying(DataAccessException.class,
+                            ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.TRANSACTION_FAILED));
+            pool.evictConnection(connection); // The driver still expects to roll back the lost transaction on close.
+            assertThat(new QueryRunner(pool).query("SELECT id FROM homes", new ColumnListHandler<String>())).isEmpty();
+        }
+    }
+
+    @Test
     void failedMetadataLookupDoesNotAttemptBlindCreation() throws SQLException {
         try (var pool = RelationalTestEngines.realSqlite(directory); var warnings = new Warnings()) {
+            var inspections = new java.util.concurrent.atomic.AtomicInteger();
             DataSource source = mock(DataSource.class);
             when(source.getConnection()).thenAnswer(call -> {
                 Connection wrapped = mock(Connection.class, delegatesTo(pool.getConnection()));
-                org.mockito.Mockito.doThrow(new SQLException("metadata unavailable")).when(wrapped).getMetaData();
+                doAnswer(metadata -> {
+                    inspections.incrementAndGet();
+                    throw new SQLException("metadata unavailable");
+                }).when(wrapped).getMetaData();
                 return wrapped;
             });
+            new SQLiteDataOperator<>(source, Legacy.class);
+            assertThat(inspections.get()).isZero();
             var rows = new SQLiteDataOperator<>(source, Single.class);
+            assertThat(inspections.get()).isOne();
             assertThat(rows.getAll()).isEmpty();
             assertThat(warnings.messages).singleElement().asString().contains("homes", "owner_id", "metadata unavailable");
             assertThat(plan(new QueryRunner(pool))).contains("SCAN homes");
@@ -162,15 +196,17 @@ public class DeclaredIndexTest {
         try (var warnings = new Warnings()) {
             List<String> attempts = new ArrayList<>();
             DataSource source = timeOutIndexBuild(pool, attempts);
-            var first = new MysqlDataOperator<>(source, Single.class);
+            var first = new MysqlDataOperator<>(source, Home.class);
             assertThat(first.getAll()).isEmpty();
-            assertThat(warnings.messages).singleElement().asString().contains("homes", "owner_id", "timed out");
             assertThat(attempts).hasSize(1);
+            assertThat(warnings.messages).singleElement().asString()
+                    .contains("homes", "owner_id", "timed out", "still", "next open");
             // The server finishes the captured DDL after the caller has already seen a timeout.
             new QueryRunner(pool).update(attempts.getFirst());
-            var restarted = new MysqlDataOperator<>(source, Single.class);
+            var restarted = new MysqlDataOperator<>(source, Home.class);
             assertThat(restarted.getAll()).isEmpty();
-            assertThat(attempts).hasSize(1);
+            assertThat(attempts).hasSize(2);
+            assertThat(attempts.getLast()).contains("homes_world_owner");
             assertThat(warnings.messages).hasSize(1);
         }
     }
@@ -183,7 +219,10 @@ public class DeclaredIndexTest {
                 var statement = mock(PreparedStatement.class);
                 doAnswer(execute -> {
                     attempts.add(prepare.getArgument(0, String.class));
-                    throw new SQLException("Read timed out", "08S01", new SocketTimeoutException());
+                    if (attempts.size() == 1) {
+                        throw new SQLException("Read timed out", "08S01", new SocketTimeoutException());
+                    }
+                    return new QueryRunner(pool).update(attempts.getLast());
                 }).when(statement).executeUpdate();
                 return statement;
             }).when(connection).prepareStatement(startsWith("CREATE INDEX"));
@@ -221,7 +260,26 @@ public class DeclaredIndexTest {
         }
     }
 
-    private static class Warnings extends Handler implements AutoCloseable {
+    @Table("scores")
+    @Index({"level_text", "points"})
+    static class Score extends BaseDataEntity<String> {
+        @Column("level_text") int level;
+        @Column(value = "points", type = "INT") Integer points;
+    }
+
+    @Test
+    void mysqlWarnsOnceForNumericTextAndStillBuildsIndex() throws SQLException {
+        try (var pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString()); var warnings = new Warnings()) {
+            new MysqlDataOperator<>(pool, Score.class);
+            new MysqlDataOperator<>(pool, Score.class);
+            assertThat(warnings.messages).singleElement().asString().contains("text [level_text]", "numeric", "VARCHAR");
+            assertThat(new QueryRunner(pool).query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.INDEX_COLUMNS "
+                    + "WHERE TABLE_NAME = 'SCORES' AND INDEX_NAME LIKE 'IDX%' ORDER BY ORDINAL_POSITION",
+                    new ColumnListHandler<String>())).containsExactly("LEVEL_TEXT", "POINTS");
+        }
+    }
+
+    static class Warnings extends Handler implements AutoCloseable {
         final List<String> messages = new ArrayList<>();
         private final Logger logger = Logger.getLogger("com.ultikits.ultitools.interfaces.impl.data");
 

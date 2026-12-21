@@ -11,11 +11,15 @@ import org.jetbrains.annotations.ApiStatus;
 /**
  * Requests a non-unique index on a {@link Table} entity for SQLite and MySQL.
  * The JSON backend ignores this annotation. Repeat it for multiple indexes.
+ * Declare indexes directly on the {@code @Table} class. Subclasses do not inherit them.
  * Use {@code @Index("owner_id")} or {@code @Index(value = {"world", "owner_id"}, name = "by_world")}.
  * For uniqueness, keep using {@code UNIQUE} in {@link Column#type()}.
  * <p>
- * Opening the table creates missing indexes synchronously, which can take time on large tables.
- * Failures and conflicting declarations produce warnings. Existing indexes are never replaced
+ * Creating missing indexes blocks the calling thread. Open at startup, outside transactions.
+ * For numeric lookups on MySQL, declare a numeric column such as {@code @Column(value = "lvl", type = "INT")}.
+ * Numeric comparisons on the default VARCHAR cannot use the index to locate rows.
+ * If SQLite loses the caller's transaction, opening fails and the caller must abort the transaction.
+ * Ordinary failures and conflicts produce warnings. Existing indexes are never replaced
  * or removed, even after the annotation is removed. MySQL must support indexing the full columns.
  *
  * @since 7.8.0

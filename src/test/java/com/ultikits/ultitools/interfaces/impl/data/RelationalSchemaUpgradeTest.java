@@ -235,6 +235,25 @@ class RelationalSchemaUpgradeTest {
     }
 
     @Test
+    void retainedOperatorWarnsOnceAcrossSqliteTransactions(@TempDir File directory) throws Exception {
+        SQLiteDataStore store = new SQLiteDataStore();
+        DataScope scope = mock(DataScope.class);
+        when(scope.getDataFolder()).thenReturn(directory);
+        when(scope.owns(Anchor.class)).thenReturn(true);
+        when(scope.owns(Row.class)).thenReturn(true);
+        try (var warnings = new DeclaredIndexTest.Warnings()) {
+            var anchor = store.getOperator(scope, Anchor.class);
+            oldTable(store.getDataSource(scope)).update("CREATE INDEX upgrade_world ON anchor_row(name)");
+            var retained = anchor.transaction(() -> store.getOperator(scope, Row.class));
+            anchor.transaction(() -> retained.getById("old"));
+            assertThat(retained.getById("old").region).isEqualTo("spawn");
+            assertThat(warnings.messages).singleElement().asString().contains("upgrade_world", "creation failed");
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
+    @Test
     void firstUpgradeJoinsSqliteTransactionAndRetriesAfterRollback(@TempDir File directory) throws Exception {
         SQLiteDataStore store = new SQLiteDataStore();
         DataScope scope = mock(DataScope.class);

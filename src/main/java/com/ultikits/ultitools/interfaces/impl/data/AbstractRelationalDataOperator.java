@@ -38,6 +38,7 @@ import org.apache.commons.dbutils.handlers.ScalarHandler;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.google.common.collect.MapMaker;
+import com.google.common.primitives.Primitives;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
@@ -53,6 +54,7 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.annotations.Index;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.WhereCondition;
@@ -83,6 +85,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         implements DataOperator<T>, RowCountingDelete {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractRelationalDataOperator.class.getName());
+    // A retained SQLite operator opens a temporary operator on each new transaction.
+    // Keep its warnings across those rechecks only, never across independent opens.
+    private static final ScopedValue<Set<String>> RECHECK_WARNINGS = ScopedValue.newInstance();
+
     private record RowKey(String id, boolean loaded) {}
 
     // Operators wrap the same pool separately. Share keys only within that pool and table.
@@ -170,12 +176,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.standaloneDeletes = new DataSourceTransactionManager(dataSource);
         this.type = type;
         this.entityReader = new EntityJsonReader<>(type);
+        Index[] indexes = type.getDeclaredAnnotationsByType(Index.class);
+        Set<String> warnings = RECHECK_WARNINGS.orElse(indexes.length == 0 ? Set.of() : ConcurrentHashMap.newKeySet());
+        Runnable recheck = ensureSchema == null || indexes.length == 0 ? ensureSchema
+                : () -> ScopedValue.where(RECHECK_WARNINGS, warnings).run(ensureSchema);
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
         // of a fresh auto-commit one.
         this.dataSource = new TransactionAwareDataSource(dataSource, () -> {
-            if (ensureSchema != null) {
-                ensureSchema.run();
+            if (recheck != null) {
+                recheck.run();
             }
             return queryManager();
         });
@@ -216,8 +226,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.readColumns = buildReadColumns();
         this.rowReader = buildRowReader(reader);
         this.enumBinaryType = initializeTable();
-        reconcileColumns();
-        new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey).reconcile(type);
+        Set<String> numericText = reconcileColumns(indexes.length > 0 && this instanceof MysqlDataOperator<?>);
+        if (indexes.length > 0) {
+            new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey, warnings, numericText).reconcile(indexes);
+        }
     }
 
     private Function<JsonObject, T> buildRowReader(GsonBuilder reader) {
@@ -335,7 +347,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return new String(key);
     }
 
-    private void reconcileColumns() {
+    private Set<String> reconcileColumns(boolean checkTypes) {
+        Set<String> text = checkTypes ? new HashSet<>() : Set.of();
         Set<String> existing;
         try {
             // MySQL omits invisible columns from SELECT *, but still rejects adding them twice.
@@ -346,7 +359,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 Set<String> names = new HashSet<>();
                 if (mysql) {
                     while (rs.next()) {
-                        names.add(columnKey(rs.getString(1)));
+                        String key = columnKey(rs.getString(1));
+                        names.add(key);
+                        if (checkTypes && isTextColumn(rs.getString(2))) {
+                            text.add(key);
+                        }
                     }
                 } else {
                     ResultSetMetaData metadata = rs.getMetaData();
@@ -363,7 +380,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
         for (ColumnMapping mapping : columns) {
             String name = mapping.columnName;
-            if (!existing.add(columnKey(name))) {
+            String key = columnKey(name);
+            if (!existing.add(key)) {
                 continue;
             }
             String definition = mapping.field.getAnnotation(Column.class).type();
@@ -375,11 +393,25 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
             try {
                 queryRunner.update("ALTER TABLE `" + tableName + "` ADD COLUMN `" + name + "` " + definition);
+                if (checkTypes && isTextColumn(definition)) {
+                    text.add(key);
+                }
             } catch (SQLException e) {
                 throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                         "Failed to add column " + target, e);
             }
         }
+        if (!checkTypes || text.isEmpty()) {
+            return Set.of();
+        }
+        return knownColumns.stream().filter(name -> text.contains(columnKey(name)))
+                .filter(name -> Number.class.isAssignableFrom(Primitives.wrap(columnTypes.get(name))))
+                .collect(Collectors.toSet());
+    }
+
+    private static boolean isTextColumn(String definition) {
+        String sql = definition.stripLeading().toUpperCase(Locale.ROOT);
+        return sql.startsWith("VARCHAR") || sql.startsWith("CHAR") || sql.startsWith("TEXT");
     }
 
     /** Only top-level keywords describe the new column's nullability and default. */

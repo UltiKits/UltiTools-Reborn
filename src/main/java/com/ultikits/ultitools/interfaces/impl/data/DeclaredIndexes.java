@@ -1,7 +1,10 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -15,18 +18,16 @@ import java.util.stream.Collectors;
 
 import com.google.common.hash.Hashing;
 import com.ultikits.ultitools.annotations.Index;
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /** Additive, best-effort schema work, scoped to one operator opening after column reconciliation. */
 record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String> columns,
-                       UnaryOperator<String> columnKey) {
+                       UnaryOperator<String> columnKey, Set<String> warnings, Set<String> numericText) {
     private static final Logger LOGGER = Logger.getLogger(DeclaredIndexes.class.getName());
     private static final Pattern NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
 
-    void reconcile(Class<?> entity) {
-        Index[] declarations = entity.getDeclaredAnnotationsByType(Index.class);
-        if (declarations.length == 0) {
-            return;
-        }
+    void reconcile(Index[] declarations) {
         Map<String, List<String>> existing;
         try {
             existing = readIndexes();
@@ -37,11 +38,17 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
             return;
         }
         for (Index index : declarations) {
-            ensure(index, existing);
+            try {
+                ensure(index, existing);
+            } catch (SQLException disconnected) {
+                warn(index, "creation failed (" + disconnected.getMessage() + "). The server may still be building "
+                        + "the index. Skipping remaining indexes until the next open checks the database.");
+                return;
+            }
         }
     }
 
-    private void ensure(Index index, Map<String, List<String>> existing) {
+    private void ensure(Index index, Map<String, List<String>> existing) throws SQLException {
         List<String> names = List.of(index.value());
         if (names.isEmpty() || !columns.containsAll(names)) {
             warn(index, "expected one or more mapped @Column names");
@@ -62,11 +69,16 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
             return;
         }
 
+        List<String> mismatches = names.stream().filter(numericText::contains).toList();
+        if (!mismatches.isEmpty()) {
+            warn(index, "building an index on numeric fields stored as text " + mismatches
+                    + ". MySQL numeric comparisons cannot use a VARCHAR lookup. Declare a numeric type such as INT.");
+        }
         String fields = names.stream().map(DeclaredIndexes::quote).collect(Collectors.joining(", "));
         String sql = "CREATE INDEX " + quote(name) + " ON " + quote(table) + " (" + fields + ")";
         try (var connection = runner.getDataSource().getConnection();
              var statement = runner.prepareStatement(connection, sql)) {
-            statement.executeUpdate();
+            create(connection, statement);
             existing.put(key, requested);
             // Non-strict MySQL can shorten a key and return a warning instead of failing the DDL.
             var warning = statement.getWarnings();
@@ -74,13 +86,38 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
                 warn(index, "check the resulting index: " + warning.getMessage());
             }
         } catch (SQLException e) {
-            // A timed-out server may still finish the DDL. Never retry it here.
+            if (e instanceof SQLTimeoutException || (e.getSQLState() != null && e.getSQLState().startsWith("08"))) {
+                throw e;
+            }
             String hint = switch (e.getErrorCode()) {
                 case 1071, 1709 -> " Check the combined key length (utf8mb4 VARCHAR(255) can use 1020 bytes).";
                 case 1170, 3152 -> " Use a bounded scalar column instead of TEXT, BLOB or JSON.";
                 default -> "";
             };
             warn(index, "creation failed (" + e.getMessage() + ")" + hint);
+        }
+    }
+
+    private void create(Connection connection, PreparedStatement statement) throws SQLException {
+        if (!(connection instanceof NonClosingConnectionProxy)) {
+            statement.executeUpdate();
+            return;
+        }
+        // SQLite can roll back the entire caller transaction on an I/O error.
+        var before = connection.setSavepoint();
+        try {
+            statement.executeUpdate();
+            connection.releaseSavepoint(before);
+        } catch (SQLException failure) {
+            try {
+                connection.rollback(before);
+                connection.releaseSavepoint(before);
+            } catch (SQLException rollback) {
+                failure.addSuppressed(rollback);
+                throw new DataAccessException(ErrorCode.TRANSACTION_FAILED,
+                        "Could not roll back index creation on " + table, failure);
+            }
+            throw failure;
         }
     }
 
@@ -119,6 +156,9 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
     }
 
     private void warn(Index index, String reason) {
-        LOGGER.warning("Index '" + nameOf(index) + "' on " + table + " " + List.of(index.value()) + ": " + reason);
+        String message = "Index '" + nameOf(index) + "' on " + table + " " + List.of(index.value()) + ": " + reason;
+        if (warnings.add(message)) {
+            LOGGER.warning(message);
+        }
     }
 }
