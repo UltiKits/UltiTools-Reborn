@@ -484,6 +484,7 @@ public abstract class BaseCommandExecutor {
 
     /** Runs a call its player has just confirmed; every check is made again. */
     final void invokeConfirmed(CommandContext context, CommandOrigin origin) {
+        if (refuseWhileOff(context)) return;
         joinDispatchedExecutors();
         invokeValidated(context, validatorChain.validate(context), origin, true);
     }

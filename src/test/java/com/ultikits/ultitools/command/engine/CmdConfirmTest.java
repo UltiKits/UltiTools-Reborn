@@ -71,6 +71,8 @@ class CmdConfirmTest {
     private static final String NOT_RUN = "ultitools:command.confirm.not_run";
     private static final String UNSUPPORTED = "ultitools:command.confirm.unsupported";
 
+    private static final String FEATURE_OFF = "ultitools:command.error.feature_off";
+
     private final World world = new World();
     private final UltiTools framework = mock(UltiTools.class);
     private final ExternalPluginAdapter owner = mock(ExternalPluginAdapter.class);
@@ -342,6 +344,27 @@ class CmdConfirmTest {
         answer.complete(new UiResult.Completed<>(true));
         assertThat(world.deleted).isEmpty();
         verify(player).sendMessage("closed");
+    }
+
+    @Test void turningTheFeatureOffWhileTheDialogIsOpenAnswersOnlyThatItIsOff() throws Exception {
+        dispatch(player, "world delete alpha");
+        CommandRuntime.bindSwitch(world, () -> false);
+        world.closed = true; // A custom validator that runs would answer "closed".
+        answer.complete(new UiResult.Completed<>(true));
+        assertThat(world.deleted).isEmpty();
+        assertThat(sentTo(player)).containsExactly(FEATURE_OFF);
+        verify(player, never()).sendMessage("closed");
+    }
+
+    @Test void aCommandThatIsOffAsksNothing() throws Exception {
+        CommandRuntime.bindSwitch(world, () -> false);
+        dispatch(player, "world delete alpha");
+        dispatch(console, "world delete alpha");
+        dispatch(console, "world delete alpha");
+        assertThat(world.deleted).isEmpty();
+        assertThat(sentTo(player)).containsExactly(FEATURE_OFF);
+        assertThat(sentTo(console)).containsExactly(FEATURE_OFF, FEATURE_OFF);
+        verify(ui, never()).show(any(), any(Confirm.class), any());
     }
 
     @Test void unregisteringTheCommandStopsAnOpenDialog() throws Exception {
