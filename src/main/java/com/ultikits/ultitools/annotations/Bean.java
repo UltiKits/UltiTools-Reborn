@@ -20,6 +20,7 @@ import java.lang.annotation.Target;
  * <p>
  * As of 7.9.0, two factories with the same registered name stop the module's start or the external
  * plugin's connection with {@code ULTI-2004}. An alias that matches another factory's name does not.
+ * One inherited factory exposed by several scanned configuration classes only logs a warning.
  * <p>
  * {@code @Target} declares {@link ElementType#METHOD} only. It used to also permit placing this
  * annotation on an annotation type declaration, but no code path in this framework ever acted on

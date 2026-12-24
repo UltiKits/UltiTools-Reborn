@@ -1027,7 +1027,7 @@ public class SimpleContainer implements BeanRegistry {
                     + " both use bean name '" + name + "'.");
         }
 
-        private static String describe(Method factory) {
+        static String describe(Method factory) {
             return factory.getDeclaringClass().getName() + "#" + factory.getName() + "()";
         }
     }

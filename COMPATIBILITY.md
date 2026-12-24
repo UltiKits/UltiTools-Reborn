@@ -917,8 +917,12 @@ not use. If you need both, give them distinct primary names and update named loo
 shared type, give the preferred implementation a higher `@Service(priority = ...)` or look up
 beans by name. Otherwise injection by type can be ambiguous. Both factories run before the
 refusal, and the second product is not initialized or destroyed, so do not open resources in
-a factory that shares its name. Aliases, factories that throw or return `null`, test
-replacements and compiler-generated bridges are not duplicates.
+a factory that shares its name. If assembling one product fails and only logs `ULTI-2010`,
+the result depends on which factory runs first, and that order is not fixed: a product that
+fails first does not take the name, so the host can start. Aliases, factories that throw or return `null`,
+test replacements and compiler-generated bridges are not duplicates. If several scanned
+configuration classes share one inherited `@Bean` method, the host still starts with a warning
+and the later registration wins, as in 7.8.0. An override with its own `@Bean` is refused.
 
 ## 7.8
 

@@ -9,16 +9,28 @@ import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.testfixtures.collision.Collision;
+import com.ultikits.testfixtures.duplicatebean.InheritedFactories;
 import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule.FactoryConfiguration;
 import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule.FactoryProduct;
 import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule.FactoryService;
@@ -171,5 +183,78 @@ class ComponentScannerDiscoveryOrderTest {
         assertThrows(ContainerException.class, () -> container.scanComponents(pkg));
         container.registerBeanDefinition("shared", new BeanDefinition(Collision.Second.class, "shared"));
         assertThat(container.getBean("shared")).isInstanceOf(Collision.Second.class);
+    }
+
+    static Stream<List<Class<?>>> oneInheritedDeclaration() {
+        return Stream.<List<Class<?>>>of(
+                List.of(InheritedFactories.Base.class, InheritedFactories.Child.class),
+                List.of(InheritedFactories.Base.class, InheritedFactories.Grandchild.class),
+                List.of(InheritedFactories.GenericBase.class, InheritedFactories.GenericChild.class),
+                List.of(InheritedFactories.Visible.class, InheritedFactories.VisibleChild.class),
+                List.of(InheritedFactories.Base.class, InheritedFactories.Child.class, InheritedFactories.Covariant.class),
+                List.of(InheritedFactories.Base.class, InheritedFactories.Child.class, InheritedFactories.Sibling.class),
+                List.of(InheritedFactories.Child.class, InheritedFactories.Sibling.class),
+                List.of(InheritedFactories.Visible.class, InheritedFactories.OtherVisible.class)
+        ).flatMap(ComponentScannerDiscoveryOrderTest::everyOrder);
+    }
+
+    private static Stream<List<Class<?>>> everyOrder(List<Class<?>> classes) {
+        return IntStream.range(0, classes.size()).boxed().flatMap(shift -> {
+            var rotated = new ArrayList<>(classes);
+            Collections.rotate(rotated, shift);
+            return Stream.of(rotated, rotated.reversed());
+        }).map(List::copyOf).distinct();
+    }
+
+    @ParameterizedTest
+    @MethodSource("oneInheritedDeclaration")
+    void bridgesToOneInheritedFactoryWarnAndKeepTheLastProduct(List<Class<?>> classes) throws Exception {
+        List<String> warnings = new ArrayList<>();
+        var product = (InheritedFactories.Product) scanInherited(classes, warnings).getBean("create");
+        assertThat(product.number).isEqualTo(classes.size());
+        assertThat(warnings).hasSize(classes.size() - 1);
+        for (int i = 1; i < classes.size(); i++) {
+            assertThat(warnings.get(i - 1)).contains("Duplicate @Bean name 'create'. " + classes.get(i - 1).getName()
+                    + "#create() was replaced by " + classes.get(i).getName() + "#create()", "one inherited @Bean method");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {InheritedFactories.Child.class, InheritedFactories.Grandchild.class,
+            InheritedFactories.GenericChild.class, InheritedFactories.Visible.class, InheritedFactories.VisibleChild.class})
+    void bridgeProvidesTheBeanWhenItsBaseIsNotScanned(Class<?> child) throws Exception {
+        List<String> warnings = new ArrayList<>();
+        assertThat(scanInherited(List.of(child), warnings).getBean("create")).isInstanceOf(InheritedFactories.Product.class);
+        assertThat(warnings).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void overrideWithItsOwnAnnotationIsStillRefused(boolean baseFirst) {
+        List<Class<?>> classes = List.of(InheritedFactories.Override.class, InheritedFactories.Base.class);
+        var failure = assertThrows(ContainerException.class,
+                () -> scanInherited(baseFirst ? classes.reversed() : classes, new ArrayList<>()));
+        assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BEAN);
+        assertThat(failure.getMessage()).contains("'create'", classes.get(0).getName(), classes.get(1).getName());
+    }
+
+    private SimpleContainer scanInherited(List<Class<?>> classes, List<String> warnings) throws Exception {
+        InheritedFactories.CALLS.set(0);
+        String pkg = InheritedFactories.class.getPackageName();
+        SimpleContainer container = containerWith(new PackageJarLoader(getClass().getClassLoader())
+                .map(pkg, jarOf("inherited.jar", classes.toArray(Class<?>[]::new))));
+        Logger logger = Logger.getLogger(ComponentScanner.class.getName());
+        Handler capture = new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() { /* Messages are captured immediately. */ }
+            @Override public void close() { /* No external resources to release. */ }
+        };
+        logger.addHandler(capture);
+        try {
+            container.scanComponents(pkg);
+        } finally {
+            logger.removeHandler(capture);
+        }
+        return container;
     }
 }
