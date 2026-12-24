@@ -44,6 +44,7 @@ import com.ultikits.ultitools.abstracts.command.CommandContext;
 import com.ultikits.ultitools.abstracts.command.CommandOrigin;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
 import com.ultikits.ultitools.annotations.command.CmdConfirm;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
@@ -96,6 +97,7 @@ class CmdConfirmTest {
         var container = mock(SimpleContainer.class);
         when(owner.getContext()).thenReturn(container);
         when(container.getBean(UiService.class)).thenReturn(ui);
+        when(container.getBeanNamesForType(TypeParser.class)).thenReturn(new String[0]);
         UiSession<Boolean> session = mock();
         when(session.result()).thenReturn(answer);
         when(ui.show(any(), any(Confirm.class), any())).thenReturn(session);
