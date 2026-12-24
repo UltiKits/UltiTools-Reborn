@@ -249,25 +249,7 @@ public class TaskManager {
                 continue;
             }
 
-            method.setAccessible(true);
-            final Object[] arguments = arguments(method, () -> engine.isRetired(scheduler));
-
-            Runnable body = () -> {
-                try {
-                    method.invoke(bean, arguments);
-                } catch (Exception e) {
-                    Bukkit.getLogger().log(Level.WARNING,
-                            String.format("[UltiTools-API] Error executing @Scheduled method '%s' of owner '%s'",
-                                    methodName, ownerName), e);
-                }
-            };
-            Runnable runnable = scheduled.async() && scheduled.period() > 0 && scheduled.overlap() == Overlap.SKIP
-                    ? skippingOverlap(scheduler, body) : body;
-            TaskContext context = scheduled.async() ? scheduler.async() : scheduler.global();
-            TaskHandle task = scheduled.period() <= 0
-                    ? context.runLater(Ticks.of(scheduled.delay()), runnable)
-                    : context.runRepeating(Ticks.of(scheduled.delay()), Ticks.of(scheduled.period()),
-                            ignored -> runnable.run());
+            TaskHandle task = scheduleLiteral(bean, method, scheduled, scheduler, methodName, ownerName);
 
             // Record in the owning bucket NOW, before touching anything else -- an exception
             // from a LATER @Scheduled method's own scheduling call must not be able to un-record
@@ -281,6 +263,32 @@ public class TaskManager {
                                     + "(delay=%d, period=%d, async=%s)",
                             methodName, ownerName, scheduled.delay(), scheduled.period(), scheduled.async()));
         }
+    }
+
+    /**
+     * Submits one method whose timing is literal. The caller records the returned task at once.
+     */
+    private TaskHandle scheduleLiteral(Object bean, Method method, Scheduled scheduled, Scheduler scheduler,
+                                       String methodName, String ownerName) {
+        method.setAccessible(true);
+        final Object[] arguments = arguments(method, () -> engine.isRetired(scheduler));
+
+        Runnable body = () -> {
+            try {
+                method.invoke(bean, arguments);
+            } catch (Exception e) {
+                Bukkit.getLogger().log(Level.WARNING,
+                        String.format("[UltiTools-API] Error executing @Scheduled method '%s' of owner '%s'",
+                                methodName, ownerName), e);
+            }
+        };
+        Runnable runnable = scheduled.async() && scheduled.period() > 0 && scheduled.overlap() == Overlap.SKIP
+                ? skippingOverlap(scheduler, body) : body;
+        TaskContext context = scheduled.async() ? scheduler.async() : scheduler.global();
+        return scheduled.period() <= 0
+                ? context.runLater(Ticks.of(scheduled.delay()), runnable)
+                : context.runRepeating(Ticks.of(scheduled.delay()), Ticks.of(scheduled.period()),
+                        ignored -> runnable.run());
     }
 
     /**
