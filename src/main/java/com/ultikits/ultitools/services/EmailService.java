@@ -139,6 +139,9 @@ public interface EmailService extends BaseService {
 
     /**
      * Get the last error message if any operation failed.
+     * <p>
+     * As of 7.8.1 the default implementation masks email addresses in this message,
+     * for example {@code s***@example.com}.
      *
      * @return last error message or null if no error
      */

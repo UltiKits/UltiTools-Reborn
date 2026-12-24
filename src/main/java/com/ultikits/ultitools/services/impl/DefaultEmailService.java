@@ -4,11 +4,15 @@ import org.bukkit.configuration.file.FileConfiguration;
 
 import java.io.UnsupportedEncodingException;
 import java.security.SecureRandom;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 import javax.mail.Authenticator;
 import javax.mail.Message;
@@ -37,6 +41,12 @@ public class DefaultEmailService implements EmailService {
     private static final String ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     private static final String NUMERIC = "0123456789";
     private static final SecureRandom RANDOM = new SecureRandom();
+    /**
+     * The local part of an address anywhere in a text, also with a percent-encoded at sign.
+     * Group 1 is the character that stays readable, group 2 the at sign.
+     */
+    private static final Pattern ADDRESS_LOCAL_PART =
+            Pattern.compile("(?<![^\\s<>()\\[\\]\",;:@])([^\\s<>()\\[\\]\",;:@])[^\\s<>()\\[\\]\",;:@]*?(@|%40)");
 
     private volatile Session mailSession;
     private volatile String lastError;
@@ -98,8 +108,7 @@ public class DefaultEmailService implements EmailService {
 
             LOGGER.info("[UltiTools] Email service initialized successfully");
         } catch (Exception e) {
-            lastError = "Failed to initialize email service: " + e.getMessage();
-            LOGGER.log(Level.WARNING, "[UltiTools] " + lastError, e);
+            recordFailure("Failed to initialize email service: ", e);
         }
     }
 
@@ -247,8 +256,7 @@ public class DefaultEmailService implements EmailService {
             LOGGER.info("[UltiTools] Email SMTP connection test successful");
             return true;
         } catch (MessagingException e) {
-            lastError = "SMTP connection test failed: " + e.getMessage();
-            LOGGER.log(Level.WARNING, "[UltiTools] " + lastError, e);
+            recordFailure("SMTP connection test failed: ", e);
             return false;
         }
     }
@@ -289,7 +297,7 @@ public class DefaultEmailService implements EmailService {
         }
 
         if (!isValidEmail(to)) {
-            lastError = "Invalid recipient email address: " + to;
+            lastError = "Invalid recipient email address: " + maskAddresses(to);
             return false;
         }
 
@@ -302,11 +310,10 @@ public class DefaultEmailService implements EmailService {
             Transport.send(createMessage(config, to, subject, content, isHtml));
             lastError = null;
 
-            LOGGER.info("[UltiTools] Email sent successfully to: " + to);
+            LOGGER.info("[UltiTools] Email sent successfully to: " + maskAddresses(to));
             return true;
         } catch (Exception e) {
-            lastError = "Failed to send email: " + e.getMessage();
-            LOGGER.log(Level.WARNING, "[UltiTools] " + lastError, e);
+            recordFailure("Failed to send email: ", e);
             return false;
         }
     }
@@ -332,6 +339,63 @@ public class DefaultEmailService implements EmailService {
             message.setText(content, "UTF-8");
         }
         return message;
+    }
+
+    /**
+     * Stores and logs a failure with every email address masked. Mail servers often repeat an address in
+     * their reply, and log records are also forwarded to the panel.
+     */
+    private void recordFailure(String prefix, Exception failure) {
+        String error = prefix + maskAddresses(failure.getMessage());
+        lastError = error;
+        LOGGER.log(Level.WARNING, "[UltiTools] " + error, maskAddresses(failure));
+    }
+
+    private static String maskAddresses(String text) {
+        return text == null ? null : ADDRESS_LOCAL_PART.matcher(text).replaceAll("$1***$2");
+    }
+
+    /** Returns the failure itself when no text in its chain holds an address, otherwise a masked copy. */
+    private static Throwable maskAddresses(Throwable failure) {
+        Map<Throwable, Throwable> copies = new IdentityHashMap<>();
+        Throwable copy = copyMasked(failure, copies);
+        boolean unchanged = copies.keySet().stream()
+                .allMatch(original -> Objects.equals(original.toString(), maskAddresses(original.toString())));
+        return unchanged ? failure : copy;
+    }
+
+    private static Throwable copyMasked(Throwable original, Map<Throwable, Throwable> copies) {
+        Throwable known = copies.get(original);
+        if (known != null) {
+            return known;
+        }
+        MaskedFailure copy = new MaskedFailure(original);
+        copies.put(original, copy);
+        if (original.getCause() != null) {
+            copy.initCause(copyMasked(original.getCause(), copies));
+        }
+        for (Throwable suppressed : original.getSuppressed()) {
+            copy.addSuppressed(copyMasked(suppressed, copies));
+        }
+        return copy;
+    }
+
+    /**
+     * Stands in for a logged exception: same text and stack trace, addresses masked. The text comes from
+     * {@code toString()} because {@code AddressException} adds the address there, not in its message.
+     */
+    private static final class MaskedFailure extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        private MaskedFailure(Throwable original) {
+            super(maskAddresses(original.toString()));
+            setStackTrace(original.getStackTrace());
+        }
+
+        @Override
+        public String toString() {
+            return getMessage();
+        }
     }
 
     /**

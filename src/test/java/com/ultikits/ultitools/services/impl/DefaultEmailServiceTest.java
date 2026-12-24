@@ -6,18 +6,31 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.stream.Collectors;
+import javax.mail.AuthenticationFailedException;
+import javax.mail.SendFailedException;
+import javax.mail.Session;
 import javax.mail.Transport;
+import javax.mail.internet.AddressException;
+import javax.mail.internet.InternetAddress;
 
 import org.bukkit.configuration.file.FileConfiguration;
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +48,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import com.sun.mail.smtp.SMTPAddressFailedException;
 import com.ultikits.ultitools.UltiTools;
 /**
  * Unit tests for DefaultEmailService.
@@ -539,6 +553,166 @@ class DefaultEmailServiceTest {
             String error2 = emailService.getLastError();
 
             assertThat(error1).isNotEqualTo(error2);
+        }
+    }
+
+    @Nested
+    class AddressMaskingTests {
+
+        private static final String RECIPIENT = "someone.private+tag@example.com";
+        private static final String MASKED = "s***@example.com";
+
+        private final Logger logger = Logger.getLogger(DefaultEmailService.class.getName());
+        private final List<LogRecord> records = new ArrayList<>();
+        private final Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {
+                // Records are kept in memory.
+            }
+
+            @Override
+            public void close() {
+                // Nothing to release.
+            }
+        };
+
+        @BeforeEach
+        void captureLog() {
+            when(mockConfig.getBoolean("email.enable", false)).thenReturn(true);
+            when(mockConfig.getString("email.smtp.host", "")).thenReturn("smtp.example.invalid");
+            when(mockConfig.getString("email.smtp.username", "")).thenReturn("sender@example.invalid");
+            when(mockConfig.getString("email.smtp.password", "")).thenReturn("synthetic");
+            logger.addHandler(handler);
+        }
+
+        @AfterEach
+        void releaseLog() {
+            logger.removeHandler(handler);
+        }
+
+        private String renderedLog() {
+            var formatter = new SimpleFormatter();
+            return records.stream().map(formatter::format).collect(Collectors.joining());
+        }
+
+        @Test
+        void successLineMasksTheRecipient() {
+            try (var transport = mockStatic(Transport.class)) {
+                assertThat(emailService.sendVerificationCodeEmail(RECIPIENT, "123456", "Server", 5)).isTrue();
+                transport.verify(() -> Transport.send(any()));
+            }
+
+            assertThat(renderedLog()).contains("Email sent successfully to: " + MASKED)
+                    .doesNotContain("someone", "123456");
+        }
+
+        @Test
+        void failureMasksTheRecipientInTheMessageAndTheWholeExceptionChain() throws Exception {
+            var rejection = new SMTPAddressFailedException(new InternetAddress(RECIPIENT),
+                    "RCPT TO:<" + RECIPIENT + ">", 550, "550 5.1.1 <" + RECIPIENT + ">: Recipient address rejected");
+            var failure = new SendFailedException("Invalid Addresses: " + RECIPIENT, rejection);
+            failure.addSuppressed(new IllegalStateException("Closing after " + RECIPIENT));
+            try (var transport = mockStatic(Transport.class)) {
+                transport.when(() -> Transport.send(any())).thenThrow(failure);
+                assertThat(emailService.sendEmail(RECIPIENT, "Subject", "Content")).isFalse();
+            }
+
+            assertThat(renderedLog()).doesNotContain("someone")
+                    .contains("Failed to send email: Invalid Addresses: " + MASKED,
+                            SendFailedException.class.getName(), SMTPAddressFailedException.class.getName(),
+                            "550 5.1.1 <" + MASKED + ">: Recipient address rejected", "Closing after " + MASKED);
+            assertThat(records.getLast().getThrown().getStackTrace()).isEqualTo(failure.getStackTrace());
+            assertThat(emailService.getLastError()).contains(MASKED).doesNotContain("someone");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"john..doe@example.com", "john.doe@example..com", ".john.doe@example.com",
+                "john.doe.@example.com", "john.doe@.example.com"})
+        void addressRejectedByTheMailLibraryIsMasked(String recipient) {
+            assertThat(emailService.sendEmail(recipient, "Subject", "Content")).isFalse();
+
+            assertThat(records.getLast().getThrown().toString())
+                    .startsWith(AddressException.class.getName()).contains(" in string ", "***@");
+            assertThat(renderedLog()).doesNotContain("john", "doe");
+            assertThat(emailService.getLastError()).doesNotContain("john", "doe");
+        }
+
+        @Test
+        void addressAddedByANestedExceptionTextIsMasked() {
+            var failure = new SendFailedException("Not sent", new AddressException("Illegal address", RECIPIENT));
+            failure.addSuppressed(new AddressException("Also illegal", RECIPIENT));
+            try (var transport = mockStatic(Transport.class)) {
+                transport.when(() -> Transport.send(any())).thenThrow(failure);
+                assertThat(emailService.sendEmail(RECIPIENT, "Subject", "Content")).isFalse();
+            }
+
+            assertThat(renderedLog()).contains("Not sent", "Illegal address in string ", "Also illegal in string ")
+                    .doesNotContain("someone");
+        }
+
+        @Test
+        void percentEncodedAddressIsMasked() {
+            var failure = new SendFailedException("550 see https://mail.example.com/why?to=someone%40example.com");
+            try (var transport = mockStatic(Transport.class)) {
+                transport.when(() -> Transport.send(any())).thenThrow(failure);
+                assertThat(emailService.sendEmail(RECIPIENT, "Subject", "Content")).isFalse();
+            }
+
+            assertThat(renderedLog()).contains("***%40example.com").doesNotContain("someone");
+            assertThat(emailService.getLastError()).doesNotContain("someone");
+        }
+
+        @Test
+        void failureWithoutAnAddressKeepsTheOriginalException() {
+            var failure = new SendFailedException("Connection reset");
+            try (var transport = mockStatic(Transport.class)) {
+                transport.when(() -> Transport.send(any())).thenThrow(failure);
+                assertThat(emailService.sendEmail(RECIPIENT, "Subject", "Content")).isFalse();
+            }
+
+            assertThat(records.getLast().getThrown()).isSameAs(failure);
+        }
+
+        @Test
+        void circularExceptionChainIsStillLogged() {
+            var cause = new IllegalStateException("cause " + RECIPIENT);
+            var failure = new IllegalStateException("outer " + RECIPIENT, cause);
+            cause.initCause(failure);
+            try (var transport = mockStatic(Transport.class)) {
+                transport.when(() -> Transport.send(any())).thenThrow(failure);
+                assertThat(emailService.sendEmail(RECIPIENT, "Subject", "Content")).isFalse();
+            }
+
+            assertThat(renderedLog()).contains("outer " + MASKED, "cause " + MASKED).doesNotContain("someone");
+        }
+
+        @Test
+        void connectionTestFailureMasksTheAccountAddress() throws Exception {
+            when(mockConfig.getString("email.smtp.host", "")).thenReturn("smtp.example.invalid");
+            var transport = mock(Transport.class);
+            var session = mock(Session.class);
+            when(session.getTransport("smtp")).thenReturn(transport);
+            doThrow(new AuthenticationFailedException("535 sender@example.invalid rejected"))
+                    .when(transport).connect(anyString(), anyInt(), anyString(), anyString());
+            try (var sessions = mockStatic(Session.class)) {
+                sessions.when(() -> Session.getInstance(any(), any())).thenReturn(session);
+                assertThat(emailService.testConnection()).isFalse();
+            }
+
+            assertThat(renderedLog()).contains("535 s***@example.invalid rejected").doesNotContain("sender@");
+            assertThat(emailService.getLastError()).doesNotContain("sender@");
+        }
+
+        @Test
+        void invalidRecipientIsMaskedInTheLastError() {
+            assertThat(emailService.sendEmail("someone@example", "Subject", "Content")).isFalse();
+
+            assertThat(emailService.getLastError()).isEqualTo("Invalid recipient email address: s***@example");
         }
     }
 }
