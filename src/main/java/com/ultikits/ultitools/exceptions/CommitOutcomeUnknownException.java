@@ -27,10 +27,10 @@ package com.ultikits.ultitools.exceptions;
  *     });
  * }
  * }</pre>
- * It comes from every call that commits a transaction: {@code DataOperator#transaction}, a
- * {@link com.ultikits.ultitools.annotations.Transactional} method, and {@code insertAll},
- * {@code updateAll} and {@code Query#delete()} when they are not part of a larger transaction. It is
- * about the transaction whose commit failed. If that transaction ran inside another one
+ * It comes from every call that commits a transaction: {@code DataOperator#transaction} and
+ * {@code writeTransaction}, a {@link com.ultikits.ultitools.annotations.Transactional} method, and
+ * {@code insertAll}, {@code updateAll} and {@code Query#delete()} when they are not part of a larger
+ * transaction. It is about the transaction whose commit failed. If that transaction ran inside another one
  * ({@code REQUIRES_NEW}), the outer transaction still commits or rolls back by its own rules.
  * {@code Query#delete()} commits in batches, so earlier batches are stored.
  * <p>

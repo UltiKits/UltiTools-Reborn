@@ -52,6 +52,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.aop.MethodInvocation;
 import com.ultikits.ultitools.aop.TransactionInterceptor;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -397,6 +398,29 @@ class CommitOutcomeUnknownTest {
             assertThat(((DataAccessException) thrown).getErrorCode()).as(backend.label)
                     .isEqualTo(ErrorCode.TRANSACTION_FAILED);
             assertThat(backend.stored(ROW_ID)).as("%s: row stored although the commit failed", backend.label).isTrue();
+            assertThat(backend.manager.hasActiveTransaction()).as(backend.label).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("writeTransaction and a modify in it: a lost acknowledgement gives the same type, and the row is stored")
+    void writeTransactionReportsALostCommitTheSameWay() throws Exception {
+        // Not on H2: it does not accept the exact text comparison that modify sends to SQLite and MySQL.
+        for (Backend backend : List.of(realSqlite(false), realSqlite(true))) {
+            backend.operator.insert(new Row(ROW_ID, "before"));
+            backend.faulty.nextCommit.set(CommitMode.APPLY_THEN_LOSE_ACKNOWLEDGEMENT);
+            List<ModifyResult> seen = new ArrayList<>();
+
+            Throwable thrown = catchThrowable(() -> backend.operator.writeTransaction(() -> {
+                seen.add(backend.operator.modify(ROW_ID, row -> {
+                    row.setName("after");
+                    return true;
+                }));
+            }));
+
+            assertThat(thrown).as(backend.label).isExactlyInstanceOf(CommitOutcomeUnknownException.class);
+            assertThat(seen).as("%s: the action ran once", backend.label).containsExactly(ModifyResult.WRITTEN);
+            assertThat(backend.operator.getById(ROW_ID).getName()).as(backend.label).isEqualTo("after");
             assertThat(backend.manager.hasActiveTransaction()).as(backend.label).isFalse();
         }
     }
