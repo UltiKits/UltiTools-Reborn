@@ -55,6 +55,7 @@ class ServerOnlyLifecycleStepsTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // the assertions run in the callback
     void paperBootRedactsTheServerLogUntilDisable(@TempDir Path root) throws Exception {
         withFramework(root, false, framework -> {
             assertThat(ServerLogRedaction.isInstalled()).as("on by default").isTrue();
@@ -64,6 +65,7 @@ class ServerOnlyLifecycleStepsTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // the assertions run in the callback
     void testBootLeavesTheServerLogAlone(@TempDir Path root) throws Exception {
         withFramework(root, true, framework -> assertThat(ServerLogRedaction.isInstalled()).isFalse());
     }
