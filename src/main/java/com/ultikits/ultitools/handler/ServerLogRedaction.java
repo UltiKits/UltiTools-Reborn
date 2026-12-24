@@ -3,6 +3,7 @@ package com.ultikits.ultitools.handler;
 import java.beans.PropertyChangeListener;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 import org.apache.logging.log4j.Level;
@@ -27,8 +28,10 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
  * <p>
  * <b>Which line.</b> Paper 26.3 logs {@code {} issued server command: {}} at {@code INFO}, with the player's name and
  * the command as parameters, from two classes: one for a command a player sends and one for a command on a sign the
- * player clicks. Only that line of those two loggers is looked at, and it changes only when
- * {@link SensitiveCommandRegistry#redactText(String)} finds a registered command with arguments in it.
+ * player clicks. Only that line of those two loggers is looked at. The command in it is redacted with
+ * {@link SensitiveCommandRegistry#redactCommandLine(String)}, so it changes only when the command that runs is
+ * registered, or runs a registered one. A command that merely mentions a registered one, such as a private message, is
+ * kept whole here, while the panel's log stream redacts it as free text.
  * <p>
  * <b>How.</b> Log4j creates each event through the {@link LogEventFactory} of the logger configuration that handles
  * it, on the thread that logs, before that configuration calls any appender. The factory is replaced by one that
@@ -40,8 +43,9 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
  * own factory. The context reports both changes, and the factory is replaced again then. A line logged at the same
  * moment by another thread can still use the new configuration's own factory. The operator's file is never written.
  * <p>
- * <b>Asynchronous loggers.</b> With Log4j's asynchronous context the event does not come from the factory. Nothing is
- * installed then, the server logs as before, and one warning per server run says so.
+ * <b>Asynchronous logger context.</b> When the whole Log4j context is asynchronous, the event does not come from the
+ * factory. Nothing is installed then, the server logs as before, and one warning per server run says so. Asynchronous
+ * loggers inside an ordinary context are covered.
  *
  * @since 7.10.0
  */
@@ -83,25 +87,33 @@ public final class ServerLogRedaction {
         if (registry == null || instance.isTestBoot()) {
             return false;
         }
-        return install(LogManager.getContext(LogManager.class.getClassLoader(), false), registry);
+        return install(() -> LogManager.getContext(LogManager.class.getClassLoader(), false), registry);
     }
 
-    static boolean install(org.apache.logging.log4j.spi.LoggerContext found, SensitiveCommandRegistry registry) {
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // a failure must not stop the framework from loading
+    static boolean install(Supplier<org.apache.logging.log4j.spi.LoggerContext> server,
+                           SensitiveCommandRegistry registry) {
         synchronized (LOCK) {
             if (context != null) {
                 return true;
             }
-            // Compared by name: loading the async classes needs the LMAX Disruptor, which Paper does not ship.
-            if (!(found instanceof LoggerContext)
-                    || found.getClass().getName().startsWith("org.apache.logging.log4j.core.async.")) {
-                warnOnce("unsupported Log4j context " + found.getClass().getName());
-                return false;
+            try {
+                org.apache.logging.log4j.spi.LoggerContext found = server.get();
+                // Compared by name, so that this check loads neither the async classes nor the LMAX Disruptor.
+                if (!(found instanceof LoggerContext)
+                        || found.getClass().getName().startsWith("org.apache.logging.log4j.core.async.")) {
+                    warnOnce("unsupported Log4j context " + found.getClass().getName());
+                    return false;
+                }
+                context = (LoggerContext) found;
+                commands = registry;
+                // Listening first: a configuration that arrives while attaching is then not missed.
+                context.addPropertyChangeListener(RECONFIGURED);
+                reattach();
+            } catch (RuntimeException | LinkageError e) {
+                warnOnce(e.toString());
+                uninstall();
             }
-            context = (LoggerContext) found;
-            commands = registry;
-            // Listening first: a configuration that arrives while attaching is then not missed.
-            context.addPropertyChangeListener(RECONFIGURED);
-            reattach();
             return context != null;
         }
     }
@@ -116,8 +128,8 @@ public final class ServerLogRedaction {
             LoggerContext installed = context;
             context = null;
             commands = null;
-            installed.removePropertyChangeListener(RECONFIGURED);
             try {
+                installed.removePropertyChangeListener(RECONFIGURED);
                 Configuration configuration = installed.getConfiguration();
                 detach(configuration.getRootLogger());
                 configuration.getLoggers().values().forEach(ServerLogRedaction::detach);
@@ -219,11 +231,14 @@ public final class ServerLogRedaction {
                 return data;
             }
             String text = data.getFormattedMessage();
-            if (text == null || !text.contains(COMMAND_LINE)) {
+            int marker = text == null ? -1 : text.indexOf(COMMAND_LINE);
+            if (marker < 0) {
                 return data;
             }
-            String redacted = commands.redactText(text);
-            return redacted.equals(text) ? data : new SimpleMessage(redacted);
+            int start = marker + COMMAND_LINE.length();
+            String command = text.substring(start);
+            String redacted = commands.redactCommandLine(command);
+            return redacted.equals(command) ? data : new SimpleMessage(text.substring(0, start) + redacted);
         }
     }
 }

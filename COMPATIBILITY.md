@@ -919,6 +919,9 @@ command registered with `UltiTools#getSensitiveCommandRegistry()`. With `login` 
 `logs/latest.log` and every other Log4j appender receive `Steve issued server command: /login ***`. Earlier
 versions redacted this line only on its way to UltiCloud and kept the typed text locally. The line keeps its
 level, time and logger. Commands that are not registered, and all other lines, are logged as before.
+This includes a command whose arguments only mention a registered one: `/msg Alex type /login to get in` stays
+whole locally. The panel's log stream still treats the line as free text and shows `/msg Alex type /login ***`,
+so the two can differ for such a line. A registered command run through `/execute ... run` is redacted in both.
 
 - **Module authors and external plugin developers:** a registration you already make is enough. Register every
   secret-carrying command and alias while your module or plugin enables, because a line logged earlier keeps its text.
@@ -930,9 +933,9 @@ level, time and logger. Commands that are not registered, and all other lines, a
 Only this line is covered. The server still writes the whole command when it throws (`Command exception: /...`)
 or when the server refuses it as unsigned, and other plugins can log what they see in command events. A filter that
 another plugin adds to the whole Log4j configuration also sees the original text, but no appender does. When the
-server's Log4j configuration is replaced while it runs, a command logged in that instant can keep its text. With
-Log4j's asynchronous loggers, which Paper does not use by default, nothing is redacted locally and one warning
-says so. To keep a secret out of commands altogether, ask for it in a dialog. Paper
+server's Log4j configuration is replaced while it runs, a command logged in that instant can keep its text. If
+the whole Log4j logger context is asynchronous, which is not Paper's default, nothing is redacted locally and one
+warning says so. To keep a secret out of commands altogether, ask for it in a dialog. Paper
 logs what a dialog submits only at level `DEBUG`, which is off by default.
 
 ### Module loading and components (7.10)

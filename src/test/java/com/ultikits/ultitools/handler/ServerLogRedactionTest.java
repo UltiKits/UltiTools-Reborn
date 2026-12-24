@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.utils.TestHelper;
@@ -72,7 +73,7 @@ class ServerLogRedactionTest {
     @ParameterizedTest
     @ValueSource(strings = {PLAYER, SIGN})
     void registeredCommandIsRedactedForEveryAppender(String loggerName) throws IOException {
-        assertThat(ServerLogRedaction.install(context, registry)).isTrue();
+        assertThat(ServerLogRedaction.install(() -> context, registry)).isTrue();
         long before = System.currentTimeMillis();
 
         context.getLogger(loggerName).info(FORMAT, "Steve", "/login hunter2");
@@ -89,7 +90,7 @@ class ServerLogRedactionTest {
 
     @Test
     void theLineIsRecognizedWhenItIsNotParameterized() {
-        ServerLogRedaction.install(context, registry);
+        ServerLogRedaction.install(() -> context, registry);
 
         context.getLogger(PLAYER).info("Steve issued server command: /example:REGISTER a b");
 
@@ -98,7 +99,7 @@ class ServerLogRedactionTest {
 
     @Test
     void everythingElseIsLoggedAsBefore() {
-        ServerLogRedaction.install(context, registry);
+        ServerLogRedaction.install(() -> context, registry);
         Logger player = context.getLogger(PLAYER);
 
         player.info(FORMAT, "Steve", "/loginfo hunter2");
@@ -115,9 +116,52 @@ class ServerLogRedactionTest {
                 .containsExactly("Steve", "/loginfo hunter2");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/msg Alex type /login to get in, then meet me at 100 64",
+            "/ban Alex told people to use \"/register name\" on another server",
+            "/execute as @s run say use /login hunter2"})
+    void aCommandThatOnlyMentionsARegisteredOneIsKeptWhole(String command) {
+        ServerLogRedaction.install(() -> context, registry);
+
+        context.getLogger(PLAYER).info(FORMAT, "Steve", command);
+
+        assertThat(otherPlugin.texts()).containsExactly("Steve issued server command: " + command);
+        assertThat(otherPlugin.only().getMessage().getParameters()).containsExactly("Steve", command);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "/example:login hunter2, /example:login ***",
+            "/LOGIN hunter2 /login again, /LOGIN ***",
+            "/l hunter2, /l ***",
+            "/execute as @s run login hunter2, /execute as @s run login ***",
+            "/minecraft:execute as @s run example:l hunter2, /minecraft:execute as @s run example:l ***"})
+    void everySpellingThatRunsARegisteredCommandIsRedacted(String typed, String logged) {
+        registry.register("l");
+        ServerLogRedaction.install(() -> context, registry);
+
+        context.getLogger(PLAYER).info(FORMAT, "Steve", typed);
+
+        assertThat(otherPlugin.texts()).containsExactly("Steve issued server command: " + logged);
+    }
+
+    @Test
+    void aFailureToFindTheServerLogIsOneWarning() throws ReflectiveOperationException {
+        List<LogRecord> warnings = captureWarnings();
+
+        assertThat(ServerLogRedaction.install(() -> {
+            throw new NoClassDefFoundError("org/apache/logging/log4j/core/LoggerContext");
+        }, registry)).isFalse();
+
+        assertThat(ServerLogRedaction.isInstalled()).isFalse();
+        assertThat(warnings).singleElement().satisfies(warning -> assertThat(warning.getMessage())
+                .startsWith("Could not redact registered commands in the server log: "));
+    }
+
     @Test
     void registrationAppliesToLinesLoggedAfterIt() {
-        ServerLogRedaction.install(context, registry);
+        ServerLogRedaction.install(() -> context, registry);
         Logger player = context.getLogger(PLAYER);
 
         player.info(FORMAT, "Steve", "/pin 1234");
@@ -134,9 +178,9 @@ class ServerLogRedactionTest {
         var original = root.getLogEventFactory();
         int loggers = context.getConfiguration().getLoggers().size();
 
-        ServerLogRedaction.install(context, registry);
+        ServerLogRedaction.install(() -> context, registry);
         var installed = root.getLogEventFactory();
-        ServerLogRedaction.install(context, registry);
+        ServerLogRedaction.install(() -> context, registry);
         assertThat(root.getLogEventFactory()).as("not wrapped twice").isSameAs(installed).isNotSameAs(original);
 
         ServerLogRedaction.uninstall();
@@ -152,7 +196,7 @@ class ServerLogRedactionTest {
 
     @Test
     void aNewConfigurationIsRedactedToo() throws IOException {
-        ServerLogRedaction.install(context, registry);
+        ServerLogRedaction.install(() -> context, registry);
 
         context.setConfiguration(configuration("custom.log", """
                 <Logger name="net.minecraft.server.network" level="info" additivity="false">
@@ -172,7 +216,7 @@ class ServerLogRedactionTest {
 
     @Test
     void aMoreSpecificLoggerAddedWhileRunningIsRedactedToo() {
-        ServerLogRedaction.install(context, registry);
+        ServerLogRedaction.install(() -> context, registry);
 
         context.getConfiguration().addLogger("net.minecraft", new LoggerConfig("net.minecraft", Level.DEBUG, true));
         context.updateLoggers();
@@ -183,16 +227,11 @@ class ServerLogRedactionTest {
 
     @Test
     void anAsynchronousContextLogsAsBeforeAndWarnsOnce() throws ReflectiveOperationException {
-        resetWarning();
-        List<LogRecord> warnings = new ArrayList<>();
-        var logger = java.util.logging.Logger.getAnonymousLogger();
-        logger.setUseParentHandlers(false);
-        logger.addHandler(new RecordingHandler(warnings));
-        TestHelper.mockUltiToolsInstance(plugin -> lenient().when(plugin.getLogger()).thenReturn(logger));
+        List<LogRecord> warnings = captureWarnings();
         LoggerContext asynchronous = new StubAsyncLoggerContext("async");
 
-        assertThat(ServerLogRedaction.install(asynchronous, registry)).isFalse();
-        assertThat(ServerLogRedaction.install(asynchronous, registry)).isFalse();
+        assertThat(ServerLogRedaction.install(() -> asynchronous, registry)).isFalse();
+        assertThat(ServerLogRedaction.install(() -> asynchronous, registry)).isFalse();
 
         assertThat(ServerLogRedaction.isInstalled()).isFalse();
         assertThat(warnings).singleElement().satisfies(warning -> assertThat(warning.getMessage())
@@ -200,10 +239,16 @@ class ServerLogRedactionTest {
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the warning is limited to one per server run
-    private static void resetWarning() throws ReflectiveOperationException {
+    private static List<LogRecord> captureWarnings() throws ReflectiveOperationException {
+        List<LogRecord> warnings = new ArrayList<>();
+        var logger = java.util.logging.Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        logger.addHandler(new RecordingHandler(warnings));
+        TestHelper.mockUltiToolsInstance(plugin -> lenient().when(plugin.getLogger()).thenReturn(logger));
         var warned = ServerLogRedaction.class.getDeclaredField("failureWarned");
         warned.setAccessible(true);
         warned.set(null, false);
+        return warnings;
     }
 
     private void attachOtherPlugin() {

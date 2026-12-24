@@ -31,7 +31,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * writes when a player sends a command, or clicks a sign that runs one, is redacted too. With {@code login}
  * registered, the console, {@code latest.log} and every other Log4j appender receive
  * {@code Steve issued server command: /login ***}. The line keeps its level, time and logger, and a command that is
- * not registered is logged as before. This is on by default. The operator can turn it off with
+ * not registered is logged as before, even when its arguments mention a registered one. The text sent to UltiCloud is
+ * redacted as free text, so there such a mention is cut off too. This is on by default. The operator can turn it off with
  * {@code logging.redact-sensitive-commands: false} in {@code plugins/UltiTools/config.yml}; the text sent to UltiCloud
  * stays redacted. Only this line is covered. These still hold the original text:
  * <ul>
@@ -40,8 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>the server's error lines for a command that throws or that the server refuses, and every line another plugin
  *       logs;</li>
  *   <li>what other plugins see in command events or in a filter on the whole Log4j configuration;</li>
- *   <li>every line on a server started with Log4j's asynchronous loggers, which Paper does not use by default. The
- *       framework then logs one warning.</li>
+ *   <li>every line on a server whose whole Log4j context is asynchronous, which is not Paper's default. The framework
+ *       then logs one warning.</li>
  * </ul>
  * A command is the wrong place for a secret if you can avoid it. Asking for it in a dialog
  * ({@link com.ultikits.ultitools.ui.TextInput}) sends no command, so no command line is logged. Paper logs what a
