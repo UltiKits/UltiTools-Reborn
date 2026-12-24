@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.testkit.internal;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -12,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The kit does not supply the Vault API, so UltiTools must not need it in a module's test. */
+@Tag("without-vault-api") // Run by a Surefire execution of that name, without the API on the class path.
 @UltiToolsTest(FixtureModule.class)
 class EconomyWithoutVaultTest {
     @Test

@@ -417,6 +417,25 @@
                         <externalPluginFixtures>${externalPluginFixtures}</externalPluginFixtures>
                     </systemPropertyVariables>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludedGroups>without-vault-api</excludedGroups>
+                        </configuration>
+                    </execution>
+                    <!-- The Vault API is on the kit's own test classpath for TestEconomy, but not on an author's. -->
+                    <execution>
+                        <id>without-vault-api</id>
+                        <goals><goal>test</goal></goals>
+                        <configuration>
+                            <test>EconomyWithoutVaultTest</test>
+                            <classpathDependencyExcludes>
+                                <classpathDependencyExclude>com.github.MilkBowl:VaultAPI</classpathDependencyExclude>
+                            </classpathDependencyExcludes>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
