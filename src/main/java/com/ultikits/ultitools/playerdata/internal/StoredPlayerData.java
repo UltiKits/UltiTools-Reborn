@@ -239,17 +239,20 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
             try {
                 // The worker waits for this lock before it looks for the queue.
                 scheduler.async().execute(() -> drain(playerId));
-                queues.put(playerId, queue);
-                return true;
             } catch (IllegalPluginAccessException stopping) {
                 // Paper takes no new tasks while the server stops the framework. A screen that ends
-                // then can still store its last change, on the thread that asks for it.
-                LOGGER.log(Level.FINE, "Storing on the calling thread while the server stops", stopping);
-                queues.put(playerId, queue);
+                // then can still store its last change.
+                LOGGER.log(Level.FINE, "Storing on an own thread while the server stops", stopping);
+                drainOnOwnThread(playerId);
             }
+            queues.put(playerId, queue);
+            return true;
         }
-        drain(playerId);
-        return true;
+    }
+
+    /** For work that no scheduler task will start. Never the calling thread: it may be the server thread. */
+    private void drainOnOwnThread(UUID playerId) {
+        Thread.ofPlatform().daemon().name("UltiTools player data").start(() -> drain(playerId));
     }
 
     private void drain(UUID playerId) {
@@ -287,29 +290,24 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
         return true;
     }
 
+    /**
+     * Takes no more calls and drops the copies. Starts what no worker has started, because a task
+     * may start late or never while its owner stops.
+     */
     void refuse() {
         synchronized (queues) {
             refusing = true;
+            queues.forEach((playerId, queue) -> {
+                if (!queue.taken) {
+                    drainOnOwnThread(playerId);
+                }
+            });
         }
         online.clear();
     }
 
-    /**
-     * Empties the queues. Runs what no worker has started here, because a task may start late or
-     * never while its owner stops, and waits for the running rest. Fails and logs what has not
-     * started by the deadline.
-     */
+    /** Waits until the queues are empty. At the deadline, fails and logs what has not started. */
     void finishUntil(long deadline) {
-        List<UUID> players;
-        synchronized (queues) {
-            players = List.copyOf(queues.keySet());
-        }
-        for (UUID playerId : players) {
-            boolean more = deadline - System.nanoTime() > 0 && take(playerId);
-            while (more) {
-                more = runNext(playerId) && deadline - System.nanoTime() > 0;
-            }
-        }
         List<Work<?>> dropped = new ArrayList<>();
         int running = 0;
         synchronized (queues) {

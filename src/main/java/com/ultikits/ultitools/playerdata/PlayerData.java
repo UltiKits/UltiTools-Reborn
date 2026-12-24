@@ -13,8 +13,9 @@ import org.jetbrains.annotations.ApiStatus;
  * One row per player, kept in memory while the player is online. Get it from
  * {@link PlayerDataService#of}.
  * <p>
- * The row is read off the server thread when the player joins and dropped after the listeners of
- * their {@code PlayerQuitEvent} have run. A load that finishes after the player left or joined again
+ * The row is read off the server thread when the player joins, and dropped at {@code MONITOR}
+ * priority of their {@code PlayerQuitEvent}: a quit listener that needs the copy must use a lower
+ * priority. A load that finishes after the player left or joined again
  * is ignored. A load that fails is logged once and repeated, first after 5 seconds and later up to
  * every 60 seconds, until it succeeds or the player leaves. Until then {@link #get} answers "not
  * loaded", never "no row".
@@ -70,6 +71,11 @@ public interface PlayerData<T extends BaseDataEntity<String>> {
      *     }
      * }, scheduler.entity(player));
      * }</pre>
+     * If the player has quit by then, {@code scheduler.entity(player)} takes no more tasks: the item is
+     * not handed out, and the stage that {@code thenAcceptAsync} returns fails with a
+     * {@link RejectedExecutionException}. Handle that if the change took something from the player, for
+     * example with a second change that gives it back.
+     * <p>
      * <b>The function runs on an async thread, can run more than once, and a run can be thrown
      * away.</b> Only read and edit the row it receives: do not use the server API, send messages or
      * move items in it. It never joins a transaction of the calling thread.
@@ -82,8 +88,8 @@ public interface PlayerData<T extends BaseDataEntity<String>> {
      * a warning, so an ignored future does not hide it. It is not repeated. If the connection broke
      * during the write, the change may or may not have been stored.
      * <p>
-     * <b>Unload.</b> Unloading the module, disconnecting the plugin and stopping the server wait up to
-     * 10 seconds for changes that were already called. That happens before {@code @PreDestroy} and
+     * <b>Unload.</b> Unloading a module and disconnecting a plugin wait up to 10 seconds for its changes
+     * that were already called. Stopping the server does so for one module or plugin after another. That happens before {@code @PreDestroy} and
      * {@code unregisterSelf()} run, where this method throws. Changes are stored right away, so
      * there is nothing to save there.
      *

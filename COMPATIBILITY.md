@@ -933,9 +933,14 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     be loading, or storage may have failed.
   - Changes are stored when they are made. `change` throws `RejectedExecutionException` from `@PreDestroy` and
     `unregisterSelf()`, so do not save there. `@PreDestroy` starts after waiting up to 10 seconds for changes
-    that were called before.
+    that were called before. A server stop waits up to 10 seconds for each module or plugin, one after another.
+  - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
   - The copy does not see writes by another server until the row is loaded again. `change` starts from the
     stored row, so it does not write such an old copy back.
+  - With the storage type `json`, do not replace a running module through `PluginManager#register` with a copy
+    from another class loader. The new copy can miss the last changes of the old one and overwrite them (#1981).
+    This also applies to `getDataOperator` and to earlier versions. Restart the server instead. Updates
+    installed through `/upm` take effect at a restart and are not affected.
 
 ### Commands (7.10)
 

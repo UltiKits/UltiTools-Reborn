@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -589,17 +590,58 @@ class PlayerDataStorageTest {
             }
         }
 
-        /** A screen that ends while the server stops the framework still stores its last change. */
+        /** MockBukkit starts async tasks only when it ticks; the limit holds for that work too. */
         @Test
-        void aChangeWhilePaperTakesNoTasksIsStoredOnTheCallingThread() {
+        void unloadingGivesUpAtItsLimitOnWorkThatNoTaskHadStarted() throws Exception {
+            CountDownLatch end = new CountDownLatch(1);
+            try {
+                CompletableFuture<ModifyResult> slow = wallets.change(ALICE, row -> await(end));
+                CompletableFuture<ModifyResult> waiting = add(ALICE, 1);
+                long before = System.nanoTime();
+
+                host.close(Duration.ofSeconds(2));
+
+                assertThat(Duration.ofNanos(System.nanoTime() - before)).isLessThan(Duration.ofSeconds(8));
+                assertThat(waiting).isCompletedExceptionally();
+                assertThat(logged).singleElement().satisfies(entry -> assertThat(entry.getMessage())
+                        .contains("1 operation(s) were dropped", "1 player(s) had one running"));
+                end.countDown();
+                assertThat(slow.get(10, TimeUnit.SECONDS)).isEqualTo(ModifyResult.WRITTEN);
+            } finally {
+                end.countDown();
+            }
+        }
+
+        /** Screens that end while the server stops the framework still store their last changes. */
+        @Test
+        void changesWhilePaperTakesNoTasksAreStoredWithoutHoldingTheCaller() {
             Threads threads = new Threads(1);
+            CountDownLatch end = new CountDownLatch(1);
+            Set<Thread> ranOn = ConcurrentHashMap.newKeySet();
             try {
                 threads.refuseWith(new IllegalPluginAccessException("disabled"));
-                PlayerData<Wallet> data = host(threads.scheduler, seen).of(Wallet.class);
+                HostPlayerData live = host(threads.scheduler, seen);
+                PlayerData<Wallet> data = live.of(Wallet.class);
+                List<CompletableFuture<ModifyResult>> all = new ArrayList<>();
+                for (UUID player : List.of(ALICE, BOB, ALICE)) {
+                    all.add(data.change(player, row -> {
+                        ranOn.add(Thread.currentThread());
+                        row.setCash(row.getCash() + 1);
+                        return await(end);
+                    }));
+                }
+                assertThat(all).allSatisfy(change -> assertThat(change).isNotDone());
 
-                assertThat(data.change(ALICE, row -> true)).isCompletedWithValue(ModifyResult.WRITTEN);
-                assertThat(stored.getAll()).hasSize(1);
+                end.countDown();
+                live.close(Duration.ofSeconds(30));
+
+                assertThat(all).allSatisfy(change -> assertThat(change).isCompletedWithValue(ModifyResult.WRITTEN));
+                assertThat(storedCash(ALICE)).isEqualTo(2);
+                assertThat(storedCash(BOB)).isEqualTo(1);
+                assertThat(ranOn).isNotEmpty().doesNotContain(Thread.currentThread());
+                assertThat(logged).isEmpty();
             } finally {
+                end.countDown();
                 threads.close();
             }
         }

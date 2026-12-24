@@ -65,7 +65,7 @@ final class PlayerDataManager implements Listener {
         snapshot().forEach(data -> data.joined(event.getPlayer().getUniqueId()));
     }
 
-    /** Last, so that a module's own quit listener still sees the rows. */
+    /** After the listeners of every lower priority, which still see the rows. */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         snapshot().forEach(data -> data.left(event.getPlayer().getUniqueId()));

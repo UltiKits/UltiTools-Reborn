@@ -17,6 +17,8 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.ModifyResult;
+import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
@@ -33,6 +35,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +56,8 @@ class PlayerDataLifecycleTest {
     @TempDir Path folder;
     private ServerMock server;
     private PluginManager plugins;
-    private SQLiteDataStore store;
+    private DataStore store;
+    private boolean refusingTasks;
     private MockedStatic<UltiTools> singleton;
     private ExecutorService async;
 
@@ -83,6 +87,9 @@ class PlayerDataLifecycleTest {
         // As Paper does, and unlike MockBukkit, start async tasks at once instead of on a tick.
         var backend = mock(PaperBackend.class, delegatesTo(PaperBackend.live(bukkitPlugin)));
         doAnswer(call -> {
+            if (refusingTasks) {
+                throw new IllegalPluginAccessException("disabled");
+            }
             Consumer<ScheduledTask> task = call.getArgument(0);
             var handle = mock(ScheduledTask.class);
             async.execute(() -> task.accept(handle));
@@ -206,6 +213,43 @@ class PlayerDataLifecycleTest {
 
     private Map<?, ?> hosts() {
         return (Map<?, ?>) ReflectionUtil.getFieldValue(plugins.playerData, "hosts");
+    }
+
+    private void openStore(boolean json) {
+        store = json ? new JsonStore(folder.resolve("json").toString()) : new SQLiteDataStore();
+        when(UltiTools.getInstance().getDataStore()).thenReturn(store);
+    }
+
+    /** The order of a server stop: Paper takes no more tasks, screens end, modules unload, storage closes. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aChangeMadeWhileTheServerStopsIsStoredBeforeStorageCloses(boolean json) throws Exception {
+        openStore(json);
+        UUID id = server.addPlayer().getUniqueId();
+        var service = attachModule("1.0.0").service();
+        complete(service.countTrade(id));
+
+        refusingTasks = true;
+        var last = service.settings.change(id, row -> {
+            try {
+                TimeUnit.MILLISECONDS.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            row.setTrades(row.getTrades() + 1);
+            return true;
+        });
+        assertThat(last).isNotDone();
+        plugins.close();
+        assertThat(last).isCompletedWithValue(ModifyResult.WRITTEN);
+        store.destroyAllOperators();
+
+        refusingTasks = false;
+        openStore(json); // Empty caches, so this reads what reached the disk.
+        var afterRestart = attachModule("1.0.0");
+        server.getScheduler().performOneTick();
+        awaitState(afterRestart.service(), id, "trades=2");
     }
 
     @Test
