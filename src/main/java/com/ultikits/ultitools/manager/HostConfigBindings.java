@@ -23,6 +23,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.ConfigBoundCooldownState;
 import com.ultikits.ultitools.abstracts.command.validation.validators.CooldownValidator;
 import com.ultikits.ultitools.annotations.command.CmdCD;
@@ -35,6 +36,7 @@ import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import org.bukkit.event.Listener;
 
 final class HostConfigBindings {
     private final BooleanSupplier wrongThread;
@@ -63,6 +65,30 @@ final class HostConfigBindings {
         }
         runReloadHalf(owner, "@Scheduled", report, () -> rescheduleBoundTasks(manager, owner, report));
         runReloadHalf(owner, "@CmdCD", report, () -> refreshCooldownBindings(owner, report));
+        runReloadHalf(owner, "@EnabledBy", report, () -> refreshSwitches(owner, report));
+    }
+
+    private static void refreshSwitches(ConfigOwner owner, ReloadReport report) {
+        SimpleContainer context = containerOf(owner);
+        if (context != null) {
+            for (BaseCommandExecutor executor : baseCommandExecutors(context)) {
+                if (CommandRuntime.switchOf(executor) instanceof ConfigSwitch enabled) {
+                    enabled.refresh(owner, report);
+                }
+            }
+        }
+        ListenerManager listeners = UltiTools.getInstance().getListenerManager();
+        if (listeners != null) {
+            listeners.refreshSwitches(owner, report);
+        }
+    }
+
+    private static SimpleContainer containerOf(ConfigOwner owner) {
+        return switch (owner.key()) {
+            case UltiToolsPlugin module -> module.getContext();
+            case ExternalPluginAdapter adapter -> adapter.getContext();
+            default -> null;
+        };
     }
 
     private static void rescheduleBoundTasks(PluginManager manager, ConfigOwner owner, ReloadReport report) {
@@ -95,11 +121,7 @@ final class HostConfigBindings {
     }
 
     private void refreshCooldownBindings(ConfigOwner owner, ReloadReport report) {
-        SimpleContainer context = switch (owner.key()) {
-            case UltiToolsPlugin module -> module.getContext();
-            case ExternalPluginAdapter adapter -> adapter.getContext();
-            default -> null;
-        };
+        SimpleContainer context = containerOf(owner);
         if (context == null) {
             return;
         }
@@ -203,6 +225,7 @@ final class HostConfigBindings {
 
     static void validateConfigBindings(ConfigOwner owner, SimpleContainer pluginContext) {
         List<BaseCommandExecutor> executors = baseCommandExecutors(pluginContext);
+        validateSwitches(owner, pluginContext);
         String firstBinding = firstBinding(pluginContext.getSingletonValues(), executors);
         if (firstBinding == null) {
             return;
@@ -228,6 +251,35 @@ final class HostConfigBindings {
         for (BaseCommandExecutor executor : executors) {
             ConfigBoundCooldownState.setSeconds(executor, resolvedByExecutor.get(executor));
             ConfigBoundCooldownState.setSources(executor, sourcesByExecutor.get(executor));
+        }
+    }
+
+    /**
+     * Load-time check of every {@code @EnabledBy}, which also installs each executor's switch. A listener's
+     * switch is only checked here: {@link ListenerManager} resolves it again with the registration it
+     * belongs to, so a host refused later leaves nothing behind.
+     */
+    private static void validateSwitches(ConfigOwner owner, SimpleContainer pluginContext) {
+        for (Object bean : pluginContext.getSingletonValues()) {
+            String firstUse = TaskManager.firstBoundMethod(bean, ConfigBindings::needsSwitchApi);
+            boolean switched = ConfigSwitch.declaredOn(bean) != null && !pluginContext.isTestStandIn(bean);
+            if (switched) {
+                firstUse = ProxyFactory.unwrap(bean.getClass()).getSimpleName();
+            }
+            if (firstUse != null && owner.key() instanceof UltiToolsPlugin module) {
+                ConfigBindings.checkSwitchApiVersionFloor(module, firstUse);
+            }
+            if (!switched) {
+                continue;
+            }
+            if (!(bean instanceof BaseCommandExecutor) && !(bean instanceof Listener)) {
+                throw new PluginModuleException(ErrorCode.CONFIG_ERROR, "@EnabledBy on " + firstUse
+                        + " switches nothing: the class is neither a BaseCommandExecutor nor a Listener");
+            }
+            ConfigSwitch enabled = ConfigSwitch.of(owner, bean);
+            if (bean instanceof BaseCommandExecutor executor) {
+                CommandRuntime.bindSwitch(executor, enabled);
+            }
         }
     }
 

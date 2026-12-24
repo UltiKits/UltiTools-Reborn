@@ -12,6 +12,7 @@ public final class CommandKeys {
     public static final MessageKey CONSOLE_ONLY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.console_only");
     public static final MessageKey SENDER_LOCKED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.sender_locked");
     public static final MessageKey SERVER_LOCKED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.server_locked");
+    static final MessageKey FEATURE_OFF = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.feature_off");
     public static final MessageKey COOLDOWN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.cooldown");
     static final MessageKey PLAYER_LOOKUP_BUSY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.player_lookup_busy");
     static final MessageKey PLAYER_LOOKUP_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.player_lookup_failed");

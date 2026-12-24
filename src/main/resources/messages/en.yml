@@ -7,6 +7,7 @@ command:
     console_only: "This command can only be performed in CONSOLE!"
     sender_locked: "<red>Please wait for last Command Processing!"
     server_locked: "<red>Please wait for last Command Processing which sent by other players!"
+    feature_off: "<red>This feature is turned off."
     cooldown: "<red>Frequent operations, please try again in <seconds:'0'> seconds"
     player_lookup_busy: "<red>Too many player lookups. Try again shortly."
     player_lookup_failed: "<red>Player lookup failed. Try again later."
@@ -69,6 +70,8 @@ reload:
 config:
   binding:
     timer_rule: "a bound @Scheduled period or delay must be a whole number of seconds from 1 to <max:'0'> (0 does not mean off)"
+    timer_rule_unit: "a bound @Scheduled period or delay with unit = <unit> must be a whole number from 1 to <max:'0'> (0 does not mean off)"
+    switch_kept: "<target>: the reload of <file> did not complete, so the on/off setting <config> key '<config_key>' was not applied; it stays <state>"
     cooldown_rule: "a bound @CmdCD cooldown must be a whole number of seconds from 0 (no cooldown) to <max:'0'>"
     cooldown_invalid: "it has value <value> after the reload; <rule>"
     reload_incomplete: "the reload of <file> did not complete (for example, its write-back threw an IOException), so its values were not validated"
@@ -79,7 +82,7 @@ config:
     scheduled_not_validated_warning: "<module>: <task> is bound to <config> key '<config_key>', but the reload of <file> did not complete (for example, its write-back threw an IOException), so its values were not validated; keeping <seconds:'0'>s"
     cooldown_not_updated_warning: "<module>: @CmdCD bound to <binding> is not updated: <reason>; keeping <seconds:'0'>s"
     step_failed: "applying the reloaded config-bound <what> values failed: <cause>; updates applied before the failure remain in effect; remaining updates did not complete"
-    off_thread: "config-bound @Scheduled and @CmdCD values were not applied: the reload ran off the main thread"
+    off_thread: "config-bound @Scheduled, @CmdCD and @EnabledBy values were not applied: the reload ran off the main thread"
 datastore:
   reason:
     mysql_disabled: "mysql.enable is false, so the MySQL data source was never initialized"

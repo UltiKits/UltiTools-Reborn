@@ -26,6 +26,15 @@ public final class PaperSchedulerEngine {
 
     /** Retires an owner without interrupting already running one-shot work. */
     public void retire(Scheduler owner) {
+        owned(owner).retire();
+    }
+
+    /** Whether {@link #retire} has begun for this owner; readable from any thread. */
+    public boolean isRetired(Scheduler owner) {
+        return owned(owner).isRetired();
+    }
+
+    private OwnedScheduler owned(Scheduler owner) {
         if (!(owner instanceof OwnedScheduler)) {
             throw new IllegalArgumentException("Owner was not created by this engine");
         }
@@ -33,6 +42,6 @@ public final class PaperSchedulerEngine {
         if (owned.engine != this) { // NOPMD - Owner identity belongs to the creating engine, not its name.
             throw new IllegalArgumentException("Owner was not created by this engine");
         }
-        owned.retire();
+        return owned;
     }
 }

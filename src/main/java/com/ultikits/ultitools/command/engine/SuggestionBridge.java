@@ -14,6 +14,7 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.commands.tabcomplete.MethodInvocationCompleter;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
@@ -39,7 +40,7 @@ final class SuggestionBridge {
             for (var provider : providers) {
                 if (provider.access().suggestible(context.getSource())) allowed.add(provider);
             }
-            if (allowed.isEmpty()) return builder.buildFuture();
+            if (allowed.isEmpty() || !CommandRuntime.switchOf(executor).getAsBoolean()) return builder.buildFuture();
             var invoked = new HashSet<Method>();
             int start = builder.getStart() + mapping.completionOffset(builder.getRemaining(), context.getSource());
             Predicate<String> singleElement = value -> mapping.completionOffset(value, context.getSource()) == 0;

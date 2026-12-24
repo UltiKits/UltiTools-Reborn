@@ -29,6 +29,8 @@ public final class ManagerKeys {
     static final MessageKey RELOAD_EXTERNAL_SUMMARY_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.external.summary.partial");
     static final MessageKey RELOAD_EXTERNAL_SUMMARY_ALL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.external.summary.all");
     public static final MessageKey CONFIG_BINDING_TIMER_RULE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "config.binding.timer_rule");
+    public static final MessageKey CONFIG_BINDING_TIMER_RULE_UNIT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "config.binding.timer_rule_unit");
+    public static final MessageKey CONFIG_BINDING_SWITCH_KEPT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "config.binding.switch_kept");
     public static final MessageKey CONFIG_BINDING_COOLDOWN_RULE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "config.binding.cooldown_rule");
     public static final MessageKey CONFIG_BINDING_COOLDOWN_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "config.binding.cooldown_invalid");
     public static final MessageKey CONFIG_BINDING_RELOAD_INCOMPLETE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "config.binding.reload_incomplete");
