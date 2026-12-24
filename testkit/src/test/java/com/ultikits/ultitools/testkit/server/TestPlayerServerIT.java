@@ -22,8 +22,10 @@ class TestPlayerServerIT {
             String name = "SameTick" + attempt;
             TestPlayer player = join(server, name);
             player.clickAndDisconnect(attempt);
-            assertThat(tick(server, "quit " + name)).as("tick in which %s left", name)
-                    .isEqualTo(tick(server, "click " + name + " slot " + attempt));
+            int clicked = tick(server, "click " + name + " slot " + attempt);
+            assertThat(tick(server, "quit " + name)).as("tick in which %s left", name).isEqualTo(clicked);
+            // What the click handler deferred with runTask must find the player gone.
+            assertThat(tick(server, "deferred " + name + " online false")).isGreaterThan(clicked);
         }
         server.assertNoErrors();
     }
@@ -35,8 +37,27 @@ class TestPlayerServerIT {
         int clicked = tick(server, "click TwoTicks slot 8");
         player.disconnect();
         assertThat(tick(server, "quit TwoTicks")).isGreaterThan(clicked);
+        tick(server, "deferred TwoTicks online true");
         player.disconnect();
-        assertThatThrownBy(() -> player.click(8)).hasMessageContaining("ULTI-TEST-SERVER-025", "disconnected");
+        assertThatThrownBy(() -> player.click(8)).hasMessageContainingAll("ULTI-TEST-SERVER-025", "disconnected");
+        server.assertNoErrors();
+    }
+
+    @Test
+    void disconnectReturnsAfterTheServerRemovedThePlayer(RealServer server) {
+        server.join("SlowQuit").disconnect();
+        assertThat(server.directory().resolve("plugins/TestKitPlayerFixture/saved-on-quit")).hasContent("SlowQuit");
+        server.assertNoErrors();
+    }
+
+    @Test
+    void aKickedPlayerHasNoScreenAndNoCommands(RealServer server) {
+        TestPlayer player = join(server, "Kicked");
+        server.console("kick Kicked Removed by the test");
+        assertThatThrownBy(() -> player.awaitScreen(SCREEN)).isInstanceOf(AssertionError.class)
+                .hasMessageContainingAll("ULTI-TEST-SERVER-026", "disconnected: Removed by the test");
+        assertThatThrownBy(() -> player.offersCommand("testkitplayerfixture")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContainingAll("ULTI-TEST-SERVER-025", "disconnected: Removed by the test");
         server.assertNoErrors();
     }
 
@@ -60,10 +81,10 @@ class TestPlayerServerIT {
     void playersAreIndependentAndARefusalNamesItsReason(RealServer server) {
         TestPlayer first = join(server, "First");
         TestPlayer second = server.join("Second");
-        assertThatThrownBy(() -> second.click(0)).hasMessageContaining("ULTI-TEST-SERVER-025", "no open screen");
-        assertThatThrownBy(() -> server.join("First")).hasMessageContaining("ULTI-TEST-SERVER-025", "already online");
+        assertThatThrownBy(() -> second.click(0)).hasMessageContainingAll("ULTI-TEST-SERVER-025", "no open screen");
+        assertThatThrownBy(() -> server.join("First")).hasMessageContainingAll("ULTI-TEST-SERVER-025", "already online");
         assertThatThrownBy(() -> server.join("Denied")).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("ULTI-TEST-SERVER-025", "Denied did not join", "Refused by the fixture");
+                .hasMessageContainingAll("ULTI-TEST-SERVER-025", "Denied did not join", "Refused by the fixture");
         second.disconnect();
         first.click(3);
         tick(server, "click First slot 3");
