@@ -2,7 +2,9 @@ package com.ultikits.ultitools.websocket;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -294,16 +296,16 @@ class SensitiveCommandRegistryTest {
             registry.register("login", "l");
         }
 
-        @ParameterizedTest(name = "U+{0}")
-        @ValueSource(strings = {
+        @ParameterizedTest(name = "code point {0}")
+        @ValueSource(ints = {
                 // whitespace, no-break and typographic spaces, line and paragraph separators
-                "20", "9", "3000", "2003", "2028", "2029", "A0", "2007", "202F",
+                0x20, 0x9, 0x3000, 0x2003, 0x2028, 0x2029, 0xA0, 0x2007, 0x202F,
                 // control and format characters, a supplementary one included
-                "85", "9F", "AD", "180E", "200B", "200C", "200D", "200E", "202E", "2060", "FEFF", "E0020",
+                0x85, 0x9F, 0xAD, 0x180E, 0x200B, 0x200C, 0x200D, 0x200E, 0x202E, 0x2060, 0xFEFF, 0xE0020,
                 // characters of other categories that are drawn blank or not at all
-                "34F", "115F", "1160", "17B4", "180B", "2800", "3164", "FE0F", "FFA0", "E0100"})
-        void hideNeitherTheCommandNorItsArguments(String hex) {
-            String s = Character.toString(Integer.parseInt(hex, 16));
+                0x34F, 0x115F, 0x1160, 0x17B4, 0x180B, 0x2800, 0x3164, 0xFE0F, 0xFFA0, 0xE0100})
+        void hideNeitherTheCommandNorItsArguments(int codePoint) {
+            String s = Character.toString(codePoint);
             String issued = "Steve issued server command: ";
 
             // after the name
@@ -320,15 +322,15 @@ class SensitiveCommandRegistryTest {
             assertThat(registry.redactText("said" + s + "/login pw")).isEqualTo("said" + s + "/login ***");
             assertThat(registry.redactCommandLine(s + "/login pw")).isEqualTo(s + "/login ***");
             // alone after the name: only whitespace is certainly no argument
-            boolean kept = Character.isWhitespace(s.codePointAt(0));
+            boolean kept = Character.isWhitespace(codePoint);
             assertThat(registry.redactText(issued + "/login" + s)).isEqualTo(issued + "/login" + (kept ? s : " ***"));
             assertThat(registry.redactCommandLine("/login" + s)).isEqualTo("/login" + (kept ? s : " ***"));
         }
 
-        @ParameterizedTest(name = "U+{0}")
-        @ValueSource(strings = {"A0", "85", "AD", "200B", "3164", "FEFF", "E0020"})
-        void insideTheNameDoNotHideIt(String hex) {
-            String s = Character.toString(Integer.parseInt(hex, 16));
+        @ParameterizedTest(name = "code point {0}")
+        @ValueSource(ints = {0xA0, 0x85, 0xAD, 0x200B, 0x3164, 0xFEFF, 0xE0020})
+        void insideTheNameDoNotHideIt(int codePoint) {
+            String s = Character.toString(codePoint);
 
             assertThat(registry.redactText("x /lo" + s + "gin pw")).isEqualTo("x /lo" + s + "gin ***");
             assertThat(registry.redactText("x /lo" + s + "gin" + s + "pw")).isEqualTo("x /lo" + s + "gin ***");
@@ -375,8 +377,9 @@ class SensitiveCommandRegistryTest {
             String text = "/\u200Ba".repeat(200_000) + " /a\u200B".repeat(200_000) + "/\u200B".repeat(200_000)
                     + "/" + "b\u200B".repeat(400_000);
 
-            org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5),
-                    () -> assertThat(registry.redactText(text)).isSameAs(text));
+            String redacted = assertTimeout(Duration.ofSeconds(5), () -> registry.redactText(text));
+
+            assertThat(redacted).isSameAs(text);
         }
     }
 
