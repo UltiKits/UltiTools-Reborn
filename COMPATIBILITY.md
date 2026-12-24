@@ -1355,6 +1355,15 @@ existing changes, and code that already does the same can stay.
     items, which is not necessarily the server that owes them. Do not share the database between servers whose
     inventories are separate.
 
+As of 7.10.0, `TeleportService#teleportNow` and `TeleportService#startWarmup` report whether a teleport
+moved the player: `MOVED`, `REFUSED`, `CANCELLED` or `PLAYER_LEFT`. Previously a caller of `teleport` or
+`delayTeleport` could not tell, and could report success or start a cooldown after another plugin had
+cancelled the teleport. `startWarmup` returns a handle that can cancel the countdown, and accepts a
+movement tolerance and your own countdown titles. `teleport` and `delayTeleport` keep their signatures
+and behavior. To use the result, call the new methods and act on `MOVED` only. This applies equally to
+module authors and connected external plugins. A custom `TeleportService` implementation keeps working,
+but the new methods throw `UnsupportedOperationException` on it until it overrides them.
+
 ### Test kit (7.10)
 
 - As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs

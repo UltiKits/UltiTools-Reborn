@@ -2,6 +2,7 @@ package com.ultikits.ultitools.services.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.Mockito.clearInvocations;
@@ -44,6 +45,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.testfixtures.teleport.TravelFixture;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
@@ -58,6 +60,9 @@ import java.time.Duration;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
+import com.ultikits.ultitools.services.TeleportResult;
+import com.ultikits.ultitools.services.TeleportService;
+import com.ultikits.ultitools.services.TeleportWarmup;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import java.util.concurrent.atomic.AtomicReference;
@@ -143,7 +148,7 @@ class InMemeryTeleportServiceTest {
             
             Field locationMapField = InMemeryTeleportService.class.getDeclaredField("locationMap");
             locationMapField.setAccessible(true);
-            Map<UUID, String> locationMap = (Map<UUID, String>) locationMapField.get(null);
+            Map<UUID, Object> locationMap = (Map<UUID, Object>) locationMapField.get(null);
             locationMap.clear();
             
             Field inMemoryLocationRecordField = InMemeryTeleportService.class.getDeclaredField("inMemoryLocationRecord");
@@ -490,6 +495,306 @@ class InMemeryTeleportServiceTest {
         assertThat(com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport.plain(titles.getValue().title()))
                 .isEqualTo("Teleport Succeed!");
         assertThat(titles.getValue().times().stay()).isEqualTo(Duration.ofMillis(2500));
+    }
+
+    @Nested
+    @DisplayName("Results and cancellable warm-ups (#1883)")
+    class ResultsAndWarmups {
+        private PlayerMock player;
+        private Location start;
+        private Location target;
+        private TravelFixture travel;
+
+        @BeforeEach
+        void prepare() {
+            player = delayedPlayer();
+            start = player.getLocation();
+            target = start.clone().add(100, 0, 100);
+            travel = new TravelFixture(teleportService);
+        }
+
+        private void refuseMoves() {
+            server.getPluginManager().registerEvent(PlayerTeleportEvent.class, new Listener() { },
+                    EventPriority.NORMAL, (listener, event) -> ((PlayerTeleportEvent) event).setCancelled(true),
+                    MockBukkit.createMockPlugin("RefusingFixture"));
+        }
+
+        private List<String> shownTitles() {
+            var titles = ArgumentCaptor.forClass(Title.class);
+            verify(player, org.mockito.Mockito.atLeast(0)).showTitle(titles.capture());
+            return titles.getAllValues().stream().map(title -> CommandMessageTestSupport.plain(title.title())
+                    + "|" + CommandMessageTestSupport.plain(title.subtitle())).toList();
+        }
+
+        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+        private Map<?, ?> pendingCountdowns() throws ReflectiveOperationException {
+            Field field = InMemeryTeleportService.class.getDeclaredField("activeCountdowns");
+            field.setAccessible(true);
+            return (Map<?, ?>) field.get(null);
+        }
+
+        @Test
+        void immediateTeleportReportsWhetherThePlayerMoved() {
+            travel.travelNow(player, target);
+            assertThat(travel.results()).containsExactly(TeleportResult.MOVED);
+            assertThat(travel.cooldowns()).isEqualTo(1);
+            assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(start);
+
+            refuseMoves();
+            travel.travelNow(player, start);
+            assertThat(travel.results()).containsExactly(TeleportResult.MOVED, TeleportResult.REFUSED);
+            assertThat(travel.cooldowns()).isEqualTo(1);
+            assertThat(player.getLocation()).isEqualTo(target);
+            assertThat(shownTitles()).containsExactly("Teleport Failed!|");
+        }
+
+        @Test
+        void immediateTeleportOfAPlayerWhoLeftIsNotAttempted() {
+            player.disconnect();
+            travel.travelNow(player, target);
+            assertThat(travel.results()).containsExactly(TeleportResult.PLAYER_LEFT);
+            verify(player, never()).teleport(any(Location.class));
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+        void immediateTeleportToAnUnloadedWorldIsRefused(boolean collected) throws Exception {
+            var gone = server.addSimpleWorld("gone");
+            var saved = new Location(gone, 0, 64, 0);
+            server.removeWorld(gone);
+            if (collected) {
+                // A Location holds its world weakly; clear it as the garbage collector would.
+                Field world = Location.class.getDeclaredField("world");
+                world.setAccessible(true);
+                ((java.lang.ref.Reference<?>) world.get(saved)).clear();
+            }
+            travel.travelNow(player, saved);
+            assertThat(travel.results()).containsExactly(TeleportResult.REFUSED);
+            assertThat(travel.cooldowns()).isZero();
+            assertThat(player.getLocation()).isEqualTo(start);
+            assertThat(shownTitles()).containsExactly("Teleport Failed!|");
+        }
+
+        @Test
+        void cancellingFromTheCountdownTextShowsNoFurtherTitle() {
+            var warmup = new AtomicReference<TeleportWarmup>();
+            warmup.set(teleportService.startWarmup(player, target, 2, 0, left -> {
+                if (left == 1) {
+                    assertThat(warmup.get().cancel()).isTrue();
+                }
+                return Title.title(net.kyori.adventure.text.Component.text("T" + left),
+                        net.kyori.adventure.text.Component.empty());
+            }));
+            server.getScheduler().performTicks(60);
+            assertThat(warmup.get().result().toCompletableFuture()).isCompletedWithValue(TeleportResult.CANCELLED);
+            assertThat(shownTitles()).containsExactly("T2|");
+        }
+
+        @Test
+        void warmupShowsTheCallersTextAndReportsTheMoveAfterRecordingIt() throws Exception {
+            var recorded = new AtomicReference<Optional<Location>>();
+            var warmup = travel.travelAfter(player, target, 3, 0);
+            warmup.result().thenRun(() ->
+                    recorded.set(teleportService.getLastTeleportLocation(player.getUniqueId())));
+            server.getScheduler().performTicks(50);
+            assertThat(travel.results()).isEmpty();
+            server.getScheduler().performTicks(20);
+
+            assertThat(travel.results()).containsExactly(TeleportResult.MOVED);
+            assertThat(recorded.get()).contains(start);
+            assertThat(shownTitles()).containsExactly("To the harbour|3 s", "To the harbour|2 s",
+                    "To the harbour|1 s", "Teleport Succeed!|");
+            assertThat(warmup.cancel()).isFalse();
+            assertThat(pendingCountdowns()).isEmpty();
+        }
+
+        @Test
+        void warmupWithoutOptionsKeepsTheFrameworkTextAndCancelsOnAnyMovement() {
+            var result = teleportService.startWarmup(player, target, 2).result().toCompletableFuture();
+            server.getScheduler().performTicks(5);
+            player.setLocation(start.clone().add(0.01, 0, 0));
+            server.getScheduler().performTicks(50);
+            assertThat(result).isCompletedWithValue(TeleportResult.CANCELLED);
+            assertThat(shownTitles()).containsExactly("Teleporting...|Teleport in 2 ...",
+                    "Teleport Failed!|Please Do Not Move!");
+        }
+
+        @ParameterizedTest
+        @CsvSource({"0.5, 0, 0, MOVED", "0, 0.5, 0, MOVED", "0.51, 0, 0, CANCELLED", "0, 0.51, 0, CANCELLED",
+                "0.4, 0, 0.4, CANCELLED"})
+        void toleranceIsTheDistanceFromTheStartingPoint(double x, double y, double z, TeleportResult expected) {
+            travel.travelAfter(player, target, 3, 0.5);
+            server.getScheduler().performTicks(15);
+            player.setLocation(start.clone().add(x, y, z));
+            server.getScheduler().performTicks(60);
+            assertThat(travel.results()).containsExactly(expected);
+        }
+
+        @Test
+        void smallStepsAddUpAgainstTheTolerance() {
+            travel.travelAfter(player, target, 3, 0.5);
+            for (int step = 1; step <= 3; step++) {
+                server.getScheduler().performTicks(11);
+                player.setLocation(start.clone().add(0.2 * step, 0, 0));
+            }
+            server.getScheduler().performTicks(40);
+            assertThat(travel.results()).containsExactly(TeleportResult.CANCELLED);
+        }
+
+        @Test
+        void changingWorldsCancelsWhateverTheTolerance() {
+            var other = server.addSimpleWorld("other");
+            travel.travelAfter(player, target, 2, Double.POSITIVE_INFINITY);
+            server.getScheduler().performTicks(5);
+            player.setLocation(new Location(other, start.getX(), start.getY(), start.getZ()));
+            server.getScheduler().performTicks(50);
+            assertThat(travel.results()).containsExactly(TeleportResult.CANCELLED);
+            verify(player, never()).teleportAsync(any(Location.class));
+        }
+
+        @Test
+        void callerCanCancelAndStartAgain() throws Exception {
+            var warmup = travel.travelAfter(player, target, 2, 0);
+            server.getScheduler().performTicks(5);
+            assertThat(warmup.cancel()).isTrue();
+            assertThat(warmup.cancel()).isFalse();
+            assertThat(travel.results()).containsExactly(TeleportResult.CANCELLED);
+            assertThat(pendingCountdowns()).isEmpty();
+            server.getScheduler().performTicks(60);
+            assertThat(player.getLocation()).isEqualTo(start);
+            assertThat(shownTitles()).containsExactly("To the harbour|2 s");
+
+            travel.travelAfter(player, target, 1, 0);
+            server.getScheduler().performTicks(30);
+            assertThat(travel.results()).containsExactly(TeleportResult.CANCELLED, TeleportResult.MOVED);
+        }
+
+        @Test
+        void aMoveHandedToTheServerCannotBeCancelled() {
+            var move = new CompletableFuture<Boolean>();
+            doReturn(move).when(player).teleportAsync(any(Location.class));
+            var warmup = travel.travelAfter(player, target, 0, 0);
+            server.getScheduler().performTicks(1);
+            verify(player).teleportAsync(target);
+            assertThat(warmup.cancel()).isFalse();
+            assertThat(travel.results()).isEmpty();
+            move.complete(true);
+            assertThat(travel.results()).containsExactly(TeleportResult.MOVED);
+        }
+
+        @Test
+        void aReplacedWarmupMayStartAnotherOneFromItsResult() throws Exception {
+            var last = start.clone().add(300, 0, 0);
+            var retry = new AtomicReference<TeleportWarmup>();
+            teleportService.startWarmup(player, target, 5).result().thenAccept(result -> {
+                assertThat(result).isEqualTo(TeleportResult.CANCELLED);
+                retry.set(travel.travelAfter(player, last, 1, 0));
+            });
+            server.getScheduler().performTicks(1);
+            var replacing = teleportService.startWarmup(player, target, 0).result().toCompletableFuture();
+            assertThat(replacing).isCompletedWithValue(TeleportResult.CANCELLED);
+            server.getScheduler().performTicks(30);
+            assertThat(retry.get().result().toCompletableFuture()).isCompletedWithValue(TeleportResult.MOVED);
+            assertThat(player.getLocation()).isEqualTo(last);
+            assertThat(pendingCountdowns()).isEmpty();
+        }
+
+        @ParameterizedTest
+        @CsvSource({"quit, PLAYER_LEFT", "disable, CANCELLED", "unload, REFUSED", "refuse, REFUSED"})
+        void everyOtherEndingIsReportedOnce(String change, TeleportResult expected) throws Exception {
+            var away = spy(new org.mockbukkit.mockbukkit.world.WorldMock(new org.bukkit.WorldCreator("away")));
+            server.addWorld(away);
+            doReturn(new CompletableFuture<org.bukkit.Chunk>()).when(away).getChunkAtAsync(any(Location.class));
+            travel.travelAfter(player, new Location(away, 0, 64, 0), 1, 0);
+            server.getScheduler().performTicks(5);
+            switch (change) {
+                case "quit" -> {
+                    player.disconnect();
+                    entityRetirements.forEach(Runnable::run);
+                }
+                case "disable" -> engine.retire(scheduler);
+                case "unload" -> server.removeWorld(away);
+                case "refuse" -> refuseMoves();
+                default -> throw new AssertionError();
+            }
+            server.getScheduler().performTicks(40);
+            assertThat(travel.results()).containsExactly(expected);
+            assertThat(travel.cooldowns()).isZero();
+            assertThat(pendingCountdowns()).isEmpty();
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void failingCountdownTextEndsTheWarmup(boolean returnsNull) throws Exception {
+            var result = teleportService.startWarmup(player, target, 2, 0, left -> {
+                if (returnsNull) {
+                    return null;
+                }
+                throw new IllegalStateException("test countdown text failed");
+            }).result().toCompletableFuture();
+            server.getScheduler().performTicks(60);
+            assertThat(result).isCompletedWithValue(TeleportResult.CANCELLED);
+            verify(player, never()).teleportAsync(any(Location.class));
+            assertThat(pendingCountdowns()).isEmpty();
+        }
+
+        @Test
+        void aMoveTheServerRejectsWithAnExceptionIsRefused() {
+            org.mockito.Mockito.doThrow(new IllegalArgumentException("test move rejected"))
+                    .when(player).teleportAsync(any(Location.class));
+            travel.travelAfter(player, target, 0, 0);
+            server.getScheduler().performTicks(5);
+            assertThat(travel.results()).containsExactly(TeleportResult.REFUSED);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"none, MOVED", "quit, PLAYER_LEFT", "quit-later, PLAYER_LEFT", "disable, REFUSED",
+                "stopping, REFUSED"})
+        void aMoveFinishedOnAWorkerStillReportsItsResult(String change, TeleportResult expected) throws Exception {
+            var move = new CompletableFuture<Boolean>();
+            doReturn(move).when(player).teleportAsync(any(Location.class));
+            travel.travelAfter(player, target, 0, 0);
+            server.getScheduler().performTicks(1);
+            clearInvocations(player);
+            switch (change) {
+                case "quit" -> player.disconnect();
+                case "disable" -> when(UltiTools.getInstance().isEnabled()).thenReturn(false);
+                case "stopping" -> engine.retire(scheduler);
+                default -> { }
+            }
+            Thread.startVirtualThread(() -> move.complete(change.equals("none"))).join();
+            if (change.equals("quit-later")) {
+                assertThat(travel.results()).isEmpty();
+                player.disconnect();
+                entityRetirements.forEach(Runnable::run);
+            }
+            server.getScheduler().performTicks(2);
+            assertThat(travel.results()).containsExactly(expected);
+            if (!change.equals("none")) {
+                verify(player, never()).showTitle(any(Title.class));
+            }
+        }
+
+        @Test
+        void invalidOptionsAreRejected() {
+            assertThatThrownBy(() -> teleportService.startWarmup(player, target, -1))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessage("seconds must not be negative: -1");
+            for (double tolerance : new double[] {-0.1, Double.NaN}) {
+                assertThatThrownBy(() -> teleportService.startWarmup(player, target, 1, tolerance, null))
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessage("moveTolerance must be zero or more: " + tolerance);
+            }
+        }
+
+        @Test
+        void aCustomServiceWrittenBeforeResultsExistedSaysSo() {
+            TeleportService custom = mock(TeleportService.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+            assertThatThrownBy(() -> custom.teleportNow(player, target))
+                    .isInstanceOf(UnsupportedOperationException.class);
+            assertThatThrownBy(() -> custom.startWarmup(player, target, 1))
+                    .isInstanceOf(UnsupportedOperationException.class);
+        }
     }
 
     @Nested
@@ -1203,7 +1508,7 @@ class InMemeryTeleportServiceTest {
             @SuppressWarnings("unchecked")
             Map<UUID, Boolean> teleportingPlayers = (Map<UUID, Boolean>) rawStaticField("teleportingPlayers");
             @SuppressWarnings("unchecked")
-            Map<UUID, String> locationMap = (Map<UUID, String>) rawStaticField("locationMap");
+            Map<UUID, Object> locationMap = (Map<UUID, Object>) rawStaticField("locationMap");
             @SuppressWarnings("unchecked")
             Map<UUID, Location> inMemoryLocationRecord = (Map<UUID, Location>) rawStaticField("inMemoryLocationRecord");
 
@@ -1243,7 +1548,7 @@ class InMemeryTeleportServiceTest {
             return field.get(null);
         }
 
-        private void writeAllThreeMaps(Map<UUID, Boolean> teleportingPlayers, Map<UUID, String> locationMap,
+        private void writeAllThreeMaps(Map<UUID, Boolean> teleportingPlayers, Map<UUID, Object> locationMap,
                                         Map<UUID, Location> inMemoryLocationRecord, UUID[] keys,
                                         CountDownLatch ready, CountDownLatch go) {
             ready.countDown();
