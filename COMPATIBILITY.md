@@ -944,6 +944,27 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   - Inside a transaction begun by `transaction(...)` or `@Transactional` the call throws
     `IllegalStateException` on every backend. Begin the outermost transaction with `writeTransaction(...)`.
 
+As of 7.10.0, `DataOperator#forEachBatch(size, action)` goes through a whole table in batches ordered by
+primary key (#1849). Previously `page` had no fixed order and could miss or repeat rows while the table
+changed, and `getAll` loaded everything at once. Both are unchanged. The walk is not a consistent snapshot:
+a row that exists for the whole call is visited exactly once, and a row inserted or deleted meanwhile may or
+may not be visited. On SQLite the call throws `DataAccessException` before the first batch if a row has no
+id. Module authors and connected external plugins can use it on their own operators. Third-party operators
+that do not override it load the table once with `getAll()`.
+
+As of 7.10.0, opening a MySQL operator logs one warning for each existing column that is narrower than its
+`@Column` type, for example `TEXT` where the entity declares `LONGTEXT` (#1850). Previously the difference
+appeared only when a large value was refused. The warning contains the exact `ALTER TABLE` statement, which
+UltiTools never runs: it can lock a large table for a long time and cannot be undone. Stop the server and back up
+the table. The statement replaces the character set, collation, default and nullability of the existing column, so
+compare them with `SHOW CREATE TABLE` and add what you want to keep. `UNIQUE` is left out, because the existing
+index stays. Only a declared type that holds everything the column can hold, and more, is reported. Changes such
+as `INT` to `VARCHAR` or `VARBINARY` to `BINARY` are not. SQLite and JSON do not enforce declared lengths and never warn.
+
+As of 7.10.0, when MySQL refuses a value as too long (1406) or out of range (1264), the message of the
+`DataAccessException` from an insert, update or `modify` names the column and the table. The exception type, error
+code and cause are unchanged. Code that compares the whole message must accept the longer text.
+
 ### Commands (7.10)
 
 As of 7.10.0, a second command class that declares a root label already used by the same module or
