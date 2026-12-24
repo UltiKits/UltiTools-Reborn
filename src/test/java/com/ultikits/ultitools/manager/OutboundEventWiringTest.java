@@ -142,5 +142,7 @@ class OutboundEventWiringTest {
         assertThat(command.toString()).isEqualTo("{\"name\":\"login\"}");
         assertThat(new RecordingChannel().send("player.command", command)).isTrue();
         assertThat(AgentOutboundFeeds.playerCommandPayload("/")).isNull();
+        assertThat(AgentOutboundFeeds.playerCommandPayload("/login\u2007secret").toString())
+                .isEqualTo("{\"name\":\"login\"}");
     }
 }
