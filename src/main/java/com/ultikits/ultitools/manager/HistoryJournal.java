@@ -52,6 +52,44 @@ final class HistoryJournal {
     private static final long REWRITE_PERIOD_NANOS = TimeUnit.DAYS.toNanos(1);
     private static final long RETRY_NANOS = TimeUnit.MINUTES.toNanos(1);
 
+    private final String fileName;
+    private final int maxEntries;
+    private final long maxAgeMs;
+    private final LongSupplier clock;
+    private final Function<JsonObject, Entry> reader;
+
+    // Guarded by this.
+    private final TreeMap<Long, Entry> entries = new TreeMap<>();
+    private ArrayDeque<Entry> unwritten = new ArrayDeque<>();
+    private long nextSeq;
+    /** The highest number given to an entry, in this run or an earlier one; 0 before the first. */
+    private long newest;
+    private int left;
+
+    // History thread only.
+    private Path file;
+    private String serverId;
+    private boolean rewrite;
+    private boolean failing;
+    private long retryAt;
+    private long rewrittenAt;
+
+    /**
+     * @param fileName   the file's name in the history directory
+     * @param maxEntries the most entries kept
+     * @param maxAgeMs   how long an entry is kept
+     * @param clock      milliseconds since the epoch
+     * @param reader     checks and rebuilds one stored entry; throws a runtime exception for an invalid one
+     */
+    HistoryJournal(String fileName, int maxEntries, long maxAgeMs, LongSupplier clock,
+                   Function<JsonObject, Entry> reader) {
+        this.fileName = fileName;
+        this.maxEntries = maxEntries;
+        this.maxAgeMs = maxAgeMs;
+        this.clock = clock;
+        this.reader = reader;
+    }
+
     /**
      * One entry. The JSON form is what the file and the panel receive. It may be built late, so a stack trace is
      * rendered by the thread that writes the entry and not by the thread that logged it.
@@ -97,44 +135,6 @@ final class HistoryJournal {
             }
             return json;
         }
-    }
-
-    private final String fileName;
-    private final int maxEntries;
-    private final long maxAgeMs;
-    private final LongSupplier clock;
-    private final Function<JsonObject, Entry> reader;
-
-    // Guarded by this.
-    private final TreeMap<Long, Entry> entries = new TreeMap<>();
-    private ArrayDeque<Entry> unwritten = new ArrayDeque<>();
-    private long nextSeq;
-    /** The highest number given to an entry, in this run or an earlier one; 0 before the first. */
-    private long newest;
-    private int left;
-
-    // History thread only.
-    private Path file;
-    private String serverId;
-    private boolean rewrite;
-    private boolean failing;
-    private long retryAt;
-    private long rewrittenAt;
-
-    /**
-     * @param fileName   the file's name in the history directory
-     * @param maxEntries the most entries kept
-     * @param maxAgeMs   how long an entry is kept
-     * @param clock      milliseconds since the epoch
-     * @param reader     checks and rebuilds one stored entry; throws a runtime exception for an invalid one
-     */
-    HistoryJournal(String fileName, int maxEntries, long maxAgeMs, LongSupplier clock,
-                   Function<JsonObject, Entry> reader) {
-        this.fileName = fileName;
-        this.maxEntries = maxEntries;
-        this.maxAgeMs = maxAgeMs;
-        this.clock = clock;
-        this.reader = reader;
     }
 
     /** Gives the next number to a new entry. @return the number */
@@ -226,16 +226,7 @@ final class HistoryJournal {
                 last = header.get(LAST_SEQ).getAsLong();
                 for (String line = lines.readLine(); line != null; line = lines.readLine()) {
                     try {
-                        Entry entry = reader.apply(JsonParser.parseString(line).getAsJsonObject());
-                        last = Math.max(last, entry.key());
-                        synchronized (this) {
-                            if (entries.put(entry.key(), entry) != null || entries.size() > maxEntries) {
-                                left++;
-                            }
-                            if (entries.size() > maxEntries) {
-                                entries.pollFirstEntry();
-                            }
-                        }
+                        last = Math.max(last, restore(line));
                     } catch (RuntimeException invalid) {
                         damaged++;
                     }
@@ -252,6 +243,20 @@ final class HistoryJournal {
                     + " could not be read and was dropped.");
         }
         return last;
+    }
+
+    /** Takes one stored line into memory. @return the entry's key */
+    private long restore(String line) {
+        Entry entry = reader.apply(JsonParser.parseString(line).getAsJsonObject());
+        synchronized (this) {
+            if (entries.put(entry.key(), entry) != null || entries.size() > maxEntries) {
+                left++;
+            }
+            if (entries.size() > maxEntries) {
+                entries.pollFirstEntry();
+            }
+        }
+        return entry.key();
     }
 
     /**
