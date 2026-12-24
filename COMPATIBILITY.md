@@ -950,8 +950,9 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
-that needs 7.10.0 or later declares the new number. Do not write `800` for 8.0.0: 7.10.0 is at
-71000 and would load that module. External plugin developers do not declare a level, but
+that needs 7.10.0 or later declares the new number. Do not write `710` for 7.10.0: it is the level
+of 7.1.0, so 7.1.0 through 7.9.x would load that module and it could fail later. Do not write `800`
+for 8.0.0: 7.10.0 is at 71000 and would load that module. External plugin developers do not declare a level, but
 `UltiTools.getPluginVersion()` returns the same numbers, so compare it with `71000` for 7.10.0.
 
 The new levels allow minor and patch numbers up to 99 and major versions up to 9, because UltiCloud
