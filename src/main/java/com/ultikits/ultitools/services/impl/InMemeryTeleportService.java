@@ -7,10 +7,14 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.Title;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.bukkit.Bukkit;
@@ -20,17 +24,22 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.jetbrains.annotations.Nullable;
 import com.ultikits.ultitools.scheduling.TaskHandle;
+import com.ultikits.ultitools.scheduling.TaskState;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import java.time.Duration;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.PlayerCache;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
+import com.ultikits.ultitools.services.TeleportResult;
 import com.ultikits.ultitools.services.TeleportService;
+import com.ultikits.ultitools.services.TeleportWarmup;
 
 /**
  * Teleport service implementation.
@@ -43,11 +52,11 @@ public class InMemeryTeleportService implements TeleportService {
     @PlayerCache
     private final static Map<UUID, Boolean> teleportingPlayers = new ConcurrentHashMap<>();
     @PlayerCache
-    private final static Map<UUID, String> locationMap = new ConcurrentHashMap<>();
+    private final static Map<UUID, Position> locationMap = new ConcurrentHashMap<>();
 
     @PlayerCache
     private final static Map<UUID, Location> inMemoryLocationRecord = new ConcurrentHashMap<>();
-    private static final Map<UUID, TaskHandle> activeCountdowns = new ConcurrentHashMap<>();
+    private static final Map<UUID, Countdown> activeCountdowns = new ConcurrentHashMap<>();
     private static volatile boolean schedulerInitialized = false;
 
     /**
@@ -129,32 +138,88 @@ public class InMemeryTeleportService implements TeleportService {
         if (player == null) {
             return false;
         }
-        String currentLocation = position(player);
-        if (locationMap.get(playerUUID) == null) {
-            locationMap.put(playerUUID, currentLocation);
+        if (locationMap.putIfAbsent(playerUUID, Position.of(player)) == null) {
             return false;
-        } else {
-            String lastLocation = locationMap.get(playerUUID);
-            if (!currentLocation.equals(lastLocation)) {
-                teleportingPlayers.put(playerUUID, false);
-                return true;
-            }
+        }
+        if (hasMoved(player)) {
+            teleportingPlayers.put(playerUUID, false);
+            return true;
         }
         return false;
     }
 
-    private static String position(Player player) {
-        Location location = player.getLocation();
-        return location.getWorld().getUID() + ":" + location.getX() + ":" + location.getY() + ":" + location.getZ();
+    private static boolean hasMoved(Player player) {
+        Position start = locationMap.get(player.getUniqueId());
+        Countdown countdown = activeCountdowns.get(player.getUniqueId());
+        return start == null || !start.isWithin(countdown == null ? 0 : countdown.moveTolerance, Position.of(player));
+    }
+
+    /** Where a player stood, without keeping the world itself reachable. */
+    private record Position(UUID world, double x, double y, double z) {
+        static Position of(Player player) {
+            Location location = player.getLocation();
+            return new Position(location.getWorld().getUID(), location.getX(), location.getY(), location.getZ());
+        }
+
+        boolean isWithin(double distance, Position other) {
+            return world.equals(other.world)
+                    && Math.hypot(Math.hypot(x - other.x, y - other.y), z - other.z) <= distance;
+        }
+    }
+
+    /** One pending countdown. Whoever claims it first decides how it ends. */
+    private static final class Countdown implements TeleportWarmup {
+        private final double moveTolerance;
+        @Nullable
+        private final IntFunction<Title> text;
+        private final CompletableFuture<TeleportResult> outcome = new CompletableFuture<>();
+        private final AtomicBoolean claimed = new AtomicBoolean();
+        private volatile TaskHandle handle;
+        /** What an unclaimed countdown reports when its task ends. */
+        private volatile TeleportResult endedAs = TeleportResult.CANCELLED;
+
+        Countdown(double moveTolerance, @Nullable IntFunction<Title> text) {
+            this.moveTolerance = moveTolerance;
+            this.text = text;
+        }
+
+        boolean claim() {
+            return claimed.compareAndSet(false, true);
+        }
+
+        @Override
+        public boolean cancel() {
+            if (!claim()) {
+                return false;
+            }
+            // Ending the task clears the player's countdown state before the caller's actions run.
+            handle.cancel();
+            outcome.complete(TeleportResult.CANCELLED);
+            return true;
+        }
+
+        @Override
+        public CompletionStage<TeleportResult> result() {
+            return outcome.minimalCompletionStage();
+        }
     }
 
     @Override
     public void teleport(Player player, Location location) {
         ensurePlayerCacheRegistered();
-        tryTeleport(player, location);
+        moveNow(player, location);
     }
 
-    private static boolean tryTeleport(Player player, Location location) {
+    @Override
+    public TeleportResult tryTeleport(Player player, Location location) {
+        if (!player.isOnline()) {
+            return TeleportResult.PLAYER_LEFT;
+        }
+        ensurePlayerCacheRegistered();
+        return moveNow(player, location) ? TeleportResult.MOVED : TeleportResult.REFUSED;
+    }
+
+    private static boolean moveNow(Player player, Location location) {
         Location origin = player.getLocation();
         return finishTeleport(player, origin, player.teleport(location));
     }
@@ -172,6 +237,24 @@ public class InMemeryTeleportService implements TeleportService {
 
     @Override
     public void delayTeleport(Player player, Location location, int delay) {
+        startCountdown(player, location, delay, new Countdown(0, null));
+    }
+
+    @Override
+    public TeleportWarmup startWarmup(Player player, Location location, int seconds, double moveTolerance,
+                                      @Nullable IntFunction<Title> countdown) {
+        if (seconds < 0) {
+            throw new IllegalArgumentException("seconds must not be negative: " + seconds);
+        }
+        if (Double.isNaN(moveTolerance) || moveTolerance < 0) {
+            throw new IllegalArgumentException("moveTolerance must be zero or more: " + moveTolerance);
+        }
+        Countdown warmup = new Countdown(moveTolerance, countdown);
+        startCountdown(player, location, seconds, warmup);
+        return warmup;
+    }
+
+    private void startCountdown(Player player, Location location, int delay, Countdown countdown) {
         ensurePlayerCacheRegistered();
         initScheduler();
         UUID playerUUID = player.getUniqueId();
@@ -180,33 +263,35 @@ public class InMemeryTeleportService implements TeleportService {
         if (target.isWorldLoaded()) {
             target.getWorld().getChunkAtAsync(target);
         }
-        TaskHandle countdown = FrameworkScheduling.scheduler().entity(player).runRepeating(
+        countdown.handle = FrameworkScheduling.scheduler().entity(player).runRepeating(
                 Duration.ZERO, Ticks.of(10), new Consumer<TaskHandle>() {
                     private float time = delay;
 
                     @Override
                     public void accept(TaskHandle handle) {
-                        if (activeCountdowns.get(playerUUID) != handle) {
+                        if (activeCountdowns.get(playerUUID) != countdown) {
                             handle.cancel();
                             return;
                         }
                         DelayTeleportResult result = null;
                         try {
                             if (!player.isOnline()) {
+                                countdown.endedAs = TeleportResult.PLAYER_LEFT;
                                 return;
                             }
                             if (!target.isWorldLoaded() || Bukkit.getWorld(target.getWorld().getUID()) != target.getWorld()) {
+                                countdown.endedAs = TeleportResult.REFUSED;
                                 finishTeleport(player, player.getLocation(), false);
                                 return;
                             }
-                            if (delay != 0 && time == 0 && !position(player).equals(locationMap.get(playerUUID))) {
+                            if (delay != 0 && time == 0 && hasMoved(player)) {
                                 teleportingPlayers.replace(playerUUID, false);
                             }
                             result = processDelayTeleportTick(player, target, time);
                             time = result.remainingTime;
                         } finally {
                             // A failed tick must not repeat, especially after teleport() has already moved the player.
-                            if (result == null && activeCountdowns.get(playerUUID) == handle) {
+                            if (result == null && activeCountdowns.get(playerUUID) == countdown) {
                                 teleportingPlayers.replace(playerUUID, false);
                             }
                             if (result == null || result.shouldCancel) {
@@ -215,22 +300,28 @@ public class InMemeryTeleportService implements TeleportService {
                         }
                     }
                 });
-        TaskHandle previous = activeCountdowns.put(playerUUID, countdown);
-        if (previous != null) {
-            previous.cancel();
-        }
+        Countdown previous = activeCountdowns.put(playerUUID, countdown);
         if (delay == 0) {
             locationMap.remove(playerUUID);
         } else {
-            locationMap.put(playerUUID, position(player));
+            locationMap.put(playerUUID, Position.of(player));
         }
         teleportingPlayers.put(playerUUID, true);
-        countdown.completion().whenComplete((ignored, failure) -> {
+        countdown.handle.completion().whenComplete((ignored, failure) -> {
             if (activeCountdowns.remove(playerUUID, countdown)) {
                 locationMap.remove(playerUUID);
                 teleportingPlayers.replace(playerUUID, false);
             }
+            // A cancelled or submitted countdown is already claimed and reports its own result.
+            if (countdown.claim()) {
+                countdown.outcome.complete(countdown.handle.state() == TaskState.RETIRED
+                        ? TeleportResult.PLAYER_LEFT : countdown.endedAs);
+            }
         });
+        // Last, because the replaced warm-up's caller may react by starting another one.
+        if (previous != null) {
+            previous.handle.cancel();
+        }
     }
 
     /**
@@ -256,6 +347,7 @@ public class InMemeryTeleportService implements TeleportService {
      * @return the result containing whether to cancel and the new remaining time
      */
     static DelayTeleportResult processDelayTeleportTick(Player player, Location location, float time) {
+        Countdown countdown = activeCountdowns.get(player.getUniqueId());
         if (!teleportingPlayers.getOrDefault(player.getUniqueId(), false)) {
             var messages = FrameworkMessages.messages();
             player.showTitle(Title.title(messages.render(TELEPORT_FAILED_TITLE, player),
@@ -264,32 +356,75 @@ public class InMemeryTeleportService implements TeleportService {
         }
         if (time == 0) {
             teleportingPlayers.put(player.getUniqueId(), false);
-            var origin = new AtomicReference<>(player.getLocation());
-            UltiTools owner = UltiTools.getInstance();
-            observeMove(player, location, owner, origin).whenCompleteAsync((success, failure) -> {
-                if (owner != UltiTools.getInstance() || (owner != null && !owner.isEnabled()) || !player.isOnline()) {
-                    return;
-                }
-                if (finishTeleport(player, origin.get(), failure == null && Boolean.TRUE.equals(success))) {
-                    player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_SUCCESS_TITLE, player),
-                            Component.empty(), times(10, 50, 20)));
-                }
-            }, feedback -> {
-                // A future can also fail on a worker. Only touch the player on the owning thread.
-                if (Bukkit.isPrimaryThread()) {
-                    feedback.run();
-                } else if (owner != null && owner == UltiTools.getInstance() && owner.isEnabled()) {
-                    FrameworkScheduling.scheduler().entity(player).run(feedback);
-                }
-            });
+            if (countdown == null) {
+                submitMove(player, location, new CompletableFuture<>());
+            } else if (countdown.claim()) {
+                submitMove(player, location, countdown.outcome);
+            }
             return new DelayTeleportResult(true, time);
         }
         if ((time / 0.5 % 2) == 0) {
+            if (countdown != null && countdown.text != null) {
+                player.showTitle(Objects.requireNonNull(countdown.text.apply((int) time), "countdown title"));
+                return new DelayTeleportResult(false, time - 0.5f);
+            }
             var messages = FrameworkMessages.messages();
             player.showTitle(Title.title(messages.render(TELEPORT_PENDING_TITLE, player),
                     messages.render(TELEPORT_PENDING_SUBTITLE, player, Arg.number("seconds", (int) time)), times(10, 70, 20)));
         }
         return new DelayTeleportResult(false, time - 0.5f);
+    }
+
+    /** Hands the move to the server. Always completes {@code outcome}, even if no feedback can be shown. */
+    private static void submitMove(Player player, Location target, CompletableFuture<TeleportResult> outcome) {
+        var origin = new AtomicReference<>(player.getLocation());
+        UltiTools owner = UltiTools.getInstance();
+        CompletableFuture<Boolean> move;
+        try {
+            move = observeMove(player, target, owner, origin);
+        } catch (RuntimeException | Error failure) {
+            outcome.complete(TeleportResult.REFUSED);
+            throw failure;
+        }
+        move.whenComplete((success, failure) -> {
+            boolean moved = failure == null && Boolean.TRUE.equals(success);
+            Runnable report = () -> outcome.complete(moved ? TeleportResult.MOVED
+                    : player.isOnline() ? TeleportResult.REFUSED : TeleportResult.PLAYER_LEFT);
+            Runnable feedback = () -> {
+                try {
+                    showOutcome(player, origin.get(), moved, owner);
+                } finally {
+                    report.run();
+                }
+            };
+            // A future can also fail on a worker. Only touch the player on the owning thread.
+            if (Bukkit.isPrimaryThread()) {
+                feedback.run();
+            } else if (owner != null && isRunning(owner)) {
+                try {
+                    // Reports from here only if the player left before the feedback could run.
+                    FrameworkScheduling.scheduler().entity(player).run(feedback).completion()
+                            .whenComplete((ignored, undelivered) -> report.run());
+                } catch (RejectedExecutionException stopping) {
+                    report.run();
+                }
+            } else {
+                report.run();
+            }
+        });
+    }
+
+    private static void showOutcome(Player player, Location origin, boolean moved, UltiTools owner) {
+        if (isRunning(owner) && player.isOnline() && finishTeleport(player, origin, moved)) {
+            player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_SUCCESS_TITLE, player),
+                    Component.empty(), times(10, 50, 20)));
+        }
+    }
+
+    /** Whether the framework that submitted a move is still the running one; both are null in unit tests. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity: a reloaded framework is a different instance.
+    private static boolean isRunning(@Nullable UltiTools owner) {
+        return owner == UltiTools.getInstance() && (owner == null || owner.isEnabled());
     }
 
     // Paper may spend several ticks loading chunks between submission and the actual move.
