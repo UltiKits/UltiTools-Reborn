@@ -45,13 +45,17 @@ record ColumnWidth(String type, boolean unsigned, Kind kind, long first, long se
         }
         String name = type.group(1);
         String size = type.group(2);
-        long length = size == null ? 1 : Long.parseLong(size);
         boolean unsigned = type.group(4).contains("UNSIGNED") || type.group(4).contains("ZEROFILL");
         // MySQL picks a type of another size for TEXT(n) and BLOB(n). FLOAT(p) and the deprecated
         // (M,D) forms have limits of their own.
         if (size != null && List.of("TEXT", "BLOB", "FLOAT", "DOUBLE").contains(name)) {
             return null;
         }
+        return of(name, unsigned, size, type.group(3));
+    }
+
+    private static ColumnWidth of(String name, boolean unsigned, String size, String fraction) {
+        long length = number(size, 1);
         return switch (name) {
             case "CHAR", "VARCHAR" -> new ColumnWidth(name, false, Kind.TEXT, length, UTF8MB4_BYTES * length);
             case "TINYTEXT" -> same(name, Kind.TEXT, 0xFFL);
@@ -69,13 +73,17 @@ record ColumnWidth(String type, boolean unsigned, Kind kind, long first, long se
             case "INT", "INTEGER" -> integer(name, 32, unsigned);
             case "BIGINT" -> integer(name, 64, unsigned);
             case "DECIMAL", "NUMERIC" -> {
-                long scale = type.group(3) == null ? 0 : Long.parseLong(type.group(3));
-                yield new ColumnWidth(name, unsigned, Kind.DECIMAL, (size == null ? 10 : length) - scale, scale);
+                long scale = number(fraction, 0);
+                yield new ColumnWidth(name, unsigned, Kind.DECIMAL, number(size, 10) - scale, scale);
             }
             case "FLOAT" -> new ColumnWidth(name, unsigned, Kind.FLOATING, 4, 4);
             case "DOUBLE" -> new ColumnWidth(name, unsigned, Kind.FLOATING, 8, 8);
             default -> null;
         };
+    }
+
+    private static long number(String digits, long fallback) {
+        return digits == null ? fallback : Long.parseLong(digits);
     }
 
     private static ColumnWidth same(String type, Kind kind, long limit) {

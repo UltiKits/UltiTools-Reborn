@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -19,6 +20,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -138,6 +140,49 @@ class WriteTransactionTest {
             accounts.writeTransaction(() -> add(ALICE, 1));
             accounts.transaction(() -> add(ALICE, 1));
             assertThat(cash(ALICE)).isEqualTo(102);
+        }
+
+        private void raise(Account row, long amount) {
+            accounts.update("cash", cash(row.getId()) + amount, row.getId());
+        }
+
+        /** The walk holds no lock between batches, so another thread can write before each transaction. */
+        @Test
+        void aWalkCanCommitEachBatchInItsOwnWriteTransaction() {
+            IntStream.range(0, 5).forEach(i -> accounts.insert(new Account("r" + i, 0)));
+            IllegalStateException failure = new IllegalStateException("in the last batch");
+            assertThatThrownBy(() -> accounts.forEachBatch(2, batch -> {
+                CompletableFuture.runAsync(() -> raise(batch.getFirst(), 1), others).orTimeout(30, TimeUnit.SECONDS).join();
+                accounts.writeTransaction(() -> {
+                    batch.forEach(row -> raise(row, 10));
+                    if (batch.size() == 1) {
+                        throw failure;
+                    }
+                });
+                return true;
+            })).isSameAs(failure);
+            assertThat(IntStream.range(0, 5).mapToLong(i -> cash("r" + i))).containsExactly(11L, 10L, 11L, 10L, 1L);
+        }
+
+        @Test
+        void aWalkInsideAWriteTransactionSeesItsWritesAndRollsBackWithIt() {
+            IntStream.range(0, 5).forEach(i -> accounts.insert(new Account("r" + i, 0)));
+            IllegalStateException failure = new IllegalStateException("after the walk");
+            List<Long> seen = new ArrayList<>();
+            assertThatThrownBy(() -> accounts.writeTransaction(() -> {
+                accounts.getAll().forEach(row -> raise(row, 5));
+                accounts.forEachBatch(2, batch -> {
+                    batch.forEach(row -> {
+                        seen.add(row.cash);
+                        raise(row, 1);
+                    });
+                    return true;
+                });
+                accounts.getAll().forEach(row -> seen.add(row.cash));
+                throw failure;
+            })).isSameAs(failure);
+            assertThat(seen).containsExactly(5L, 5L, 5L, 5L, 5L, 6L, 6L, 6L, 6L, 6L);
+            assertThat(accounts.getAll()).hasSize(5).allSatisfy(row -> assertThat(row.cash).isZero());
         }
 
         @Test

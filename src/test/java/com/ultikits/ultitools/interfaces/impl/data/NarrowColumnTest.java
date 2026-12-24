@@ -157,6 +157,10 @@ class NarrowColumnTest {
                 refused(() -> trades.update(trade), refusal);
                 refused(() -> trades.updateIf(trade), refusal);
                 refused(() -> trades.updateAll(List.of(trade)), refusal);
+                refused(() -> trades.modify(trade.getId(), row -> {
+                    row.payload = trade.payload;
+                    return true;
+                }), refusal);
                 refused(() -> trades.update("payload", trade.payload, trade.getId()), refusal);
                 Trade other = new Trade();
                 other.payload = trade.payload;
