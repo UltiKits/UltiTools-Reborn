@@ -6,6 +6,7 @@ public enum CloseReason {
     /**
      * A chest was closed by the game or another plugin, or its first open/title reopen failed.
      * For Dialogs: death, world change, or an uncancelled inventory opening interrupted the screen.
+     * {@link UiSession#closeCause()} and {@link UiSession#wasShown()} tell these cases apart.
      */ INTERRUPTED,
     /**
      * The player was offline before the first open or left the server, including a chest CANT_USE followed

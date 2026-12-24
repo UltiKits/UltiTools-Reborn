@@ -964,6 +964,16 @@ is copied: to show changed data, build a new `PagedGrid` and pass
 the old list back. The removed `BasePaginationPage` does not return. A `DeclarativeGui` still pages with
 `State` and `GridView`.
 
+As of 7.10.0, a `UiSession` tells the cases behind `CloseReason.INTERRUPTED` apart. `wasShown()` says whether
+the server ever opened the screen, and `closeCause()` names a death, a world change, another inventory, a
+plugin's `closeInventory()` or a refused open. Previously these cases looked the same. `CloseReason` has no new
+constants and `UiResult.Closed` has no new component, so existing `switch` branches, record patterns and
+equality checks keep working. Module authors and external plugin developers need no code change.
+
+As of 7.10.0, `GridClick.arrivedAtNanos()` gives the time the server handled a click, and one `ClickThrottle`
+can limit a player's clicks across several screens. The chest backend's own 250 ms check on repeated left
+clicks is unchanged. Code that measured clicks with the time its action ran can use the arrival time instead.
+
 ### Configuration (7.10)
 
 - As of 7.10.0, singleton beans of modules and connected external plugins can declare `@OnReload` and

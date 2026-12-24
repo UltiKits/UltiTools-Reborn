@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
-import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import org.bukkit.entity.Player;
@@ -37,7 +38,7 @@ public final class DialogTicket {
         UiIntent<R> intent = session.intent();
         handler = new AtomicReference<>(new Callbacks(
                 (role, response) -> report(intent, callbacks, answers, role, response, ownerName),
-                () -> callbacks.closed(CloseReason.INTERRUPTED)));
+                callbacks::interrupted));
     }
 
     /**
@@ -82,13 +83,14 @@ public final class DialogTicket {
     }
 
     /** Ends a game-interrupted screen without sending a later clear-dialog packet to a different screen. */
-    void interrupt() {
+    void interrupt(CloseCause cause) {
         if (!showing.getAndSet(false)) { return; }
         Callbacks current = handler.getAndSet(null);
-        if (current != null) { current.interruption().run(); }
+        if (current != null) { current.interruption().accept(cause); }
     }
 
-    private record Callbacks(BiConsumer<ButtonRole, @Nullable DialogResponseView> answer, Runnable interruption) { }
+    private record Callbacks(BiConsumer<ButtonRole, @Nullable DialogResponseView> answer,
+                             Consumer<CloseCause> interruption) { }
 
     /** Drops all references to the intent and callbacks, returning whether a screen still needs dismissal. */
     boolean invalidate() {
