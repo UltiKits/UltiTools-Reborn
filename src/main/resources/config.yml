@@ -92,6 +92,15 @@ email:
   # 调试模式 (开启后会在控制台输出详细的SMTP通信日志)
   debug: false
 
+logging:
+  # When a player runs a command that a module or plugin registered as sensitive, such as /login, the server's own
+  # "issued server command" line shows *** instead of what follows the command. Applies to the console and latest.log.
+  # Set to false to log these commands as typed. Takes effect after /ul reload.
+  # 玩家执行模块或插件登记过的敏感命令（如 /login）时，服务器自己的 "issued server command" 日志行
+  # 会用 *** 代替命令后面的内容，对控制台和 latest.log 都生效。
+  # 设为 false 则按玩家输入的原文记录。执行 /ul reload 后生效。
+  redact-sensitive-commands: true
+
 # UltiPanel 面板集成配置
 ultipanel:
   logging:

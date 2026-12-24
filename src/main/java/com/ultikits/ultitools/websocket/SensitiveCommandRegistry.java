@@ -8,8 +8,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * The table of commands whose arguments must never reach UltiCloud, and the redaction rule that
- * enforces it.
+ * The table of commands whose arguments must never reach UltiCloud or, as of 7.10.0, the server's own command log, and
+ * the redaction rule that enforces it.
  * <p>
  * A command such as {@code /login <password>} carries a secret in its arguments. Anything the
  * framework sends to UltiCloud (the panel's console log stream, including the start-up lines
@@ -25,10 +25,26 @@ import java.util.concurrent.atomic.AtomicInteger;
  * and its entry in the remote-action log ({@code plugins/UltiTools/security/action.log.*}) show
  * the command followed by {@code ***} instead of its arguments, for example
  * {@code [Remote command] > logadmin ***}. Before 6.4.0 those local records carried the full
- * command line. Everything else written locally keeps the original text: lines other plugins
- * log, a player's own {@code issued server command} line in the local log files, and the
- * {@link java.util.logging.LogRecord} objects other handlers see. The command itself is always
- * dispatched with its arguments.
+ * command line. The command itself is always dispatched with its arguments.
+ * <p>
+ * <b>The server's own command log.</b> As of 7.10.0, the {@code <player> issued server command: ...} line that Paper
+ * writes when a player sends a command, or clicks a sign that runs one, is redacted too. With {@code login}
+ * registered, the console, {@code latest.log} and every other Log4j appender receive
+ * {@code Steve issued server command: /login ***}. The line keeps its level, time and logger, and a command that is
+ * not registered is logged as before. This is on by default. The operator can turn it off with
+ * {@code logging.redact-sensitive-commands: false} in {@code plugins/UltiTools/config.yml}; the text sent to UltiCloud
+ * stays redacted. Only this line is covered. These still hold the original text:
+ * <ul>
+ *   <li>a line logged before the command was registered, or in the instant in which the server's Log4j configuration
+ *       is being replaced;</li>
+ *   <li>the server's error lines for a command that throws or that the server refuses, and every line another plugin
+ *       logs;</li>
+ *   <li>what other plugins see in command events or in a filter on the whole Log4j configuration;</li>
+ *   <li>every line on a server started with Log4j's asynchronous loggers, which Paper does not use by default. The
+ *       framework then logs one warning.</li>
+ * </ul>
+ * A command is the wrong place for a secret if you can avoid it. Asking for it in a dialog
+ * ({@link com.ultikits.ultitools.ui.TextInput}) sends no command, so no command line is logged.
  * <p>
  * <b>Matching.</b> A command line matches when its first word, with one leading {@code /} and a
  * {@code namespace:} prefix removed, equals a registered name, compared case-insensitively
@@ -50,7 +66,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * ({@code UltiTools#getSensitiveCommandRegistry()}) is built by {@link #withFrameworkCommands()} and, as of 6.4.0,
  * holds the framework's one secret-carrying command, {@code ulticloud} ({@code /ulticloud login <code>} carries a
  * single-use re-pair code). Register each secret-carrying command and all its aliases in the module
- * hook {@code registerSelf()} or the external plugin hook {@code onEnable()}:
+ * hook {@code registerSelf()} or the external plugin hook {@code onEnable()}, before a player can use it:
  * <pre>{@code
  * UltiTools.getInstance().getSensitiveCommandRegistry()
  *         .register("login", "l", "register", "reg", "changepassword");
@@ -114,7 +130,7 @@ public final class SensitiveCommandRegistry {
     }
 
     /**
-     * Registers command names whose arguments must not reach UltiCloud.
+     * Registers command names whose arguments must reach neither UltiCloud nor the server's own command log.
      * <p>
      * Each name is normalised first ({@link #normalize(String)}), so {@code "/Login"},
      * {@code "login"} and {@code "example:login"} all register {@code login}. A {@code null}

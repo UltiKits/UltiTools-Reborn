@@ -914,6 +914,26 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.10)
 
+As of 7.10.0, the server's own `<player> issued server command: ...` line no longer shows what follows a
+command registered with `UltiTools#getSensitiveCommandRegistry()`. With `login` registered, the console,
+`logs/latest.log` and every other Log4j appender receive `Steve issued server command: /login ***`. Earlier
+versions redacted this line only on its way to UltiCloud and kept the typed text locally. The line keeps its
+level, time and logger. Commands that are not registered, and all other lines, are logged as before.
+
+- **Module authors and external plugin developers:** a registration you already make is enough. Register every
+  secret-carrying command and alias while your module or plugin enables, because a line logged earlier keeps its text.
+  If your plugin reads arguments of such a command from the server log, read them in the command itself instead.
+- **Operators:** to log these commands as typed, set `logging.redact-sensitive-commands: false` in
+  `plugins/UltiTools/config.yml` and run `/ul reload`. An existing `config.yml` without the key redacts. Text sent
+  to UltiCloud stays redacted either way. UltiTools does not write the server's Log4j configuration file.
+
+Only this line is covered. The server still writes the whole command when it throws (`Command exception: /...`)
+or when the server refuses it as unsigned, and other plugins can log what they see in command events. A filter that
+another plugin adds to the whole Log4j configuration also sees the original text, but no appender does. When the
+server's Log4j configuration is replaced while it runs, a command logged in that instant can keep its text. With
+Log4j's asynchronous loggers, which Paper does not use by default, nothing is redacted locally and one warning
+says so. To keep a secret out of commands altogether, ask for it in a dialog.
+
 ### Module loading and components (7.10)
 
 ### Services and helpers (7.10)
@@ -1105,8 +1125,9 @@ keep registering the name and every alias. A longer name remains a different com
 that is not registered is not redacted. Free text is redacted more readily: a line that contains a
 registered command after a slash can lose its remaining text where it was forwarded unchanged before.
 `SensitiveCommandRegistry.normalize` and `commandName` follow the same rule, so they can return a
-shorter name than before for such a spelling. The server's own console and `logs/latest.log` still
-keep each player's command as typed. If those files may hold secrets, restrict who can read them.
+shorter name than before for such a spelling. The server's own console and `logs/latest.log`
+keep each player's command as typed until 7.10.0 (see [Events and panel (7.10)](#events-and-panel-710)). If those
+files may hold secrets, restrict who can read them.
 A line that the server or another plugin prints without the command's leading slash, such as the
 server's reply to an unknown console command, is not recognized as a command and is not redacted.
 
@@ -5014,7 +5035,8 @@ The elapsed-time busy handler is built for the SQLite JDBC driver Paper ships (#
   The 4401/401 warning names both ways back (see [Connection outcomes an operator sees](#connection-outcomes-an-operator-sees)).
 - The framework's sensitive-command registry holds `ulticloud`: a line such as `Steve issued server command:
   /ulticloud login <code>` (a player typing the console-only command by mistake) reaches UltiCloud's console
-  stream as `/ulticloud ***`. The local console and log files are unchanged.
+  stream as `/ulticloud ***`. As of 7.10.0 the local console and log files show the same
+  (see [Events and panel (7.10)](#events-and-panel-710)).
 
 ## UltiCloud v2 on 7.0
 
@@ -5051,7 +5073,7 @@ The framework connects to `wss://api.ultikits.com/v1/agent` with a per-server cr
 
 | API | Purpose |
 |---|---|
-| `websocket.SensitiveCommandRegistry`, `UltiTools#getSensitiveCommandRegistry()` | A module or external plugin registers its secret-carrying commands and aliases (`register("login", "l", "register", "reg")`) from its enable hook. Every line, chat message and error report sent to UltiCloud keeps such a command's name and replaces its arguments with `***`; the local console and log files are unchanged, except the framework's own records of a remote-console command (see [Sensitive commands in the remote console's local records](#sensitive-commands-in-the-remote-consoles-local-records-as-of-640)). The framework's own registry holds `ulticloud`, whose `login <code>` form carries a re-pair code; matching ignores a leading `/`, a `namespace:` prefix and case, and there is no unregister. A `player.command` event carries only the normalised command name, registered or not. |
+| `websocket.SensitiveCommandRegistry`, `UltiTools#getSensitiveCommandRegistry()` | A module or external plugin registers its secret-carrying commands and aliases (`register("login", "l", "register", "reg")`) from its enable hook. Every line, chat message and error report sent to UltiCloud keeps such a command's name and replaces its arguments with `***`. In the local console and log files this applies to the framework's own records of a remote-console command (see [Sensitive commands in the remote console's local records](#sensitive-commands-in-the-remote-consoles-local-records-as-of-640)) and, as of 7.10.0, to the server's `issued server command` line (see [Events and panel (7.10)](#events-and-panel-710)). The framework's own registry holds `ulticloud`, whose `login <code>` form carries a re-pair code; matching ignores a leading `/`, a `namespace:` prefix and case, and there is no unregister. A `player.command` event carries only the normalised command name, registered or not. |
 | `websocket.CloudPlayerLinks`, `UltiTools#getCloudPlayerLinks()` | The player-link API that replaces the magic-link calls: `create(...)` returns a one-time link valid for 600 seconds; one module-owned `LinkEventHandler` receives completions and expiries on a framework worker thread; the framework persists each result before it answers the gateway, so a completion redelivered after a restart is answered without calling the module again. `getCloudPlayerLinks()` returns `null` only before the framework has enabled. |
 | `PanelResponderRegistry#ownerModuleOf(String)`, `#ownerModules()` | Read-only views of responder ownership. |
 | `websocket.CloudChannel`, `CloudRequest`, `CloudRequestHandler`, `CloudLimits` | The framework's `@ApiStatus.Internal` request and reply seam. Public only because handlers live in two packages; not for module use, and they may change without notice. |
@@ -5225,8 +5247,9 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
   it throws (see [Security and logging (7.9)](#security-and-logging-79)): what the
   command prints is the module's own output, and redacting it is the module's decision.
 - A command that is not registered is logged and recorded exactly as received.
-- Out of scope: a player's own `issued server command` line in the local log files (written by Paper, unchanged
-  locally and redacted on the way to UltiCloud), and lines other plugins write.
+- Out of scope: lines other plugins write. A player's own `issued server command` line, written by Paper, is
+  redacted on the way to UltiCloud and, as of 7.10.0, locally too
+  (see [Events and panel (7.10)](#events-and-panel-710)).
 
 ### Shutdown window
 

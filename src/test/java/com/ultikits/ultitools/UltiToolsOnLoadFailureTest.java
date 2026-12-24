@@ -36,11 +36,13 @@ import com.google.gson.JsonArray;
 import com.ultikits.ultitools.bootstrap.ModuleClassPath;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.handler.ConsoleMirror;
+import com.ultikits.ultitools.handler.ServerLogRedaction;
 import com.ultikits.ultitools.manager.EarlyLogCapture;
 import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.CloudTestAccess;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
 /**
  * #571 item 6a: when {@code UltiTools#onLoad()} throws after it has attached the start-up log
@@ -72,6 +74,7 @@ class UltiToolsOnLoadFailureTest {
     void tearDown() throws Exception {
         EarlyLogCapture.release();
         LogStreamManager.reset();
+        ServerLogRedaction.uninstall();
         classPathMock.close();
         if (mirrorMock != null) {
             mirrorMock.close();
@@ -99,6 +102,7 @@ class UltiToolsOnLoadFailureTest {
     void failingOnLoadReleasesTheCapture() throws Exception {
         UltiTools plugin = mock(UltiTools.class);
         lenient().when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        lenient().when(plugin.getSensitiveCommandRegistry()).thenReturn(new SensitiveCommandRegistry());
         lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("UltiToolsOnLoadFailureTest"));
         // A space is legal in a URL but not in a URI, so toURI() throws URISyntaxException.
         classPathMock.when(() -> ModuleClassPath.serverJarOf(org.mockito.ArgumentMatchers.any())).thenReturn(new URL("file:/server dir/paper.jar"));
@@ -114,6 +118,7 @@ class UltiToolsOnLoadFailureTest {
         assertThat(captureAttached()).as("the start-up capture is detached from the root logger").isFalse();
         assertThat(Logger.getLogger("").getHandlers()).containsExactly(handlersBeforeLoad);
         mirrorMock.verify(ConsoleMirror::uninstall);
+        assertThat(ServerLogRedaction.isInstalled()).as("the server log redaction is removed").isFalse();
     }
 
     @Test
@@ -121,6 +126,7 @@ class UltiToolsOnLoadFailureTest {
     void successfulOnLoadKeepsTheCapture() throws Exception {
         UltiTools plugin = mock(UltiTools.class);
         lenient().when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        lenient().when(plugin.getSensitiveCommandRegistry()).thenReturn(new SensitiveCommandRegistry());
         lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("UltiToolsOnLoadFailureTest"));
         classPathMock.when(() -> ModuleClassPath.serverJarOf(org.mockito.ArgumentMatchers.any())).thenReturn(new URL("file:/server/paper.jar"));
         doCallRealMethod().when(plugin).onLoad();
@@ -132,6 +138,7 @@ class UltiToolsOnLoadFailureTest {
         plugin.onLoad();
 
         assertThat(captureAttached()).isTrue();
+        assertThat(ServerLogRedaction.isInstalled()).isTrue();
         mirrorMock.verify(ConsoleMirror::uninstall, org.mockito.Mockito.never());
     }
 
@@ -209,6 +216,36 @@ class UltiToolsOnLoadFailureTest {
             assertThat(record.getThrown()).isNull();
             assertThat(record.getMessage()).contains(key + "=not-a-number", "using " + fallback);
         });
+    }
+
+    @Test
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void reloadAppliesTheServerLogRedactionSwitch() throws Exception {
+        var config = new YamlConfiguration();
+        config.set("logging.redact-sensitive-commands", false);
+        var plugin = mock(UltiTools.class);
+        lenient().when(plugin.getConfig()).thenReturn(config);
+        lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("ServerLogSwitchProbe"));
+        lenient().when(plugin.getSensitiveCommandRegistry()).thenReturn(new SensitiveCommandRegistry());
+        doCallRealMethod().when(plugin).onLoad();
+        doCallRealMethod().when(plugin).reloadPluginsAndReport();
+        var modules = UltiTools.class.getDeclaredField("pluginManager");
+        modules.setAccessible(true);
+        modules.set(plugin, mock(PluginManager.class));
+        instanceMock = mockStatic(UltiTools.class);
+        instanceMock.when(UltiTools::getInstance).thenReturn(plugin);
+        mirrorMock = mockStatic(ConsoleMirror.class);
+
+        plugin.onLoad();
+        assertThat(ServerLogRedaction.isInstalled()).as("switched off before start").isFalse();
+
+        config.set("logging.redact-sensitive-commands", true);
+        plugin.reloadPluginsAndReport();
+        assertThat(ServerLogRedaction.isInstalled()).as("switched on by reload").isTrue();
+
+        config.set("logging.redact-sensitive-commands", false);
+        plugin.reloadPluginsAndReport();
+        assertThat(ServerLogRedaction.isInstalled()).as("switched off by reload").isFalse();
     }
 
     @Test

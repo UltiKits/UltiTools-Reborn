@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.mockito.Mockito;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.handler.ServerLogRedaction;
 import com.ultikits.ultitools.manager.EarlyLogCapture;
 import com.ultikits.ultitools.manager.LogStreamManager;
 
@@ -42,6 +43,7 @@ public class TestHelper {
         private static void resetCapture() {
             EarlyLogCapture.release();
             LogStreamManager.reset();
+            ServerLogRedaction.uninstall();
         }
 
         private record InstanceSnapshot(UltiTools plugin) { }
