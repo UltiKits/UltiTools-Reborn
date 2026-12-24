@@ -262,6 +262,45 @@ class MyModuleTest {
   an existing config file or a real server. They apply to UltiTools modules, not to a standalone Paper
   plugin's own configuration or a module's bootstrap hook.
 
+## Test one class without starting UltiTools
+
+As of v7.10.0, the package `com.ultikits.ultitools.testkit.doubles` has stand-ins
+for a test that constructs a service itself. They work the same for UltiTools
+modules and ordinary plugins. Your code receives the ordinary UltiTools or Vault
+types and does not change.
+
+```java
+class HomeServiceTest {
+    @Test void refundsWhenTheHomeCannotBeSaved() {
+        var server = MockBukkit.mock();
+        try (var database = new TestDatabase(); var texts = TestMessages.of(MyModule.class)) {
+            var economy = new TestEconomy().install(server);
+            var player = server.addPlayer();
+            economy.setBalance(player, 100);
+            var service = new HomeService(database.operator(Home.class), texts.messages());
+            // Call the service, then check economy.balanceOf(player) and the stored rows.
+        } finally {
+            MockBukkit.unmock();
+        }
+    }
+}
+```
+
+- `TestEconomy` is an economy plugin with balances in memory. Pass it to code that
+  takes Vault's `Economy`, or call `install(server)` for code that uses
+  `EconomyUtils` or Bukkit's services manager. `rule(...)` refuses or breaks chosen
+  calls, for example deposits to one player. `format(amount -> null)` imitates
+  economy plugins that return no text. It needs `com.github.MilkBowl:VaultAPI:1.7.1`
+  from `https://jitpack.io` in test (or `provided`) scope; the test kit does not
+  bring it. The other stand-ins do not need Vault.
+- `TestDatabase` is the framework's own SQLite store on a file in a new temporary
+  folder, which `close()` deletes. It does not show how JSON or MySQL behaves.
+- `TestMessages` reads the project's real `messages/<locale>.yml` files from the
+  directory of the compiled main class. UltiTools' own messages are not loaded.
+
+Dependency injection, `@Transactional`, `@Scheduled`, commands and events need the
+running framework: use `@UltiToolsTest` for them.
+
 ## Use real SQLite in tests
 
 Use the module's public `getDataOperator(MyEntity.class)` as usual. The data

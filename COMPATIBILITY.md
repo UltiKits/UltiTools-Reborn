@@ -920,6 +920,11 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Test kit (7.10)
 
+- As of 7.10.0, the experimental test kit has stand-ins for unit tests that do not start UltiTools:
+  `TestEconomy`, `TestDatabase` and `TestMessages` in `com.ultikits.ultitools.testkit.doubles`. Module
+  authors and external plugin developers can use them alike. Existing tests do not change. A test that
+  uses `TestEconomy` declares `com.github.MilkBowl:VaultAPI` itself, because the test kit does not
+  bring Vault's API.
 - As of 7.10.0, the experimental test kit has `TestScheduler` in
   `com.ultikits.ultitools.testkit.doubles`: a `Scheduler` with a clock that the test advances, for
   unit tests that start neither UltiTools nor a server. Module authors and external plugin developers
