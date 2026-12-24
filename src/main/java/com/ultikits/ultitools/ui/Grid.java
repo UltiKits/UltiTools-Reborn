@@ -35,12 +35,14 @@ public final class Grid implements UiIntent<Ack> {
     private final int rows;
     private final Map<GridSlot, GridItem> items;
     private final Map<GridSlot, SlotBinding> bindings;
+    private final @Nullable PagedGrid.Page page;
 
     private Grid(Builder builder) {
         title = builder.title;
         rows = builder.rows;
         items = Collections.unmodifiableMap(new LinkedHashMap<>(builder.items));
         bindings = Collections.unmodifiableMap(new LinkedHashMap<>(builder.bindings));
+        page = builder.page;
     }
 
     /** @throws IllegalArgumentException if {@code rows} is outside 1..6 */
@@ -66,6 +68,9 @@ public final class Grid implements UiIntent<Ack> {
         return Optional.ofNullable(bindings.get(Objects.requireNonNull(slot, "slot")));
     }
 
+    /** Where a {@link PagedGrid} drew this snapshot from; not part of equality, which compares what is shown. */
+    @Nullable PagedGrid.Page page() { return page; }
+
     @Override
     public boolean equals(@Nullable Object o) {
         if (o instanceof Grid grid && !bindings.equals(grid.bindings)) {
@@ -84,6 +89,7 @@ public final class Grid implements UiIntent<Ack> {
         private final int rows;
         private final Map<GridSlot, GridItem> items = new LinkedHashMap<>();
         private final Map<GridSlot, SlotBinding> bindings = new LinkedHashMap<>();
+        private @Nullable PagedGrid.Page page;
 
         private Builder(Text title, int rows) { this.title = title; this.rows = rows; }
 
@@ -138,6 +144,11 @@ public final class Grid implements UiIntent<Ack> {
             for (int offset = 0; offset < count; offset++) {
                 bind(GridSlot.ofIndex(start.index() + offset), container, firstIndex + offset, mode);
             }
+            return this;
+        }
+
+        Builder page(PagedGrid.Page source) {
+            page = source;
             return this;
         }
 

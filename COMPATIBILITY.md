@@ -566,7 +566,7 @@ so such modules were using the framework's copies.
 | 6.x | 7.0 |
 |---|---|
 | Extend `BaseInventoryPage`, implement `setupContent`, use `createActionButton` / `addToBottomRow` | Extend `DeclarativeGui`, call `super(ui, scheduler, player, id, Text.plain("Title"), rows)`, return a tree of `Container`, `TextButton` and `ItemDisplay` from `build(BuildContext)`, then call `open()`; see "Declarative screens use the UI service" above |
-| Extend `BasePaginationPage`, implement `provideItems()`, call `goToPage(n)` | Keep the current page in a `StatefulWidget`'s `State`; build its data slice with `GridView.builder().startSlot(...).columns(...).items(pageItems, itemBuilder).build()`. Use a `TextButton`'s `onClick(Runnable)` to call `setState(...)` and rebuild the slice. `GridView` has no page-number API. For route navigation, `Navigator.of(context)` may return null; otherwise its state offers `push(route)`, `pop()`, `pushReplacement(route)` and `canPop()` |
+| Extend `BasePaginationPage`, implement `provideItems()`, call `goToPage(n)` | Keep the current page in a `StatefulWidget`'s `State`; build its data slice with `GridView.builder().startSlot(...).columns(...).items(pageItems, itemBuilder).build()`. Use a `TextButton`'s `onClick(Runnable)` to call `setState(...)` and rebuild the slice. `GridView` has no page-number API. For route navigation, `Navigator.of(context)` may return null; otherwise its state offers `push(route)`, `pop()`, `pushReplacement(route)` and `canPop()`. As of 7.10.0, a list screen outside a `DeclarativeGui` can use [`PagedGrid`](#user-interfaces-710) instead |
 | `BaseConfirmationPage`, `BaseConfirmationPage.builder(player)...open()`, or `Confirm.gui(player, title, desc, onConfirm, onCancel)` | `ui.show(player, Confirm.builder(Text.plain(title)).addBody(Text.plain(desc)).build()).result()` using `com.ultikits.ultitools.ui.Confirm`; observe `UiResult.Completed` (`true` = yes, `false` = no) or `UiResult.Closed(reason)`. Labels default to framework keys `ui.yes` / `ui.no`; override with `.yes(Text)` / `.no(Text)` |
 | `Confirm.chat(player, title, desc, onConfirm, onCancel)` | Send two clickable Adventure components from the module; see the example below |
 | `ViewType`, `Buttons` | No replacement enum; use a `TextButton`'s own label or framework keys `ui.ok` / `ui.cancel` |
@@ -907,6 +907,16 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 ### Commands (7.10)
 
 ### User interfaces (7.10)
+
+As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next
+buttons and a page indicator. Previously authors kept the page number and sliced the list themselves; that
+code keeps working and nothing existing changes. `PagedGrid.page(n)` returns an ordinary `Grid`, so module
+authors and external plugin developers show it with their own `UiService`. Pages are numbered from 1. The list
+is copied: to show changed data, build a new `PagedGrid` and pass
+`page(PagedGrid.pageOf(session.current()))` to `GridSession.update`, all in one task of
+`scheduler.entity(player)` or in a click action. On another thread a page turn can fall in between and bring
+the old list back. The removed `BasePaginationPage` does not return. A `DeclarativeGui` still pages with
+`State` and `GridView`.
 
 As of 7.10.0, a `UiSession` tells the cases behind `CloseReason.INTERRUPTED` apart. `wasShown()` says whether
 the server ever opened the screen, and `closeCause()` names a death, a world change, another inventory, a
