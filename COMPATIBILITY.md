@@ -906,6 +906,30 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.10)
 
+As of 7.10.0, a second command class that declares a root label already used by the same module or
+connected plugin is refused with `ULTI-4017`, which names both classes (#1829). Previously the class
+registered last replaced the earlier one without a message. The first one registered now keeps the
+root: commands that a module registers in `registerSelf()` come first, then scanned commands in
+bean-name order, with annotated executors before `BrigadierCommand` beans. If a class stops
+answering after the upgrade, move the `@CmdMapping` methods of both classes into one, or give one of
+them another root.
+
+As of 7.10.0, an alias that another UltiTools command already uses is dropped with a `ULTI-4017`
+warning that names both sides, and the rest of the command is registered (#1837). Previously a taken
+alias refused the whole command if the other command belonged to another module or plugin. The
+command registered first keeps the alias, so load order can decide. Inside one module or plugin, a
+root label still wins over an alias. A root label that another module or plugin uses as a root or an
+alias is refused as before. If the module or plugin that holds the alias is unloaded while the server
+runs, restart the server to give the alias to the other command; `/minecraft:reload` does not bring
+it back. To keep a spelling whatever else is installed, choose an alias that is unlikely to be taken.
+
+As of 7.10.0, two console messages at INFO level explain missing or changed commands (#1837). When
+the server first builds its commands, one line names the scanned executors marked
+`manualRegister = true` that were never registered. A connected plugin cannot register such an
+executor, so remove the flag there. Each time the server builds its commands, one line per label
+names a module or plugin command that replaces a vanilla command, which stays available with the
+`minecraft:` prefix. Nothing needs to change if either is intended.
+
 ### User interfaces (7.10)
 
 As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next

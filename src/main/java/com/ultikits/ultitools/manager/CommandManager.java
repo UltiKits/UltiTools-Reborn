@@ -135,12 +135,15 @@ public class CommandManager {
     private void registerBeans(Object owner, String ownerName, SimpleContainer context, UltiToolsPlugin module) {
         Set<Object> handled = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Class<?> type : new Class<?>[]{BaseCommandExecutor.class, BrigadierCommand.class}) {
-            for (String name : context.getBeanNamesForType(type)) {
+            // Sorted, so the same class keeps a label that two of them declare on every start.
+            for (String name : Arrays.stream(context.getBeanNamesForType(type)).sorted().toList()) {
                 Object bean = context.getBean(name, Object.class);
                 if (bean == null || context.isTestStandIn(bean) || !handled.add(bean)) continue;
                 if (bean instanceof BaseCommandExecutor executor) {
                     CmdExecutor annotation = annotation(executor);
-                    if (annotation != null && !annotation.manualRegister()) registerExecutor(owner, ownerName, executor, module);
+                    if (annotation == null) continue;
+                    if (annotation.manualRegister()) engine.expectManualRegistration(owner, ownerName, executor);
+                    else registerExecutor(owner, ownerName, executor, module);
                 } else if (bean instanceof BrigadierCommand command) {
                     registerOwned(owner, ownerName, command, () -> engine.register(owner, ownerName, command));
                 }

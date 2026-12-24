@@ -226,8 +226,8 @@ public enum ErrorCode {
             "Use distinct literal prefixes or one consistent parameter name and type for competing "
                     + "parameters. If a placeholder and a sibling literal share a name, rename one of them."),
     COMMAND_LABEL_ALREADY_OWNED(4017, "Command label is already owned",
-            "Rename the conflicting command label or alias to a name not used by another UltiTools "
-                    + "owner."),
+            "Rename the conflicting command label or alias to a name that no other UltiTools command uses. "
+                    + "If two of your own classes share a root, move their @CmdMapping methods into one class."),
     COMMAND_TARGET_COMPOSITION_INVALID(4018, "Command sender declarations conflict",
             "Remove the conflicting method-level @CmdTarget, or make the executor's sender scope "
                     + "broad enough for every mapping and narrow individual methods as needed."),
