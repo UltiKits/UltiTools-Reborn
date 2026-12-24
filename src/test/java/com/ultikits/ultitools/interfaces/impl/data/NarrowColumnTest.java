@@ -45,11 +45,12 @@ class NarrowColumnTest {
     @CsvSource(delimiter = '|', value = {
         "text | LONGTEXT", "tinytext | TEXT", "mediumtext | longtext not null", "varchar(64) | VARCHAR(255)",
         "char(16) | VARCHAR ( 36 ) DEFAULT 'x'", "varchar(255) | TEXT", "tinytext | VARCHAR(255)",
-        "varbinary(16) | BINARY(32)", "blob | MEDIUMBLOB", "varbinary(255) | BLOB",
+        "binary(16) | VARBINARY(32)", "char(16) | CHAR(36)", "blob | MEDIUMBLOB", "varbinary(255) | BLOB",
         "int | BIGINT", "int(11) | BIGINT(20)", "tinyint(1) | INTEGER", "int unsigned | BIGINT",
         "smallint unsigned | INT", "tinyint unsigned | SMALLINT UNSIGNED",
         "decimal(10,2) | DECIMAL(20,2)", "decimal(20,2) | DECIMAL(22,4)", "decimal(8,0) | DECIMAL",
-        "float | DOUBLE", "float | DOUBLE PRECISION"})
+        "float | DOUBLE", "float | DOUBLE PRECISION",
+        "decimal(10,2) unsigned | DECIMAL(10,2)", "decimal(10,2) unsigned | DECIMAL(20,2) UNSIGNED", "double unsigned | DOUBLE"})
     void reportsColumnsTheDeclaredTypeWouldOnlyWiden(String stored, String declared) {
         assertThat(ColumnWidth.isNarrower(stored, declared)).isTrue();
     }
@@ -63,6 +64,9 @@ class NarrowColumnTest {
         "double | FLOAT",
         // Each type holds values the other lacks, so running the statement could lose stored data.
         "varchar(100) | TINYTEXT", "int unsigned | INT", "int | INT UNSIGNED", "decimal(20,2) | DECIMAL(20,4)",
+        "decimal(10,2) | DECIMAL(20,2) UNSIGNED", "decimal(10,2) | DECIMAL(20,2) ZEROFILL", "float | DOUBLE UNSIGNED",
+        "float | DOUBLE PRECISION UNSIGNED", "varbinary(16) | BINARY(32)", "binary(16) | BINARY(32)",
+        "varchar(16) | CHAR(36)", "char(36) | VARCHAR(36)",
         // Another kind, a type MySQL picks by length, or a type without a width: nothing is claimed.
         "varchar(255) | BIGINT", "int | VARCHAR(255)", "text | LONGBLOB", "tinytext | TEXT(100)",
         "tinyint(1) | BOOLEAN", "json | LONGTEXT", "text | JSON", "datetime | TIMESTAMP(6)", "'' | TEXT",
@@ -98,6 +102,24 @@ class NarrowColumnTest {
             assertThat(trades.getById(trade.getId()).payload).hasSize(70_000);
             assertThat(warnings.messages).isEmpty();
         }
+    }
+
+    @Table(TABLE)
+    public static class Coupon extends BaseDataEntity<String> {
+        private static final long serialVersionUID = 1L;
+
+        @Column(value = "code", type = "VARCHAR(128) UNIQUE")
+        private String code;
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+        "VARCHAR(128) UNIQUE | VARCHAR(128)", "VARCHAR(8) unique key NOT NULL | VARCHAR(8) NOT NULL",
+        "BIGINT PRIMARY KEY COMMENT 'x' | BIGINT COMMENT 'x'", "INT /* UNIQUE */ UNIQUE | INT /* UNIQUE */",
+        "TEXT COMMENT 'UNIQUE (KEY'  | TEXT COMMENT 'UNIQUE (KEY'", "ENUM('KEY') | ENUM('KEY')",
+        "INT DEFAULT 0 | INT DEFAULT 0", "INT COMMENT 'open UNIQUE | INT COMMENT 'open UNIQUE"})
+    void theStatementLeavesOutKeysAndNothingElse(String declared, String printed) {
+        assertThat(AbstractRelationalDataOperator.withoutKeys(declared)).isEqualTo(printed);
     }
 
     @Nested
@@ -139,6 +161,7 @@ class NarrowColumnTest {
                 Trade other = new Trade();
                 other.payload = trade.payload;
                 refused(() -> trades.insert(other), refusal);
+                refused(() -> trades.insertIfAbsent(other), refusal);
                 refused(() -> trades.insertAll(List.of(other)), refusal);
                 refused(() -> trades.insertAll(List.of(new Trade(), other)), refusal);
                 refused(() -> trades.update("amount", 1L << 40, trade.getId()), "Out of range value for column 'amount'");
@@ -152,6 +175,22 @@ class NarrowColumnTest {
                 trade.amount = 1L << 40;
                 widened.update(trade);
                 assertThat(widened.getById(trade.getId()).payload).isEqualTo(trade.payload);
+            }
+        }
+
+        @Test
+        void theLoggedStatementKeepsOneUniqueIndex() throws SQLException {
+            try (var pool = RelationalTestEngines.realMysql(); var warnings = new Warnings()) {
+                RelationalTestEngines.dropTableIfExists(pool, TABLE);
+                var sql = new QueryRunner(pool);
+                sql.update("CREATE TABLE " + TABLE + "(id VARCHAR(255) PRIMARY KEY, code VARCHAR(64) UNIQUE)");
+                new MysqlDataOperator<>(pool, Coupon.class);
+                String message = warnings.messages.getFirst();
+                sql.update(message.substring(message.indexOf("ALTER TABLE")));
+                assertThat(columnType(sql, "code")).isEqualTo("varchar(128)");
+                assertThat(sql.query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+                        + "AND TABLE_NAME = ? AND COLUMN_NAME = 'code' AND NON_UNIQUE = 0",
+                        new ScalarHandler<Number>(), TABLE).intValue()).isOne();
             }
         }
 

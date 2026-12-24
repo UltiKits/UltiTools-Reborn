@@ -51,10 +51,12 @@ class TableBatchTest {
         @Column(value = "balance", type = "INT")
         private int balance;
         private transient int loads;
+        private static int totalLoads;
 
         @Override
         public void onLoad() {
             loads++;
+            totalLoads++;
         }
     }
 
@@ -189,6 +191,17 @@ class TableBatchTest {
 
     abstract static class SqlContract extends Contract {
         HikariDataSource pool;
+
+        @Test
+        void loadsNoMoreRowsThanTheCurrentBatch() {
+            for (int i = 0; i < 5; i++) {
+                accounts.insert(new Account());
+            }
+            Account.totalLoads = 0;
+            List<Integer> loaded = new ArrayList<>();
+            accounts.forEachBatch(2, batch -> loaded.add(Account.totalLoads));
+            assertThat(loaded).containsExactly(2, 4, 5);
+        }
 
         @AfterEach
         void closePool() {

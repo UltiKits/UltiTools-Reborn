@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -10,12 +11,12 @@ import java.util.regex.Pattern;
  * latter. Integers count bits below and above zero, and decimals count digits before and after the
  * point. Only types of the same kind can be compared.
  */
-record ColumnWidth(Kind kind, long first, long second) {
+record ColumnWidth(String type, boolean unsigned, Kind kind, long first, long second) {
     enum Kind { TEXT, BINARY, INTEGER, DECIMAL, FLOATING }
 
     private static final int UTF8MB4_BYTES = 4;
     private static final Pattern TYPE = Pattern.compile(
-            "\\s*([A-Z]+)(?:\\s*\\(\\s*(\\d{1,9})\\s*(?:,\\s*(\\d{1,9})\\s*)?\\))?((?:\\s+(?:SIGNED|UNSIGNED|ZEROFILL)\\b)*).*",
+            "\\s*([A-Z]+)(?:\\s+PRECISION\\b)?(?:\\s*\\(\\s*(\\d{1,9})\\s*(?:,\\s*(\\d{1,9})\\s*)?\\))?((?:\\s+(?:SIGNED|UNSIGNED|ZEROFILL)\\b)*).*",
             Pattern.DOTALL);
 
     /**
@@ -26,8 +27,15 @@ record ColumnWidth(Kind kind, long first, long second) {
     static boolean isNarrower(String stored, String declared) {
         ColumnWidth actual = parse(stored);
         ColumnWidth wanted = parse(declared);
-        return actual != null && wanted != null && actual.kind == wanted.kind
-                && actual.first <= wanted.first && actual.second <= wanted.second && !actual.equals(wanted);
+        return actual != null && wanted != null && actual.kind == wanted.kind && !wanted.rewritesValuesOf(actual)
+                && actual.first <= wanted.first && actual.second <= wanted.second
+                && (actual.first < wanted.first || actual.second < wanted.second || actual.unsigned && !wanted.unsigned);
+    }
+
+    /** BINARY pads every value, CHAR drops trailing spaces, and an unsigned column has no negative values. */
+    private boolean rewritesValuesOf(ColumnWidth stored) {
+        return "BINARY".equals(type) || ("CHAR".equals(type) && !"CHAR".equals(stored.type))
+                || (unsigned && !stored.unsigned);
     }
 
     private static ColumnWidth parse(String definition) {
@@ -35,44 +43,46 @@ record ColumnWidth(Kind kind, long first, long second) {
         if (!type.matches()) {
             return null;
         }
+        String name = type.group(1);
         String size = type.group(2);
         long length = size == null ? 1 : Long.parseLong(size);
         boolean unsigned = type.group(4).contains("UNSIGNED") || type.group(4).contains("ZEROFILL");
-        return switch (type.group(1)) {
-            case "CHAR", "VARCHAR" -> new ColumnWidth(Kind.TEXT, length, UTF8MB4_BYTES * length);
-            case "TINYTEXT" -> same(Kind.TEXT, 0xFFL);
-            // MySQL picks a type of another size for TEXT(n) and BLOB(n).
-            case "TEXT" -> size == null ? same(Kind.TEXT, 0xFFFFL) : null;
-            case "MEDIUMTEXT" -> same(Kind.TEXT, 0xFFFFFFL);
-            case "LONGTEXT" -> same(Kind.TEXT, 0xFFFFFFFFL);
-            case "BINARY", "VARBINARY" -> same(Kind.BINARY, length);
-            case "TINYBLOB" -> same(Kind.BINARY, 0xFFL);
-            case "BLOB" -> size == null ? same(Kind.BINARY, 0xFFFFL) : null;
-            case "MEDIUMBLOB" -> same(Kind.BINARY, 0xFFFFFFL);
-            case "LONGBLOB" -> same(Kind.BINARY, 0xFFFFFFFFL);
-            case "TINYINT" -> integer(8, unsigned);
-            case "SMALLINT" -> integer(16, unsigned);
-            case "MEDIUMINT" -> integer(24, unsigned);
-            case "INT", "INTEGER" -> integer(32, unsigned);
-            case "BIGINT" -> integer(64, unsigned);
-            case "DECIMAL", "NUMERIC" -> decimal(size == null ? 10 : length, type.group(3));
-            // FLOAT(p) and the deprecated (M,D) forms have limits of their own.
-            case "FLOAT" -> size == null ? same(Kind.FLOATING, 4) : null;
-            case "DOUBLE" -> size == null ? same(Kind.FLOATING, 8) : null;
+        // MySQL picks a type of another size for TEXT(n) and BLOB(n). FLOAT(p) and the deprecated
+        // (M,D) forms have limits of their own.
+        if (size != null && List.of("TEXT", "BLOB", "FLOAT", "DOUBLE").contains(name)) {
+            return null;
+        }
+        return switch (name) {
+            case "CHAR", "VARCHAR" -> new ColumnWidth(name, false, Kind.TEXT, length, UTF8MB4_BYTES * length);
+            case "TINYTEXT" -> same(name, Kind.TEXT, 0xFFL);
+            case "TEXT" -> same(name, Kind.TEXT, 0xFFFFL);
+            case "MEDIUMTEXT" -> same(name, Kind.TEXT, 0xFFFFFFL);
+            case "LONGTEXT" -> same(name, Kind.TEXT, 0xFFFFFFFFL);
+            case "BINARY", "VARBINARY" -> same(name, Kind.BINARY, length);
+            case "TINYBLOB" -> same(name, Kind.BINARY, 0xFFL);
+            case "BLOB" -> same(name, Kind.BINARY, 0xFFFFL);
+            case "MEDIUMBLOB" -> same(name, Kind.BINARY, 0xFFFFFFL);
+            case "LONGBLOB" -> same(name, Kind.BINARY, 0xFFFFFFFFL);
+            case "TINYINT" -> integer(name, 8, unsigned);
+            case "SMALLINT" -> integer(name, 16, unsigned);
+            case "MEDIUMINT" -> integer(name, 24, unsigned);
+            case "INT", "INTEGER" -> integer(name, 32, unsigned);
+            case "BIGINT" -> integer(name, 64, unsigned);
+            case "DECIMAL", "NUMERIC" -> {
+                long scale = type.group(3) == null ? 0 : Long.parseLong(type.group(3));
+                yield new ColumnWidth(name, unsigned, Kind.DECIMAL, (size == null ? 10 : length) - scale, scale);
+            }
+            case "FLOAT" -> new ColumnWidth(name, unsigned, Kind.FLOATING, 4, 4);
+            case "DOUBLE" -> new ColumnWidth(name, unsigned, Kind.FLOATING, 8, 8);
             default -> null;
         };
     }
 
-    private static ColumnWidth same(Kind kind, long limit) {
-        return new ColumnWidth(kind, limit, limit);
+    private static ColumnWidth same(String type, Kind kind, long limit) {
+        return new ColumnWidth(type, false, kind, limit, limit);
     }
 
-    private static ColumnWidth integer(int bits, boolean unsigned) {
-        return unsigned ? new ColumnWidth(Kind.INTEGER, 0, bits) : same(Kind.INTEGER, bits - 1);
-    }
-
-    private static ColumnWidth decimal(long precision, String scale) {
-        long fraction = scale == null ? 0 : Long.parseLong(scale);
-        return new ColumnWidth(Kind.DECIMAL, precision - fraction, fraction);
+    private static ColumnWidth integer(String type, int bits, boolean unsigned) {
+        return new ColumnWidth(type, unsigned, Kind.INTEGER, unsigned ? 0 : bits - 1, unsigned ? bits : bits - 1);
     }
 }

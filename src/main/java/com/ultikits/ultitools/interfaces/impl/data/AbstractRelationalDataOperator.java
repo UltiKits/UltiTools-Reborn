@@ -438,10 +438,45 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             if (ColumnWidth.isNarrower(stored, declared)) {
                 LOGGER.warning("MySQL column " + tableName + "." + mapping.columnName + " is " + stored + ", but "
                         + type.getName() + " declares " + declared + ". The column cannot hold every value the entity allows. "
-                        + "UltiTools does not change it. Stop the server and back up the table, then run: "
-                        + "ALTER TABLE `" + tableName + "` MODIFY COLUMN `" + mapping.columnName + "` " + declared + ";");
+                        + "UltiTools does not change it. Stop the server, back up the table and check SHOW CREATE TABLE "
+                        + "for column settings to keep, then run: ALTER TABLE `" + tableName + "` MODIFY COLUMN `"
+                        + mapping.columnName + "` " + withoutKeys(declared) + ";");
             }
         }
+    }
+
+    /** MODIFY COLUMN keeps the indexes of a column, so repeating UNIQUE would build a second one. */
+    static String withoutKeys(String definition) {
+        StringBuilder kept = new StringBuilder();
+        int depth = 0;
+        for (int i = 0; i < definition.length();) {
+            int start = i;
+            char ch = definition.charAt(i++);
+            int next = skipCommentOrLiteral(definition, ch, i);
+            if (next < 0) {
+                return definition;
+            }
+            if (next != i) {
+                i = next;
+            } else if (ch == '(') {
+                depth++;
+            } else if (ch == ')') {
+                depth--;
+            } else if (Character.isJavaIdentifierPart(ch)) {
+                while (i < definition.length() && Character.isJavaIdentifierPart(definition.charAt(i))) {
+                    i++;
+                }
+                String word = definition.substring(start, i).toUpperCase(Locale.ROOT);
+                if (depth == 0 && Set.of("UNIQUE", "PRIMARY", "KEY").contains(word)) {
+                    while (i < definition.length() && Character.isWhitespace(definition.charAt(i))) {
+                        i++;
+                    }
+                    continue;
+                }
+            }
+            kept.append(definition, start, i);
+        }
+        return kept.toString().strip();
     }
 
     private Set<String> numericTextColumns(Map<String, String> definitions) {
@@ -1525,7 +1560,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         } catch (IllegalAccessException e) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
         } catch (SQLException e) {
-            throw writeFailure("Failed to insert entity", e);
+            throw insertFailed(e);
         }
     }
 
@@ -1609,8 +1644,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
-    private static DataAccessException insertFailed(SQLException cause) {
-        return new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to insert entity", cause);
+    private DataAccessException insertFailed(SQLException cause) {
+        return writeFailure("Failed to insert entity", cause);
     }
 
     /** SQLState class 08 is "connection exception". QueryRunner keeps the state but not the type. */
