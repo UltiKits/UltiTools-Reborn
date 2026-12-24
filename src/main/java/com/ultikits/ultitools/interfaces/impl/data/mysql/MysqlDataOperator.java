@@ -8,6 +8,8 @@ import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.interfaces.impl.data.AbstractRelationalDataOperator;
@@ -62,6 +64,18 @@ public class MysqlDataOperator<T extends BaseDataEntity<String>> extends Abstrac
         } catch (SQLException e) {
             LOGGER.warning("Could not check MySQL table charset for " + tableName + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * Compares bytes in one character set. The usual collations ignore case, accents and trailing
+     * spaces, and a {@code JSON} column never equals a text value.
+     *
+     * @since 7.10.0
+     */
+    @Override
+    @ApiStatus.Internal
+    protected String exactTextMatch(String column) {
+        return "CAST(CONVERT(" + column + " USING utf8mb4) AS BINARY) = CAST(CONVERT(? USING utf8mb4) AS BINARY)";
     }
 
     @Override
