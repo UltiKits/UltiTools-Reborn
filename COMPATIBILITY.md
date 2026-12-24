@@ -1199,6 +1199,21 @@ existing changes, and code that already does the same can stay.
 - `ItemStackUtils.toSlots(items, size)` turns an item array into the slot list that a `ContainerSpec` needs. It throws
   instead of losing an item that lies beyond `size`.
 
+- As of 7.10.0, module authors and connected external plugins can inject `PlayerLookup` and call `find(name)`
+  to look a player up by name without blocking the server thread (#1885). Online and cached names answer at
+  once; other names are looked up one at a time on a worker. If the server or its proxy authenticates players,
+  the result is empty both for a name no account has and when the profile service cannot be reached, because
+  the server does not tell the two apart. `Bukkit.getOfflinePlayer(name)` returns a player with an offline UUID
+  in both cases. A later version may make the returned stage fail when the service cannot be reached, so handle
+  a failed stage too. Command parameters of type `OfflinePlayer` are unchanged.
+- As of 7.10.0, `GameMailService` has `sendMailTo` and `sendSystemMailTo`, which take the receiver's UUID and
+  return a `MailResult` with the reason if nothing was sent (#1885). Existing methods and existing mail services
+  keep working. For a mail service that implements only the name-based methods, the framework passes on the
+  receiver's name from the server's profile cache if that name also leads back to the UUID, and otherwise
+  returns `UNKNOWN_RECEIVER`. If the receiver was renamed and the server does not know it yet, the mail goes to
+  the old name, as with the name-based methods. A refusal by such a service is always reported as `REFUSED`. Mail
+  service authors should override both methods to store mail under the UUID and report the actual reason.
+
 ### Test kit (7.10)
 
 - As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs

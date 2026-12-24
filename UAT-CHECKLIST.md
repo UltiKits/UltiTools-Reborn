@@ -893,6 +893,30 @@ The startup and unavailable-economy messages are English literals in both server
 | ultitools.economy.attribute-caller | Repository unit controls for registration, external-plugin and package ownership; these are not inferred from operator commands or a historical module census. | Run the three cited attribution test classes and `EconomyUtilsReportingTest`. | Held by `EconomyUtilsExternalAttributionTest` (a connected external plugin is named; after it disconnects it is not), `EconomyUtilsRegisteringAttributionTest` (constructor, `@PostConstruct` and `registerSelf()` requests through the real `register(Class)` are named; a second thread started during registration and a request after a failed registration are not) and `EconomyUtilsOwnPackageAttributionTest` (a caller in the module's own package outside its declared root is named; two unattributable callers in different packages each get one warning) | unit | | codex |
 | ultitools.economy.format-fallback | Repository fixture with a registered Vault provider named `Broken Economy`, owned by a plugin named `Vault`, whose `format` throws `IllegalStateException`. | Run the named test, which calls `EconomyUtils.format(1234.5)` twice and records the warnings that mention formatting. | Both calls return the amount with two decimals. Exactly one WARNING is logged and it carries the provider's exception. (Source: VaultEconomyProvider#format, #warnUnusableFormat) | unit | | com.ultikits.ultitools.services.impl.VaultEconomyProviderFormatTest#thrownException_fallsBackAndWarnsOnceWithTheCause |
 
+## Players and game mail
+
+These rows use two console probes with the same commands: a module (`lookupmod`) and an external `JavaPlugin`
+connected through `UltiToolsAPI.connect(this)` (`lookupext`). `<probe>` stands for either root command. Both take
+`PlayerLookup`, `GameMailService` and `Scheduler` from the framework. The module also has its own `@Service` mail service that
+implements only the methods that existed in 7.9.0, always accepts, and logs `stored for <receiverName>`. The
+external plugin has no mail service.
+
+- `<probe> find <name>` calls `PlayerLookup.find` on the server thread and logs `submitted <name> in <ms> ms`,
+  the time that call took. It continues on `scheduler.global()` and logs
+  `found <name> <uuid> primary=<Bukkit.isPrimaryThread()>` or `nobody <name> primary=<Bukkit.isPrimaryThread()>`.
+- `<probe> direct <name>` calls `Bukkit.getOfflinePlayer(name)` on the server thread and logs
+  `direct <name> <uuid> in <ms> ms`.
+- `<probe> mail <uuid>` calls `sendMailTo` with that UUID and logs `mail <uuid> <MailResult>`.
+
+| ID | Preconditions | Steps | Expected | Layer | Covers | Owned by |
+|---|---|---|---|---|---|---|
+| ultitools.players.find | Fresh disposable Paper with `online-mode=true`, no proxy, access to Mojang's profile service and no `usercache.json`. Both probes loaded. Two existing account names, one for each probe, with the spelling and UUID read beforehand from `https://api.mojang.com/users/profiles/minecraft/<name>`. Nobody is online. | For each probe run `<probe> find <name>` with its name and wait for the `found` line. Then run the same command again. | On both runs of each probe the log shows `submitted <name> in <ms> ms` with less than 50 ms, then `found <name> <uuid> primary=true` with the UUID read from the profile service. | server | | codex |
+| ultitools.players.find.neg-unknown | Same server as `ultitools.players.find`. A valid name of 3 to 16 letters, digits or underscores for which the profile service URL above answers with status 404 or 204. | Run `lookupmod find <name>`, `lookupext find <name>`, then `lookupmod direct <name>`. Wait for each result. | Both probes log `submitted <name> in <ms> ms` with less than 50 ms, then `nobody <name> primary=true`. The control logs `direct <name> <uuid>` with the UUID that `UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(UTF_8))` gives for the name. | server | | codex |
+| ultitools.players.find.neg-offline-mode | Disposable Paper with `online-mode=false` and no proxy forwarding, whose `usercache.json` is absent or does not list `Local7100`. Both probes loaded. Nobody is online. | Run `lookupmod find Local7100`, then `lookupext find Local7100`. | Both probes log `found Local7100 <uuid> primary=true` with the UUID that `UUID.nameUUIDFromBytes("OfflinePlayer:Local7100".getBytes(UTF_8))` gives. | server | | codex |
+| ultitools.mail.send-by-uuid | `ultitools.players.find` passed. Its server was then stopped with `stop` and started again. `usercache.json` still lists the name and UUID the module found. That player has never joined this server. | Run `lookupmod mail <uuid>`, then `lookupext mail <uuid>`, with that UUID. | The module logs `stored for <name>` once, with the name that `usercache.json` lists for the UUID, and then `mail <uuid> SENT`. The external plugin logs `mail <uuid> UNAVAILABLE` and no `stored for` line follows its command. | server | | codex |
+| ultitools.mail.send-by-uuid.neg-not-cached | Fresh disposable Paper with `online-mode=true`, no proxy and no `usercache.json`. Both probes loaded. Nobody has joined. The UUID of an existing account whose name has not been looked up on this server, read beforehand from the profile service URL in `ultitools.players.find`. | Run `lookupmod mail <uuid>`. | The module logs `mail <uuid> UNKNOWN_RECEIVER` and no `stored for` line. | server | | codex |
+| ultitools.mail.send-by-uuid.neg-name-taken | The receiver's cached name now leads to another player's UUID in the profile cache, and the mail service implements only the name-based methods. | Run the named regression; it sends a mail with an item and a system mail to the receiver's UUID. | Both calls return `UNKNOWN_RECEIVER` and the mail service stores nothing. | unit | | com.ultikits.ultitools.services.GameMailServiceByUuidTest#sendsNothingWhenSomeoneElseHasTakenTheName |
+
 ## Scheduled tasks
 
 | ID | Preconditions | Steps | Expected | Layer | Covers | Owned by |

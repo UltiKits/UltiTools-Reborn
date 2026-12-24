@@ -14,12 +14,14 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.services.EconomyProvider;
 import com.ultikits.ultitools.services.EmailService;
 import com.ultikits.ultitools.services.NotificationService;
+import com.ultikits.ultitools.services.PlayerLookup;
 import com.ultikits.ultitools.services.TeleportService;
 import com.ultikits.ultitools.services.GameMailService;
 import com.ultikits.ultitools.services.impl.DefaultEmailService;
 import com.ultikits.ultitools.services.impl.InMemeryTeleportService;
 import com.ultikits.ultitools.services.impl.InMemoryNotificationService;
 import com.ultikits.ultitools.services.impl.NoOpGameMailService;
+import com.ultikits.ultitools.services.impl.QueuedPlayerLookup;
 import com.ultikits.ultitools.services.impl.VaultEconomyProvider;
 import com.ultikits.ultitools.text.LocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
@@ -89,6 +91,8 @@ public class DependenceManagers {
         InMemeryTeleportService teleportService = new InMemeryTeleportService();
         context.registerSingleton("inMemeryTeleportService", teleportService);
         context.registerSingleton(TeleportService.class.getName(), teleportService);
+
+        context.registerTypeSupplier(PlayerLookup.class, () -> new QueuedPlayerLookup(context.getBean(Scheduler.class)));
 
         // Construct only when requested by its interface; no named bean or implementation binding.
         context.registerTypeSupplier(NotificationService.class,
