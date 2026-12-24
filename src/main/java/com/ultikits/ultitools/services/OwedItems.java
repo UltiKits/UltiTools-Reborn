@@ -28,7 +28,9 @@ import org.jetbrains.annotations.NotNull;
  *
  * <p><b>Crashes.</b> A record is marked as being delivered before the first item is handed over, and
  * as delivered after the player's data was saved. If the server stops in between, nobody can tell
- * whether the player has the items. Such a record is never delivered again automatically. A record
+ * whether the player has the items. Such a record is never delivered again automatically:
+ * an administrator lists it with {@code /ul owed list} and decides to owe the items again or to write
+ * them off. A record
  * that is waiting is always delivered at most once, also when several servers share one MySQL
  * database.
  *

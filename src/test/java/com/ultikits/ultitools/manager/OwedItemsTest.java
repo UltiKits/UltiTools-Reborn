@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
@@ -17,7 +18,11 @@ import com.ultikits.testfixtures.owed.PrizeModule;
 import com.ultikits.testfixtures.owed.PrizePlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.commands.CoreCommandMessageTestSupport;
+import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
@@ -56,8 +61,11 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Item;
 import org.bukkit.event.HandlerList;
@@ -74,7 +82,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 /** {@link OwedItems} on the real JSON and SQLite stores and, when configured, on real MySQL (#1877). */
@@ -86,8 +96,11 @@ class OwedItemsTest {
     /** MockBukkit cannot save player data, so this records what a save would have kept. */
     private static final class SavedPlayer extends PlayerMock {
         private int savedDiamonds = -1;
+        /** Still online on the other simulated server after leaving this one. */
+        private boolean onlineElsewhere;
 
         SavedPlayer(ServerMock server) { super(server, "Alice", ALICE); }
+        @Override public boolean isOnline() { return onlineElsewhere || super.isOnline(); }
         @Override public void saveData() { savedDiamonds = diamonds(this); }
     }
 
@@ -774,6 +787,150 @@ class OwedItemsTest {
             }
             assertThat(await(shop.give(ALICE, List.of(ItemStack.empty()), "nothing"))).isEqualTo(Outcome.DELIVERED);
             assertThat(rows().getAll()).isEmpty();
+        }
+    }
+
+    /** {@code /ul owed}, through the command executor. */
+    @Nested
+    class Decisions extends Harness {
+        private final UltiToolsCommands commands = new UltiToolsCommands();
+        private CommandMessageTestSupport messages;
+
+        @Override DataStore openStore() { return new SQLiteDataStore(); }
+
+        @BeforeEach
+        void bindMessages() {
+            messages = CoreCommandMessageTestSupport.bind(framework, "en");
+            PluginManager plugins = mock(PluginManager.class);
+            when(plugins.getOwedItems()).thenAnswer(call -> managers.getLast());
+            when(framework.getPluginManager()).thenReturn(plugins);
+        }
+
+        @AfterEach
+        void releaseMessages() { messages.close(); }
+
+        /** Runs the command on the console and returns the lines it prints. */
+        private List<String> ul(int lines, String... arguments) {
+            ConsoleCommandSenderMock console = server.getConsoleSender();
+            CommandTestSupport.dispatch(commands, console, mock(Command.class), "ul", arguments);
+            return printed(console, lines);
+        }
+
+        private List<String> printed(ConsoleCommandSenderMock console, int lines) {
+            List<String> printed = new ArrayList<>();
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (printed.size() < lines && System.nanoTime() < deadline) {
+                var line = console.nextComponentMessage();
+                if (line == null) { pause(); } else { printed.add(CommandMessageTestSupport.plain(line)); }
+            }
+            assertThat(printed).hasSize(lines);
+            return printed;
+        }
+
+        private String code() { return row().getClaim().substring(0, 8); }
+
+        /** Leaves one record as a crash during a delivery leaves it, and starts the server again. */
+        private String crashDuringDelivery() {
+            SavedPlayer before = join();
+            start().serviceFor(true, "Shop").give(ALICE, diamonds(5), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            crash();
+            before.disconnect();
+            start();
+            return row().getId();
+        }
+
+        @Test
+        void anAdministratorOwesTheItemsAgain() {
+            String id = crashDuringDelivery();
+            assertThat(logged(Level.WARNING)).anyMatch(line -> line.contains("1 deliveries") && line.contains("/ul owed list"));
+            SavedPlayer alice = join();
+
+            List<String> list = ul(2, "owed", "list");
+            assertThat(list.getFirst()).contains(id, ALICE.toString(), "5x minecraft:diamond", "module:Shop, prize",
+                    "started 20", row().getServer());
+            assertThat(list.getLast()).contains("/ul owed redeliver <id>", "/ul owed void <id>");
+            assertThat(commands.suggestOwedItems()).containsExactly(id);
+            assertThat(ul(2, "owed", "redeliver", id).getLast())
+                    .contains(row().getServer() + " may still", "/ul owed redeliver " + id + " " + code());
+            assertThat(ul(1, "owed", "redeliver", id, "00000000")).singleElement().asString().startsWith("Nothing was changed.");
+            assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
+
+            assertThat(ul(1, "owed", "redeliver", id, code())).singleElement().asString().contains("owed again");
+            awaitRow(id, row -> row.getState().equals(OwedItemRow.DELIVERED));
+            assertThat(diamonds(alice)).isEqualTo(5);
+            assertThat(ul(1, "owed", "list")).containsExactly("No delivery of owed items has an unknown result.");
+        }
+
+        @Test
+        void anAdministratorWritesTheItemsOff() {
+            String id = crashDuringDelivery();
+            String code = code();
+            assertThat(ul(2, "owed", "void", id).getLast()).contains("/ul owed void " + id + " " + code);
+            assertThat(ul(1, "owed", "void", id, code)).singleElement().asString().contains("written off");
+            assertThat(row().getState()).isEqualTo("VOIDED");
+            assertThat(row().getFinished()).isPositive();
+
+            SavedPlayer alice = join();
+            assertThat(await(managers.getLast().serviceFor(true, "Shop").deliver(alice))).isEqualTo(Outcome.DELIVERED);
+            assertThat(diamonds(alice)).isZero();
+            assertThat(ul(1, "owed", "redeliver", id, code)).singleElement().asString().startsWith("Nothing was changed.");
+        }
+
+        @Test
+        void aDeliveryThatThisServerIsRunningCannotBeDecided() {
+            join();
+            CompletionStage<Outcome> given = start().serviceFor(true, "Shop").give(ALICE, diamonds(5), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            String id = row().getId();
+            assertThat(ul(2, "owed", "redeliver", id).getLast()).startsWith("This server is still delivering");
+            assertThat(ul(1, "owed", "redeliver", id, code())).singleElement().asString().startsWith("Nothing was changed.");
+            assertThat(await(given)).isEqualTo(Outcome.DELIVERED);
+        }
+
+        /** The confirmation warns about this case: the other server gives the items, but cannot undo the decision. */
+        @Test
+        void aLateResultFromAnotherServerDoesNotReplaceTheDecision() {
+            join();
+            OwedItemManager other = start();
+            start();
+            CompletionStage<Outcome> given = other.serviceFor(true, "Shop").give(ALICE, diamonds(5), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            assertThat(ul(1, "owed", "void", row().getId(), code())).singleElement().asString().contains("written off");
+            assertThat(await(given)).isEqualTo(Outcome.UNCLEAR);
+            assertThat(row().getState()).isEqualTo("VOIDED");
+            assertThat(logged(Level.WARNING)).anyMatch(line -> line.contains("was changed while its delivery"));
+        }
+
+        /** The record says WAITING both before and after the late result, so only the new claim tells them apart. */
+        @Test
+        void aLatePartialResultDoesNotReplaceTheDecisionToOweTheItemsAgain() {
+            SavedPlayer alice = join();
+            fillAllButTheFirstSlot(alice);
+            OwedItemManager other = start();
+            start();
+            CompletionStage<Outcome> given = other.serviceFor(true, "Shop").give(ALICE, diamonds(64, 30), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            alice.disconnect();
+            alice.onlineElsewhere = true;
+            assertThat(ul(1, "owed", "redeliver", row().getId(), code())).singleElement().asString().contains("owed again");
+            assertThat(await(given)).isEqualTo(Outcome.UNCLEAR);
+            assertThat(row().getState()).isEqualTo(OwedItemRow.WAITING);
+            assertThat(row().readItems()).isEqualTo(diamonds(64, 30));
+            assertThat(logged(Level.WARNING)).anyMatch(line -> line.contains("was changed while its delivery"));
+        }
+
+        /** RCON and the panel have closed their reply before the database answers. */
+        @Test
+        void aRemoteSenderIsPointedToTheConsole() {
+            start();
+            CommandSender remote = mock(CommandSender.class);
+            when(remote.isOp()).thenReturn(true);
+            CommandTestSupport.dispatch(commands, remote, mock(Command.class), "ul", new String[] {"owed", "list"});
+            var reply = ArgumentCaptor.forClass(Component.class);
+            verify(remote).sendMessage(reply.capture());
+            assertThat(CommandMessageTestSupport.plain(reply.getValue())).contains("See the server console");
+            assertThat(printed(server.getConsoleSender(), 1)).containsExactly("No delivery of owed items has an unknown result.");
         }
     }
 

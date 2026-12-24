@@ -37,6 +37,8 @@ public class OwedItemRow extends BaseDataEntity<String> {
     static final String DELIVERING = "DELIVERING";
     /** Handed over. */
     static final String DELIVERED = "DELIVERED";
+    /** An administrator decided that nothing more is owed after an unfinished delivery. */
+    static final String VOIDED = "VOIDED";
 
     private static final long serialVersionUID = 1L;
 
@@ -57,7 +59,7 @@ public class OwedItemRow extends BaseDataEntity<String> {
     /** Epoch milliseconds, as are the other two times. */
     @Column(value = "created", type = "BIGINT")
     private long created;
-    /** Identifies the last attempt. Every attempt has a new one, so a stale copy of a row can never be claimed. */
+    /** Identifies the last attempt or administrator's decision. Each has a new one, so a stale copy of a row can never be claimed. */
     @Column(value = "claim", type = "VARCHAR(36)")
     private String claim;
     /** The server that made the last attempt. */

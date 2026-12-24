@@ -182,7 +182,19 @@ ul:
     not_found: "<red><module> is not a loaded UltiTools module or a connected external plugin. Use /ul list to see loaded modules"
     external_failed: "<red>External plugin <plugin> failed to reload: <error>. See the console for details."
     external_done: "<green>External plugin <plugin> has been reloaded"
-  help: "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload \\<name> Reload a module or connected external plugin\n/ul list Check loaded module list\n================"
+  owed:
+    none: "<green>No delivery of owed items has an unknown result."
+    entry: "<white><id><gray> - <player> - <items> - from <owner>, <reason> - started <started> on <server>"
+    running: "<yellow>This server is still delivering these items. Wait until it has finished."
+    next: "<gray>To owe the items of one record again, use /ul owed redeliver \\<id>. To write them off, use /ul owed void \\<id>."
+    confirm_redeliver: "<yellow>The player may already have these items, and <server> may still be delivering them. Check both first. To owe the items again, run: /ul owed redeliver <id> <code>"
+    confirm_void: "<yellow>The player may not have these items, and <server> may still be delivering them. Check both first. To write the items off, run: /ul owed void <id> <code>"
+    redelivered: "<green>The items of <id> are owed again. The player receives them now, or on the next join."
+    voided: "<green>The items of <id> are written off."
+    unchanged: "<red>Nothing was changed. <id> has no unfinished delivery with this code, or it is still running. Use /ul owed list."
+    failed: "<red>The records of owed items could not be read or changed. See the console for details."
+    submitted: "<aqua>Submitted the request. See the server console for the result."
+  help: "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload \\<name> Reload a module or connected external plugin\n/ul list Check loaded module list\n/ul owed list List deliveries of owed items with an unknown result\n================"
 ulticloud:
   logout:
     unlinking: "<aqua>Unlinking this server from UltiCloud..."

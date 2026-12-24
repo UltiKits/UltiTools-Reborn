@@ -1074,6 +1074,9 @@ A parser for `Duration`, either registered or a component of the owner, still ta
 change is needed. The parser registry is shared, so a parser that one module registers for `Duration` also
 applies to other modules' commands registered after it. A parser component serves only its owner's commands.
 
+- As of 7.10.0, the help text of `/ul` has one more line, for `/ul owed list` (#1877). Update exact-match checks of
+  the message `ul.help`, and add the line to a message override if you want to keep the help complete.
+
 ### User interfaces (7.10)
 
 As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next
@@ -1308,11 +1311,13 @@ existing changes, and code that already does the same can stay.
   player and hands them over now, on the next join or after a respawn. `UiService#deliver` and existing
   undelivered handlers are unchanged. Pass `owed.handler(reason)` to `ContainerSpec` to keep what a container
   could not return.
-  - The first module or plugin that injects it creates one framework table, `ultitools_owed_items`: on MySQL in
+  - The first module or plugin that injects it, or the first `/ul owed` command, creates one framework table,
+    `ultitools_owed_items`: on MySQL in
     the shared database, on SQLite in `sqliteDB/UltiTools.db`, on JSON in `data/UltiTools`. Later 7.x and 8.x
     versions keep reading its rows. Finished records are deleted after 30 days, when a server starts.
   - A delivery that a crash cut off is never repeated automatically, because the player may already have the
-    items. Its record stays `DELIVERING`.
+    items. Its record stays `DELIVERING` until an administrator runs `/ul owed redeliver` or `/ul owed void`.
+    `/ul owed list` shows these records.
   - Servers that share one MySQL database share the records. The next server that the player joins hands over the
     items, which is not necessarily the server that owes them. Do not share the database between servers whose
     inventories are separate.
