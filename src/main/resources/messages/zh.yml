@@ -165,6 +165,7 @@ ul:
     none: "<green>没有结果不明的欠物品发放。"
     entry: "<white><id><gray> - <player> - <items> - 来自 <owner>，<reason> - 于 <started> 在 <server> 开始发放"
     running: "<yellow>本服务器仍在发放这些物品，请等它结束。"
+    next: "<gray>要重新发放其中一条，请使用 /ul owed redeliver \\<id>；要作废，请使用 /ul owed void \\<id>。"
     confirm_redeliver: "<yellow>玩家可能已经拿到这些物品，<server> 也可能仍在发放。请先确认这两点。要重新发放，请执行：/ul owed redeliver <id> <code>"
     confirm_void: "<yellow>玩家可能没有拿到这些物品，<server> 也可能仍在发放。请先确认这两点。要作废这些物品，请执行：/ul owed void <id> <code>"
     redelivered: "<green><id> 的物品已重新记为待发放。玩家会立即或在下次进服时收到。"

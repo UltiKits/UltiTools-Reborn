@@ -53,7 +53,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Stores and hands over the items of every {@link OwedItems}. One framework table holds all owners.
- * Nothing is opened, and no table is created, until the first owner injects the service.
+ * Nothing is opened, and no table is created, until the first owner injects the service or an
+ * administrator uses {@code /ul owed}.
  *
  * <p>All storage work runs on one thread. A delivery claims the row there, gives the items on the
  * player's own thread, and writes the result back on the storage thread.

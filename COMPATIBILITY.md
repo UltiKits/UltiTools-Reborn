@@ -927,6 +927,9 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.10)
 
+- As of 7.10.0, the help text of `/ul` has one more line, for `/ul owed list` (#1877). Update exact-match checks of
+  the message `ul.help`, and add the line to a message override if you want to keep the help complete.
+
 ### User interfaces (7.10)
 
 ### Configuration (7.10)
@@ -943,7 +946,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   player and hands them over now, on the next join or after a respawn. `UiService#deliver` and existing
   undelivered handlers are unchanged. Pass `owed.handler(reason)` to `ContainerSpec` to keep what a container
   could not return.
-  - The first module or plugin that injects it creates one framework table, `ultitools_owed_items`: on MySQL in
+  - The first module or plugin that injects it, or the first `/ul owed` command, creates one framework table,
+    `ultitools_owed_items`: on MySQL in
     the shared database, on SQLite in `sqliteDB/UltiTools.db`, on JSON in `data/UltiTools`. Later 7.x and 8.x
     versions keep reading its rows. Finished records are deleted after 30 days, when a server starts.
   - A delivery that a crash cut off is never repeated automatically, because the player may already have the

@@ -4,6 +4,7 @@ import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_CONFIRM_RE
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_CONFIRM_VOID;
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_ENTRY;
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_FAILED;
+import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_NEXT;
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_NONE;
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_REDELIVERED;
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_RUNNING;
@@ -40,8 +41,8 @@ final class OwedItemsAdmin {
         CommandSender sender = recipient(requester);
         reply(sender, manager().unfinished(), all -> {
             listed = all.stream().map(Unfinished::id).toList();
-            if (all.isEmpty()) { send(sender, UL_OWED_NONE); }
             all.forEach(entry -> show(sender, entry));
+            send(sender, all.isEmpty() ? UL_OWED_NONE : UL_OWED_NEXT);
         });
     }
 

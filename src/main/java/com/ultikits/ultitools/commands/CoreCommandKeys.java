@@ -15,6 +15,7 @@ public final class CoreCommandKeys {
     public static final MessageKey UL_HELP = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.help");
     static final MessageKey UL_OWED_NONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.none");
     static final MessageKey UL_OWED_ENTRY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.entry");
+    static final MessageKey UL_OWED_NEXT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.next");
     static final MessageKey UL_OWED_RUNNING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.running");
     static final MessageKey UL_OWED_CONFIRM_REDELIVER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.confirm_redeliver");
     static final MessageKey UL_OWED_CONFIRM_VOID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.confirm_void");

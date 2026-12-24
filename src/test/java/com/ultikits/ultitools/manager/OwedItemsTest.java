@@ -96,8 +96,11 @@ class OwedItemsTest {
     /** MockBukkit cannot save player data, so this records what a save would have kept. */
     private static final class SavedPlayer extends PlayerMock {
         private int savedDiamonds = -1;
+        /** Still online on the other simulated server after leaving this one. */
+        private boolean onlineElsewhere;
 
         SavedPlayer(ServerMock server) { super(server, "Alice", ALICE); }
+        @Override public boolean isOnline() { return onlineElsewhere || super.isOnline(); }
         @Override public void saveData() { savedDiamonds = diamonds(this); }
     }
 
@@ -843,8 +846,10 @@ class OwedItemsTest {
             assertThat(logged(Level.WARNING)).anyMatch(line -> line.contains("1 deliveries") && line.contains("/ul owed list"));
             SavedPlayer alice = join();
 
-            assertThat(ul(1, "owed", "list")).singleElement().asString().contains(id, ALICE.toString(), "5x minecraft:diamond",
-                    "module:Shop, prize", "started 20", row().getServer());
+            List<String> list = ul(2, "owed", "list");
+            assertThat(list.getFirst()).contains(id, ALICE.toString(), "5x minecraft:diamond", "module:Shop, prize",
+                    "started 20", row().getServer());
+            assertThat(list.getLast()).contains("/ul owed redeliver <id>", "/ul owed void <id>");
             assertThat(commands.suggestOwedItems()).containsExactly(id);
             assertThat(ul(2, "owed", "redeliver", id).getLast())
                     .contains(row().getServer() + " may still", "/ul owed redeliver " + id + " " + code());
@@ -894,6 +899,24 @@ class OwedItemsTest {
             assertThat(ul(1, "owed", "void", row().getId(), code())).singleElement().asString().contains("written off");
             assertThat(await(given)).isEqualTo(Outcome.UNCLEAR);
             assertThat(row().getState()).isEqualTo("VOIDED");
+            assertThat(logged(Level.WARNING)).anyMatch(line -> line.contains("was changed while its delivery"));
+        }
+
+        /** The record says WAITING both before and after the late result, so only the new claim tells them apart. */
+        @Test
+        void aLatePartialResultDoesNotReplaceTheDecisionToOweTheItemsAgain() {
+            SavedPlayer alice = join();
+            fillAllButTheFirstSlot(alice);
+            OwedItemManager other = start();
+            start();
+            CompletionStage<Outcome> given = other.serviceFor(true, "Shop").give(ALICE, diamonds(64, 30), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            alice.disconnect();
+            alice.onlineElsewhere = true;
+            assertThat(ul(1, "owed", "redeliver", row().getId(), code())).singleElement().asString().contains("owed again");
+            assertThat(await(given)).isEqualTo(Outcome.UNCLEAR);
+            assertThat(row().getState()).isEqualTo(OwedItemRow.WAITING);
+            assertThat(row().readItems()).isEqualTo(diamonds(64, 30));
             assertThat(logged(Level.WARNING)).anyMatch(line -> line.contains("was changed while its delivery"));
         }
 
