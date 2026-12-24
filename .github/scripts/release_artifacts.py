@@ -165,14 +165,23 @@ def version_tuple(value):
     return tuple(int(part) for part in match.groups()) if match else None
 
 
+def api_level(version):
+    """The module API level UltiTools.parsePluginVersion gives this version, or None if it refuses it."""
+    major, minor, patch = version
+    two_digit_parts = version >= (7, 10, 0)
+    if major > 9 or max(minor, patch) > (99 if two_digit_parts else 9):
+        return None
+    return major * 10000 + minor * 100 + patch if two_digit_parts else major * 100 + minor * 10 + patch
+
+
 def check_release_version(value, problems):
     """Limit publication only. Historical tags and Maven plugin versions use the general parser."""
     version = version_tuple(value)
     if version is None:
         problems.add("version_format", "%r is not a formal MAJOR.MINOR.PATCH version" % value)
-    elif version[1] > 9 or version[2] > 9:
-        problems.add("module_api_level", f"Cannot publish version {value}. Minor and patch must each be one "
-                     "digit (0-9) because UltiTools removes dots and would misorder module API levels (#1462).")
+    elif api_level(version) is None:
+        problems.add("module_api_level", f"Cannot publish version {value}. It has no module API level (#1462): "
+                     "minor and patch must be 0-9 before 7.10.0 and 0-99 from 7.10.0 on, and major at most 9.")
     else:
         return version
     return None

@@ -1430,8 +1430,10 @@ class TracerHandoffTests(HandoffTestCase):
 
 
 class ReleaseDocumentationTests(unittest.TestCase):
-    # Valid Maven project versions can still be unsafe to publish as module API levels.
-    PUBLICATION_CASES = {"7.7.10": False, "7.10.0": False, "7.7.9": True, "10.0.0": True}
+    # Valid Maven project versions can still have no module API level. UltiToolsTest runs the same file.
+    with (REPO_ROOT / "src/test/resources/api-level-cases.csv").open(encoding="utf-8", newline="") as levels:
+        API_LEVELS = {row["version"]: int(row["level"]) if row["level"] else None for row in csv.DictReader(levels)}
+    PUBLICATION_CASES = {version: level is not None for version, level in API_LEVELS.items()}
 
     def test_framework_only_confirmation_names_the_excluded_artifact(self):
         confirm = re.search(r"(?ms)^confirm\(\) \{.*?^\}", RELEASE_SH.read_text())[0] + "\n"
@@ -1446,12 +1448,19 @@ class ReleaseDocumentationTests(unittest.TestCase):
                        "MAVEN_GPG_PASSPHRASE", "MAVEN_GPG_KEY_FINGERPRINT", "Test kit not published"):
             self.assertIn(detail, result.stdout)
 
+    def test_api_levels_match_the_framework(self):
+        helper = runpy.run_path(str(HELPER))
+        self.assertGreater(len(self.API_LEVELS), 20)
+        for version, level in self.API_LEVELS.items():
+            with self.subTest(version=version):
+                self.assertEqual(helper["api_level"](helper["version_tuple"](version)), level)
+
     def test_manifest_api_level_boundaries(self):
         helper = runpy.run_path(str(HELPER))
         for version, allowed in self.PUBLICATION_CASES.items():
             with self.subTest(version=version):
                 problems = helper["Problems"]()
-                helper["check_manifest_version"]({"version": version, "prior_served_version": "7.7.8"}, problems)
+                helper["check_manifest_version"]({"version": version, "prior_served_version": "6.1.9"}, problems)
                 if allowed:
                     self.assertEqual(problems.items, [])
                 else:

@@ -108,7 +108,8 @@ import lombok.Setter;
  */
 @ApiStatus.NonExtendable
 public class UltiTools extends JavaPlugin {
-    private static final Pattern VERSION_PATTERN = Pattern.compile("^([0-9]+\\.[0-9]+\\.[0-9]+)(?:-[0-9A-Za-z]+)*$");
+    private static final Pattern VERSION_PATTERN = Pattern.compile(
+            "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z]+)*$");
 
     /** D-03: the operator-editable blocklist's shipped default commands. */
     private static final List<String> DEFAULT_COMMAND_BLOCKLIST = Collections.unmodifiableList(Arrays.asList(
@@ -291,9 +292,11 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Gets the version of UltiTools.
+     * Gets the module API level of the running UltiTools, the number a module's {@code api-version} is compared with.
+     * Before 7.10.0 it is the version without its dots (7.9.0 is 790). As of 7.10.0 it is
+     * {@code major * 10000 + minor * 100 + patch} (7.10.0 is 71000, 8.0.0 is 80000).
      *
-     * @return the version of the UltiTools
+     * @return the module API level of the running UltiTools version
      * @throws IllegalStateException if UltiTools is not loaded
      */
     public static synchronized int getPluginVersion() {
@@ -307,6 +310,13 @@ public class UltiTools extends JavaPlugin {
         return instance.pluginVersion;
     }
 
+    /**
+     * The only conversion from a framework version to its module API level; {@link #getPluginVersion()} describes it.
+     * A later version always has a higher level. Versions that would break that order, or exceed the catalogue's
+     * maximum level of 99999, are refused: a minor or patch above 9 before 7.10.0 or above 99 from there on, and any
+     * major above 9. The release scripts refuse the same versions, and both sides test against
+     * {@code api-level-cases.csv}.
+     */
     static int parsePluginVersion(String versionString) {
         if (versionString == null || versionString.trim().isEmpty()) {
             throw new IllegalArgumentException("Plugin version is missing");
@@ -316,11 +326,15 @@ public class UltiTools extends JavaPlugin {
             throw new IllegalArgumentException("Invalid plugin version: " + versionString);
         }
         try {
-            long parsed = Long.parseLong(matcher.group(1).replace(".", ""));
-            if (parsed > Integer.MAX_VALUE) {
-                throw new NumberFormatException("Version exceeds supported range");
+            int major = Integer.parseInt(matcher.group(1));
+            int minor = Integer.parseInt(matcher.group(2));
+            int patch = Integer.parseInt(matcher.group(3));
+            boolean twoDigitParts = major > 7 || major == 7 && minor > 9;
+            int maxPart = twoDigitParts ? 99 : 9;
+            if (major > 9 || minor > maxPart || patch > maxPart) {
+                throw new IllegalArgumentException("Plugin version has no module API level: " + versionString);
             }
-            return (int) parsed;
+            return twoDigitParts ? major * 10_000 + minor * 100 + patch : major * 100 + minor * 10 + patch;
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Invalid plugin version: " + versionString, e);
         }

@@ -32,6 +32,7 @@ No test contacts a network service, publishes anything or reads a credential. St
 """
 
 import contextlib
+import csv
 import hashlib
 import importlib.util
 import io
@@ -58,6 +59,8 @@ PUBLISH_WORKFLOW = WORKFLOWS / "publish-packages.yml"
 # The GitHub Packages upload names its plugin version instead of taking whatever the runner image resolves.
 DEPLOY_FILE_GOAL = "org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy-file"
 HELPER = SCRIPTS / "release_artifacts.py"
+with (REPO_ROOT / "src/test/resources/api-level-cases.csv").open(encoding="utf-8", newline="") as _cases:
+    API_LEVEL_VERSIONS = [row["version"] for row in csv.DictReader(_cases)]
 REGISTRAR_DIR = SCRIPTS / "maven"
 REGISTRAR_SOURCE = REGISTRAR_DIR / "RetainedArtifactsParticipant.java"
 REGISTRAR_DESCRIPTOR = REGISTRAR_DIR / "components.xml"
@@ -537,9 +540,9 @@ class ReleaseValidationTests(unittest.TestCase):
                 (snapshot, True, True, None),
                 ("8.3.1-SNAPSHOT", False, False, "compatibility_section_order"),
                 ("8.3.0", False, False, "compatibility_section_order"),
-                ("8.2.10-SNAPSHOT", False, False, "#1462"),
-                ("8.10.0-SNAPSHOT", False, False, "#1462"),
-                ("8.2.10", False, False, "#1462"),
+                ("7.9.10-SNAPSHOT", False, False, "#1462"),
+                ("7.10.100-SNAPSHOT", False, False, "#1462"),
+                ("7.9.10", False, False, "#1462"),
             ):
                 with self.subTest(version=version, heading=heading, key=key):
                     (root / "pom.xml").write_text(f"<project><version>{version}</version></project>")
@@ -571,7 +574,7 @@ class ReleaseValidationTests(unittest.TestCase):
         job = load_workflow(PUBLISH_WORKFLOW)["jobs"]["validate"]
         step = next(step for step in job["steps"] if step.get("id") == "version")
         with tempfile.TemporaryDirectory() as tmp:
-            for version in ("7.7.10", "7.10.0", "7.7.9", "10.0.0", "7.07.1", "7.7.1-SNAPSHOT"):
+            for version in (*API_LEVEL_VERSIONS, "7.07.1", "7.7.1-SNAPSHOT"):
                 with self.subTest(version=version):
                     problems = self.helper.Problems()
                     self.helper.check_release_version(version, problems)
@@ -1531,7 +1534,8 @@ class SnapshotPublishTests(unittest.TestCase):
                 self.assertEqual(self.fixture.deploy_calls(), [], result.log)
 
     def test_snapshot_api_level_boundaries(self):
-        for version, allowed in (("7.7.10", False), ("7.10.0", False), ("7.7.9", True), ("10.0.0", True)):
+        for version, allowed in (("7.9.10", False), ("7.10.100", False), ("10.0.0", False),
+                                 ("7.7.9", True), ("7.10.0", True), ("8.2.10", True)):
             with self.subTest(version=version):
                 self.fixture.log.unlink(missing_ok=True)
                 result = self.fixture.run(version + "-SNAPSHOT")
@@ -1558,7 +1562,7 @@ class SnapshotPublishTests(unittest.TestCase):
         for name, argv in SNAPSHOT_DEPLOYS.items():
             deploy = dict(step_named(job, name))
             deploy.pop("if", None)
-            for version in ("6.3.0", "", "x-SNAPSHOT", "7.7.10-SNAPSHOT", "7.10.0-SNAPSHOT"):
+            for version in ("6.3.0", "", "x-SNAPSHOT", "7.7.10-SNAPSHOT", "7.10.100-SNAPSHOT"):
                 with self.subTest(deploy=name, version=version):
                     self.fixture.log.unlink(missing_ok=True)
                     env = (self.fixture.env(valid, testkit_version=version) if "-f" in argv

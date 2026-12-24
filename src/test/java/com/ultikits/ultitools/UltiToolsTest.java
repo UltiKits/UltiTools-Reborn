@@ -11,6 +11,7 @@ import java.lang.classfile.ClassFile;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.List;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
@@ -18,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvFileSource;
 
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -60,7 +63,46 @@ class UltiToolsTest {
             assertThatThrownBy(() -> UltiTools.parsePluginVersion(" ")).isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(() -> UltiTools.parsePluginVersion("6.2-SNAPSHOT")).isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(() -> UltiTools.parsePluginVersion("6.2.x")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> UltiTools.parsePluginVersion("7.09.0")).isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(() -> UltiTools.parsePluginVersion("2147483648.1.1")).isInstanceOf(IllegalArgumentException.class);
+        }
+
+        // The release scripts run the same file: .github/scripts/tests/test_release_handoff.py.
+        @ParameterizedTest(name = "{0} -> {1}")
+        @CsvFileSource(resources = "/api-level-cases.csv", numLinesToSkip = 1)
+        void versionsHaveTheSharedApiLevels(String version, Integer level) {
+            for (String candidate : List.of(version, version + "-SNAPSHOT")) {
+                if (level == null) {
+                    assertThatThrownBy(() -> UltiTools.parsePluginVersion(candidate))
+                            .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(candidate);
+                } else {
+                    assertThat(UltiTools.parsePluginVersion(candidate)).isEqualTo(level);
+                }
+            }
+        }
+
+        @Test
+        void everyAcceptedVersionHasAHigherLevelThanTheOneBeforeIt() {
+            int previous = -1;
+            int accepted = 0;
+            for (int major = 0; major <= 10; major++) {
+                for (int minor = 0; minor <= 100; minor++) {
+                    for (int patch = 0; patch <= 100; patch++) {
+                        int level;
+                        try {
+                            level = UltiTools.parsePluginVersion(major + "." + minor + "." + patch);
+                        } catch (IllegalArgumentException refused) {
+                            continue;
+                        }
+                        assertThat(level).as("%s.%s.%s", major, minor, patch).isGreaterThan(previous);
+                        previous = level;
+                        accepted++;
+                    }
+                }
+            }
+            // 0.0.0-7.9.9 with one-digit parts, then 7.10.0-9.99.99 with up to two digits.
+            assertThat(accepted).isEqualTo(800 + 9_000 + 20_000);
+            assertThat(previous).isEqualTo(99_999);
         }
     }
 

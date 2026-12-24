@@ -96,7 +96,7 @@ public final class StubCatalogue implements AutoCloseable {
      * expects "this version cannot be installed" keeps meaning that as the framework's own level rises
      * (it was 640, which the 6.4.0 build itself reaches).
      */
-    public static final int LICENSED_API_LEVEL = 9990;
+    public static final int LICENSED_API_LEVEL = 99999;
 
     /**
      * The API origin the vendored catalogue fixtures name in their URLs. The stub answers on a

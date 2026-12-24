@@ -55,7 +55,7 @@ jobs:
         # because a formal release is published only from retained, accepted bytes after an explicit
         # maintainer instruction (see publish-packages.yml). So the version is classified here and only
         # a publishable -SNAPSHOT reaches the deploy step below:
-        #   kind=snapshot  MAJOR.MINOR.PATCH-SNAPSHOT -> deploy only with single-digit minor and patch (otherwise fail, #1462)
+        #   kind=snapshot  MAJOR.MINOR.PATCH-SNAPSHOT -> deploy only if the version has a module API level (otherwise fail, #1462)
         #   kind=formal    MAJOR.MINOR.PATCH          -> notice, no publication, success
         #   anything else (empty, malformed, a pre-release suffix) -> error, the job fails
         id: version

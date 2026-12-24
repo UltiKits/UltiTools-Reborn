@@ -1,8 +1,11 @@
 package com.ultikits.ultitools.utils;
 
+import java.io.StringReader;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.function.Consumer;
 
+import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -48,6 +51,30 @@ public class TestHelper {
         Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
         instanceField.setAccessible(true);
         return instanceField;
+    }
+
+    /**
+     * Publishes a mock whose bundled {@code env.yml} names {@code version}, so the real
+     * {@link UltiTools#getPluginVersion()} derives the API level a release of that version has.
+     *
+     * @param version       the framework version
+     * @param extraStubbing further stubbing before publication, or {@code null}
+     * @return the published mock
+     */
+    public static UltiTools mockUltiToolsVersion(String version, Consumer<UltiTools> extraStubbing) {
+        return mockUltiToolsInstance(mock -> {
+            try {
+                Method textResource = JavaPlugin.class.getDeclaredMethod("getTextResource", String.class);
+                textResource.setAccessible(true);
+                Mockito.when(textResource.invoke(mock, "env.yml"))
+                        .thenAnswer(call -> new StringReader("version: " + version));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot stub env.yml", e);
+            }
+            if (extraStubbing != null) {
+                extraStubbing.accept(mock);
+            }
+        });
     }
 
     /**
