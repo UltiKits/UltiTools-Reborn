@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -66,6 +67,21 @@ public interface Messages {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(args, "args");
         return Text.of(key(path), args);
+    }
+
+    /**
+     * Renders text for a log line: in the server's fallback language ({@link LocaleResolver#fallback()}),
+     * the language console output uses, and without colours, decorations, click or hover events.
+     * Line breaks are kept. A missing key gives the key itself, as {@link #render(Text, Locale)} does.
+     * <p>
+     * Combine it with {@link #text(String, Arg...)} for a key in this view's namespace:
+     * {@code getLogger().info(messages.plain(messages.text("shop.loaded", Arg.number("count", count))))}.
+     * @since 7.10.0
+     */
+    default String plain(Text text) {
+        Objects.requireNonNull(text, "text");
+        // Every non-player audience resolves to the fallback language, see LocaleResolver.
+        return PlainTextComponentSerializer.plainText().serialize(render(text, Audience.empty()));
     }
 
     /**

@@ -1,19 +1,30 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
+import com.ultikits.testfixtures.storeditems.StoredKit;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.OptionalInt;
 import net.kyori.adventure.text.Component;
+import org.assertj.core.api.AbstractThrowableAssert;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.io.BukkitObjectOutputStream;
@@ -160,6 +171,136 @@ class ItemStackUtilsTest {
     void deserializeItems_legacyTruncatedStream_returnsNull() {
         String encoded = Base64.getEncoder().encodeToString(new byte[] {(byte) 0xAC, (byte) 0xED});
         assertThat(ItemStackUtils.deserializeItems(encoded)).isNull();
+    }
+
+    @Test
+    void orThrow_roundTrip_matchesTheOlderMethods() throws ItemSerializationException {
+        ItemStack[] items = {namedItem(), null, ItemStack.empty()};
+        String encoded = ItemStackUtils.serializeItemsOrThrow(items);
+        assertThat(encoded).isEqualTo(ItemStackUtils.serializeItems(items));
+        ItemStack[] restored = ItemStackUtils.deserializeItemsOrThrow(encoded);
+        assertThat(restored).hasSize(3);
+        assertNamedItem(restored[0]);
+        assertThat(restored[1]).isNull();
+        assertThat(restored[2]).isNull();
+        assertNamedItem(ItemStackUtils.deserializeItemOrThrow(ItemStackUtils.serializeItemOrThrow(namedItem())));
+    }
+
+    @Test
+    void orThrow_nothingStored_isNotAFailure() throws ItemSerializationException {
+        for (String absent : new String[] {null, ""}) {
+            assertThat(ItemStackUtils.deserializeItemsOrThrow(absent)).isNull();
+            assertThat(ItemStackUtils.deserializeItemOrThrow(absent)).isNull();
+        }
+        assertThat(ItemStackUtils.serializeItemsOrThrow(null)).isNull();
+        assertThat(ItemStackUtils.serializeItemOrThrow(null)).isNull();
+        String noSlots = ItemStackUtils.serializeItemsOrThrow(new ItemStack[0]);
+        assertThat(ItemStackUtils.deserializeItemsOrThrow(noSlots)).isEmpty();
+        assertThat(ItemStackUtils.deserializeItemOrThrow(noSlots)).isNull();
+        assertThat(ItemStackUtils.deserializeItemOrThrow(
+                ItemStackUtils.serializeItemsOrThrow(new ItemStack[] {null, namedItem()}))).isNull();
+    }
+
+    @Test
+    void deserializeItemsOrThrow_damagedItem_namesItsSlot() {
+        byte[] bytes = ItemStack.serializeItemsAsBytes(new ItemStack[] {namedItem(), null, namedItem()});
+        int first = ByteBuffer.wrap(bytes).getInt(5);
+        // Version and count take 5 bytes, slot 0 a length and its item, slot 1 a zero length, slot 2 its length.
+        int damaged = 5 + Integer.BYTES + first + Integer.BYTES + Integer.BYTES;
+        bytes[damaged] ^= 0x55;
+        assertUnreadable(Base64.getEncoder().encodeToString(bytes), 2)
+                .hasMessage("Stored items could not be read at slot 2 (the first slot is 0)")
+                .hasCauseInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    void deserializeItemsOrThrow_cutOffData_namesTheIncompleteSlot() {
+        // The last byte belongs to an item in the first array and to the length field of an empty slot in the second.
+        for (ItemStack[] items : List.of(new ItemStack[] {null, namedItem()}, new ItemStack[] {namedItem(), null})) {
+            byte[] bytes = ItemStack.serializeItemsAsBytes(items);
+            assertUnreadable(Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, bytes.length - 1)), 1)
+                    .hasMessage("Stored items could not be read: the data is cut off at slot 1 (the first slot is 0)");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "AQ==", "!!!!", " ", "AQAAAAA=?", "AgAAAAA=", "AX////8=", "Af////8="})
+    void deserializeItemsOrThrow_damageOutsideASlot_reportsNoSlot(String encoded) {
+        assertUnreadable(encoded, -1);
+    }
+
+    @Test
+    void deserializeItemsOrThrow_smallerSlotCount_isNotReadAsFewerItems() {
+        byte[] bytes = ItemStack.serializeItemsAsBytes(new ItemStack[] {null, namedItem()});
+        bytes[4] = 1;
+        String encoded = Base64.getEncoder().encodeToString(bytes);
+        assertThat(ItemStackUtils.deserializeItems(encoded)).as("the older method drops the item").hasSize(1);
+        assertUnreadable(encoded, -1);
+    }
+
+    @Test
+    void deserializeItemsOrThrow_lineBreaks_areAccepted() throws ItemSerializationException {
+        byte[] bytes = ItemStack.serializeItemsAsBytes(new ItemStack[] {namedItem()});
+        String encoded = Base64.getMimeEncoder(76, new byte[] {'\r', '\n'}).encodeToString(bytes);
+        assertThat(encoded).contains("\r\n");
+        assertNamedItem(ItemStackUtils.deserializeItemOrThrow(encoded + "\n"));
+    }
+
+    @Test
+    void deserializeItemsOrThrow_legacyStream_isReadAndNamesTheDamagedSlot() throws Exception {
+        ItemStack[] restored = ItemStackUtils.deserializeItemsOrThrow(legacyString(new Object[] {namedItem(), null}));
+        assertThat(restored).hasSize(2);
+        assertNamedItem(restored[0]);
+        assertThat(restored[1]).isNull();
+        assertUnreadable(legacyString(new Object[] {namedItem(), "not an item"}), 1);
+        assertUnreadable(Base64.getEncoder().encodeToString(new byte[] {(byte) 0xAC, (byte) 0xED}), -1);
+    }
+
+    @Test
+    void serializeItemsOrThrow_refusedItem_namesItsSlot() {
+        ItemStack refused = mock(ItemStack.class);
+        IllegalStateException failure = new IllegalStateException("Paper write failed");
+        when(refused.serializeAsBytes()).thenThrow(failure);
+        assertThatExceptionOfType(ItemSerializationException.class)
+                .isThrownBy(() -> ItemStackUtils.serializeItemsOrThrow(new ItemStack[] {null, namedItem(), refused}))
+                .withMessage("Items could not be written at slot 2 (the first slot is 0)")
+                .withCause(failure)
+                .satisfies(thrown -> assertThat(thrown.getSlot()).hasValue(2));
+    }
+
+    @Test
+    void orThrow_newerItemArrayVersion_isReadByPaper() throws ItemSerializationException {
+        byte[] newer = {2, 0, 0, 0, 0};
+        ItemStack[] items = {namedItem()};
+        try (MockedStatic<ItemStack> stacks = mockStatic(ItemStack.class)) {
+            stacks.when(() -> ItemStack.deserializeItemsFromBytes(newer)).thenReturn(items);
+            assertThat(ItemStackUtils.deserializeItemsOrThrow(Base64.getEncoder().encodeToString(newer)))
+                    .isSameAs(items);
+        }
+    }
+
+    @Test
+    void thirdPartyRestore_keepsTheInventoryWhenTheStoredTextIsDamaged() throws ItemSerializationException {
+        Inventory inventory = Bukkit.createInventory(null, 9);
+        inventory.setItem(4, namedItem());
+        String stored = StoredKit.save(inventory);
+        assertThat(StoredKit.restore(inventory, null)).isEqualTo("nothing stored");
+        assertThat(StoredKit.restore(inventory, stored.substring(0, stored.length() - 4)))
+                .isEqualTo("could not be read, slot 8");
+        assertNamedItem(inventory.getItem(4));
+        inventory.clear();
+        assertThat(StoredKit.restore(inventory, stored)).isEqualTo("restored");
+        assertNamedItem(inventory.getItem(4));
+    }
+
+    private static AbstractThrowableAssert<?, ItemSerializationException> assertUnreadable(String encoded, int slot) {
+        ItemSerializationException thrown = catchThrowableOfType(ItemSerializationException.class,
+                () -> ItemStackUtils.deserializeItemsOrThrow(encoded));
+        assertThat(thrown).isNotNull();
+        assertThat(thrown.getSlot()).isEqualTo(slot < 0 ? OptionalInt.empty() : OptionalInt.of(slot));
+        assertThatExceptionOfType(ItemSerializationException.class)
+                .isThrownBy(() -> ItemStackUtils.deserializeItemOrThrow(encoded));
+        return assertThat(thrown);
     }
 
     @SuppressWarnings("deprecation")

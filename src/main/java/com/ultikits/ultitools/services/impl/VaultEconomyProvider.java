@@ -1,5 +1,9 @@
 package com.ultikits.ultitools.services.impl;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.plugin.RegisteredServiceProvider;
@@ -50,6 +54,13 @@ import net.milkbowl.vault.economy.EconomyResponse;
 public final class VaultEconomyProvider implements EconomyProvider {
 
     private static final String VAULT_PLUGIN_NAME = "Vault";
+
+    /**
+     * Labels of the providers already reported for an unusable {@link #format(double)} result. Holds
+     * strings only, so it never keeps an economy plugin's classes alive, and it lives as long as this
+     * provider: a broken economy plugin is reported once until the server restarts.
+     */
+    private final Set<String> formatWarnings = ConcurrentHashMap.newKeySet();
 
     /**
      * The single guard every method below calls, strictly before referencing {@code Economy.class}
@@ -137,10 +148,41 @@ public final class VaultEconomyProvider implements EconomyProvider {
     @Override
     public String format(double amount) {
         if (!vaultInstalled()) {
-            return String.format("%.2f", amount);
+            return plainFormat(amount);
         }
         RegisteredServiceProvider<Economy> registration = Bukkit.getServicesManager().getRegistration(Economy.class);
-        return registration == null ? String.format("%.2f", amount) : registration.getProvider().format(amount);
+        if (registration == null) {
+            return plainFormat(amount);
+        }
+        Throwable failure = null;
+        try {
+            String formatted = registration.getProvider().format(amount);
+            if (formatted != null) {
+                return formatted;
+            }
+        } catch (RuntimeException | LinkageError broken) { // NOPMD - any provider failure must leave the payment intact
+            failure = broken;
+        }
+        warnUnusableFormat(registration, failure);
+        return plainFormat(amount);
+    }
+
+    private static String plainFormat(double amount) {
+        return String.format("%.2f", amount);
+    }
+
+    private void warnUnusableFormat(RegisteredServiceProvider<?> registration, Throwable failure) {
+        String provider = "registered by '" + registration.getPlugin().getName() + "'";
+        try {
+            provider = "'" + ((Economy) registration.getProvider()).getName() + "' (" + provider + ")";
+        } catch (RuntimeException | LinkageError unnamed) { // NOPMD - report it by its owner alone
+            // The provider is already known to be broken; the owning plugin still identifies it.
+        }
+        if (formatWarnings.add(provider)) {
+            Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] Economy provider " + provider
+                    + (failure == null ? " returned null" : " failed") + " when asked to format an amount. "
+                    + "Amounts are shown with two decimals instead. Update or report the economy plugin.", failure);
+        }
     }
 
     @Override

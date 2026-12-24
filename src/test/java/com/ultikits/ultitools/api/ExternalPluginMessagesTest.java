@@ -150,6 +150,7 @@ class ExternalPluginMessagesTest {
         assertThat(binding.definedDuringScan()).isTrue();
         assertThat(renderFor(messages, Locale.US)).isEqualTo("Hello from the plugin");
         assertThat(renderFor(messages, Locale.SIMPLIFIED_CHINESE)).isEqualTo("服主的问候");
+        assertThat(binding.logLine()).isEqualTo(renderFor(messages, engine.fallback()));
         assertThat(Files.readString(overrides.resolve("reference/zh.yml"))).contains("插件向你问好");
         assertThat(Files.readString(overrides.resolve("zh.yml"))).isEqualTo("greeting: 服主的问候\n");
 
