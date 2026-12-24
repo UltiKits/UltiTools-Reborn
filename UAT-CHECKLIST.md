@@ -793,6 +793,27 @@ The startup and unavailable-economy messages are English literals in both server
 | ultitools.economy.report-unavailable.neg-no-provider | Vault is installed and enabled; no installed plugin registers a Vault economy provider. Use the handed-over `UltiToolsDemo` and player A above. Fresh server run with no earlier demo economy request or warning; do not call `EconomyUtils#reset`. | Restart, read the startup INFO, confirm Vault is enabled, and run `/ul list` from the console. As A, run `/ultidemo buy` twice without restarting; record each reply and the warnings after each request. | `/ul list` includes `UltiToolsDemo`. Both requests separately reply `Economy unavailable.` (demo `messages/en.yml`). The first request produces exactly one WARNING: `[UltiTools-API] Module 'UltiToolsDemo' requested the economy service, but Vault is installed, but no economy provider is registered with it. This is the server's environment, not a defect in UltiTools or in 'UltiToolsDemo'. Install Vault and an economy plugin (e.g. EssentialsX) that registers a Vault economy provider to enable economy features.`; the second produces no further warning for the demo in this run. Source: `EconomyUtils#logStartupState` and `#reportEconomyStateIfUnavailable`. | server | | codex |
 | ultitools.economy.attribute-caller | Repository unit controls for registration, external-plugin and package ownership; these are not inferred from operator commands or a historical module census. | Run the three cited attribution test classes and `EconomyUtilsReportingTest`. | Held by `EconomyUtilsExternalAttributionTest` (a connected external plugin is named; after it disconnects it is not), `EconomyUtilsRegisteringAttributionTest` (constructor, `@PostConstruct` and `registerSelf()` requests through the real `register(Class)` are named; a second thread started during registration and a request after a failed registration are not) and `EconomyUtilsOwnPackageAttributionTest` (a caller in the module's own package outside its declared root is named; two unattributable callers in different packages each get one warning) | unit | | codex |
 
+## PlaceholderAPI text
+
+Use a disposable Paper server with the candidate and two consumer probes compiled against its public API:
+a module `PapiTextModule`, and a plain `JavaPlugin` named `PapiTextPlugin` with `depend: [UltiTools]` that does not
+call `UltiToolsAPI.connect(this)`. Neither probe mentions PlaceholderAPI in its code or descriptor.
+A third plugin, `PapiExpansionProbe`, has `depend: [PlaceholderAPI]` and registers an expansion with the identifier
+`utprobe` in `onEnable`. Its `onRequest` returns the player's UUID for `viewer`, or `none` without a player; throws
+`IllegalStateException("utprobe failure")` for `throw`; and returns `null` for anything else.
+Each consumer has its own console command. On the server thread, in this order, it logs the result of
+`PlaceholderApiText.resolve(viewer, text)` for
+(a) `null` and `V=%utprobe_viewer% U=%utprobe_unknown%`;
+(b) `Bukkit.getOfflinePlayer(UUID.fromString("00000000-0000-0000-0000-000000007100"))` and the same text; and
+(c) `null` and `T=%utprobe_throw%`.
+It then (d) starts a Bukkit asynchronous task that logs `Bukkit.isPrimaryThread()`, makes call (a) again and logs the
+returned text or the exception type and message.
+
+| ID | Preconditions | Steps | Expected | Layer | Covers | Owned by |
+|---|---|---|---|---|---|---|
+| ultitools.placeholder-text.resolve | PlaceholderAPI 2.12.3, `PapiExpansionProbe` and both consumer probes are installed and enabled. The server has finished starting and no probe command has run. | Run the module probe's command from the console, then the plain plugin probe's command within 30 seconds. Read the new log lines. | Each probe logs (a) `V=none U=%utprobe_unknown%`, (b) `V=00000000-0000-0000-0000-000000007100 U=%utprobe_unknown%` and (c) `T=%utprobe_throw%`. For (d) each logs `false`, then an `IllegalStateException` whose message starts with `PlaceholderApiText.resolve must be called on the server thread, not on `. The two commands together log exactly one WARNING starting with `[UltiTools-API] Could not resolve the PlaceholderAPI placeholders in "T=%utprobe_throw%"`; its stack trace has the message `utprobe failure` and names the expansion's class. (Source: PlaceholderApiText#resolve, PlaceholderApiText#report) | server | | codex |
+| ultitools.placeholder-text.resolve.neg-absent | The same candidate and consumer probes. Neither PlaceholderAPI nor `PapiExpansionProbe` is installed. | Start the server and keep its startup log. Run `/ul list` and `plugins`, then both probe commands, from the console. | `/ul list` includes `PapiTextModule` and `plugins` lists `PapiTextPlugin` as enabled. Each probe logs (a) and (b) as `V=%utprobe_viewer% U=%utprobe_unknown%` and (c) as `T=%utprobe_throw%`. For (d) each logs `false`, then the same `IllegalStateException` message start as in `ultitools.placeholder-text.resolve`. From startup to the last command, no log line contains `me/clip/placeholderapi`, `me.clip.placeholderapi` or `Could not resolve the PlaceholderAPI placeholders`. (Source: PlaceholderApiText#resolve) | server | | codex |
+
 ## Scheduled tasks
 
 | ID | Preconditions | Steps | Expected | Layer | Covers | Owned by |

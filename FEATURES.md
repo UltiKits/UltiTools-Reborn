@@ -443,6 +443,12 @@ way every row in that section's own reconciliation note accounts for — all are
 | ultitools.economy.report-startup-state | Log one English INFO message at the first scheduled server tick: Vault not installed, Vault installed but no provider registered, or hooked into Vault naming the registered provider | event | console log during server startup | n/a | n/a | admin | none | EconomyUtils#logStartupState |
 | ultitools.economy.report-unavailable | On a module's first economy request while unavailable, log one WARNING per calling module per server session naming the module, distinguishing "Vault is not installed" from "Vault is installed but no provider is registered", stating the condition is the server's environment rather than a framework or module defect, and giving the install instruction. The caller is attributed through each loaded module's declared scan roots and its main class's own package, the module being registered on the calling thread (from its constructor, a `@PostConstruct` method or `registerSelf()`), and each connected External Plugin API consumer's scan package (see `ultitools.economy.attribute-caller`). A request none of these covers is still logged as an unknown caller, once per calling package | event | a module calls `EconomyUtils.isAvailable()`, `setup()`, or an economy operation while Vault is absent or has no registered provider | n/a | n/a | admin | none | EconomyUtils#reportIfUnavailable; EconomyUtils#reportEconomyStateIfUnavailable; EconomyUtils#reportUnattributedIfUnavailable |
 
+## PlaceholderAPI text
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|---|---|---|---|---|---|---|---|---|
+| ultitools.placeholder-text.resolve | As of v7.10.0, replace PlaceholderAPI placeholders in a text for an optional, possibly offline player. The text comes back unchanged if PlaceholderAPI is missing, disabled or incompatible, or if an expansion throws; the last two log a warning with the stack trace, at most once a minute for the server. Any thread other than the server thread is refused. The result is untrusted text. Module authors and external `JavaPlugin` developers can call it without a PlaceholderAPI dependency; external plugins declare a dependency on UltiTools but need not connect. | gate | `PlaceholderApiText.resolve(viewer, text)` on the server thread | n/a | n/a | internal | brief | PlaceholderApiText#resolve |
+
 ## Scheduled tasks
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
