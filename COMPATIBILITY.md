@@ -906,6 +906,23 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.10)
 
+As of 7.10.0, completion of a single `String` argument, or an argument parsed by a registered
+`TypeParser`, writes a suggested value as one quoted argument when the value contains whitespace or starts
+with a double quote (#1834). This applies to `@CmdParam(suggest = ...)` providers and the executor's
+`suggest` hook, for modules and connected external plugins. Previously, accepting `my shop` inserted two
+arguments, and typing `my` did not find a value returned as `"my shop"`.
+
+- Return plain values. A value that is already one complete quoted string is offered as returned, so
+  existing workarounds keep working.
+- While the sender types inside an open quote, a provider first receives the value without the quote as
+  the current argument, for example `my sh`; previously it received the last word after a space. If that
+  offers no match, the provider is called a second time with the text as typed.
+- If one suggestion was meant to fill several arguments, bind the remaining text to `<name...>` instead.
+- `raw = true` and `<name...>` parameters, other argument types and hints shown when `suggest` names no
+  method stay unquoted.
+- **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
+  arguments at whitespace, so an index into it shifts after such an argument.
+
 ### User interfaces (7.10)
 
 ### Configuration (7.10)
