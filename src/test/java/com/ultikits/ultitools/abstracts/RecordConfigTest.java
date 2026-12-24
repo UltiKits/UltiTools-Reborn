@@ -23,6 +23,11 @@ import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import java.io.IOException;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+import java.lang.ref.WeakReference;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -30,6 +35,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 import org.bukkit.configuration.serialization.ConfigurationSerializable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -340,7 +347,86 @@ class RecordConfigTest {
                 .anyMatch(line -> line.contains("key 'servers.b.token'"));
     }
 
+    /** The component's Java name counts as well as its key, as for a setting. */
+    @Test
+    void aComponentWithASecretNameUnderAnotherKeyIsNeverShown() throws IOException {
+        Path secrets = directory.resolve("secrets.yml");
+        String valid = "logins: {a: {pw: ok, extra: {}}}\nfallback: {pw: ok}\n";
+        Files.writeString(secrets, valid);
+        Secrets settings = new Secrets();
+        settings.init(plugin);
+        List<String> shown = new java.util.ArrayList<>();
+
+        for (String broken : List.of("logins: {a: {pw: HUNTER1, extra: {}}}\n", "logins: {a: {pw: [HUNTER2], extra: {}}}\n",
+                "logins: {a: {pw: hunter, extra: {}}}\n", "logins: {a: HUNTER3}\n", "logins: {a: {pw: ok, extra: {HUNTER4: [x]}}}\n",
+                "fallback: {pw: HUNTER5}\n", "fallback: {pw: [HUNTER6]}\n")) {
+            Files.writeString(secrets, broken);
+            try {
+                settings.reload();
+                assertThat(settings.loadWarnings()).as(broken).isNotEmpty();
+                shown.addAll(settings.loadWarnings());
+            } catch (ConfigurationException refused) { shown.add(refused.getMessage()); }
+        }
+        Files.writeString(secrets, valid);
+        settings.reload();
+        for (String edit : List.of("{\"logins.a.pw\":\"HUNTER7\"}", "{\"logins.a.pw\":\"hunter\"}", "{\"logins.a.pw\":[\"HUNTER8\"]}")) {
+            assertThatThrownBy(() -> settings.updateProperties(JsonParser.parseString(edit).getAsJsonObject())).as(edit)
+                    .isInstanceOf(ConfigurationException.class).satisfies(refused -> shown.add(refused.getMessage()));
+        }
+        log.messages().forEach(line -> shown.add(line.toString()));
+
+        assertThat(shown).noneMatch(line -> line.toLowerCase(java.util.Locale.ROOT).contains("hunter"))
+                .anyMatch(line -> line.contains("key 'logins.a.pw': value <redacted> does not match"))
+                .anyMatch(line -> line.contains("key 'logins.a.extra.<redacted>'"))
+                .anyMatch(line -> line.contains("using the declared default <redacted>"));
+    }
+
     // ==================== Reload merge, operator commands and the panel ====================
+
+    @Test
+    void aReloadNamesTheSamePlaceInAListAsTheStart() throws IOException {
+        Path limits = directory.resolve("limits.yml");
+        Files.writeString(limits, "limits: [{max: 1}]\n");
+        Limits settings = new Limits();
+        settings.init(plugin);
+        Files.writeString(limits, "limits: [{max: 2.5}, {max: 3}, {max: 70}]\n");
+        assertThatThrownBy(settings::reload).isInstanceOf(ConfigurationException.class).hasMessageContaining("key 'limits.2.max': value 70");
+        assertThatThrownBy(() -> new Limits().init(plugin)).isInstanceOf(ConfigurationException.class).hasMessageContaining("key 'limits.2.max': value 70");
+    }
+
+    /** Every way to write a setting: a save, the whole setting, one map entry and the panel. */
+    @Test
+    void noWriteDeletesARecordInsideAMapEntryThatCouldNotBeRead() throws IOException {
+        Path pools = directory.resolve("pools.yml");
+        String text = "pools:\n  daily:\n    - {item: A, chance: high}\n    - {item: B, chance: 1.0}\n  weekly: []\n"
+                + "groups:\n  g:\n    bad: {item: A, chance: high}\n    ok: {item: B, chance: 1.0}\n";
+        Files.writeString(pools, text);
+        Pools settings = new Pools();
+        settings.init(plugin);
+        settings.pools = Map.of("daily", List.of(new Reward("C", 2)), "weekly", List.of(new Reward("W", 1)));
+        settings.groups = Map.of("g", Map.of("ok", new Reward("B", 3)));
+
+        for (org.assertj.core.api.ThrowableAssert.ThrowingCallable write : List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+                () -> settings.saveOperatorChange("pools"), () -> settings.saveOperatorMapEntry("pools", "daily"))) {
+            assertThatThrownBy(write).isInstanceOf(ConfigWriteRefusedException.class)
+                    .hasMessageContaining("'pools.daily.0' in the file is invalid, and writing the");
+        }
+        assertThatThrownBy(() -> settings.saveOperatorMapEntry("groups", "g")).isInstanceOf(ConfigWriteRefusedException.class)
+                .hasMessageContaining("'groups.g.bad' in the file is invalid, and writing the entry would delete it");
+        assertThat(Files.readString(pools)).isEqualTo(text);
+
+        settings.saveOperatorMapEntry("pools", "weekly");
+        settings.saveOperatorMapEntry("groups", "g", "ok");
+        assertThat(Files.readString(pools)).contains("{item: A, chance: high}\n    - {item: B, chance: 1.0}", "item: W",
+                "bad: {item: A, chance: high}\n    ok: {item: B, chance: 3.0}");
+        settings.updateProperties(JsonParser.parseString("{\"groups.g.ok.chance\":4}").getAsJsonObject());
+        settings.save();
+        assertThat(Files.readString(pools)).contains("- {item: A, chance: high}", "bad: {item: A, chance: high}");
+
+        settings.groups = Map.of("g", Map.of("bad", new Reward("A", 5), "ok", new Reward("B", 4)));
+        settings.saveOperatorMapEntry("groups", "g", "bad");
+        assertThat(Files.readString(pools)).as("an entry named itself is replaced").contains("bad: {item: A, chance: 5.0}");
+    }
 
     @Test
     void aReloadMergesRecordsWholeByMapKeyAndNeverMixesTwoVersions() throws IOException {
@@ -457,11 +543,47 @@ class RecordConfigTest {
     @Test
     void aNullableOfAnyPackageIsSeen() {
         assertThat(com.ultikits.ultitools.config.convert.builtin.RecordConverter.nullableFields(Nullables.class))
-                .containsExactlyInAnyOrder("jetbrains", "jspecify", "jsr");
+                .containsExactlyInAnyOrder("jetbrains", "jspecify", "jsr", "typeOnly", "array");
         assertThatCode(() -> new Limits().init(plugin)).doesNotThrowAnyException();
     }
 
-    record Nullables(@org.jetbrains.annotations.Nullable String jetbrains, @org.jspecify.annotations.Nullable String jspecify,
+    /** The administrator may replace a module's JAR before the restart, and the class must still unload with its loader. */
+    @Test
+    void whatIsNullableIsReadOnceAndGoesWithTheClassLoader() throws Exception {
+        Path jar = directory.resolve("module.jar");
+        String entry = Nullables.class.getName().replace('.', '/') + ".class";
+        try (var output = new JarOutputStream(Files.newOutputStream(jar)); var bytes = getClass().getResourceAsStream("/" + entry)) {
+            output.putNextEntry(new JarEntry(entry));
+            output.write(bytes.readAllBytes());
+        }
+        WeakReference<Class<?>> unloaded = readTwiceAroundAReplacedJar(jar);
+        for (int attempt = 0; attempt < 50 && unloaded.get() != null; attempt++) { System.gc(); Thread.sleep(20); }
+        assertThat(unloaded.get()).isNull();
+    }
+
+    private WeakReference<Class<?>> readTwiceAroundAReplacedJar(Path jar) throws Exception {
+        ClassLoader tests = getClass().getClassLoader();
+        try (var loader = new URLClassLoader(new URL[] {jar.toUri().toURL()}, null) {
+            @Override protected Class<?> findClass(String name) throws ClassNotFoundException {
+                return name.equals(Nullables.class.getName()) ? super.findClass(name) : tests.loadClass(name);
+            }
+        }) {
+            Class<?> record = loader.loadClass(Nullables.class.getName());
+            assertThat(record).isNotEqualTo(Nullables.class);
+            Set<String> read = com.ultikits.ultitools.config.convert.builtin.RecordConverter.nullableFields(record);
+            Files.write(jar, new byte[5000]);
+            assertThat(com.ultikits.ultitools.config.convert.builtin.RecordConverter.nullableFields(record)).isEqualTo(read).contains("jetbrains");
+            return new WeakReference<>(record);
+        }
+    }
+
+    /** Kept in the class file only and written on types only, as Eclipse's is. */
+    static final class TypeOnly {
+        @Target(ElementType.TYPE_USE) @interface Nullable { }
+    }
+
+    record Nullables(@TypeOnly.Nullable String typeOnly, String @TypeOnly.Nullable [] array, @TypeOnly.Nullable String[] elements,
+                     @org.jetbrains.annotations.Nullable String jetbrains, @org.jspecify.annotations.Nullable String jspecify,
                      @javax.annotation.Nullable String jsr, String required, List<@org.jspecify.annotations.Nullable UUID> inside) { }
 
     record Limit(@Range(min = 0, max = 53) int max) { }
@@ -477,6 +599,27 @@ class RecordConfigTest {
         @ConfigEntry Set<Limit> unique = Set.of();
         @ConfigEntry Map<String, Server> servers = Map.of();
         Limits() { super("limits.yml"); }
+    }
+
+    record Login(@ConfigEntry(path = "pw") @Pattern(regex = "[a-z]+") String password,
+                 @ConfigEntry(path = "extra") Map<String, String> credentials) {
+        Login {
+            if ("hunter".equals(password)) { throw new IllegalArgumentException("weak password " + password); }
+        }
+    }
+
+    record Fallback(@ConfigEntry(path = "pw") @Pattern(regex = "[a-z]+", onViolation = OnViolation.USE_DEFAULT) String password) { }
+
+    static final class Secrets extends AbstractConfigEntity {
+        @ConfigEntry Map<String, Login> logins = Map.of();
+        @ConfigEntry Fallback fallback = new Fallback("hunterdefault");
+        Secrets() { super("secrets.yml"); }
+    }
+
+    static final class Pools extends AbstractConfigEntity {
+        @ConfigEntry Map<String, List<Reward>> pools = Map.of();
+        @ConfigEntry Map<String, Map<String, Reward>> groups = Map.of();
+        Pools() { super("pools.yml"); }
     }
 
     record Node<T>(T value, List<Node<T>> children) { }

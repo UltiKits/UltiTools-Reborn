@@ -7,7 +7,13 @@ import com.ultikits.ultitools.config.convert.ConversionContext;
 import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.config.convert.ConverterRegistry.Context;
 import com.ultikits.ultitools.config.document.PlainData;
-import java.lang.annotation.Annotation;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.TypeAnnotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -21,9 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
-import net.bytebuddy.description.annotation.AnnotationDescription;
-import net.bytebuddy.description.field.FieldDescription;
-import net.bytebuddy.pool.TypePool;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -35,6 +38,10 @@ import org.jetbrains.annotations.ApiStatus;
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // A module's records need not be public.
 public final class RecordConverter implements ConfigConverter<Object> {
     private static final RecordConverter INSTANCE = new RecordConverter();
+    /** Kept in the record class itself, so it goes when the class loader of the module or plugin does. */
+    private static final ClassValue<Set<String>> NULLABLE_FIELDS = new ClassValue<>() {
+        @Override protected Set<String> computeValue(Class<?> record) { return Set.copyOf(readNullableFields(record)); }
+    };
 
     private RecordConverter() { }
 
@@ -105,29 +112,50 @@ public final class RecordConverter implements ConfigConverter<Object> {
     }
 
     /**
-     * The fields annotated {@code @Nullable}, from any package. The class file is read as well as the reflective view,
-     * because {@code org.jetbrains.annotations.Nullable} is not visible to reflection.
+     * The fields annotated {@code @Nullable}, from any package. The class file is read as well as the reflective view:
+     * the annotation may be kept in the class file only, as {@code org.jetbrains.annotations.Nullable} is, and its class
+     * need not exist on the server. It is read once per class, when the configuration is first checked, so a reload
+     * after the plugin's JAR was replaced still answers.
      *
      * @param record a record class
      * @return the names of its nullable fields
      */
-    public static Set<String> nullableFields(Class<?> record) {
+    public static Set<String> nullableFields(Class<?> record) { return NULLABLE_FIELDS.get(record); }
+
+    private static Set<String> readNullableFields(Class<?> record) {
         Set<String> names = new HashSet<>();
         for (Field field : record.getDeclaredFields()) {
             if (Stream.of(field.getAnnotations(), field.getAnnotatedType().getAnnotations()).flatMap(Stream::of)
-                    .map(Annotation::annotationType).anyMatch(type -> "Nullable".equals(type.getSimpleName()))) {
+                    .anyMatch(annotation -> isNullable(annotation.annotationType().descriptorString()))) {
                 names.add(field.getName());
             }
         }
-        TypePool.Resolution file = TypePool.Default.of(record.getClassLoader()).describe(record.getName());
-        if (!file.isResolved()) { return names; }
-        for (FieldDescription.InDefinedShape field : file.resolve().getDeclaredFields()) {
-            for (AnnotationDescription annotation : field.getDeclaredAnnotations()) {
-                if (annotation.getAnnotationType().getName().endsWith(".Nullable")) { names.add(field.getName()); }
+        try (InputStream file = record.getResourceAsStream("/" + record.getName().replace('.', '/') + ".class")) {
+            if (file == null) { return names; }
+            for (FieldModel field : ClassFile.of().parse(file.readAllBytes()).fields()) {
+                if (annotations(field).anyMatch(annotation -> isNullable(annotation.className().stringValue()))) {
+                    names.add(field.fieldName().stringValue());
+                }
             }
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException("Cannot read the class file of record " + record.getName(), unreadable);
         }
         return names;
     }
+
+    /** The annotations on the field and on its type itself, not on an element or type argument, visible at run time or not. */
+    private static Stream<java.lang.classfile.Annotation> annotations(FieldModel field) {
+        Stream<java.lang.classfile.Annotation> declared = Stream.concat(
+                field.findAttribute(Attributes.runtimeVisibleAnnotations()).stream().flatMap(found -> found.annotations().stream()),
+                field.findAttribute(Attributes.runtimeInvisibleAnnotations()).stream().flatMap(found -> found.annotations().stream()));
+        Stream<TypeAnnotation> onTypes = Stream.concat(
+                field.findAttribute(Attributes.runtimeVisibleTypeAnnotations()).stream().flatMap(found -> found.annotations().stream()),
+                field.findAttribute(Attributes.runtimeInvisibleTypeAnnotations()).stream().flatMap(found -> found.annotations().stream()));
+        return Stream.concat(declared, onTypes.filter(found -> found.targetPath().stream()
+                .allMatch(step -> step.typePathKind() == TypeAnnotation.TypePathComponent.Kind.INNER_TYPE)).map(TypeAnnotation::annotation));
+    }
+
+    private static boolean isNullable(String descriptor) { return descriptor.endsWith("/Nullable;") || descriptor.endsWith("$Nullable;"); }
 
     @Override
     public Object fromPlain(Object plain, ConversionContext context) throws ConversionException {
@@ -143,7 +171,7 @@ public final class RecordConverter implements ConfigConverter<Object> {
             Context child = ctx.child(component.key(), component.type());
             Object value = given.get(component.key());
             if (value != null) { values[index] = child.readWhole(value); }
-            else if (!ctx.nullableFields(raw).contains(component.field().getName())) {
+            else if (!nullableFields(raw).contains(component.field().getName())) {
                 throw child.failure(given.containsKey(component.key()) ? "a value is required here" : "this key is required", null);
             }
         }
@@ -191,7 +219,7 @@ public final class RecordConverter implements ConfigConverter<Object> {
                 throw child.failure("Cannot read the component", failure);
             }
             if (held != null) { written.put(component.key(), child.writeWhole(held)); }
-            else if (!ctx.nullableFields(raw).contains(component.field().getName())) {
+            else if (!nullableFields(raw).contains(component.field().getName())) {
                 throw child.failure("the component is null but not @Nullable", null);
             } else if (written.get(component.key()) != null) { written.remove(component.key()); }
         }

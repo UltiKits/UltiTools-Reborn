@@ -277,9 +277,7 @@ final class ConfigEntitySettings {
                 for (ConversionFailure failure : result.failures()) {
                     List<String> path = failure.path();
                     List<String> relative = path.subList(keys(field).size(), path.size());
-                    boolean secret = entity.configValidation().isSecretShapedFieldName(field.getName());
-                    for (String key : path) { secret |= entity.configValidation().isSecretShapedFieldName(key); }
-                    locations.add(secret ? "<redacted>" : relative.toString());
+                    locations.add(entity.configValidation().secretPath(field, path) ? "<redacted>" : relative.toString());
                 }
                 logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_NULL_ELEMENTS_OMITTED,
                         "File '" + entity.configFilePath + "', key '" + fieldPath(field)

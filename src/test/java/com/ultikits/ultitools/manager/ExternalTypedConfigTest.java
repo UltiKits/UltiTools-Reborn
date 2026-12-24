@@ -1196,8 +1196,15 @@ class ExternalTypedConfigTest {
             super(new URL[]{own, other}, ExternalTypedConfigTest.class.getClassLoader());
         }
 
+        /** As on a server: neither Paper nor the framework ships the JetBrains annotations a plugin compiles against. */
+        @Override
+        public URL getResource(String name) {
+            return name.startsWith("org/jetbrains/annotations/") ? null : super.getResource(name);
+        }
+
         @Override
         protected synchronized Class<?> loadClass(String type, boolean resolve) throws ClassNotFoundException {
+            if (type.startsWith("org.jetbrains.annotations.")) { throw new ClassNotFoundException(type); }
             if (!type.startsWith(ExternalConfigProbe.class.getPackageName() + ".")) {
                 return super.loadClass(type, resolve);
             }

@@ -10,10 +10,12 @@ import java.util.LinkedHashSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -56,7 +58,7 @@ final class ConfigEntityValidation {
     /** The key a warning names for a change: the setting's path, then the map keys, any key below a secret-shaped one redacted. */
     String describeKey(Field field, List<String> leaf) {
         StringBuilder text = new StringBuilder(entity.configSettings().fieldPath(field));
-        for (String key : displayKeys(secretSetting(field), leaf)) { text.append('.').append(key); }
+        for (String key : displayKeys(field, leaf)) { text.append('.').append(key); }
         return "'" + text + "'";
     }
 
@@ -66,16 +68,17 @@ final class ConfigEntityValidation {
      * secret-shaped key itself is shown, so the operator still sees which setting to fix. Only the displayed text is
      * redacted - whether a value is secret is decided from the real keys ({@link #secretPath}), never from this text.
      *
-     * @param secretAbove whether a key above {@code keys} - the field name or a declared path segment - is secret-shaped
-     * @param keys        the real keys, outermost first
+     * @param field the setting that holds {@code keys}, or {@code null} when no setting declares them
+     * @param keys  the real keys, outermost first
      * @return the keys to display, in the same order
      */
-    List<String> displayKeys(boolean secretAbove, List<String> keys) {
+    List<String> displayKeys(Field field, List<String> keys) {
         List<String> shown = new ArrayList<>(keys.size());
-        boolean secret = secretAbove;
+        Predicate<String> secretKey = secretKeys(field);
+        boolean secret = field != null && secretSetting(field);
         for (String key : keys) {
             shown.add(secret ? "<redacted>" : key);
-            secret |= isSecretShapedFieldName(key);
+            secret |= secretKey.test(key);
         }
         return shown;
     }
@@ -87,11 +90,34 @@ final class ConfigEntityValidation {
         return secret;
     }
 
+    /**
+     * Which keys inside {@code field} are secret-shaped: by their own text, or by the name of the record component
+     * stored under them (#1852), as {@link #secretSetting} looks at both the key and the Java name of a setting.
+     *
+     * @param field the setting, or {@code null} when no setting declares the keys
+     */
+    Predicate<String> secretKeys(Field field) {
+        Set<String> components = new HashSet<>();
+        if (field != null) {
+            recordTypes(field).stream().map(RecordConverter::components).flatMap(List::stream)
+                    .filter(this::secretComponent).forEach(component -> components.add(component.key()));
+        }
+        return key -> isSecretShapedFieldName(key) || components.contains(key);
+    }
+
+    private boolean secretComponent(RecordConverter.Component component) {
+        return isSecretShapedFieldName(component.key()) || isSecretShapedFieldName(component.field().getName());
+    }
+
     /** Whether a value of {@code field} at {@code leaf} is secret: the setting or a real key down to it is secret-shaped. */
     boolean secretPath(Field field, List<String> leaf) {
-        boolean secret = secretSetting(field);
-        for (String key : leaf) { secret |= isSecretShapedFieldName(key); }
-        return secret;
+        return secretSetting(field) || leaf.stream().anyMatch(secretKeys(field));
+    }
+
+    /** Whether the reason of {@code failure} may show a secret: one at its path, or one a record built there holds. */
+    boolean secretFailure(Field field, ConversionException failure) {
+        return secretPath(field, failure.path()) || entity.configSettings().registry().recordTypes(failure.declaredType()).stream()
+                .map(RecordConverter::components).flatMap(List::stream).anyMatch(this::secretComponent);
     }
 
     IllegalStateException uninitialized(String operation) {
@@ -103,7 +129,7 @@ final class ConfigEntityValidation {
     ConfigurationException conversionDiagnostic(ErrorCode code, String operation, Field field,
                                                           ConversionException failure) {
         String reason = ConfigEntityLoading.conversionReason(failure);
-        boolean secret = secretSetting(field) || failure.path().stream().anyMatch(this::isSecretShapedFieldName);
+        boolean secret = secretFailure(field, failure);
         return new ConfigurationException(code, configDiagnostic(code,
                 operation + " key " + entity.configPanel().describeFailure(field, failure.path()) + " in file '" + entity.configFilePath
                         + "' (declared as " + typeName(failure.declaredType()) + ")"
@@ -119,13 +145,16 @@ final class ConfigEntityValidation {
         return String.valueOf(text).replaceAll("[\\p{Cntrl}\\u2028\\u2029\\u0085]+", " ");
     }
 
-    boolean containsSecret(Object value) {
+    /** Whether a plain value inside {@code field} has a secret-shaped key at any depth. */
+    boolean containsSecret(Field field, Object value) { return containsSecret(secretKeys(field), value); }
+
+    private static boolean containsSecret(Predicate<String> secretKey, Object value) {
         if (value instanceof Map) {
             for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
-                if (isSecretShapedFieldName(String.valueOf(entry.getKey())) || containsSecret(entry.getValue())) { return true; }
+                if (secretKey.test(String.valueOf(entry.getKey())) || containsSecret(secretKey, entry.getValue())) { return true; }
             }
         } else if (value instanceof List) {
-            for (Object child : (List<?>) value) { if (containsSecret(child)) { return true; } }
+            for (Object child : (List<?>) value) { if (containsSecret(secretKey, child)) { return true; } }
         }
         return false;
     }
@@ -307,9 +336,11 @@ final class ConfigEntityValidation {
                 Object held = ReflectionUtil.getFieldValue(value, component.field());
                 if (held == null) { continue; }
                 List<String> key = below(at, component.key());
-                boolean secret = secretPath(field, key);
-                violations(component.field(), held, secret, secret).forEach(violation -> found.add(new Violation(violation.outcome(),
-                        "key " + describeKey(field, key) + ": " + violation.problem())));
+                if (!violations(component.field(), held, true, true).isEmpty()) {
+                    boolean secret = secretPath(field, key);
+                    violations(component.field(), held, secret, secret).forEach(violation -> found.add(new Violation(violation.outcome(),
+                            "key " + describeKey(field, key) + ": " + violation.problem())));
+                }
                 collectRecordViolations(field, component.type(), held, key, found);
             }
         } else if (value instanceof Map<?, ?> map) {
@@ -499,8 +530,7 @@ final class ConfigEntityValidation {
         if (kind == null || !isEmptyContainer(ReflectionUtil.getFieldValue(entity, field))) { return; }
         Object declared = entity.declaredDefaults.get(field);
         ReflectionUtil.setFieldValue(entity, field, declaredDefault(field));
-        boolean secret = isSecretShapedFieldName(field.getName()) || containsSecret(raw) || containsSecret(declared);
-        for (String key : entity.configSettings().keys(field)) { secret |= isSecretShapedFieldName(key); }
+        boolean secret = secretSetting(field) || containsSecret(field, raw) || containsSecret(field, declared);
         fallbacks.add(new ConfigEntityLoading.Fallback(ErrorCode.CONFIG_VALIDATION_FAILED,
                 "File '" + entity.configFilePath + "', key '" + entity.configSettings().fieldPath(field) + "': the " + kind + " is empty (found "
                         + oneLine(secret, raw) + ") but the setting is declared @NotEmpty", usingDefault(secret, declared)));
@@ -519,7 +549,7 @@ final class ConfigEntityValidation {
     void useDeclaredDefaultIfInvalid(Field field, List<ConfigEntityLoading.Fallback> fallbacks) {
         if (!usesDefaultOnViolation(field)) { return; }
         Object declared = entity.declaredDefaults.get(field);
-        boolean secret = secretSetting(field) || containsSecret(declared);
+        boolean secret = secretSetting(field) || containsSecret(field, declared);
         List<Violation> violations = violations(field, ReflectionUtil.getFieldValue(entity, field), secret, secret);
         violations.addAll(recordViolations(field, ReflectionUtil.getFieldValue(entity, field)));
         if (violations.isEmpty() || violations.stream().anyMatch(violation -> violation.outcome() == OnViolation.REFUSE)) {

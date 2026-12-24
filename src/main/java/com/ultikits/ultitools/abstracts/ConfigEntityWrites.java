@@ -433,7 +433,7 @@ final class ConfigEntityWrites {
                 Field field = declaredEntry(entryPath);
                 if (!named.contains(field)) { named.add(field); }
             }
-            for (Field field : named) { refuseInvalidInFile(field); refuseLeftOutRecords(field); }
+            for (Field field : named) { refuseInvalidInFile(field); refuseLeftOutRecords(field, List.of()); }
             List<ModuleChange> changes = new ArrayList<>();
             for (Field field : named) {
                 changes.add(new ModuleChange(field, Collections.<String>emptyList(), entity.configSettings().keys(field), entity.configSettings().plainValue(field, true),
@@ -467,12 +467,13 @@ final class ConfigEntityWrites {
             if (ConfigEntitySettings.splitDepth(entity.configSettings().declaredType(field), leaf) < leaf.size()) {
                 // The entry is one value - a serializable or a list - and is written whole (17-65 review round 2 R2-01).
                 throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
-                        "The map keys " + entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), leaf) + " of '" + entryPath + "' in file '"
+                        "The map keys " + entity.configValidation().displayKeys(field, leaf) + " of '" + entryPath + "' in file '"
                                 + entity.configFilePath + "' reach inside an entry that is not a map; name the entry itself"));
             }
             refuseInvalidInFile(field);
             Object mine = entity.configSettings().plainValue(field, true);
             leaf = spelledLeaf(field, leaf, mine);
+            refuseLeftOutRecords(field, leaf);
             List<String> path = new ArrayList<>(entity.configSettings().keys(field)); path.addAll(leaf);
             ModuleChange change = new ModuleChange(field, leaf, path, mine, entity.acknowledgedRaw.get(field));
             change.presence = required;
@@ -607,8 +608,11 @@ final class ConfigEntityWrites {
         if (entity.invalidInFile.contains(field)) { throw refused(entity.configValidation().invalidInFileReason(field)); }
     }
 
-    /** Writing a whole setting would delete the records in it that could not be read, which the operator still has to correct (#1852). */
-    private void refuseLeftOutRecords(Field field) throws ConfigWriteRefusedException {
+    /**
+     * Writing the setting, or the map entry at {@code leaf}, would delete the records inside it that could not be read,
+     * which the operator still has to correct (#1852). An unreadable entry named itself may be written.
+     */
+    private void refuseLeftOutRecords(Field field, List<String> leaf) throws ConfigWriteRefusedException {
         AbstractConfigEntity.RawEntry read = entity.acknowledgedRaw.get(field);
         if (read == null || !read.present || !entity.configValidation().holdsRecords(field)) { return; }
         List<ConversionFailure> failures;
@@ -618,9 +622,14 @@ final class ConfigEntityWrites {
         } catch (ConversionException unreadable) {
             return; // The whole value: invalidInFile.
         }
-        if (!failures.isEmpty()) {
-            throw refused(entity.configPanel().describeFailure(field, failures.getFirst().omitted())
-                    + " in the file is invalid, and writing the setting would delete it; correct the file and reload it first");
+        List<String> written = new ArrayList<>(entity.configSettings().keys(field));
+        written.addAll(leaf);
+        for (ConversionFailure failure : failures) {
+            List<String> omitted = failure.omitted();
+            if (omitted.size() > written.size() && omitted.subList(0, written.size()).equals(written)) {
+                throw refused(entity.configPanel().describeFailure(field, omitted) + " in the file is invalid, and writing the "
+                        + (leaf.isEmpty() ? "setting" : "entry") + " would delete it; correct the file and reload it first");
+            }
         }
     }
 

@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.BiFunction;
 import java.util.logging.Logger;
 
@@ -179,15 +180,8 @@ final class ConfigEntityLoading {
                 Object merged = mergeReload(entity.savedSnapshot.get(field), mine.get(field), theirs, entity.configSettings().declaredType(field),
                         field, new ArrayList<>(), conflicts);
                 changesKept = !ConfigEntitySettings.orderedEquals(merged, theirs);
-                try {
-                    ConversionResult<Object> value = entity.configSettings().registry().fromPlainResult(merged, entity.configSettings().declaredType(field), entity.configFilePath,
-                            entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class));
-                    ReflectionUtil.setFieldValue(entity, field, value.value());
-                    entity.recordLocations.putAll(value.records());
-                } catch (ConversionException failure) {
-                    throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_MERGED_VALUE_CONVERSION_FAILED,
-                            "Could not bind the merged value of", field, failure);
-                }
+                // An unchanged record setting keeps the values read above, which know their place in the file.
+                if (changesKept || !entity.configValidation().holdsRecords(field)) { bindMerged(field, merged); }
             }
             for (Fallback fallback : fallbacks) {
                 entity.configValidation().warnLoaded(fallback.code(), fallback.problem() + "; " + (changesKept
@@ -463,7 +457,7 @@ final class ConfigEntityLoading {
             conflicts.add("reload conflict at " + entity.configValidation().describeKey(field, leaf) + ": discarded the in-memory value; file wins");
             return theirs;
         }
-        String value = entity.configValidation().secretPath(field, leaf) || entity.configValidation().containsSecret(mine) ? "<redacted>"
+        String value = entity.configValidation().secretPath(field, leaf) || entity.configValidation().containsSecret(field, mine) ? "<redacted>"
                 : mine == ABSENT_RELOAD_VALUE ? "<absent>" : String.valueOf(mine);
         conflicts.add("reload conflict at " + entity.configValidation().describeKey(field, leaf) + ": discarded in-memory value " + value + "; file wins");
         return theirs;
@@ -476,8 +470,8 @@ final class ConfigEntityLoading {
         String outcome = "skipped or using the declared default";
         StringBuilder located = new StringBuilder(entity.configSettings().fieldPath(field));
         Object cursor = fieldRaw;
-        boolean parentSecret = entity.configValidation().isSecretShapedFieldName(field.getName());
-        for (String key : entity.configSettings().keys(field)) { parentSecret |= entity.configValidation().isSecretShapedFieldName(key); }
+        Predicate<String> secretKey = entity.configValidation().secretKeys(field);
+        boolean parentSecret = entity.configValidation().secretSetting(field);
         if (holdsRecords) { outcome = "using the declared default (the file is not changed)"; }
         for (int i = entity.configSettings().keys(field).size(); i < path.size(); i++) {
             String part = path.get(i);
@@ -488,7 +482,7 @@ final class ConfigEntityLoading {
                 located.append('.').append(parentSecret ? "<redacted>" : part);
                 cursor = cursor instanceof Map ? ((Map<?, ?>) cursor).get(part) : null;
             }
-            parentSecret |= entity.configValidation().isSecretShapedFieldName(part);
+            parentSecret |= secretKey.test(part);
             if (holdsRecords && i == omitted.size() - 1) {
                 outcome = "the whole entry '" + singleLineDiagnostic(located.toString()) + "' is left out (the file is not changed)";
             }
@@ -497,12 +491,10 @@ final class ConfigEntityLoading {
         Object specimen = holdsRecords && path.size() > omitted.size() ? cursor : raw;
         // #825: a quoted map key can hold an escaped line separator, so the key follows the value's single-line policy.
         String key = singleLineDiagnostic(located.toString());
-        boolean secret = entity.configValidation().isSecretShapedFieldName(field.getName());
-        for (String part : path) { secret |= entity.configValidation().isSecretShapedFieldName(part); }
         String found = specimen instanceof Map ? "a map" : specimen instanceof List ? "a list"
                 : specimen instanceof String ? "text" : specimen == null ? "null" : specimen.getClass().getSimpleName();
         // Container values may hold nested credentials; redact the entire failed specimen.
-        boolean redacted = secret || entity.configValidation().containsSecret(specimen);
+        boolean redacted = entity.configValidation().secretFailure(field, failure) || entity.configValidation().containsSecret(field, specimen);
         String value = redacted ? "<redacted>" : singleLineDiagnostic(String.valueOf(specimen));
         // #590: the converter is the only code that knows what is wrong; its reason may echo the
         // value, so it is redacted with it, and it is kept on one log line.
@@ -561,6 +553,18 @@ final class ConfigEntityLoading {
             }
         }
         return fallbacks;
+    }
+
+    private void bindMerged(Field field, Object merged) {
+        try {
+            ConversionResult<Object> value = entity.configSettings().registry().fromPlainResult(merged, entity.configSettings().declaredType(field), entity.configFilePath,
+                    entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class));
+            ReflectionUtil.setFieldValue(entity, field, value.value());
+            entity.recordLocations.putAll(value.records());
+        } catch (ConversionException failure) {
+            throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_MERGED_VALUE_CONVERSION_FAILED,
+                    "Could not bind the merged value of", field, failure);
+        }
     }
 
     /** Merges real map keys in file-first order; recursive conflicts still use the setting's redacted display rule. */

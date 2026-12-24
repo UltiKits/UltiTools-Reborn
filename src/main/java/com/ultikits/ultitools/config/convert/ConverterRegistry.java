@@ -736,17 +736,9 @@ public final class ConverterRegistry {
         private final List<ConversionFailure> failures = new ArrayList<>();
         /** Where each record this conversion built was read from, by identity. */
         private final Map<Object, List<String>> records;
-        /** Read from class files, so once per record class and conversion; never kept longer. */
-        private final Map<Class<?>, Set<String>> nullableFields;
-        private Trace() {
-            records = new IdentityHashMap<>();
-            nullableFields = new HashMap<>();
-        }
+        private Trace() { records = new IdentityHashMap<>(); }
         /** A trace of its own failures inside {@code outer}. */
-        private Trace(Trace outer) {
-            records = outer.records;
-            nullableFields = outer.nullableFields;
-        }
+        private Trace(Trace outer) { records = outer.records; }
     }
 
     @ApiStatus.Internal
@@ -891,13 +883,6 @@ public final class ConverterRegistry {
         /** @param built a record just read from this location */
         public void located(Object built) { trace.records.put(built, path); }
         /**
-         * @param record a record class
-         * @return the names of its fields declared nullable
-         */
-        public Set<String> nullableFields(Class<?> record) {
-            return trace.nullableFields.computeIfAbsent(record, RecordConverter::nullableFields);
-        }
-        /**
          * The contexts to write a list's elements in. Elements that hold records are matched with the file's elements, so
          * the keys no component has stay with their own element: first an equal one, at the same place if possible; then,
          * if the list kept its length and the file's elements were all readable, the one at the same place. Any other
@@ -914,7 +899,16 @@ public final class ConverterRegistry {
             for (int index = 0; index < held.size(); index++) {
                 read.add(child(Integer.toString(index), element).probe(held.get(index), element));
             }
-            boolean sameElements = values.size() == held.size() && read.stream().allMatch(Probe::succeeded);
+            int[] from = matchElements(values, read);
+            for (int index = 0; index < from.length; index++) {
+                contexts.set(index, new Context(registry, file, contexts.get(index).path, element, trace,
+                        from[index] < 0 ? null : held.get(from[index])));
+            }
+            return contexts;
+        }
+
+        /** For each of {@code values}, the index of the file's element it belongs to, or {@code -1} for a new one. */
+        private static int[] matchElements(List<?> values, List<Probe> read) {
             int[] from = new int[values.size()];
             Arrays.fill(from, -1);
             Set<Integer> free = new LinkedHashSet<>();
@@ -926,12 +920,10 @@ public final class ConverterRegistry {
                 if (from[index] < 0) { from[index] = free.stream().filter(at -> read.get(at).holds(value)).findFirst().orElse(-1); }
                 free.remove(from[index]);
             }
-            for (int index = 0; index < from.length; index++) {
-                if (from[index] < 0 && sameElements && free.contains(index)) { from[index] = index; }
-                contexts.set(index, new Context(registry, file, contexts.get(index).path, element, trace,
-                        from[index] < 0 ? null : held.get(from[index])));
+            if (values.size() == read.size() && read.stream().allMatch(Probe::succeeded)) {
+                for (int index : free) { if (from[index] < 0) { from[index] = index; } }
             }
-            return contexts;
+            return from;
         }
         /**
          * @param reason failure description

@@ -961,6 +961,8 @@ writes as it did. Ordinary classes still need a converter. The rules are strict:
   list element is left out, and a setting that is itself a record runs on its declared default. The log
   and the reload report name the file, the component and the entry. The file is not changed.
 - Numbers are exact: `2.5` is refused for an `int` instead of becoming `2`.
+- A component added in a later release is missing from existing files. Declare it `@Nullable` and choose
+  the default in your code, or every existing record is refused.
 - Unknown keys are reported at every load and reload. A save keeps them with their comment and place.
 
 As of 7.10.0, `@Range`, `@Size`, `@Pattern` and `@NotEmpty` on a component of such a record are checked
@@ -970,8 +972,9 @@ Bukkit serialization, the annotations are still not checked, so validate those i
 
 While the file holds a record that could not be read, `save()` keeps it, and `saveOperatorChange` on
 that setting throws `ConfigWriteRefusedException`, because writing the setting would delete it.
-`saveOperatorMapEntry` still writes the other entries of a map. Show the reason in your command: the
-operator corrects the file and reloads. A `null` in a component that is not `@Nullable` is refused when
+`saveOperatorMapEntry` still writes the other entries of a map, and refuses an entry that itself holds
+such a record, for example in a list. Show the reason in your command: the operator corrects the file
+and reloads. A `null` in a component that is not `@Nullable` is refused when
 your code saves it.
 
 Known limitations: a record cannot be a map key. An unknown key whose value could not be written back,
