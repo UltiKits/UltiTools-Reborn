@@ -48,7 +48,11 @@ record CommandParsers(List<TypeParser<?>> own) {
         for (TypeParser<?> parser : own) {
             if (parser.supports(type)) return parser;
         }
-        if (shared != null) return shared;
+        return shared != null ? shared : builtIn(type);
+    }
+
+    /** What the framework reads itself when no parser serves the type. */
+    private static @Nullable TypeParser<?> builtIn(Class<?> type) {
         if (type.equals(Duration.class)) return DurationTypeParser.INSTANCE;
         return type.isEnum() ? constants(type) : null;
     }
