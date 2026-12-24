@@ -165,11 +165,7 @@ public final class ItemStackUtils {
     private static ItemStack[] readSlots(byte[] bytes) throws ItemSerializationException {
         ByteBuffer input = ByteBuffer.wrap(bytes);
         if (bytes.length < 1 + Integer.BYTES || input.get() != PAPER_ARRAY_VERSION) {
-            try {
-                return ItemStack.deserializeItemsFromBytes(bytes);
-            } catch (RuntimeException e) { // NOPMD - Paper throws unspecified unchecked exceptions for malformed item bytes
-                throw new ItemSerializationException(UNREADABLE, e);
-            }
+            return readOtherVersion(bytes);
         }
         int count = input.getInt();
         if (count < 0 || count > input.remaining() / Integer.BYTES) {
@@ -177,25 +173,38 @@ public final class ItemStackUtils {
         }
         ItemStack[] items = new ItemStack[count];
         for (int slot = 0; slot < count; slot++) {
-            int length = input.remaining() < Integer.BYTES ? -1 : input.getInt();
-            if (length < 0 || length > input.remaining()) {
-                throw new ItemSerializationException(UNREADABLE + ": the data is cut off", slot, null);
-            }
-            if (length > 0) {
-                byte[] item = new byte[length];
-                input.get(item);
-                try {
-                    items[slot] = ItemStack.deserializeBytes(item);
-                } catch (RuntimeException e) { // NOPMD - Paper throws unspecified unchecked exceptions for malformed item bytes
-                    throw new ItemSerializationException(UNREADABLE, slot, e);
-                }
-            }
+            items[slot] = readSlot(input, slot);
         }
         if (input.hasRemaining()) {
             throw new ItemSerializationException(UNREADABLE + ": there is data after the last of its " + count
                     + " slots", null);
         }
         return items;
+    }
+
+    private static ItemStack[] readOtherVersion(byte[] bytes) throws ItemSerializationException {
+        try {
+            return ItemStack.deserializeItemsFromBytes(bytes);
+        } catch (RuntimeException e) { // NOPMD - Paper throws unspecified unchecked exceptions for malformed item bytes
+            throw new ItemSerializationException(UNREADABLE, e);
+        }
+    }
+
+    private static @Nullable ItemStack readSlot(ByteBuffer input, int slot) throws ItemSerializationException {
+        int length = input.remaining() < Integer.BYTES ? -1 : input.getInt();
+        if (length < 0 || length > input.remaining()) {
+            throw new ItemSerializationException(UNREADABLE + ": the data is cut off", slot, null);
+        }
+        if (length == 0) {
+            return null;
+        }
+        byte[] item = new byte[length];
+        input.get(item);
+        try {
+            return ItemStack.deserializeBytes(item);
+        } catch (RuntimeException e) { // NOPMD - Paper throws unspecified unchecked exceptions for malformed item bytes
+            throw new ItemSerializationException(UNREADABLE, slot, e);
+        }
     }
 
     /**

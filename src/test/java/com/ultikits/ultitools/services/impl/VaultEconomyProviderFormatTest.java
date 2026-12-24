@@ -34,7 +34,7 @@ class VaultEconomyProviderFormatTest {
     private final List<LogRecord> warnings = new ArrayList<>();
     private final Handler capture = new Handler() {
         @Override public void publish(LogRecord entry) {
-            if (entry.getLevel() == Level.WARNING && entry.getMessage().contains("format")) {
+            if (Level.WARNING.equals(entry.getLevel()) && entry.getMessage().contains("format")) {
                 warnings.add(entry);
             }
         }
