@@ -297,6 +297,10 @@
                                     <fileset dir="src/test/resources/external-plugin-fixtures/paper" includes="paper-plugin.yml"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/common" includes="messages/en.yml"/>
                                 </jar>
+                                <jar destfile="${externalPluginFixtures}/test-player.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/testplayer/*.class"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/test-player" includes="plugin.yml"/>
+                                </jar>
                                 <jar destfile="${externalPluginFixtures}/missing-dependency.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/missing-dependency" includes="plugin.yml"/>
@@ -421,6 +425,18 @@
                             <summaryFile>${project.build.directory}/failsafe-reports/also-install-plugin/failsafe-summary.xml</summaryFile>
                             <systemPropertyVariables>
                                 <ultitools.test.moduleJar>${additionalServerFixtures}/dependent.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>test-player</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/TestPlayerServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/test-player</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/test-player/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${externalPluginFixtures}/test-player.jar</ultitools.test.moduleJar>
                             </systemPropertyVariables>
                         </configuration>
                     </execution>

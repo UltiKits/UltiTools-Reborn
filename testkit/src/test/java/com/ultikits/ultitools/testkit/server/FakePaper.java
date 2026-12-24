@@ -17,6 +17,8 @@ import static java.nio.file.StandardOpenOption.CREATE;
 
 /** A standalone Java executable jar; no server, Bukkit, or network dependencies. */
 public final class FakePaper {
+    private static int alexPolls;
+
     private FakePaper() {
     }
 
@@ -128,6 +130,14 @@ public final class FakePaper {
             case "external-plugin" -> reply(fields[1], "OK", Boolean.toString(value.equals("FixtureExternal")));
             case "command" -> reply(fields[1], "OK", Boolean.toString(value.equals("fixture") || value.equals("fixture:alias")));
             case "barrier" -> reply(fields[1], "OK", "");
+            case "player-join" -> reply(fields[1], value.equals("Drifted") ? "FAIL" : "OK", value.equals("Drifted")
+                    ? "java.lang.IllegalStateException: Test players do not support Paper 99.1 yet." : "");
+            case "player-status" -> replyWithPlayerStatus(fields[1], value);
+            case "player-offers" -> reply(fields[1], "OK", Boolean.toString(value.equals("Alex\nfixture")));
+            case "player-command", "player-click", "player-click-leave", "player-leave" -> {
+                System.out.println("[10:00:02 INFO]: " + fields[2] + " " + value.replace('\n', ' '));
+                reply(fields[1], "OK", "");
+            }
             case "console" -> {
                 reply("00000000-0000-0000-0000-000000000000", "OK", "stale reply");
                 System.err.println("[10:00:02 INFO]: ULTITOOLS_TEST_PROBE_V1 " + fields[1] + " OK -");
@@ -135,6 +145,16 @@ public final class FakePaper {
             }
             default -> throw new IllegalStateException("Unexpected probe operation: " + fields[2]);
         }
+    }
+
+    private static void replyWithPlayerStatus(String id, String name) {
+        String state = switch (name) {
+            case "Denied" -> "disconnected: Refused by a fixture";
+            case "Alex" -> alexPolls++ == 0 ? "joining (login)" : "ready";
+            default -> throw new IllegalStateException("Unexpected test player: " + name);
+        };
+        // The screen opens on the poll after the one that reports the player ready.
+        reply(id, "OK", state + "\n" + (alexPolls > 3 ? "+Shop: page 1" : "-"));
     }
 
     private static void replyToConsole(String id, String value) {

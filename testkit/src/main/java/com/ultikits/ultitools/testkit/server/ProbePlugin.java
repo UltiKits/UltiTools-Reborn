@@ -11,11 +11,15 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Internal entry point of the generated test-server plugin; not a test-kit API. */
 @ApiStatus.Internal
 public final class ProbePlugin extends JavaPlugin implements BasicCommand {
+    private final Map<String, ProbeClient> testPlayers = new HashMap<>();
+
     @Override
     public void onEnable() {
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
@@ -40,6 +44,11 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
             if (args[1].equals("console")) {
                 // Paper queues nested Brigadier dispatches. Leave that context before collecting feedback.
                 getServer().getScheduler().runTask(this, () -> replyToConsole(id, value));
+                return;
+            }
+            if (args[1].startsWith("player-")) {
+                // Scheduler tasks run early in a tick, before the phase that removes disconnected players.
+                getServer().getScheduler().runTask(this, () -> runPlayerOperation(id, args[1], value));
                 return;
             }
             String result = switch (args[1]) {
@@ -67,6 +76,55 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
         // Bukkit normalizes spaces to underscores; do not accept a different plugin that merely provides this name.
         return plugin instanceof JavaPlugin external && external.getName().equals(name.replace(' ', '_'))
                 && external.isEnabled() && UltiToolsAPI.isConnected(external);
+    }
+
+    private void runPlayerOperation(String id, String operation, String value) {
+        try {
+            // The operand after the name may itself contain anything but a line break.
+            String[] parts = value.split("\n", 2);
+            String name = parts[0];
+            switch (operation) {
+                case "player-join" -> {
+                    if (getServer().getPlayerExact(name) != null) {
+                        throw new IllegalStateException(name + " is already online");
+                    }
+                    testPlayers.put(name, new ProbeClient(getServer(), name));
+                    reply(id, "OK", "");
+                }
+                case "player-status" -> reply(id, "OK", testPlayer(name).status(getServer().getPlayerExact(name) != null));
+                case "player-offers" -> reply(id, "OK", Boolean.toString(testPlayer(name).offers(parts[1])));
+                case "player-command" -> testPlayer(name).command(parts[1], () -> reply(id, "OK", ""));
+                case "player-click" -> {
+                    testPlayer(name).click(Integer.parseInt(parts[1]));
+                    reply(id, "OK", "");
+                }
+                case "player-click-leave" -> {
+                    testPlayer(name).click(Integer.parseInt(parts[1]));
+                    leave(id, name);
+                }
+                case "player-leave" -> leave(id, name);
+                default -> throw new IllegalArgumentException("Unknown probe operation " + operation);
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            reply(id, "FAIL", failure.toString());
+        }
+    }
+
+    private ProbeClient testPlayer(String name) {
+        ProbeClient client = testPlayers.get(name);
+        if (client == null) {
+            throw new IllegalStateException(name + " has not joined or was disconnected by the test");
+        }
+        return client;
+    }
+
+    private void leave(String id, String name) {
+        ProbeClient client = testPlayers.remove(name);
+        if (client != null) {
+            client.leave();
+        }
+        // Paper removes the player later in this tick.
+        getServer().getScheduler().runTask(this, () -> reply(id, "OK", ""));
     }
 
     private void replyToConsole(String id, String command) {

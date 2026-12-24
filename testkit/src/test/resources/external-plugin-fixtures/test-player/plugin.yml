@@ -1,0 +1,5 @@
+name: TestKitPlayerFixture
+main: example.testplayer.PlayerFixturePlugin
+version: '1.0'
+api-version: '26.3'
+depend: [UltiTools]
