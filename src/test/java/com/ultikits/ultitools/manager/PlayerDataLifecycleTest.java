@@ -204,6 +204,24 @@ class PlayerDataLifecycleTest {
         assertThat(host.service().refusedOnDestroy).isTrue();
     }
 
+    /** Paper takes no more tasks then, so the change is stored on a thread of its own. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aChangeMadeByAnOrderedTaskWhileTheServerStopsIsStored(boolean module) {
+        UUID id = server.addPlayer().getUniqueId();
+        var host = attach(module);
+        // Waiting for the change shows that the two waits cannot block each other.
+        var last = host.scheduler().serial("trades").supply(() -> {
+            awaitRefusal(host.scheduler());
+            return host.service().countTrade(id).join();
+        });
+        refusingTasks = true;
+        plugins.close();
+
+        assertThat(last).isCompletedWithValue(ModifyResult.WRITTEN);
+        assertThat(host.service().refusedOnDestroy).isTrue();
+    }
+
     /** Returns once the owner's queues take no more work, which is when its unload waits for them. */
     private static void awaitRefusal(Scheduler scheduler) {
         try {
