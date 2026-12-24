@@ -918,6 +918,18 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Services and helpers (7.10)
 
+- As of 7.10.0, module authors and connected external plugins can inject `PlayerLookup` and call `find(name)`
+  to look a player up by name without blocking the server thread (#1885). Online and cached names answer at
+  once; other names are looked up one at a time on a worker. If the server or its proxy authenticates players,
+  the result is empty for a name no account has and for a failed request. `Bukkit.getOfflinePlayer(name)`
+  returns a player with an offline UUID in both cases. Command parameters of type `OfflinePlayer` are unchanged.
+- As of 7.10.0, `GameMailService` has `sendMailTo` and `sendSystemMailTo`, which take the receiver's UUID and
+  return a `MailResult` with the reason if nothing was sent (#1885). Existing methods and existing mail services
+  keep working. For a mail service that implements only the name-based methods, the framework passes on the
+  receiver's name if the player is online or the server's profile cache still maps that name to the UUID, and
+  otherwise returns `UNKNOWN_RECEIVER`. The reason for a refusal by such a service is always `REFUSED`. Mail
+  service authors should override both methods to store mail under the UUID and report the actual reason.
+
 ### Test kit (7.10)
 
 ## 7.9
