@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ultikits.ultitools.ui.ContainerSpec;
 import com.ultikits.ultitools.ui.ContainerState;
+import com.ultikits.ultitools.ui.Gesture;
+import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.StoreAnswer;
+import com.ultikits.ultitools.ui.AbstractUiServiceContractTest.ProbeBackend;
 import com.ultikits.ultitools.ui.UiService;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,9 +53,11 @@ class KeyedContainersTest extends FrameworkContainerTestSupport {
     }
 
     @Test void reopeningWhileTheOldContainerSavesWaitsAndLoadsTheSavedContents() {
+        fixture.register(new ProbeBackend("container", 0, Grid.class));
         SlotContainer old = edited();
         var session = service.show(viewer, grid(old));
         fixture.advanceTicks(1);
+        assertThat(old.isViewed()).isTrue();
         session.close();
         fixture.advanceTicks(1);
         assertThat(old.state()).isEqualTo(ContainerState.COMMITTING);
@@ -208,6 +213,6 @@ class KeyedContainersTest extends FrameworkContainerTestSupport {
         var side = side();
         side.cursor(stone(4));
         assertThat(fixture.engine().apply(grid(box), viewer, side,
-                new com.ultikits.ultitools.ui.Gesture.Place(FIRST, false))).isTrue();
+                new Gesture.Place(FIRST, false))).isTrue();
     }
 }
