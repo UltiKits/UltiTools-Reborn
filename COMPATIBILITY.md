@@ -904,6 +904,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.10)
 
+As of 7.10.0, `DataOperator#modify(id, change)` reads a row, lets `change` edit it, and writes it only
+if no other writer changed a mapped column in between (#1844). Previously module authors and external
+plugin developers wrote that loop with `updateIf` and listed every column as a condition. Existing
+methods are unchanged. The function can run more than once, so do not send messages or move items in it.
+A third-party `DataOperator` that does not override the method throws `UnsupportedOperationException`.
+
+- A table with a mapped MySQL `FLOAT` column is refused with a `DataAccessException`, because a stored
+  `FLOAT` does not reliably equal the value read from it. Change the column to `DOUBLE` or `DECIMAL`.
+- Inside a transaction there is one attempt. After `CONTENDED`, let the transaction end and run all of it
+  again. On SQLite that result can also come from a write to another row since the transaction's first read.
+
 ### Commands (7.10)
 
 ### User interfaces (7.10)
