@@ -60,6 +60,8 @@ public final class OwedItemManager implements Listener {
     private static final int ATTEMPTS = 3;
     private static final Duration KEEP_FINISHED = Duration.ofDays(30);
     private static final long STOP_WAIT_SECONDS = 10;
+    /** Containers use it for items that no player put in. */
+    private static final String NOBODY = new UUID(0, 0).toString();
 
     private final ExecutorService storage = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "UltiTools-OwedItems");
@@ -123,6 +125,10 @@ public final class OwedItemManager implements Listener {
     }
 
     private CompletableFuture<Outcome> give(OwedItemRow row, List<ItemStack> items) {
+        if (row.getPlayer().equals(NOBODY)) {
+            log(Level.WARNING, "Owed-item record " + row.getId() + " of " + row.getOwner() + " (" + row.getReason()
+                    + ") belongs to no player, so nobody will receive it: " + OwedItemRow.describe(items), null);
+        }
         CompletableFuture<Outcome> result = onStorage(() -> {
             store(row);
             // Looked up after storing: a player who joins later finds the row through the join event.
@@ -132,17 +138,21 @@ public final class OwedItemManager implements Listener {
         return result.whenComplete((outcome, failure) -> {
             if (failure != null) {
                 log(Level.SEVERE, "Items owed to " + row.getPlayer() + " by " + row.getOwner() + " (" + row.getReason()
-                        + ") could not be stored as record " + row.getId() + ": " + OwedItemRow.describe(items), failure);
+                        + ") could not be stored as record " + row.getId() + ": " + OwedItemRow.describe(items)
+                        + ". As Base64 of ItemStack#serializeItemsAsBytes: " + row.getItems(), failure);
             }
         });
     }
 
     private CompletableFuture<Outcome> deliver(Player player, @Nullable String owner) {
         return onStorage(() -> {
-            List<OwedItemRow> waiting = rows().getAll(WhereCondition.eq("player", player.getUniqueId().toString()),
-                    WhereCondition.eq("state", WAITING));
-            return handOverAll(waiting.stream().filter(row -> owner == null || owner.equals(row.getOwner()))
-                    .sorted(Comparator.comparingLong(OwedItemRow::getCreated)).iterator(), player, Outcome.DELIVERED);
+            // One query, so a record that another server claims or releases meanwhile cannot be missed.
+            List<OwedItemRow> owed = rows().getAll(WhereCondition.eq("player", player.getUniqueId().toString()),
+                    WhereCondition.eq("finished", 0L)).stream()
+                    .filter(row -> owner == null || owner.equals(row.getOwner()))
+                    .sorted(Comparator.comparingLong(OwedItemRow::getCreated)).toList();
+            Outcome atBest = owed.stream().allMatch(row -> row.getState().equals(WAITING)) ? Outcome.DELIVERED : Outcome.UNCLEAR;
+            return handOverAll(owed.stream().filter(row -> row.getState().equals(WAITING)).iterator(), player, atBest);
         });
     }
 
@@ -253,14 +263,19 @@ public final class OwedItemManager implements Listener {
     /**
      * Writes the row if the stored one still has this state and claim. The transaction makes the JSON
      * backend write to disk at once. After a lost connection the next attempt looks at the stored row
-     * first, because the failed one may have been written.
+     * first, because the failed one may have been written. It looks again after an update that matched
+     * nothing, because the failed one may have been committed between that look and the update.
      */
     private boolean replace(OwedItemRow row, String state, @Nullable String claim) {
         return retrying(() -> {
-            OwedItemRow stored = rows().getById(row.getId());
-            return stored != null && (stored.sameAttempt(row) || rows().transaction(() -> rows().updateIf(row,
-                    WhereCondition.eq("state", state), WhereCondition.eq("claim", claim))));
+            return isStored(row) || rows().transaction(() -> rows().updateIf(row, WhereCondition.eq("state", state),
+                    WhereCondition.eq("claim", claim))) || isStored(row);
         });
+    }
+
+    private boolean isStored(OwedItemRow row) {
+        OwedItemRow stored = rows().getById(row.getId());
+        return stored != null && stored.sameAttempt(row);
     }
 
     private <T> T retrying(Callable<T> write) {

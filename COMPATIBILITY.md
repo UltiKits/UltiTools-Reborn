@@ -948,6 +948,9 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     versions keep reading its rows. Finished records are deleted after 30 days, when a server starts.
   - A delivery that a crash cut off is never repeated automatically, because the player may already have the
     items. Its record stays `DELIVERING`.
+  - Servers that share one MySQL database share the records. The next server that the player joins hands over the
+    items, which is not necessarily the server that owes them. Do not share the database between servers whose
+    inventories are separate.
 
 ### Test kit (7.10)
 

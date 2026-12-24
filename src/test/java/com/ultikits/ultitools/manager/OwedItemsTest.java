@@ -46,6 +46,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
@@ -313,7 +314,7 @@ class OwedItemsTest {
             OwedItems restarted = start().serviceFor(true, "Shop");
             SavedPlayer alice = rejoin();
 
-            assertThat(await(restarted.deliver(alice))).isEqualTo(Outcome.DELIVERED);
+            assertThat(await(restarted.deliver(alice))).isEqualTo(Outcome.UNCLEAR);
             assertThat(diamonds(alice)).isZero();
             OwedItemRow row = row();
             assertThat(row.getState()).isEqualTo(OwedItemRow.DELIVERING);
@@ -535,6 +536,8 @@ class OwedItemsTest {
         private boolean afterwards;
         private int failures;
         private volatile List<OwedItemRow> staleRows;
+        private volatile boolean delayCommit;
+        private volatile Callable<?> uncommitted;
 
         @Override DataStore openStore() { return new SQLiteDataStore(); }
 
@@ -563,6 +566,16 @@ class OwedItemsTest {
                             (proxy, method, arguments) -> {
                                 if (staleRows != null && method.getName().equals("getAll")) { return staleRows; }
                                 if (shouldFail(method.getName(), false)) { throw lost(); }
+                                if (delayCommit && method.getName().equals("transaction")) {
+                                    delayCommit = false;
+                                    uncommitted = (Callable<?>) arguments[0];
+                                    throw lost();
+                                }
+                                if (uncommitted != null && method.getName().equals("updateIf")) {
+                                    Callable<?> first = uncommitted;
+                                    uncommitted = null;
+                                    first.call();
+                                }
                                 try {
                                     Object result = method.invoke(operator, arguments);
                                     if (shouldFail(method.getName(), true)) { throw lost(); }
@@ -617,7 +630,8 @@ class OwedItemsTest {
                     .hasCauseInstanceOf(DataAccessException.class);
             assertThat(rows().getAll()).isEmpty();
             assertThat(logged(Level.SEVERE)).singleElement().asString().contains(ALICE.toString(), "module:Shop", "(prize)",
-                    "64x minecraft:diamond, 6x minecraft:diamond");
+                    "64x minecraft:diamond, 6x minecraft:diamond",
+                    Base64.getEncoder().encodeToString(ItemStack.serializeItemsAsBytes(diamonds(64, 6))));
 
             fail("insertIfAbsent", false, 3);
             shop.handler("container").undelivered(ALICE, diamonds(3));
@@ -639,6 +653,53 @@ class OwedItemsTest {
             assertThat(await(second)).isEqualTo(Outcome.DELIVERED);
             assertThat(diamonds(alice)).isEqualTo(10);
             assertThat(rows().getAll()).extracting(OwedItemRow::getState).containsOnly("DELIVERED");
+        }
+
+        /** The first write is committed only after the second attempt has read the row, but before its update. */
+        @Test
+        void aClaimThatIsCommittedLateIsStillDelivered() {
+            OwedItems shop = startFailing();
+            await(shop.give(ALICE, diamonds(5), "prize"));
+            delayCommit = true;
+            SavedPlayer alice = join();
+            awaitRow(row().getId(), row -> row.getState().equals(OwedItemRow.DELIVERED));
+            assertThat(uncommitted).isNull();
+            assertThat(diamonds(alice)).isEqualTo(5);
+        }
+
+        @Test
+        void aResultThatIsCommittedLateIsRecognized() {
+            OwedItems shop = startFailing();
+            join();
+            CompletionStage<Outcome> given = shop.give(ALICE, diamonds(5), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            delayCommit = true;
+            assertThat(await(given)).isEqualTo(Outcome.DELIVERED);
+            assertThat(uncommitted).isNull();
+            assertThat(logged(Level.WARNING)).isEmpty();
+        }
+
+        @Test
+        void aDeliveryThatIsStillRunningIsNotReportedAsDelivered() {
+            OwedItems shop = start().serviceFor(true, "Shop");
+            SavedPlayer alice = join();
+            CompletionStage<Outcome> given = shop.give(ALICE, diamonds(5), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            CompletionStage<Outcome> meanwhile = shop.deliver(alice);
+            assertThat(await(meanwhile)).isEqualTo(Outcome.UNCLEAR);
+            assertThat(await(given)).isEqualTo(Outcome.DELIVERED);
+            assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.DELIVERED);
+        }
+
+        /** A container hands over items that no player put in with the nil UUID. */
+        @Test
+        void itemsWithoutAPlayerAreReported() {
+            OwedItems shop = start().serviceFor(true, "Shop");
+            shop.handler("container").undelivered(new UUID(0, 0), diamonds(3));
+            await(shop.deliver(new PlayerMock(server, "Someone")));
+            assertThat(row().getState()).isEqualTo(OwedItemRow.WAITING);
+            assertThat(logged(Level.WARNING)).singleElement().asString()
+                    .contains(row().getId(), "module:Shop", "(container)", "3x minecraft:diamond");
         }
 
         @Test
@@ -663,7 +724,7 @@ class OwedItemsTest {
             assertThat(await(given)).isEqualTo(Outcome.UNCLEAR);
             assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
             assertThat(logged(Level.SEVERE)).singleElement().asString().contains(row().getId(), "Not given: nothing");
-            assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.DELIVERED);
+            assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.UNCLEAR);
             assertThat(diamonds(alice)).isEqualTo(5);
         }
 
@@ -680,7 +741,7 @@ class OwedItemsTest {
             assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.UNCLEAR);
             assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
             assertThat(logged(Level.SEVERE)).singleElement().asString().contains("failed halfway", "6x minecraft:diamond");
-            assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.DELIVERED);
+            assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.UNCLEAR);
         }
 
         @Test
