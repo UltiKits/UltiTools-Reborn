@@ -40,6 +40,7 @@ import com.ultikits.ultitools.scheduling.ManualScheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.services.OwedItems;
 import com.ultikits.ultitools.services.OwedItems.Outcome;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
@@ -1061,7 +1062,8 @@ class OwedItemsTest {
                 when(module.getPluginName()).thenReturn("Prizes");
                 when(module.getVersion()).thenReturn("1.0.0");
                 when(module.getMinUltiToolsVersion()).thenReturn(700);
-                assertThat(plugins.registerModule(module, PrizeModule.class, getClass().getClassLoader(), false, null)).isTrue();
+                assertThat(plugins.registerModule(module, PrizeModule.class, getClass().getClassLoader(), false,
+                        PluginYmlReader.PluginYmlInfo.EMPTY)).isTrue();
                 return () -> plugins.unregister(module);
             }
             var plugin = MockBukkit.loadSimple(PrizePlugin.class);

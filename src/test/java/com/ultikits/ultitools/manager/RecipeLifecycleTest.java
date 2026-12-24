@@ -21,6 +21,7 @@ import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.services.RecipeService;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -122,7 +123,8 @@ class RecipeLifecycleTest {
             when(module.getPluginName()).thenReturn("RecipeFixture");
             when(module.getVersion()).thenReturn("1.0.0");
             when(module.getMinUltiToolsVersion()).thenReturn(700);
-            assertThat(plugins.registerModule(module, RecipeModule.class, getClass().getClassLoader(), false, null))
+            assertThat(plugins.registerModule(module, RecipeModule.class, getClass().getClassLoader(), false,
+                    PluginYmlReader.PluginYmlInfo.EMPTY))
                     .as("%s", warnings.stream().map(LogRecord::getMessage).toList()).isTrue();
             return () -> plugins.unregister(module);
         }
