@@ -1021,6 +1021,15 @@ public class SimpleContainer implements BeanRegistry {
             super(ErrorCode.DUPLICATE_BEAN, "Scanned components " + first.getName() + " and " + second.getName()
                     + " both use bean name '" + name + "'.");
         }
+
+        ComponentNameConflict(String name, Method first, Method second) {
+            super(ErrorCode.DUPLICATE_BEAN, "@Bean methods " + describe(first) + " and " + describe(second)
+                    + " both use bean name '" + name + "'.");
+        }
+
+        private static String describe(Method factory) {
+            return factory.getDeclaringClass().getName() + "#" + factory.getName() + "()";
+        }
     }
 
     /**

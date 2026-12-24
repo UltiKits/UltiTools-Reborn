@@ -667,6 +667,10 @@ public class ComponentScanner {
      * names are bound via {@link SimpleContainer#publishSingletonAlias(String, Object)} to the reference
      * stored under the first name, which may differ from the factory's return value after bean
      * post-processing.
+     * <p>
+     * A second factory with the same first name aborts the scan, like two scanned components with
+     * one name. Its product is not registered, so the earlier bean keeps its place until the
+     * failed host closes the container.
      */
     private void processBeanMethod(Object configInstance, Method method) {
         try {
@@ -674,16 +678,14 @@ public class ComponentScanner {
             Object bean = method.invoke(configInstance);
             String[] beanNames = resolveBeanNames(method);
             String primaryName = beanNames[0];
-            container.registerSingleton(primaryName, bean);
-            Method previous = container.beanFactories.put(primaryName, method);
-            if (previous != null && !previous.equals(method)) {
-                LOGGER.warning(() -> diagnosticPrefix() + "Duplicate @Bean name '" + primaryName + "'. "
-                        + previous.getDeclaringClass().getName() + "#" + previous.getName()
-                        + "() was replaced by " + method.getDeclaringClass().getName() + "#" + method.getName()
-                        + "(). Remove the replaced method if unused. If you need both, give them distinct names"
-                        + " and set a higher @Service priority on the preferred implementation or look up by name."
-                        + " Otherwise injection by type can be ambiguous.");
+            Method previous = container.beanFactories.get(primaryName);
+            // Before registration: replacing the earlier product would drop it without @PreDestroy.
+            // A factory that failed or returned null registers nothing and is not a duplicate.
+            if (bean != null && previous != null && !previous.equals(method)) {
+                throw new SimpleContainer.ComponentNameConflict(primaryName, previous, method);
             }
+            container.registerSingleton(primaryName, bean);
+            container.beanFactories.put(primaryName, method);
             if (beanNames.length > 1) {
                 Object assembled = container.getBean(primaryName);
                 for (int i = 1; i < beanNames.length; i++) {
