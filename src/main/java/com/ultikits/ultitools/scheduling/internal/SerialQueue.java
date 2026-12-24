@@ -32,10 +32,14 @@ final class SerialQueue {
         this.name = name;
     }
 
-    synchronized void add(TaskRecord task, Runnable body) {
+    synchronized void checkOpen() {
         if (closed) {
             throw new RejectedExecutionException("Queue '" + name + "' no longer accepts work, owner unloading: " + owner);
         }
+    }
+
+    synchronized void add(TaskRecord task, Runnable body) {
+        checkOpen();
         if (worker == null) {
             Thread thread = new Thread(this::runWaiting, "UltiTools-serial-" + owner + "-" + name);
             thread.setDaemon(true);
@@ -83,11 +87,19 @@ final class SerialQueue {
                 entry.body.run();
             } catch (RuntimeException | Error failure) {
                 // The record handles task failures; this is a failure to report one, such as a broken log handler.
-                Thread current = Thread.currentThread();
-                current.getUncaughtExceptionHandler().uncaughtException(current, failure);
+                reportUncaught(failure);
             }
             // One task's interrupt must not reach the next task.
             Thread.interrupted();
+        }
+    }
+
+    private static void reportUncaught(Throwable failure) {
+        Thread current = Thread.currentThread();
+        try {
+            current.getUncaughtExceptionHandler().uncaughtException(current, failure);
+        } catch (RuntimeException | Error ignored) {
+            // As in Thread itself, a handler's own failure is ignored; the tasks behind this one must still run.
         }
     }
 

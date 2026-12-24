@@ -60,7 +60,7 @@ final class Context implements TaskContext {
         Objects.requireNonNull(delay, "delay");
         Objects.requireNonNull(task, "task");
         long converted = convert(delay);
-        return owner.submit(new TaskRecord(this, ignored -> task.run(), 0, null), converted);
+        return submit(new TaskRecord(this, ignored -> task.run(), 0, null), converted);
     }
 
     @Override
@@ -73,7 +73,7 @@ final class Context implements TaskContext {
                 || (affinity != Affinity.ASYNC && period.compareTo(Ticks.TICK) < 0)) {
             throw new IllegalArgumentException("period is too short for this context");
         }
-        return owner.submit(new TaskRecord(this, task, convert(period), null), delay);
+        return submit(new TaskRecord(this, task, convert(period), null), delay);
     }
 
     @Override
@@ -86,7 +86,7 @@ final class Context implements TaskContext {
                 record.cancel();
             }
         });
-        owner.submit(record, convert(Duration.ZERO));
+        submit(record, convert(Duration.ZERO));
         return result;
     }
 
@@ -111,6 +111,14 @@ final class Context implements TaskContext {
             default:
                 return queue != null && queue.isCurrentThread();
         }
+    }
+
+    private TaskHandle submit(TaskRecord record, long delay) {
+        if (queue != null) {
+            // A delayed task joins the queue only when it is due, so the queue itself would refuse it too late.
+            queue.checkOpen();
+        }
+        return owner.submit(record, delay);
     }
 
     boolean isSerial() {

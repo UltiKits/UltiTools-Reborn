@@ -77,7 +77,10 @@ class SerialQueueTest {
     @AfterEach
     void tearDown() {
         gate.countDown();
-        engine.retire(scheduler, PATIENT);
+        engine.retire(scheduler, monitor -> {
+            PATIENT.await(monitor);
+            return false; // A queue that is stuck for good must fail its test, not hang the build.
+        });
     }
 
     @Test
@@ -144,6 +147,28 @@ class SerialQueueTest {
         CompletableFuture<String> next = writes.supply(() -> "still working");
         gate.countDown();
         assertThat(next.get(5, TimeUnit.SECONDS)).isEqualTo("still working");
+    }
+
+    @Test
+    void aBrokenUncaughtExceptionHandlerDoesNotStopTheQueueEither() throws Exception {
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Handler broken = new Handler() {
+            @Override public void publish(LogRecord record) { throw new IllegalStateException("broken handler"); }
+            @Override public void flush() { /* Nothing buffered. */ }
+            @Override public void close() { /* Holds nothing. */ }
+        };
+        engine.logger.addHandler(broken);
+        Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> { throw new IllegalStateException("broken too"); });
+        try {
+            blockQueue();
+            writes.run(() -> { throw new IllegalStateException("write failed"); });
+            CompletableFuture<String> next = writes.supply(() -> "still working");
+            gate.countDown();
+            assertThat(next.get(5, TimeUnit.SECONDS)).isEqualTo("still working");
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previous);
+            engine.logger.removeHandler(broken);
+        }
     }
 
     @Test
@@ -231,6 +256,31 @@ class SerialQueueTest {
     }
 
     @Test
+    void aClosingQueueRefusesDelayedAndRepeatingWorkToo() {
+        List<Class<?>> refusals = new CopyOnWriteArrayList<>();
+        blockQueue();
+        writes.run(() -> {
+            List<Runnable> submissions = List.of(
+                    () -> writes.runLater(Duration.ofMillis(5), () -> { }),
+                    () -> writes.runRepeating(Duration.ofMillis(5), Duration.ofMillis(5), self -> { }));
+            for (Runnable submission : submissions) {
+                try {
+                    submission.run();
+                } catch (RejectedExecutionException refused) {
+                    refusals.add(refused.getClass());
+                }
+            }
+        });
+        engine.retire(scheduler, monitor -> {
+            gate.countDown();
+            return PATIENT.await(monitor);
+        });
+        assertThat(refusals).hasSize(2);
+        assertThat(timers).isEmpty();
+        assertThat(logged).isEmpty();
+    }
+
+    @Test
     void theOwnersOtherContextsStillAcceptWorkWhileTheQueueFinishes() {
         AtomicBoolean accepted = new AtomicBoolean();
         blockQueue();
@@ -253,7 +303,9 @@ class SerialQueueTest {
         List<TaskHandle> queued = IntStream.range(0, 3).mapToObj(i -> writes.run(runs::incrementAndGet)).toList();
         queued.getFirst().cancel(); // Not lost: its owner withdrew it.
         CompletableFuture<Integer> supplied = writes.supply(runs::incrementAndGet);
-        scheduler.serial("idle").supply(() -> 0).get(5, TimeUnit.SECONDS);
+        Thread idle = scheduler.serial("idle").supply(Thread::currentThread).get(5, TimeUnit.SECONDS);
+        idle.join(5000); // The result arrives before the thread ends, and only its end makes the queue idle.
+        assertThat(idle.isAlive()).isFalse();
         engine.retire(scheduler, monitor -> false);
         engine.retire(scheduler, monitor -> false);
         assertThat(logged).extracting(LogRecord::getMessage).containsExactly(

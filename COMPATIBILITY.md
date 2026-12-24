@@ -480,7 +480,7 @@ At server shutdown, **all command executors share about ten seconds of waiting i
 accepted async invocations' completion hooks. Framework-owned executors are explicitly registered
 and drained at the start of `onDisable`, before any framework service is shut down; module and root
 container drains use the same remaining allowance. Only time actually waiting for command bodies
-consumes it, not intervening service cleanup; starting shutdown again does not reset it. A single
+and, as of 7.10.0, for [ordered background queues](#scheduling-710) consumes it, not intervening service cleanup; starting shutdown again does not reset it. A single
 module unload outside shutdown gives that module's executors one fresh shared ten-second allowance;
 separate module unloads do not consume each other's allowance. Command waiting is independent of
 the [UI shutdown allowance](#ui-storage-waits-at-shutdown-as-of-700).
@@ -922,7 +922,9 @@ from `async()` to one `serial` queue.
 
 The wait uses the [ten-second allowance for asynchronous commands](#command-feedback-and-asynchronous-unload-as-of-700)
 of the same unload and adds nothing to it. At server stop all modules share one allowance. An external plugin that is
-disabled before UltiTools has its own. A command that uses the whole allowance leaves none for the queues. After that,
+disabled before UltiTools has its own. A command that uses the whole allowance leaves none for the queues. At server
+stop the reverse also holds: time spent on one module's queues leaves less for the asynchronous commands of modules
+unloaded after it. Once the allowance is used up,
 tasks that have not started are cancelled and lost, and a running task is no longer waited for. The server log then has
 one WARNING per queue, `Ordered background work of <owner> did not finish before unload`, with the queue's name and the
 number of dropped tasks. Submit final writes before the unload begins. `onUnregister()`, `@PreDestroy` and an external

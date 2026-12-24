@@ -69,9 +69,10 @@ final class TaskRecord implements TaskHandle {
         }
     }
 
+    /** Refuses a record that already ended, so that a submission overtaken by the unload is not lost silently. */
     void schedule(long delay) {
         if (isTerminal()) {
-            return;
+            throw ownerUnloaded();
         }
         Delivery delivery = new Delivery();
         pending.add(delivery);
@@ -79,7 +80,7 @@ final class TaskRecord implements TaskHandle {
         if (isTerminal()) {
             pending.remove(delivery);
             delivery.cancel();
-            return;
+            throw ownerUnloaded();
         }
         Runnable cancellation = context.deliver(this, ignored -> {
             pending.remove(delivery);
@@ -102,6 +103,10 @@ final class TaskRecord implements TaskHandle {
                 pending.remove(delivery);
             }
         }
+    }
+
+    private RejectedExecutionException ownerUnloaded() {
+        return new RejectedExecutionException("Owner unloaded: " + context.owner.owner());
     }
 
     private void executeBody() {
