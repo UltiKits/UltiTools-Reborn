@@ -93,6 +93,7 @@ class CmdConfirmTest {
         when(session.result()).thenReturn(answer);
         when(ui.show(any(), any(Confirm.class), any())).thenReturn(session);
         when(player.locale()).thenReturn(Locale.ENGLISH);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         when(player.hasPermission("world.admin")).thenReturn(true);
         when(console.hasPermission("world.admin")).thenReturn(true);
         var lifecycle = CommandTestSupport.lifecycle(framework);
@@ -114,7 +115,7 @@ class CmdConfirmTest {
     private static List<String> sentTo(CommandSender sender) {
         var texts = ArgumentCaptor.forClass(Text.class);
         verify(CommandRuntime.messages(), org.mockito.Mockito.atLeast(0)).send(org.mockito.ArgumentMatchers.eq(sender), texts.capture());
-        return texts.getAllValues().stream().map(text -> text.key().toString()).toList();
+        return texts.getAllValues().stream().map(text -> ((Text.Translated) text).key().toString()).toList();
     }
 
     private static final String QUESTION = "ultitools:command.confirm.question";
@@ -214,7 +215,6 @@ class CmdConfirmTest {
 
     @Test void aSelectorThatPicksAnotherPlayerAsksAgain() throws Exception {
         var other = mock(Player.class);
-        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         when(other.getUniqueId()).thenReturn(UUID.randomUUID());
         call(1, player);
         call(2, other);
@@ -232,7 +232,7 @@ class CmdConfirmTest {
         verify(ui).show(org.mockito.ArgumentMatchers.eq(player), intent.capture(), options.capture());
         assertThat(options.getValue().timeout()).contains(java.time.Duration.ofSeconds(5));
         assertThat(intent.getValue().body()).singleElement().satisfies(text ->
-                assertThat(text.key()).isEqualTo(MessageKey.parse("fixture:wipe.question")));
+                assertThat(((Text.Translated) text).key()).isEqualTo(MessageKey.parse("fixture:wipe.question")));
         assertThat(intent.getValue().toString()).contains("/w wipe alpha");
         assertThat(world.deleted).isEmpty();
     }
