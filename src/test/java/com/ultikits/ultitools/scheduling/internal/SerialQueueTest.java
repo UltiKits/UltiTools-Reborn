@@ -2,15 +2,18 @@ package com.ultikits.ultitools.scheduling.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
+import com.ultikits.ultitools.scheduling.NotRunReason;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskState;
+import com.ultikits.ultitools.scheduling.WhenUnavailable;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -292,6 +295,80 @@ class SerialQueueTest {
         assertThat(refusals).hasSize(2);
         assertThat(timers).isEmpty();
         assertThat(logged).isEmpty();
+    }
+
+    @Test
+    void aClosingQueueTellsRunOrElseThatTheOwnerIsUnloaded() {
+        List<NotRunReason> refused = new CopyOnWriteArrayList<>();
+        List<NotRunReason> overtaken = new CopyOnWriteArrayList<>();
+        AtomicInteger runs = new AtomicInteger();
+        AtomicReference<Throwable> deferred = new AtomicReference<>();
+        blockQueue();
+        whileTheQueueCloses(() -> {
+            assertThat(writes.runOrElse(runs::incrementAndGet, refused::add).state()).isEqualTo(TaskState.CANCELLED);
+            deferred.set(catchThrowable(() -> writes.runLater(Duration.ofSeconds(1), WhenUnavailable.DEFER,
+                    runs::incrementAndGet)));
+            // A submission that found the queue open and reaches it after it closed.
+            TaskRecord late = new TaskRecord((Context) writes, self -> runs.incrementAndGet(), 0, null, false, overtaken::add);
+            assertThatThrownBy(() -> ((OwnedScheduler) scheduler).submit(late, 0)).isInstanceOf(RejectedExecutionException.class);
+        });
+        assertThat(refused).containsExactly(NotRunReason.OWNER_UNLOADED);
+        assertThat(overtaken).containsExactly(NotRunReason.OWNER_UNLOADED);
+        assertThat(deferred.get()).isInstanceOf(RejectedExecutionException.class);
+        assertThat(timers).isEmpty();
+        assertThat(runs).hasValue(0);
+        assertThat(logged).isEmpty();
+    }
+
+    @Test
+    void cancellingOtherWorkWhileTheQueueFinishesIsNotAnUnload() {
+        List<NotRunReason> cancelled = new CopyOnWriteArrayList<>();
+        List<NotRunReason> left = new CopyOnWriteArrayList<>();
+        TaskHandle task = scheduler.async().runOrElse(() -> { }, cancelled::add);
+        scheduler.async().runOrElse(() -> { }, left::add);
+        blockQueue();
+        whileTheQueueCloses(task::cancel);
+        assertThat(cancelled).containsExactly(NotRunReason.CANCELLED);
+        assertThat(left).containsExactly(NotRunReason.OWNER_UNLOADED);
+    }
+
+    @Test
+    void runOrElseOnAQueueRunsInTheUnloadsWaitOrReportsThatItWasDropped() {
+        List<NotRunReason> reasons = new CopyOnWriteArrayList<>();
+        AtomicInteger runs = new AtomicInteger();
+        blockQueue();
+        writes.runOrElse(runs::incrementAndGet, reasons::add);
+        whileTheQueueCloses(() -> { });
+        assertThat(runs).hasValue(1);
+        assertThat(reasons).isEmpty();
+
+        scheduler = engine.newOwner("Stuck");
+        writes = scheduler.serial("writes");
+        CountDownLatch stuck = new CountDownLatch(1);
+        CountDownLatch started = new CountDownLatch(1);
+        writes.run(() -> {
+            started.countDown();
+            awaitUninterrupted(stuck);
+        });
+        awaitUninterrupted(started);
+        writes.runOrElse(runs::incrementAndGet, reasons::add);
+        engine.retire(scheduler, monitor -> false);
+        stuck.countDown();
+        assertThat(runs).hasValue(1);
+        assertThat(reasons).containsExactly(NotRunReason.OWNER_UNLOADED);
+    }
+
+    /** Runs the action on the unloading thread once the queue has closed, then lets the queue finish. */
+    private void whileTheQueueCloses(Runnable action) {
+        AtomicBoolean once = new AtomicBoolean();
+        engine.retire(scheduler, monitor -> {
+            if (once.compareAndSet(false, true)) {
+                action.run();
+                gate.countDown();
+            }
+            return PATIENT.await(monitor);
+        });
+        assertThat(once).isTrue();
     }
 
     @Test

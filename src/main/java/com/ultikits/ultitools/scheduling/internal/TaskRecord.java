@@ -80,7 +80,8 @@ final class TaskRecord implements TaskHandle {
             }
             if (state.compareAndSet(observed, TaskState.CANCELLED)) {
                 finish(new CancellationException("Task cancelled for " + context.owner.owner()));
-                notRun(context.owner.isRetired() ? NotRunReason.OWNER_UNLOADED : NotRunReason.CANCELLED);
+                notRun(context.owner.refusesWork(isSerial())
+                        ? NotRunReason.OWNER_UNLOADED : NotRunReason.CANCELLED);
                 return true;
             }
         }
