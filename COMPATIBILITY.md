@@ -908,6 +908,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces (7.10)
 
+- As of 7.10.0, `UiService.container(key, loader)` returns the one live container for a key, or loads one if there is
+  none. A request made while the previous container for the key is saving waits for the store's answer before the
+  loader runs. `UiService.findContainer(key)` only looks. Keys are private to one module copy or one connected external
+  plugin. Before, authors kept their own registry; `UiService.container(spec)` is unchanged and creates a container
+  without a key (#1872).
+- As of 7.10.0, `ContainerSpec.Builder.returnDuringQuit(true)` returns a quitting player's items inside
+  `PlayerQuitEvent`, before the server saves the player. It is off by default and accepted only with
+  `RETURN_TO_CONTRIBUTORS`. The player's sessions that show the container then end at `LOWEST` priority instead of
+  after the event. Keep the undelivered handler: it still gets what does not fit and everything owed to a dead player.
+  Without the option, all of it goes to the handler, as before (#1874).
+
 ### Configuration (7.10)
 
 ### Scheduling (7.10)
