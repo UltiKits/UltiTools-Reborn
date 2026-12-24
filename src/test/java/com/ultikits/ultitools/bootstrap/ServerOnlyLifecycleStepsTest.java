@@ -18,6 +18,7 @@ import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.handler.ConsoleMirror;
+import com.ultikits.ultitools.handler.ServerLogRedaction;
 import com.ultikits.ultitools.utils.Metrics;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
@@ -51,6 +52,22 @@ class ServerOnlyLifecycleStepsTest {
         boolean mirrorInstalledDuringLoad = withFramework(root, false,
                 framework -> assertThat(framework.isTestBoot()).isFalse());
         assertThat(mirrorInstalledDuringLoad).isTrue();
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // the assertions run in the callback
+    void paperBootRedactsTheServerLogUntilDisable(@TempDir Path root) throws Exception {
+        withFramework(root, false, framework -> {
+            assertThat(ServerLogRedaction.isInstalled()).as("on by default").isTrue();
+            framework.onDisable();
+            assertThat(ServerLogRedaction.isInstalled()).as("after disable").isFalse();
+        });
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // the assertions run in the callback
+    void testBootLeavesTheServerLogAlone(@TempDir Path root) throws Exception {
+        withFramework(root, true, framework -> assertThat(ServerLogRedaction.isInstalled()).isFalse());
     }
 
     @Test
@@ -130,6 +147,7 @@ class ServerOnlyLifecycleStepsTest {
         } finally {
             MockBukkitHelper.safeUnmock();
             ConsoleMirror.uninstall();
+            ServerLogRedaction.uninstall();
             julRoot.removeHandler(forwarder);
             forwarder.close();
             ModuleContentLedgers.install(previousLedger);
