@@ -2,10 +2,12 @@ package com.ultikits.ultitools.utils;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.util.Base64;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.zip.GZIPInputStream;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.io.BukkitObjectInputStream;
 import org.jetbrains.annotations.Nullable;
@@ -59,7 +61,7 @@ public final class ItemStackUtils {
         }
         try {
             byte[] bytes = Base64.getMimeDecoder().decode(data);
-            return emptySlotsAsNull(isLegacy(bytes) ? readLegacy(bytes) : ItemStack.deserializeItemsFromBytes(bytes));
+            return emptySlotsAsNull(isLegacy(bytes) ? readLegacy(bytes, false) : ItemStack.deserializeItemsFromBytes(bytes));
         } catch (ItemSerializationException | RuntimeException e) { // NOPMD - Paper throws unspecified unchecked exceptions for malformed item bytes
             LOGGER.log(Level.SEVERE, "Failed to deserialize ItemStack array", e);
             return null;
@@ -80,12 +82,16 @@ public final class ItemStackUtils {
     }
 
     @SuppressWarnings("deprecation")
-    private static ItemStack[] readLegacy(byte[] bytes) throws ItemSerializationException {
+    private static ItemStack[] readLegacy(byte[] bytes, boolean refuseRemainder) throws ItemSerializationException {
         int slot = -1;
-        try (BukkitObjectInputStream input = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+        ByteArrayInputStream source = new ByteArrayInputStream(bytes);
+        try (BukkitObjectInputStream input = new BukkitObjectInputStream(source)) {
             ItemStack[] items = new ItemStack[input.readInt()];
             for (slot = 0; slot < items.length; slot++) {
                 items[slot] = (ItemStack) input.readObject();
+            }
+            if (refuseRemainder && source.available() > 0) {
+                throw dataAfterLastSlot(items.length);
             }
             return items;
         } catch (IOException | ClassNotFoundException | RuntimeException e) { // NOPMD - Bukkit throws unspecified unchecked exceptions for malformed items
@@ -134,8 +140,10 @@ public final class ItemStackUtils {
      *     inventory.setContents(items);
      * }
      * }</pre>
-     * It is stricter than {@link #deserializeItems(String)} in two cases that show the text was damaged:
-     * characters that are neither Base64 nor whitespace, and bytes left over after the last slot.
+     * It is stricter than {@link #deserializeItems(String)} in three cases that show the text was damaged:
+     * characters that are neither Base64 nor whitespace, bytes left over after the last slot, and an item whose
+     * bytes no longer match their checksum or hold no item. The 6.x object stream has no checksum, so a change
+     * that still decodes is not noticed there.
      *
      * @param data the Base64-encoded string
      * @return the item array with empty items as null slots, or null only for null or empty input
@@ -154,7 +162,7 @@ public final class ItemStackUtils {
         } catch (IllegalArgumentException e) {
             throw new ItemSerializationException(UNREADABLE + ": the text is not valid Base64", e);
         }
-        return emptySlotsAsNull(isLegacy(bytes) ? readLegacy(bytes) : readSlots(bytes));
+        return emptySlotsAsNull(isLegacy(bytes) ? readLegacy(bytes, true) : readSlots(bytes));
     }
 
     /**
@@ -176,10 +184,14 @@ public final class ItemStackUtils {
             items[slot] = readSlot(input, slot);
         }
         if (input.hasRemaining()) {
-            throw new ItemSerializationException(UNREADABLE + ": there is data after the last of its " + count
-                    + " slots", null);
+            throw dataAfterLastSlot(count);
         }
         return items;
+    }
+
+    private static ItemSerializationException dataAfterLastSlot(int count) {
+        return new ItemSerializationException(UNREADABLE + ": there is data after the last of its " + count
+                + " slots", null);
     }
 
     private static ItemStack[] readOtherVersion(byte[] bytes) throws ItemSerializationException {
@@ -200,10 +212,29 @@ public final class ItemStackUtils {
         }
         byte[] item = new byte[length];
         input.get(item);
+        ItemStack read;
         try {
-            return ItemStack.deserializeBytes(item);
-        } catch (RuntimeException e) { // NOPMD - Paper throws unspecified unchecked exceptions for malformed item bytes
+            verifyChecksum(item);
+            read = ItemStack.deserializeBytes(item);
+        } catch (IOException | RuntimeException e) { // NOPMD - Paper throws unspecified unchecked exceptions for malformed item bytes
             throw new ItemSerializationException(UNREADABLE, slot, e);
+        }
+        if (read.isEmpty()) {
+            // An empty slot is stored without item bytes, so these bytes described an item.
+            throw new ItemSerializationException(UNREADABLE + ": the item data holds no item", slot, null);
+        }
+        return read;
+    }
+
+    /**
+     * Paper stores each item as gzip data but stops reading before its checksum, so altered bytes can decode to a
+     * different item, or to none. Reading to the end makes the JDK compare the checksum.
+     */
+    private static void verifyChecksum(byte[] item) throws IOException {
+        if (item.length >= 2 && item[0] == (byte) 0x1F && item[1] == (byte) 0x8B) {
+            try (GZIPInputStream input = new GZIPInputStream(new ByteArrayInputStream(item))) {
+                input.transferTo(OutputStream.nullOutputStream());
+            }
         }
     }
 

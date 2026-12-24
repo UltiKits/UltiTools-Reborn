@@ -929,8 +929,10 @@ As of 7.10.0, `ItemStackUtils` has `serializeItemsOrThrow`, `deserializeItemsOrT
 and `deserializeItemOrThrow` for modules and connected external plugins. They throw a checked
 `ItemSerializationException`, which names the slot when it is known, instead of logging and returning `null`.
 `deserializeItemsOrThrow` returns `null` only for null or empty input. It reads the same formats as
-`deserializeItems`, but also reports characters that are neither Base64 nor whitespace and data left over
-after the last slot, which the older method accepts. The older methods return the same values as before. For a
+`deserializeItems`, but also reports damage that the older method can accept: characters that are neither
+Base64 nor whitespace, data left over after the last slot, and an item whose bytes no longer match their
+checksum or hold no item. Strings in the 6.x format have no checksum, so a change that still decodes is not
+noticed there. The older methods return the same values as before. For a
 damaged 6.x string, the exception they log is now an `ItemSerializationException` with the original failure as
 its cause. If you replace an inventory with stored items, read them with `deserializeItemsOrThrow` first and
 change the inventory only after it returns.

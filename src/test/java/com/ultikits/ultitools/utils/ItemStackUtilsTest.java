@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -19,6 +20,8 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipException;
 import net.kyori.adventure.text.Component;
 import org.assertj.core.api.AbstractThrowableAssert;
 import org.bukkit.Bukkit;
@@ -239,6 +242,57 @@ class ItemStackUtilsTest {
     }
 
     @Test
+    void deserializeItemsOrThrow_itemBytesWithoutAnItem_areNotReadAsAnEmptySlot() {
+        String encoded = ItemStackUtils.serializeItems(new ItemStack[] {null, namedItem()});
+        ItemStack empty = ItemStack.empty();
+        try (MockedStatic<ItemStack> stacks = mockStatic(ItemStack.class, CALLS_REAL_METHODS)) {
+            // Paper returns an empty item when the decoded data lost its item type.
+            stacks.when(() -> ItemStack.deserializeBytes(any())).thenReturn(empty);
+            assertUnreadable(encoded, 1).hasMessage(
+                    "Stored items could not be read: the item data holds no item at slot 1 (the first slot is 0)");
+        }
+    }
+
+    @Test
+    void deserializeItemsOrThrow_itemWithWrongChecksum_isReportedAlthoughPaperReadsIt() throws Exception {
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (GZIPOutputStream output = new GZIPOutputStream(compressed)) {
+            output.write("item data".getBytes(StandardCharsets.UTF_8));
+        }
+        byte[] item = compressed.toByteArray();
+        byte[] altered = item.clone();
+        altered[altered.length - 8] ^= (byte) 0xFF;
+        ItemStack read = namedItem();
+        try (MockedStatic<ItemStack> stacks = mockStatic(ItemStack.class, CALLS_REAL_METHODS)) {
+            stacks.when(() -> ItemStack.deserializeBytes(any())).thenReturn(read);
+            assertThat(ItemStackUtils.deserializeItemsOrThrow(oneSlot(item))).containsExactly(read);
+            assertUnreadable(oneSlot(altered), 0).hasCauseInstanceOf(ZipException.class);
+        }
+    }
+
+    @Test
+    void deserializeItemsOrThrow_legacyDataAfterTheLastSlot_isReported() throws Exception {
+        byte[] whole = Base64.getMimeDecoder().decode(legacyString(new Object[] {namedItem()}));
+        String trailing = Base64.getEncoder().encodeToString(Arrays.copyOf(whole, whole.length + 7));
+        String smallerCount = legacyString(1, namedItem(), namedItem());
+        for (String encoded : List.of(trailing, smallerCount)) {
+            assertThat(ItemStackUtils.deserializeItems(encoded)).as("the older method is unchanged").hasSize(1);
+            assertUnreadable(encoded, -1)
+                    .hasMessage("Stored items could not be read: there is data after the last of its 1 slots");
+        }
+    }
+
+    @Test
+    void deserializeItemsOrThrow_real6xPaperString_hasNoRemainder() throws Exception {
+        try (InputStream input = ItemStackUtilsTest.class.getResourceAsStream(
+                "/itemstackutils/legacy-6x-paper-1.21.11.txt")) {
+            String encoded = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(ItemStackUtils.deserializeItemsOrThrow(encoded)).hasSize(1).doesNotContainNull();
+        }
+        assertThat(ItemStackUtils.deserializeItemsOrThrow(legacyString(new Object[0]))).isEmpty();
+    }
+
+    @Test
     void deserializeItemsOrThrow_lineBreaks_areAccepted() throws ItemSerializationException {
         byte[] bytes = ItemStack.serializeItemsAsBytes(new ItemStack[] {namedItem()});
         String encoded = Base64.getMimeEncoder(76, new byte[] {'\r', '\n'}).encodeToString(bytes);
@@ -303,11 +357,20 @@ class ItemStackUtilsTest {
         return assertThat(thrown);
     }
 
-    @SuppressWarnings("deprecation")
+    private static String oneSlot(byte[] item) {
+        return Base64.getEncoder().encodeToString(ByteBuffer.allocate(9 + item.length)
+                .put((byte) 1).putInt(1).putInt(item.length).put(item).array());
+    }
+
     private static String legacyString(Object[] items) throws IOException {
+        return legacyString(items.length, items);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static String legacyString(int count, Object... items) throws IOException {
         try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
              BukkitObjectOutputStream output = new BukkitObjectOutputStream(bytes)) {
-            output.writeInt(items.length);
+            output.writeInt(count);
             for (Object item : items) {
                 output.writeObject(item);
             }
