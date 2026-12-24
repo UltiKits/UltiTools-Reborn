@@ -20,8 +20,8 @@ import com.ultikits.ultitools.testkit.internal.InProcessExtension;
 /**
  * Boots real UltiTools on one MockBukkit server per annotated Jupiter test class.
  * Use the framework's {@code @Autowired} on non-static test fields for beans from listed modules, and request
- * {@code ServerMock} or {@link com.ultikits.ultitools.testkit.log.CapturedLog} as a test or lifecycle
- * method parameter. List all modules
+ * {@code ServerMock}, {@link com.ultikits.ultitools.testkit.log.CapturedLog} or
+ * {@link com.ultikits.ultitools.testkit.data.StorageFaults} as a test or lifecycle method parameter. List all modules
  * and external plugins here: MockBukkit fires the Paper command registration event on its first command dispatch.
  * To replace a module dependency before assembly, declare a static method annotated with
  * {@link com.ultikits.ultitools.testkit.beans.ConfigureTestBeans} on the test class.

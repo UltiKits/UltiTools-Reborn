@@ -1343,6 +1343,11 @@ existing changes, and code that already does the same can stay.
 - Test players do not cover the real network, encryption, compression, account verification or client rendering. They do
   not move, acknowledge teleports or answer resource pack requests, and messages sent to them are not captured.
   Keep testing those with a real client.
+- As of 7.10.0, `@UltiToolsTest` supplies test and lifecycle method parameters of type `StorageFaults`
+  (experimental). A test can make the next insert, update, delete or commit on one entity's SQLite table fail,
+  or succeed and still report failure (#1897). Previously such a parameter was not supplied, and tests replaced
+  the `DataOperator` themselves. Both module tests and tests of connected external plugins can use it.
+  No action is needed.
 
 ## 7.9
 

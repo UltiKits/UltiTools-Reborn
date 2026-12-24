@@ -32,6 +32,7 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.data.StorageFaults;
 import com.ultikits.ultitools.testkit.log.CapturedLog;
 
 /** Jupiter adapter for {@link UltiToolsTest}; not a separate test-kit API. */
@@ -108,6 +109,9 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
 
     @Override
     public void afterAll(ExtensionContext context) {
+        // A nested class shares its enclosing class's plans, which must not break the plugins' shutdown either.
+        var shared = session(context);
+        var unusedFaults = shared == null ? List.<String>of() : shared.faults.drain();
         // Don't close an enclosing class's session from a nested extension callback.
         var session = context.getStore(NAMESPACE).remove(SESSION, Session.class);
         if (session != null) {
@@ -119,6 +123,9 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             if (session.loggedUnsupported > 0 && !Boolean.getBoolean(FAIL_ON_SKIP)) {
                 notice(context, session.loggedUnsupported + " unsupported MockBukkit operation(s) logged by command bodies");
             }
+        }
+        if (context.getExecutionException().isEmpty()) {
+            requireUsed(unusedFaults);
         }
     }
 
@@ -134,7 +141,21 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     public void afterEach(ExtensionContext context) {
         var session = session(context);
         if (session != null) {
+            var unusedFaults = session.faults.drain();
             session.checkCommandFailures();
+            // A failed or aborted test may have stopped before the write, so keep its own outcome.
+            boolean stopped = session.dynamicTestStopped || context.getExecutionException().isPresent();
+            session.dynamicTestStopped = false;
+            if (!stopped) {
+                requireUsed(unusedFaults);
+            }
+        }
+    }
+
+    private static void requireUsed(List<String> unusedFaults) {
+        if (!unusedFaults.isEmpty()) {
+            throw new AssertionError(InProcessDiagnostic.STORAGE_FAULT_UNUSED.message(
+                    "The test ended without the write it planned to fail: " + String.join(", ", unusedFaults) + "."));
         }
     }
 
@@ -149,13 +170,17 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     @Override
     public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {
         var type = parameter.getParameter().getType();
-        return (type == ServerMock.class || type == CapturedLog.class) && session(context) != null;
+        return (type == ServerMock.class || type == CapturedLog.class || type == StorageFaults.class) && session(context) != null;
     }
 
     @Override
     public Object resolveParameter(ParameterContext parameter, ExtensionContext context) {
         var session = session(context);
-        return parameter.getParameter().getType() == CapturedLog.class ? session.log : session.boot.server();
+        var type = parameter.getParameter().getType();
+        if (type == CapturedLog.class) {
+            return session.log;
+        }
+        return type == StorageFaults.class ? session.faults : session.boot.server();
     }
 
     @Override
@@ -174,6 +199,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             Throwable outcome = applySkipPolicy(failure);
             recordOutcome(context, outcome instanceof UnimplementedOperationException);
             if (session != null) {
+                session.dynamicTestStopped = true;
                 try {
                     session.checkCommandFailures();
                 } catch (AssertionError loggedFailure) {
@@ -313,6 +339,9 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         private final List<UltiToolsPlugin> modules;
         private final LogCapture log;
         private final CommandFailures commandFailures = new CommandFailures();
+        private final StorageFaultPlan faults;
+        // Jupiter does not report a dynamic test's failure to its factory method's callbacks.
+        private boolean dynamicTestStopped;
         private int outcomes;
         private int unsupported;
         private int loggedUnsupported;
@@ -321,6 +350,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             this.boot = boot;
             this.modules = modules;
             this.log = log;
+            this.faults = new StorageFaultPlan(modules, boot.server());
         }
 
         private void checkCommandFailures() {

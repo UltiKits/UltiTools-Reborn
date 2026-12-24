@@ -459,3 +459,48 @@ A class shares its database across test methods (and with nested tests using
 that class's server). Arrange or clear rows through the data API when individual
 methods need independent state. This tests SQLite behavior in process, not a
 production server's MySQL or JSON configuration.
+
+## Make storage fail
+
+As of v7.10.0, request `StorageFaults` as a test method parameter to make a chosen
+write fail once. The test can then check that the plugin keeps the player's item or
+money when a row was not stored, or was stored although the call failed.
+
+```java
+import static com.ultikits.ultitools.testkit.data.StorageFaults.connectionLost;
+
+@UltiToolsTest(MyModule.class)
+class BackupTest {
+    @Autowired private BackupService backups;
+
+    @Test void reportsABackupThatWasNotStored(StorageFaults faults) {
+        faults.on(BackupMetadata.class).insert().failWith(connectionLost());
+        assertFalse(backups.create("daily"));
+    }
+
+    @Test void keepsABackupWhoseCommitWasNotConfirmed(StorageFaults faults) {
+        faults.on(BackupMetadata.class).commit().applyThenFailWith(connectionLost());
+        assertThrows(DataAccessException.class, () -> backups.createAll(List.of("daily", "weekly")));
+        // Both rows are stored here although createAll failed.
+    }
+}
+```
+
+- `insert()`, `update()`, `delete()` and `commit()` choose the write. `commit()` is the
+  commit of a transaction that writes to that table. `insertAll`, `updateAll` and
+  `Query.delete` run in a transaction too. A single write outside a transaction has no commit.
+- `failWith` writes nothing. `applyThenFailWith` performs the write and still fails. On
+  `insert()`, `update()` and `delete()` it waits for a write outside a transaction,
+  because only the commit stores what a transaction wrote.
+- `connectionLost()` ends the connection, so an open transaction loses everything it
+  wrote, and `insertIfAbsent` outside a transaction returns `UNKNOWN`. Pass your own
+  `SQLException` for another cause, such as a full disk.
+- Each call plans one failure. Plan two for two failures. A plan that is still unused
+  when the test method ends fails the test with
+  [error 024](../errors/ULTI-TEST-INPROC-024.md).
+- The entity also identifies the plugin, because only one module or connected external
+  plugin can own it. An entity nobody owns is refused with
+  [error 023](../errors/ULTI-TEST-INPROC-023.md).
+
+The failure replaces the answer of the SQLite connection, so the framework's own error
+handling runs. Reads never fail, and JSON storage is not covered.

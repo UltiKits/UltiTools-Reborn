@@ -14,6 +14,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.AbstractRelationalDataOperator;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * SQLite implementation of the data operator.
@@ -42,6 +43,27 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
         // SQLite's DDL accepted a NULL id, and UltiTools-API 6.2.0 inserted rows without one
         // (#546): give them ids now. _rowid_ is SQLite's built-in row identifier.
         backfillNullIds("_rowid_");
+    }
+
+    /**
+     * Installs {@code interceptor} on the database file behind this operator, for every connection to
+     * it. For the test kit only.
+     *
+     * @param interceptor what to run around each statement, or {@code null} to remove it
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    public void intercept(StatementInterceptor interceptor) {
+        try {
+            if (dataSource.isWrapperFor(HikariDataSource.class)
+                    && dataSource.unwrap(HikariDataSource.class).getDataSource() instanceof SQLiteBusyDataSource source) {
+                source.intercept(interceptor);
+                return;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot inspect this operator's data source", e);
+        }
+        throw new IllegalStateException("This operator was not created by the framework's SQLite store");
     }
 
     // Transactional DDL and id repair can both roll back. Retained operators must repeat
