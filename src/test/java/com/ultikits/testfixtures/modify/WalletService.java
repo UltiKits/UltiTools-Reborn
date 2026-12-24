@@ -3,6 +3,7 @@ package com.ultikits.testfixtures.modify;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.interfaces.DataOperator;
 
 /**
@@ -17,7 +18,7 @@ public final class WalletService {
     }
 
     /** Takes {@code amount} from the wallet, or writes nothing when it holds less. */
-    public DataOperator.ModifyResult withdraw(String id, long amount) {
+    public ModifyResult withdraw(String id, long amount) {
         return wallets.modify(id, wallet -> {
             if (wallet.getCash() < amount) {
                 return false;

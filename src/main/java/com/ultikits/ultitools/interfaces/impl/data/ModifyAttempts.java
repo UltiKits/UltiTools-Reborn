@@ -4,7 +4,7 @@ import java.util.function.Supplier;
 
 import org.jetbrains.annotations.ApiStatus;
 
-import com.ultikits.ultitools.interfaces.DataOperator.ModifyResult;
+import com.ultikits.ultitools.entities.ModifyResult;
 
 /** The retry limit that every built-in {@code DataOperator#modify} shares. */
 @ApiStatus.Internal

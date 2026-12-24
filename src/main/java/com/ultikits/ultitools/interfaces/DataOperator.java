@@ -9,6 +9,7 @@ import java.util.function.Predicate;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -30,22 +31,6 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
 
     enum LikeType {
         START, END, CONTAINS
-    }
-
-    /**
-     * What {@link #modify(Object, Predicate)} did.
-     *
-     * @since 7.10.0
-     */
-    enum ModifyResult {
-        /** The changed row was written. */
-        WRITTEN,
-        /** The function returned {@code false}, so nothing was written. */
-        UNCHANGED,
-        /** No row has this id, so nothing was written. */
-        MISSING,
-        /** Other writers kept changing the row, so nothing was written. */
-        CONTENDED
     }
 
     /**
@@ -329,14 +314,14 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * mapped column in between. After such a conflict it reads the row again and calls
      * {@code change} again.
      * <pre>{@code
-     * var result = accounts.modify(id, row -> {
+     * ModifyResult result = accounts.modify(id, row -> {
      *     if (row.getCash() < amount) {
      *         return false; // nothing to write
      *     }
      *     row.setCash(row.getCash() - amount);
      *     return true;
      * });
-     * if (result == DataOperator.ModifyResult.WRITTEN) {
+     * if (result == ModifyResult.WRITTEN) {
      *     // hand out the item here, not inside the function
      * }
      * }</pre>
