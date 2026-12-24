@@ -68,6 +68,18 @@ public interface EconomyProvider {
     String getProviderName();
 
     /**
+     * Identifies the economy that a payment made now would reach. Compare two answers to find out whether
+     * a refund still reaches the economy that took the money: when the server stops, a provider can be
+     * unregistered or disabled before its callers are.
+     *
+     * @return the active provider's name, marked if the provider reports itself disabled, or {@code null}
+     *         when {@link #getState()} is not {@link State#AVAILABLE}
+     */
+    default String describeActiveProvider() {
+        return getProviderName();
+    }
+
+    /**
      * @param player the player to query
      * @return the player's balance, or {@code 0} when unavailable
      */

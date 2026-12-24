@@ -91,6 +91,19 @@ public final class VaultEconomyProvider implements EconomyProvider {
     }
 
     @Override
+    public String describeActiveProvider() {
+        if (!vaultInstalled()) {
+            return null;
+        }
+        RegisteredServiceProvider<Economy> registration = Bukkit.getServicesManager().getRegistration(Economy.class);
+        if (registration == null) {
+            return null;
+        }
+        Economy economy = registration.getProvider();
+        return economy.isEnabled() ? "'" + economy.getName() + "'" : "'" + economy.getName() + "' (disabled)";
+    }
+
+    @Override
     public double getBalance(OfflinePlayer player) {
         if (!vaultInstalled()) {
             return 0;
