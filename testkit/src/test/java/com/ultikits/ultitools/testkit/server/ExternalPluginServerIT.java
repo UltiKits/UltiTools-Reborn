@@ -34,6 +34,15 @@ class ExternalPluginServerIT {
         server.assertNoErrors();
     }
 
+    @Test
+    void aDataReloadKeepsOnlyTheRecipeRegisteredWithTheFramework(RealServer server) {
+        assertThat(server.console("testkitexternalrecipes register")).isEqualTo("owned=true direct=true");
+        server.console("minecraft:reload");
+        assertThat(server.console("testkitexternalrecipes list")).isEqualTo("owned=true direct=false");
+        assertThat(server.console("testkitexternalrecipes unregister")).isEqualTo("owned=false direct=false");
+        server.assertNoErrors();
+    }
+
     private static void assertNoExternalPluginFiles(Path frameworkFolder) throws IOException {
         String pluginName = PLUGIN_NAME.toLowerCase(Locale.ROOT);
         try (var paths = Files.walk(frameworkFolder)) {

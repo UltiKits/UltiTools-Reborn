@@ -324,7 +324,7 @@ final class ModuleRegistration {
      * version -- while it was originally running fine.
      * <p>
      * Registrations (#562): every registration recorded against an old copy -- panel responders,
-     * EventBus handlers, tab completers -- was already released before the new copy's container
+     * EventBus handlers, tab completers, recipes -- was already released before the new copy's container
      * refresh, by {@link #releaseSupersededRegistrations(PluginManager, UltiToolsPlugin)}, so the new copy could
      * claim the types and keys the old copy held. If loading fails before the new copy's
      * {@code registerSelf()} returns {@code true}, the framework releases the new copy's entries
@@ -397,11 +397,11 @@ final class ModuleRegistration {
 
     /**
      * Releases every registration recorded against each copy {@code incoming} supersedes -- panel
-     * responders, EventBus handlers, tab completers -- before {@code incoming}'s container refresh
+     * responders, EventBus handlers, tab completers, recipes -- before {@code incoming}'s container refresh
      * and {@code registerSelf()} (#562). Called only after the compatibility gates accepted {@code
      * incoming}. From here until {@code incoming} activates or fails, the superseded copies hold no
-     * entries in these three registries, so {@code incoming} can claim the panel message types and completer keys they
-     * held, and nothing it publishes while it loads reaches their code. Each registry hands back the
+     * entries in these registries, so {@code incoming} can claim the panel message types, completer keys and recipe keys
+     * they held, and nothing it publishes while it loads reaches their code. Each registry hands back the
      * action that restores what it released; they are kept until {@link
      * #discardSupersededRegistrations(PluginManager, UltiToolsPlugin)} or {@link
      * #restoreSupersededRegistrations(PluginManager, UltiToolsPlugin)}. Registrations filed under a module name only
@@ -424,6 +424,9 @@ final class ModuleRegistration {
             }
             if (panelResponders != null) {
                 restores.add(panelResponders.releaseForSupersede(existing));
+            }
+            if (manager.recipeManager != null) {
+                restores.add(manager.recipeManager.releaseForSupersede(existing));
             }
         }
     }
