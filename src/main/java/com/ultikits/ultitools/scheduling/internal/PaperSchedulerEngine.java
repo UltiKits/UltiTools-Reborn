@@ -2,6 +2,7 @@ package com.ultikits.ultitools.scheduling.internal;
 
 import com.ultikits.ultitools.scheduling.Scheduler;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.ApiStatus;
@@ -11,17 +12,24 @@ import org.jetbrains.annotations.ApiStatus;
 public final class PaperSchedulerEngine {
     final Logger logger;
     final PaperBackend backend;
+    final Consumer<Thread> serialStarter;
 
     /** Creates an engine for the host plugin, logger and single-delivery backend. */
     public PaperSchedulerEngine(Plugin plugin, Logger logger, PaperBackend backend) {
-        this(logger, backend);
+        this(logger, backend, Thread::start);
         Objects.requireNonNull(plugin, "plugin");
     }
 
-    /** Creates an engine whose backend needs no host plugin, such as one with a clock of its own. */
-    public PaperSchedulerEngine(Logger logger, PaperBackend backend) {
+    /**
+     * Creates an engine whose backend needs no host plugin, such as one with a clock of its own.
+     *
+     * @param serialStarter receives the unstarted thread of an ordered queue that got work, and starts it
+     *                      when that work is due. The caller holds the queue's monitor
+     */
+    public PaperSchedulerEngine(Logger logger, PaperBackend backend, Consumer<Thread> serialStarter) {
         this.logger = Objects.requireNonNull(logger, "logger");
         this.backend = Objects.requireNonNull(backend, "backend");
+        this.serialStarter = Objects.requireNonNull(serialStarter, "serialStarter");
     }
 
     /** Creates a new owner, independent even from owners with the same diagnostic name. */

@@ -4,6 +4,7 @@ import com.ultikits.ultitools.scheduling.TaskState;
 import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
@@ -21,15 +22,17 @@ import org.jetbrains.annotations.Nullable;
 final class SerialQueue {
     private final String owner;
     private final String name;
+    private final Consumer<Thread> starter;
     /** Guarded by this, like the two fields below. */
     private final Queue<Entry> waiting = new ArrayDeque<>();
     /** Null exactly when nothing is waiting or running. */
     private @Nullable Thread worker;
     private boolean closed;
 
-    SerialQueue(String owner, String name) {
+    SerialQueue(String owner, String name, Consumer<Thread> starter) {
         this.owner = owner;
         this.name = name;
+        this.starter = starter;
     }
 
     synchronized void checkOpen() {
@@ -44,7 +47,7 @@ final class SerialQueue {
             Thread thread = new Thread(this::runWaiting, "UltiTools-serial-" + owner + "-" + name);
             thread.setDaemon(true);
             // Blocks on this monitor until the task below is queued. If it cannot start, nothing was queued.
-            thread.start();
+            starter.accept(thread);
             worker = thread;
         }
         waiting.add(new Entry(task, body));

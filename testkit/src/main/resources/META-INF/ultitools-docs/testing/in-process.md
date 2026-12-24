@@ -190,6 +190,10 @@ Nothing runs before the clock moves, not even `async().run(...)`; `advanceTicks(
 runs async work that has no delay. `removeEntity(player)` ends a player's tasks as a
 quit does, and `unload()` ends all of them.
 
+The clock also drives the queues of `scheduler.serial(name)`. Their work starts when
+the clock moves, and `advance` waits until each queue is empty. `unload()` first
+finishes the work a queue has accepted, for up to ten seconds, as a real unload does.
+
 Async tasks run on another thread, one at a time, so races do not show. The clock
 waits for each one: an async task that blocks on later work, such as
 `global().supply(...).join()`, fails the test after ten seconds. An async
