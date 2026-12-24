@@ -11,6 +11,7 @@ import org.bukkit.Bukkit;
 import org.jetbrains.annotations.ApiStatus;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 
 /** Internal cross-package facade; all tree and binding details stay in this package. */
 @ApiStatus.Internal
@@ -63,7 +64,9 @@ public final class CommandEngine {
         var replies = new FrameworkReplies(executor, command.tree(),
                 (input, source) -> bindings.dispatch(command.label(), input, source));
         var decorated = new CompiledCommand(command.label(), command.aliases(), command.description(), replies.tree(), command.signature());
-        return bindings.bind(owner, ownerName, executor, decorated, replies);
+        boolean accepted = bindings.bind(owner, ownerName, executor, decorated, replies);
+        if (accepted) CommandRuntime.registered(executor, label);
+        return accepted;
     }
 
     /** Installs the framework listener once during enable, independently of command registration. */

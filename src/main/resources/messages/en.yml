@@ -32,6 +32,11 @@ command:
     unknown: "<red>Unknown command, please enter /<label> <help> for help"
     usage: "<yellow>Correct Usage: <gray>/<label> <format>"
     argument_error: "<red><error>"
+  help:
+    title: "<gold>Commands of /<label>:"
+    empty: "<gray>You cannot use any command of /<label>."
+    entry: "<yellow><usage>"
+    entry_described: "<yellow><usage> <gray>- <description>"
 ui:
   ok: "OK"
   "yes": "Yes"

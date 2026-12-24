@@ -446,8 +446,8 @@ Additional 6.x migration differences:
 Framework command feedback now uses `Messages.send(sender, Text)` rather than sentence-key
 `i18n` strings. With `language: auto`, each player receives their current client language;
 console, command blocks and panel feedback use `fallback-language`. The wording and colours
-of the bundled replies are retained. Module help and custom parser exception details remain
-module-owned; the parser helpers' fixed English details are not translated.
+of the bundled replies are retained. Help from an overridden `handleHelp` and custom parser exception details remain
+module-owned (as of 7.10.0 the framework [generates help](#commands-710) otherwise); the parser helpers' fixed English details are not translated.
 
 All sixteen framework keys use the `ultitools:` namespace:
 
@@ -1076,6 +1076,15 @@ applies to other modules' commands registered after it. A parser component serve
 
 - As of 7.10.0, the help text of `/ul` has one more line, for `/ul owed list` (#1877). Update exact-match checks of
   the message `ul.help`, and add the line to a message override if you want to keep the help complete.
+
+As of 7.10.0, `BaseCommandExecutor#handleHelp` has a default body, so module authors and external plugin
+developers can leave it out (#1836). It lists each `@CmdMapping` the sender may use, ordered by format, with the
+text of the new optional `@CmdMapping(description = "<namespace>:<path>")` message key. Previously the method was
+abstract and every executor wrote its own help. An executor that overrides `handleHelp` is unchanged. To switch,
+delete the override and add descriptions; keep it if you need grouping or pages. UltiTools 7.9 and earlier ignore
+`description` and throw `AbstractMethodError` when help is requested from an executor without `handleHelp`, so
+module authors who remove it must declare `api-version: 71000`, and external plugin developers must require
+UltiTools 7.10.0. A class that implements the `CmdMapping` interface directly must add `description()` to recompile.
 
 ### User interfaces (7.10)
 

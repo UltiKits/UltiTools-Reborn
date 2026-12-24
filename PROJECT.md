@@ -181,7 +181,8 @@ committing; never publish its contents.
 2. **`UltiToolsPlugin` is not a Bukkit `Plugin`.** For scheduler tasks use
    `Bukkit.getPluginManager().getPlugin("UltiTools")`; do not cast it to `JavaPlugin`.
 3. **`AbstractCommandExecutor` and `CommandManager.registerAll(plugin, packageName)` are removed in 6.3.0.**
-   Extend `abstracts.command.BaseCommandExecutor` and implement `handleHelp(CommandSender)`. Use
+   Extend `abstracts.command.BaseCommandExecutor`; as of 7.10.0 overriding `handleHelp(CommandSender)` is
+   optional, and the default lists the mappings the sender may use. Use
    `CommandManager.register(plugin, Class)` for explicit registration, or `registerAll(plugin)` for
    commands resolved as `CommandExecutor` beans from the module's container.
 4. **Bukkit thread safety.** Anything reaching Bukkit from an async context must go through
