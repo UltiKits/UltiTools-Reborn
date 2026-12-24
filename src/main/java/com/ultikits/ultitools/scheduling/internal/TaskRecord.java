@@ -3,7 +3,6 @@ package com.ultikits.ultitools.scheduling.internal;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskRetiredException;
 import com.ultikits.ultitools.scheduling.TaskState;
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -47,6 +46,10 @@ final class TaskRecord implements TaskHandle {
         return period > 0;
     }
 
+    boolean isSerial() {
+        return context.isSerial();
+    }
+
     @Override
     public CompletionStage<Void> completion() {
         return done.minimalCompletionStage();
@@ -78,7 +81,7 @@ final class TaskRecord implements TaskHandle {
             delivery.cancel();
             return;
         }
-        ScheduledTask task = context.deliver(ignored -> {
+        Runnable cancellation = context.deliver(this, ignored -> {
             pending.remove(delivery);
             executeBody();
         }, () -> {
@@ -89,11 +92,11 @@ final class TaskRecord implements TaskHandle {
                 retireEntity();
             }
         }, delay);
-        if (task == null) {
+        if (cancellation == null) {
             pending.remove(delivery);
             retireEntity();
         } else {
-            delivery.attach(task);
+            delivery.attach(cancellation);
             if (isTerminal()) {
                 delivery.cancel();
                 pending.remove(delivery);
@@ -217,11 +220,11 @@ final class TaskRecord implements TaskHandle {
 
     /** Each delivery publishes its own handle so an early callback cannot overwrite its successor. */
     final class Delivery {
-        private @Nullable ScheduledTask task;
+        private @Nullable Runnable cancellation;
         private boolean cancelled;
 
-        synchronized void attach(ScheduledTask scheduled) {
-            task = scheduled;
+        synchronized void attach(Runnable scheduled) {
+            cancellation = scheduled;
             if (cancelled) {
                 cancelPaper(scheduled);
             }
@@ -229,14 +232,14 @@ final class TaskRecord implements TaskHandle {
 
         synchronized void cancel() {
             cancelled = true;
-            if (task != null) {
-                cancelPaper(task);
+            if (cancellation != null) {
+                cancelPaper(cancellation);
             }
         }
 
-        void cancelPaper(ScheduledTask scheduled) {
+        void cancelPaper(Runnable scheduled) {
             try {
-                scheduled.cancel();
+                scheduled.run();
             } catch (RuntimeException failure) {
                 // Backend cleanup must not prevent completion or cancellation of the other tasks.
                 // The lifecycle CAS still prevents this delivery from entering a cancelled body.

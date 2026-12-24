@@ -27,15 +27,27 @@ final class Context implements TaskContext {
     private final int chunkX;
     private final int chunkZ;
     private final @Nullable Entity entity;
+    private final @Nullable SerialQueue queue;
 
     Context(OwnedScheduler owner, Affinity affinity, @Nullable World world, int chunkX, int chunkZ,
             @Nullable Entity entity) {
+        this(owner, affinity, world, chunkX, chunkZ, entity, null);
+    }
+
+    /** Creates an ordered context: wall-clock time like async, but each due task joins the queue. */
+    Context(OwnedScheduler owner, SerialQueue queue) {
+        this(owner, Affinity.ASYNC, null, 0, 0, null, Objects.requireNonNull(queue, "queue"));
+    }
+
+    private Context(OwnedScheduler owner, Affinity affinity, @Nullable World world, int chunkX, int chunkZ,
+            @Nullable Entity entity, @Nullable SerialQueue queue) {
         this.owner = owner;
         this.affinity = affinity;
         this.world = world;
         this.chunkX = chunkX;
         this.chunkZ = chunkZ;
         this.entity = entity;
+        this.queue = queue;
     }
 
     @Override
@@ -97,11 +109,36 @@ final class Context implements TaskContext {
             case ENTITY:
                 return backend.isOwnedByCurrentRegion(Objects.requireNonNull(entity));
             default:
-                return false;
+                return queue != null && queue.isCurrentThread();
         }
     }
 
-    @Nullable ScheduledTask deliver(Consumer<ScheduledTask> task, Runnable retired, long delay) {
+    boolean isSerial() {
+        return queue != null;
+    }
+
+    /** Arranges one delivery and returns the action cancelling it, or null for a retired entity. */
+    @Nullable Runnable deliver(TaskRecord record, Consumer<ScheduledTask> task, Runnable retired, long delay) {
+        if (queue != null && delay == 0) {
+            queue.add(record, () -> task.accept(null));
+            return () -> { /* A cancelled record that is still queued does nothing when its turn comes. */ };
+        }
+        ScheduledTask scheduled = queue == null ? deliverToPaper(task, retired, delay)
+                : owner.engine.backend.async(due -> joinQueue(queue, record, () -> task.accept(due)), delay);
+        return scheduled == null ? null : scheduled::cancel;
+    }
+
+    private static void joinQueue(SerialQueue queue, TaskRecord record, Runnable body) {
+        try {
+            queue.add(record, body);
+        } catch (RejectedExecutionException closing) {
+            // Due too late for this unload; retiring the owner cancels the record like any unstarted task.
+        } catch (RuntimeException | Error failure) {
+            record.submissionFailed(failure);
+        }
+    }
+
+    private @Nullable ScheduledTask deliverToPaper(Consumer<ScheduledTask> task, Runnable retired, long delay) {
         PaperBackend backend = owner.engine.backend;
         switch (affinity) {
             case GLOBAL:

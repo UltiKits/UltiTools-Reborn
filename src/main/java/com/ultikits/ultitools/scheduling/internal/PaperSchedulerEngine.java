@@ -24,8 +24,20 @@ public final class PaperSchedulerEngine {
         return new OwnedScheduler(this, Objects.requireNonNull(ownerName, "ownerName"));
     }
 
-    /** Retires an owner without interrupting already running one-shot work. */
+    /** Retires an owner that has no unload allowance, dropping any ordered work that has not started. */
     public void retire(Scheduler owner) {
+        owned(owner).retire();
+    }
+
+    /**
+     * Retires an owner without interrupting already running one-shot work. Ordered work accepted
+     * by {@link Scheduler#serial(String)} may first finish within {@code wait}.
+     */
+    public void retire(Scheduler owner, UnloadWait wait) {
+        owned(owner).retire(Objects.requireNonNull(wait, "wait"));
+    }
+
+    private OwnedScheduler owned(Scheduler owner) {
         if (!(owner instanceof OwnedScheduler)) {
             throw new IllegalArgumentException("Owner was not created by this engine");
         }
@@ -33,6 +45,6 @@ public final class PaperSchedulerEngine {
         if (owned.engine != this) { // NOPMD - Owner identity belongs to the creating engine, not its name.
             throw new IllegalArgumentException("Owner was not created by this engine");
         }
-        owned.retire();
+        return owned;
     }
 }

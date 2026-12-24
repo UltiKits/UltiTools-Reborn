@@ -3,6 +3,7 @@ package com.ultikits.ultitools.abstracts.command;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
+import com.ultikits.ultitools.scheduling.internal.UnloadWait;
 import com.ultikits.ultitools.text.Messages;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,6 +20,7 @@ import org.jetbrains.annotations.ApiStatus;
 /** Framework services for executors constructed outside the root container. */
 @ApiStatus.Internal
 public final class CommandRuntime {
+    private static final ScopedValue<CommandWaitBudget> UNLOAD_BUDGET = ScopedValue.newInstance();
     private static volatile Services testServices;
     private static CommandWaitBudget shutdownBudget;
     private static Supplier<CommandWaitBudget> waitBudgets = CommandWaitBudget::new;
@@ -36,7 +38,25 @@ public final class CommandRuntime {
     }
 
     static synchronized CommandWaitBudget waitBudget() {
+        return shutdownBudget == null && UNLOAD_BUDGET.isBound() ? UNLOAD_BUDGET.get() : newUnloadBudget();
+    }
+
+    private static synchronized CommandWaitBudget newUnloadBudget() {
         return shutdownBudget == null ? waitBudgets.get() : shutdownBudget;
+    }
+
+    /**
+     * Runs one module's or external plugin's teardown with a single ten-second allowance, shared by
+     * its async commands and its ordered background work. A nested teardown gets its own allowance.
+     * During server stop every teardown uses the shutdown's remaining allowance instead.
+     */
+    public static <T> T withUnloadBudget(Supplier<T> teardown) {
+        return ScopedValue.where(UNLOAD_BUDGET, newUnloadBudget()).call(teardown::get);
+    }
+
+    /** Returns the current teardown's remaining allowance for work other than commands. */
+    public static UnloadWait unloadWait() {
+        return waitBudget()::await;
     }
 
     static AutoCloseable overrideWaitBudgets(Supplier<CommandWaitBudget> factory) {

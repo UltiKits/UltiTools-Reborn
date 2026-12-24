@@ -1,0 +1,322 @@
+package com.ultikits.ultitools.scheduling.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.scheduling.TaskHandle;
+import com.ultikits.ultitools.scheduling.TaskState;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.stream.IntStream;
+import org.bukkit.plugin.IllegalPluginAccessException;
+import org.bukkit.plugin.Plugin;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/** Ordering, isolation and unload behaviour of {@link Scheduler#serial(String)} on real threads. */
+@Timeout(20)
+class SerialQueueTest {
+    private static final UnloadWait PATIENT = monitor -> {
+        TimeUnit.SECONDS.timedWait(monitor, 10);
+        return true;
+    };
+
+    private final List<LogRecord> logged = new CopyOnWriteArrayList<>();
+    private final List<Consumer<ScheduledTask>> timers = new ArrayList<>();
+    private final CountDownLatch gate = new CountDownLatch(1);
+    private boolean hostDisabled;
+    private PaperSchedulerEngine engine;
+    private Scheduler scheduler;
+    private TaskContext writes;
+
+    @BeforeEach
+    void setUp() {
+        Logger logger = Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        logger.addHandler(new Handler() {
+            @Override public void publish(LogRecord record) { logged.add(record); }
+            @Override public void flush() { /* Captured synchronously. */ }
+            @Override public void close() { /* Holds nothing. */ }
+        });
+        PaperBackend backend = mock(PaperBackend.class);
+        doAnswer(call -> {
+            if (hostDisabled) {
+                throw new IllegalPluginAccessException("Plugin attempted to register task while disabled");
+            }
+            timers.add(call.getArgument(0));
+            return mock(ScheduledTask.class);
+        }).when(backend).async(any(), anyLong());
+        engine = new PaperSchedulerEngine(mock(Plugin.class), logger, backend);
+        scheduler = engine.newOwner("Backups");
+        writes = scheduler.serial("writes");
+    }
+
+    @AfterEach
+    void tearDown() {
+        gate.countDown();
+        engine.retire(scheduler, PATIENT);
+    }
+
+    @Test
+    void tasksRunOneAtATimeInSubmissionOrder_throughAnyContextOfTheSameName() throws Exception {
+        List<Integer> order = new CopyOnWriteArrayList<>();
+        AtomicInteger inside = new AtomicInteger();
+        AtomicInteger overlaps = new AtomicInteger();
+        CompletableFuture<?> last = null;
+        for (int i = 0; i < 500; i++) {
+            int index = i;
+            last = scheduler.serial("writes").supply(() -> {
+                if (inside.incrementAndGet() != 1) {
+                    overlaps.incrementAndGet();
+                }
+                order.add(index);
+                return inside.decrementAndGet();
+            });
+            if (i % 50 == 0) {
+                last.get(5, TimeUnit.SECONDS); // Lets the queue go idle, so its next task starts a new thread.
+            }
+        }
+        last.get(5, TimeUnit.SECONDS);
+        assertThat(order).containsExactlyElementsOf(IntStream.range(0, 500).boxed().toList());
+        assertThat(overlaps).hasValue(0);
+    }
+
+    @Test
+    void aBlockedQueueDoesNotHoldUpAnotherNameOrAnotherOwner() throws Exception {
+        TaskHandle blocked = blockQueue();
+        assertThat(scheduler.serial("other").supply(() -> "other name").get(5, TimeUnit.SECONDS)).isEqualTo("other name");
+        Scheduler sameName = engine.newOwner("Backups");
+        assertThat(sameName.serial("writes").supply(() -> "other owner").get(5, TimeUnit.SECONDS)).isEqualTo("other owner");
+        assertThat(blocked.state()).isEqualTo(TaskState.RUNNING);
+        engine.retire(sameName, PATIENT);
+    }
+
+    @Test
+    void failureAndInterruptOfOneTaskDoNotReachTheNext() throws Exception {
+        IllegalStateException failure = new IllegalStateException("disk full");
+        blockQueue();
+        TaskHandle failing = writes.run(() -> {
+            Thread.currentThread().interrupt();
+            throw failure;
+        });
+        CompletableFuture<Boolean> next = writes.supply(() -> Thread.currentThread().isInterrupted());
+        gate.countDown();
+        assertThat(next.get(5, TimeUnit.SECONDS)).isFalse();
+        assertThat(failing.state()).isEqualTo(TaskState.FAILED);
+        assertThat(logged).singleElement().satisfies(record -> {
+            assertThat(record.getMessage()).contains("Backups");
+            assertThat(record.getThrown()).isSameAs(failure);
+        });
+    }
+
+    @Test
+    void aBrokenLogHandlerDoesNotStopTheQueue() throws Exception {
+        engine.logger.addHandler(new Handler() {
+            @Override public void publish(LogRecord record) { throw new IllegalStateException("broken handler"); }
+            @Override public void flush() { /* Nothing buffered. */ }
+            @Override public void close() { /* Holds nothing. */ }
+        });
+        blockQueue();
+        writes.run(() -> { throw new IllegalStateException("write failed"); });
+        CompletableFuture<String> next = writes.supply(() -> "still working");
+        gate.countDown();
+        assertThat(next.get(5, TimeUnit.SECONDS)).isEqualTo("still working");
+    }
+
+    @Test
+    void cancelledTasksNeverStart() throws Exception {
+        AtomicInteger runs = new AtomicInteger();
+        blockQueue();
+        TaskHandle handle = writes.run(runs::incrementAndGet);
+        CompletableFuture<Integer> supplied = writes.supply(runs::incrementAndGet);
+        assertThat(handle.cancel()).isTrue();
+        assertThat(supplied.cancel(false)).isTrue();
+        gate.countDown();
+        writes.supply(() -> 0).get(5, TimeUnit.SECONDS);
+        assertThat(runs).hasValue(0);
+        assertThat(handle.state()).isEqualTo(TaskState.CANCELLED);
+    }
+
+    @Test
+    void onlyTheQueuesOwnThreadIsItsCurrentThread_andAnIdleQueueKeepsNoThread() throws Exception {
+        AtomicReference<Thread> worker = new AtomicReference<>();
+        assertThat(writes.isCurrentThread()).isFalse();
+        assertThat(writes.supply(() -> {
+            worker.set(Thread.currentThread());
+            return writes.isCurrentThread() && !scheduler.serial("other").isCurrentThread()
+                    && !scheduler.async().isCurrentThread();
+        }).get(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(worker.get().isDaemon()).isTrue();
+        assertThat(worker.get().getName()).isEqualTo("UltiTools-serial-Backups-writes");
+        worker.get().join(5000);
+        assertThat(worker.get().isAlive()).isFalse();
+    }
+
+    @Test
+    void aDelayedTaskJoinsTheEndOfTheQueueWhenItIsDue() throws Exception {
+        List<String> order = new CopyOnWriteArrayList<>();
+        blockQueue();
+        TaskHandle delayed = writes.runLater(Duration.ofSeconds(1), () -> order.add("delayed"));
+        writes.run(() -> order.add("before"));
+        timers.removeFirst().accept(mock(ScheduledTask.class));
+        CompletableFuture<Boolean> after = writes.supply(() -> order.add("after"));
+        gate.countDown();
+        after.get(5, TimeUnit.SECONDS);
+        assertThat(order).containsExactly("before", "delayed", "after");
+        assertThat(delayed.state()).isEqualTo(TaskState.COMPLETED);
+    }
+
+    @Test
+    void aRepeatingTaskTakesItsTurnForEachRun() throws Exception {
+        AtomicInteger runs = new AtomicInteger();
+        TaskHandle repeating = writes.runRepeating(Duration.ofSeconds(1), Duration.ofSeconds(1), self -> runs.incrementAndGet());
+        for (int expected = 1; expected <= 3; expected++) {
+            timers.removeFirst().accept(mock(ScheduledTask.class));
+            writes.supply(() -> 0).get(5, TimeUnit.SECONDS);
+            assertThat(runs).hasValue(expected);
+        }
+        assertThat(repeating.cancel()).isTrue();
+    }
+
+    @Test
+    void retirementFinishesAcceptedWorkOnADisabledHost_andRefusesNewWork() {
+        List<Integer> done = new CopyOnWriteArrayList<>();
+        AtomicReference<Throwable> followUp = new AtomicReference<>();
+        blockQueue();
+        hostDisabled = true; // Paper now refuses every new async task, as during a server stop.
+        List<TaskHandle> handles = IntStream.range(0, 20).mapToObj(i -> writes.run(() -> done.add(i))).toList();
+        TaskHandle last = writes.run(() -> {
+            try {
+                writes.run(() -> done.add(-1));
+            } catch (RejectedExecutionException refused) {
+                followUp.set(refused);
+            }
+        });
+        engine.retire(scheduler, monitor -> {
+            gate.countDown();
+            return PATIENT.await(monitor);
+        });
+        assertThat(done).containsExactlyElementsOf(IntStream.range(0, 20).boxed().toList());
+        assertThat(handles).extracting(TaskHandle::state).containsOnly(TaskState.COMPLETED);
+        assertThat(last.state()).isEqualTo(TaskState.COMPLETED);
+        assertThat(followUp.get()).isInstanceOf(RejectedExecutionException.class);
+        assertThatThrownBy(() -> writes.run(() -> done.add(-2))).isInstanceOf(RejectedExecutionException.class);
+        assertThatThrownBy(() -> scheduler.serial("new").run(() -> done.add(-3)))
+                .isInstanceOf(RejectedExecutionException.class);
+        assertThat(done).hasSize(20);
+        assertThat(logged).isEmpty();
+    }
+
+    @Test
+    void theOwnersOtherContextsStillAcceptWorkWhileTheQueueFinishes() {
+        AtomicBoolean accepted = new AtomicBoolean();
+        blockQueue();
+        writes.run(() -> {
+            scheduler.async().run(() -> { /* Accepted, then cancelled with the owner. */ });
+            accepted.set(true);
+        });
+        gate.countDown();
+        engine.retire(scheduler, PATIENT);
+        assertThat(accepted).isTrue();
+        assertThat(logged).isEmpty();
+    }
+
+    @Test
+    void unfinishedWorkIsCancelledAndReportedOncePerQueueWithItsCount() throws Exception {
+        AtomicInteger runs = new AtomicInteger();
+        CountDownLatch finished = new CountDownLatch(1);
+        TaskHandle running = blockQueue();
+        running.completion().whenComplete((value, failure) -> finished.countDown());
+        List<TaskHandle> queued = IntStream.range(0, 3).mapToObj(i -> writes.run(runs::incrementAndGet)).toList();
+        queued.getFirst().cancel(); // Not lost: its owner withdrew it.
+        CompletableFuture<Integer> supplied = writes.supply(runs::incrementAndGet);
+        scheduler.serial("idle").supply(() -> 0).get(5, TimeUnit.SECONDS);
+        engine.retire(scheduler, monitor -> false);
+        engine.retire(scheduler, monitor -> false);
+        assertThat(logged).extracting(LogRecord::getMessage).containsExactly(
+                "[UltiTools-API] Ordered background work of Backups did not finish before unload: queue 'writes' dropped "
+                        + "3 task(s) that had not started; 1 running task was not waited for any longer");
+        assertThat(queued).extracting(TaskHandle::state).containsOnly(TaskState.CANCELLED);
+        assertThatThrownBy(supplied::join).isInstanceOf(CancellationException.class);
+        gate.countDown();
+        assertThat(finished.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(running.state()).isEqualTo(TaskState.COMPLETED);
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void anInterruptedUnloadStopsWaitingAndKeepsTheInterrupt() {
+        blockQueue();
+        engine.retire(scheduler, monitor -> { throw new InterruptedException(); });
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(logged).hasSize(1);
+    }
+
+    @Test
+    void retirementDoesNotWaitForRepeatingOrNotYetDueTasks() {
+        AtomicInteger runs = new AtomicInteger();
+        AtomicInteger waits = new AtomicInteger();
+        TaskHandle delayed = writes.runLater(Duration.ofHours(1), runs::incrementAndGet);
+        blockQueue();
+        TaskHandle repeating = writes.runRepeating(Duration.ofHours(1), self -> runs.incrementAndGet());
+        engine.retire(scheduler, monitor -> {
+            waits.incrementAndGet();
+            timers.getFirst().accept(mock(ScheduledTask.class)); // Comes due while the queue is closing.
+            gate.countDown();
+            return PATIENT.await(monitor);
+        });
+        assertThat(waits.get()).isPositive();
+        assertThat(delayed.state()).isEqualTo(TaskState.CANCELLED);
+        assertThat(repeating.state()).isEqualTo(TaskState.CANCELLED);
+        assertThat(runs).hasValue(0);
+        assertThat(logged).isEmpty();
+    }
+
+    @Test
+    void queueNamesMustNotBeBlank() {
+        assertThatThrownBy(() -> scheduler.serial(" ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> scheduler.serial(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    /** Occupies the queue until the gate opens, and returns once that task is running. */
+    private TaskHandle blockQueue() {
+        CountDownLatch started = new CountDownLatch(1);
+        TaskHandle handle = writes.run(() -> {
+            started.countDown();
+            awaitUninterrupted(gate);
+        });
+        awaitUninterrupted(started);
+        return handle;
+    }
+
+    private static void awaitUninterrupted(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException interrupted) {
+            throw new AssertionError(interrupted);
+        }
+    }
+}
