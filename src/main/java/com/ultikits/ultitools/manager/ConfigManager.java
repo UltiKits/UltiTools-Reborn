@@ -904,7 +904,7 @@ public class ConfigManager {
             try {
                 synchronized (config) {
                     if (config.isLastLoadUnparseable()) {
-                        warnUnparseableFileLeftAlone(owner, config);
+                        warnProtectedFileLeftAlone(owner, config);
                         continue;
                     }
                     if (!config.isModifiedSinceSnapshot()) {
@@ -928,14 +928,22 @@ public class ConfigManager {
 
     /**
      * Logs, at server stop, that a configuration file was left alone because the framework could not
-     * parse it the last time it read it (#510), and that any in-memory change to that configuration
-     * was therefore not written.
+     * parse it the last time it read it (#510) or could not write it at startup (#1812), and that any
+     * in-memory change to that configuration was therefore not written.
      *
      * @param owner the configuration owner
      * @param config the entity that was skipped
      */
-    private void warnUnparseableFileLeftAlone(ConfigOwner owner, AbstractConfigEntity config) {
+    private void warnProtectedFileLeftAlone(ConfigOwner owner, AbstractConfigEntity config) {
         File file = new File(owner.configFolder(), config.getConfigFilePath());
+        if (config.isProtectedByFailedInitializationWrite()) {
+            UltiTools.getInstance().getLogger().log(Level.WARNING, "Configuration file "
+                    + file.getAbsolutePath() + " could not be written when it was last loaded, so nothing further was"
+                    + " written to it and " + owner.kindLabel() + " " + owner.name() + "'s in-memory changes to this"
+                    + " configuration were not saved. Check that the server may write to the file and its folder,"
+                    + " then reload or restart.");
+            return;
+        }
         UltiTools.getInstance().getLogger().log(Level.WARNING, "Configuration file "
                 + file.getAbsolutePath() + " could not be parsed the last time it was read, so it was left"
                 + " untouched and " + owner.kindLabel() + " " + owner.name() + "'s in-memory changes to this"

@@ -52,7 +52,9 @@ final class ConfigEntityPanel {
         if (entity.lastLoadUnparseable) {
             ErrorCode code = ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD;
             throw new ConfigurationException(code, ConfigEntityValidation.configDiagnostic(code, "Protected configuration file '"
-                    + entity.configFilePath + "': its last load was unreadable or unparseable"));
+                    + entity.configFilePath + (entity.initializationWriteFailed
+                            ? "': it could not be written when it was last loaded"
+                            : "': its last load was unreadable or unparseable")));
         }
         Map<Field, Object> proposed = new LinkedHashMap<>();
         Map<Field, List<List<String>>> leaves = new LinkedHashMap<>();
