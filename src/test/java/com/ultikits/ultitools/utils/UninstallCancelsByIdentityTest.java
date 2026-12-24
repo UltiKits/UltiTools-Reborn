@@ -321,11 +321,45 @@ class UninstallCancelsByIdentityTest {
         var result = PluginInstallUtils.requestUninstall("twin", null, codeSources);
 
         assertThat(PendingTestValues.values(result.replies().getFirst().args()))
-                .contains("/upm revoke Amber", "/upm uninstall blue");
+                .contains("/upm revoke twin-1.jar", "/upm uninstall blue");
         assertThat(PluginInstallUtils.requestUninstall("blue", null, codeSources).queued()).isTrue();
-        assertThat(pending().revokeByModule("Amber").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+        assertThat(pending().revokeByModule("twin-1.jar").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
         assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::kind)
                 .isEqualTo(PendingChanges.Kind.UNINSTALL);
+    }
+
+    @ParameterizedTest
+    @CsvSource({", Blue Module", "demo, BlueJar"})
+    @DisplayName("#1648: the offered revocation works after the uninstall when the loaded module has no identifier of its own")
+    void offeredRevocationWorksWithoutALoadedIdentifier(String identifyString, String declaredName) throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        File jar = moduleJar(new File(modules, "blue-1.0.jar"), declaredName, "1.0", identifyString);
+        codeSources.with(loaded("twin", identifyString), jar);
+        queueInstall(journal, "twin", "Twin");
+
+        var result = PluginInstallUtils.requestUninstall("twin", null, codeSources);
+
+        assertThat(PendingTestValues.values(result.replies().getFirst().args())).contains("/upm revoke twin-1.jar");
+        assertThat(PluginInstallUtils.requestUninstall(declaredName, null, codeSources).queued()).isTrue();
+        assertThat(pending().revokeByModule("twin-1.jar").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::kind)
+                .isEqualTo(PendingChanges.Kind.UNINSTALL);
+    }
+
+    @Test
+    @DisplayName("#1648: a revocation offered during a download still works after the JAR replaces the catalogue name")
+    void offeredRevocationSurvivesTheDownload() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        codeSources.with(loaded("twin", "blue"), moduleJar(new File(modules, "blue-1.0.jar"), "BlueJar", "1.0", "blue"));
+        journal.stageChange("twin", "1", "Amber Shop", null, List::of, ignored -> null,
+                catalogue("twin", "1"), (link, file, folder) -> {
+                    var result = PluginInstallUtils.requestUninstall("twin", null, codeSources);
+                    assertThat(PendingTestValues.values(result.replies().getFirst().args())).contains("/upm revoke twin-1.jar");
+                    moduleJar(new File(folder, file), "AmberShop", "1", "twin");
+                }, null);
+
+        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::module).isEqualTo("AmberShop");
+        assertThat(pending().revokeByModule("twin-1.jar").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
     }
 
     private File loadTwin(String identifyString, String declaredName) throws IOException {

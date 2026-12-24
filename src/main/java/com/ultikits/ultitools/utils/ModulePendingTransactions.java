@@ -233,7 +233,7 @@ final class ModulePendingTransactions {
      * queued for removal under its own name and identifier.
      */
     String revokeName(Record install, String loadedName, String loadedKey) throws IOException {
-        for (String name : new String[] {install.key, displayName(install), install.targetName}) {
+        for (String name : new String[] {install.key, install.targetName, displayName(install)}) {
             if (name == null || name.equals(loadedName) || normalize(name).equals(loadedKey)) {
                 continue;
             }
