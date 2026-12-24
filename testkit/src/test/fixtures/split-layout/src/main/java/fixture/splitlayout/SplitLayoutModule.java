@@ -4,6 +4,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Bean;
 import com.ultikits.ultitools.annotations.ComponentScan;
 import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.EventListener;
@@ -24,6 +25,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 
 @UltiToolsModule(scanBasePackages = "fixture.splitlayout", scanBasePackageClasses = SiblingService.class,
         additionalEntities = fixture.splitdata.OutsideVisit.DeclaredVisit.class)
@@ -51,6 +56,15 @@ public class SplitLayoutModule extends UltiToolsPlugin {
 
     @Service
     public static class GreetingService {
+        @Autowired public Clock clock;
+    }
+
+    @Configuration
+    public static class OwnClock {
+        @Bean
+        public Clock clock() {
+            return Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+        }
     }
 
     @CmdExecutor(alias = "splitfixture", description = "Split-layout fixture command")

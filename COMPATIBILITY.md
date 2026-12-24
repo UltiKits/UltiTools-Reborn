@@ -1026,6 +1026,12 @@ connection has its own cooldowns, separate from `@CmdCD`. They are kept in memor
 as `@CmdCD`: they are removed when the player quits, so reconnecting clears them. Store the end time yourself
 if a limit must survive a reconnect or a restart. No existing behavior changes.
 
+- As of 7.10.0, managed beans of modules and of connected external plugins can inject a `java.time.Clock`. It is
+  `Clock.systemDefaultZone()`, the same time that `Instant.now()` and `LocalDateTime.now()` read. Before 7.10.0
+  a required injection of `Clock` failed unless your own container had one, and `@Autowired(required = false)` left
+  the field unchanged; an optional field now receives the system clock. A `Clock` bean in your own container is
+  still used first, so nothing changes if you declare one.
+
 ### Test kit (7.10)
 
 - As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs
@@ -1038,6 +1044,10 @@ if a limit must survive a reconnect or a restart. No existing behavior changes.
   No action is needed.
 - As of 7.10.0, `TestTime#advanceUntil` advances ticks and waits in turns until a stage completes.
   `advanceTicksAndAwait` is unchanged: it still advances first and then waits without further ticks.
+- As of 7.10.0, the `Clock` that the framework provides follows the mock server's ticks in an in-process test: it
+  starts at the system time of the server start and moves 50 ms per tick, also through `TestTime`. Earlier versions
+  provided no `Clock`. A `Clock` declared by the module or external plugin itself is still used and is not moved.
+  A test field also receives the `Clock` that a listed module declares itself, even if other listed modules declare none.
 
 ## 7.9
 

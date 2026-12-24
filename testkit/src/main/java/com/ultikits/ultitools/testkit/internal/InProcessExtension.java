@@ -342,14 +342,19 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
                     Object bean = null;
                     for (var module : modules) {
                         Object candidate;
+                        Object shared = null;
                         try {
                             candidate = module.getContext().getBean(field.getType());
+                            if (bean != null && candidate != null && bean != candidate) {
+                                shared = boot.frameworkBean(field.getType());
+                            }
                         } catch (ContainerException failure) {
                             throw InProcessDiagnostic.INJECTION.failure(
                                     "Could not resolve " + field + " in module '" + module.getPluginName() + "'.", failure);
                         }
-                        if (candidate != null) {
-                            if (bean != null && bean != candidate) {
+                        // A module without its own bean answers with the framework's; another module's own bean wins.
+                        if (candidate != null && (bean == null || candidate != shared)) {
+                            if (bean != null && bean != candidate && bean != shared) {
                                 throw InProcessDiagnostic.INJECTION.failure("Multiple modules supplied a bean for " + field + ".", null);
                             }
                             bean = candidate;

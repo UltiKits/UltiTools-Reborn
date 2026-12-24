@@ -8,7 +8,8 @@ import static com.ultikits.ultitools.testkit.server.UltiToolsServerTest.ProjectK
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@UltiToolsServerTest(projectKind = EXTERNAL_PLUGIN, alsoInstall = "target/additional-server-fixtures/plain.jar")
+@UltiToolsServerTest(projectKind = EXTERNAL_PLUGIN, alsoInstall = "target/additional-server-fixtures/plain.jar",
+        seed = "src/test/resources/additional-server-fixtures/seed")
 @SuppressWarnings("PMD.ClassNamingConventions") // Failsafe selects integration tests by the IT suffix
 class AdditionalPluginServerIT {
     private static final String STDERR_MARKER = "also-install: redirected stderr fixture";
@@ -20,6 +21,11 @@ class AdditionalPluginServerIT {
         assertThat(server.consoleLog()).content().containsSubsequence("also-install: plain plugin enabled",
                 "also-install: dependency plugin enabled and connected");
         server.assertNoErrors(STDERR_MARKER, PLUGIN_MARKER);
+    }
+
+    @Test
+    void pluginReadsSeededDataDuringStartup(RealServer server) {
+        assertThat(server.consoleLog()).content().contains("also-install: found data saved by version 1");
     }
 
     @Test

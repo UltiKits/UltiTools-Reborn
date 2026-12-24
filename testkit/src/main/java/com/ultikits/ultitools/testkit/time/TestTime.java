@@ -21,7 +21,13 @@ import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.manager.TaskManager;
 import com.ultikits.ultitools.testkit.internal.InProcessDiagnostic;
 
-/** Experimental driver for the MockBukkit tick clock, not Paper's wall clock. */
+/**
+ * Experimental driver for the MockBukkit tick clock, not Paper's wall clock.
+ *
+ * <p>As of 7.10.0, the {@link java.time.Clock} that the framework provides for injection follows these ticks in an
+ * in-process test: it starts at the system time of the server start and moves 50 ms per tick. A {@code Clock} declared
+ * by a module or external plugin replaces it there and is not moved, and neither is {@code System.currentTimeMillis()}.
+ */
 @ApiStatus.Experimental
 public final class TestTime {
     private static final Duration TICK = Duration.ofMillis(50);
@@ -35,7 +41,7 @@ public final class TestTime {
 
     /**
      * Advances exactly {@code ticks} on the server thread. Synchronous tick callbacks finish before
-     * this method returns. This neither waits for async callbacks nor advances wall-clock time.
+     * this method returns. This neither waits for async callbacks nor advances the system clock.
      * This clock primitive does not validate a schedule; use {@link #advanceTicksFor(long, Scheduled)}
      * when asserting an annotated schedule.
      *

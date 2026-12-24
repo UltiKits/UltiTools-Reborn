@@ -55,7 +55,7 @@ class AdditionalServerJarsTest {
         try (var loader = classpath()) {
             var artifacts = resolve(loader, "old-module.jar", "future-module.jar", "undeclared-module.jar", "legacy-plugin.jar");
             Path server = Files.createDirectory(project.resolve("isolated-run"));
-            RealServer.stage(server, artifacts);
+            RealServer.stage(server, artifacts, ServerSeed.NONE);
             Path plugins = server.resolve("plugins");
             for (Path module : List.of(olderModule, futureModule, undeclaredModule)) {
                 assertThat(plugins.resolve("UltiTools/plugins").resolve(module.getFileName())).hasSameBinaryContentAs(module);

@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.testkit.time;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeoutException;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.api.UltiToolsAPI;
@@ -19,6 +22,7 @@ import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import fixture.inprocess.FixtureModule;
 import fixture.inprocess.FixtureSettings;
+import fixture.inprocess.ScheduledCounter;
 import fixture.timing.ExternalSchedulePlugin;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +30,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @UltiToolsTest(FixtureModule.class)
 class TestTimeTest {
+    @Autowired private ScheduledCounter counter;
+
     @Test
     void advancesScheduleOfConnectedPaperPlugin(ServerMock server) {
         var description = new PluginDescriptionFile("ExternalSchedule", "1.0", ExternalSchedulePlugin.class.getName());
@@ -39,6 +45,38 @@ class TestTimeTest {
             assertThat(plugin.runs()).isEqualTo(1);
             time.advanceTicks(6);
             assertThat(plugin.runs()).isEqualTo(3);
+        } finally {
+            server.getPluginManager().disablePlugin(plugin);
+        }
+    }
+
+    @Test
+    void frameworkClockMovesOnlyWithTicksForAModule(ServerMock server) {
+        var time = new TestTime(server);
+        time.advanceTicks(7);
+        Instant before = counter.clock().instant();
+        assertThat(Duration.between(before, Instant.now()).abs()).isLessThan(Duration.ofMinutes(5));
+        assertThat(counter.clock().instant()).isEqualTo(before);
+        // The fixture repeats every four ticks, so one run falls in the last four.
+        time.advance(Duration.ofSeconds(1));
+        assertThat(Duration.between(before, counter.clock().instant())).isEqualTo(Duration.ofSeconds(1));
+        assertThat(Duration.between(counter.lastRepeat(), counter.clock().instant()))
+                .isBetween(Duration.ZERO, Duration.ofMillis(150));
+        var utc = counter.clock().withZone(ZoneOffset.UTC);
+        time.advanceTicks(1);
+        assertThat(utc.getZone()).isEqualTo(ZoneOffset.UTC);
+        assertThat(utc.instant()).isEqualTo(counter.clock().instant()).isEqualTo(before.plusMillis(1_050));
+    }
+
+    @Test
+    void frameworkClockMovesWithTicksForAConnectedPaperPlugin(ServerMock server) {
+        var description = new PluginDescriptionFile("ExternalClock", "1.0", ExternalSchedulePlugin.class.getName());
+        var plugin = MockBukkit.loadWith(ExternalSchedulePlugin.class, description);
+        try {
+            Instant before = plugin.clock().instant();
+            assertThat(before).isEqualTo(counter.clock().instant());
+            new TestTime(server).advanceTicks(20);
+            assertThat(plugin.clock().instant()).isEqualTo(before.plusSeconds(1));
         } finally {
             server.getPluginManager().disablePlugin(plugin);
         }

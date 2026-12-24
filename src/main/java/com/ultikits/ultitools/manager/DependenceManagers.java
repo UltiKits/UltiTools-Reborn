@@ -29,6 +29,8 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.EconomyUtils;
 import com.ultikits.ultitools.utils.VersionComparatorUtil;
 
+import java.time.Clock;
+
 import lombok.Getter;
 import org.bukkit.Bukkit;
 import org.jetbrains.annotations.ApiStatus;
@@ -114,6 +116,9 @@ public class DependenceManagers {
         Messages messages = textEngine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE);
         context.registerSingleton("frameworkMessages", messages);
         context.registerSingleton(Messages.class.getName(), messages);
+
+        // By type only: a Clock in a module's or external plugin's own container is found first.
+        context.registerType(Clock.class, Clock.systemDefaultZone());
 
         // Register EmailService
         DefaultEmailService emailService = new DefaultEmailService();

@@ -35,12 +35,13 @@ class MyModuleTest {
   and does not exercise production JAR admission, isolated module class loaders,
   dependency ordering, or shutdown ordering. Results for a dependency JAR could
   therefore differ from production. Use `@UltiToolsServerTest` instead and list the
-  dependency JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId` or a JAR path). Do not
+  dependency JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId`, a JAR path, or a URL with a SHA-256). Do not
   register modules from a test or dispatch commands from module startup: MockBukkit
   triggers the Paper command-registration event once, on the first dispatch.
 - A test field can receive a bean resolved by the listed modules' containers.
   If multiple listed modules resolve different beans for the same field type,
-  request a more specific type. `ServerMock` is available in test and lifecycle
+  request a more specific type. A bean that a module supplies itself wins over the
+  one the framework provides to every module, such as `Clock`. `ServerMock` is available in test and lifecycle
   methods, not constructors.
 - Bootstrap hooks run. A module that actually declares bootstrap content must
   be checked on real Paper (`@UltiToolsServerTest`); the entire in-process class
@@ -52,6 +53,11 @@ class MyModuleTest {
   logged by framework command bodies are counted in a notice, not treated as
   aborts. Set `-Dultitools.test.failOnSkip=true` to fail on either; see
   [error 007](../errors/ULTI-TEST-INPROC-007.md) for scheduler limits.
+- The test kit brings the libraries that UltiTools itself needs in process, including the SQLite driver and
+  `commons-dbutils`. It does not bring the Vault API: that is published only on JitPack, and a transitive
+  dependency would break every build without that repository. UltiTools does not need it: without a `Vault`
+  plugin the economy helpers report that no economy is available. If your own code or test uses Vault classes, declare
+  `com.github.MilkBowl:VaultAPI:1.7.1` with `provided` scope and add `https://jitpack.io` as a repository.
 - The test kit includes the registry mapping for its pinned MockBukkit and Paper
   versions. In Maven, declare `ultitools-testkit` before any direct MockBukkit
   dependency, or remove that dependency and use the one the kit brings.
@@ -224,6 +230,28 @@ and `advance` do not take an annotation and cannot validate the target schedule.
 MockBukkit may approximate wall-clock delays with ticks through these raw clock
 helpers. That does not verify Paper's wall-clock cadence or set the system clock.
 
+As of v7.10.0 the framework provides a `java.time.Clock` that managed beans of modules and connected external
+plugins can inject. On a server it is the system clock. In an in-process test it starts at the system time of
+the server start and moves 50 ms with each tick, so code that compares `clock.instant()` with a deadline sees the
+time that `TestTime` advanced:
+
+```java
+@UltiToolsTest(MyModule.class)
+class SessionTest {
+    @Autowired private Clock clock;
+    @Autowired private SessionService sessions; // receives the same Clock through its constructor
+
+    @Test void sessionExpires(ServerMock server) {
+        var session = sessions.open();
+        new TestTime(server).advance(Duration.ofMinutes(5));
+        assertTrue(session.isExpiredAt(clock.instant()));
+    }
+}
+```
+
+A `Clock` bean declared by the module or plugin itself is used instead of the framework's and is not moved.
+`System.currentTimeMillis()` and `Instant.now()` without a clock are not moved either.
+
 Pass a fresh completion stage and signal it after the async work being asserted.
 For config-bound async tasks, advance through the trigger tick and one more tick
 for MockBukkit to dispatch the body. The helper rejects an already completed
@@ -260,7 +288,7 @@ so it starts with a fresh server and does not depend on method order.
 
 Declare `@ConfigureTestBeans` on the `@UltiToolsTest` class. Nested tests share its server and cannot add replacements. Use each `BeanOverrides` only inside the callback that receives it. Neither bean nor configuration overrides apply to real Paper tests.
 
-To test a module with a fixed clock, replace the dependency before the framework wires its consumers. The module must already declare a single scanned component or `@Bean` factory supplying `Clock`.
+To test a module with a fixed clock, replace the dependency before the framework wires its consumers. The module must already declare a single scanned component or `@Bean` factory supplying `Clock`; the `Clock` that the framework provides as of v7.10.0 cannot be replaced this way, only [moved with ticks](#advance-server-ticks).
 
 ```java
 import java.time.Clock;
