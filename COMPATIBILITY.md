@@ -910,6 +910,31 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Configuration (7.10)
 
+As of 7.10.0, a reload that skips or replaces a configuration value reports it (#1855). This happens
+when a value cannot be read, or when a `@NotEmpty` list, set or map is empty, so the declared default
+runs in memory or the entry is skipped. Previously `/ul reload <name>` answered that the module or
+connected external plugin had been reloaded, and only the server log named the problem. Now the reply
+is `reloaded partially; not reloaded:` followed by the file, the key and the reason, for at most ten
+problems per file, and `ReloadReport#isPartial()` returns `true`. The values used and the file are
+unchanged. Operators should correct the named value. If your code or script treats a partial report
+as a failed reload, read `getPartialReasons()` first.
+
+As of 7.10.0, `@Range`, `@Size` and `@Pattern` accept `onViolation = OnViolation.USE_DEFAULT` (#1855).
+A load or reload then replaces a violating value in the file with the field's declared default in
+memory, logs one warning and lists it in the reload report. The file is not changed. Without the
+attribute a violation still refuses the load or reload, so existing modules and external plugins
+behave as before. A panel edit that violates is refused either way. The declared default must exist
+and satisfy the field's constraints, or the configuration class is refused at load. Keep the default
+for money and permissions, where running on another value can do more harm than not loading.
+
+As of 7.10.0, a configuration class can override `check(ConfigProblems)` to compare its settings after
+a load, a reload or a panel edit (#1855). `refuse` has the outcome of a violated constraint, and `warn`
+accepts the values and lists the text in the reload report. `save()`, `saveOperatorChange` and
+`saveOperatorMapEntry` do not run it. Do not change fields in `check`: a later `save()` may write such
+a change to the file. When one panel edit changes several settings, they are now judged together, so a
+combination that is only valid as a whole is accepted, and one that is only invalid as a whole is
+refused before the file is written.
+
 ### Scheduling (7.10)
 
 ### Events and panel (7.10)
@@ -4302,7 +4327,8 @@ Each such change must identify the affected version, explain the risk and tell c
   metrics stay off for that run (other plugins' own bStats copies are outside the framework).
 - **Configuration constraint violations refuse load or reload instead of rewriting the file**. A value violating `@Range`, `@Size`, `@Pattern` or `@NotEmpty` on text refuses the module
   at load. At `/ul reload`, the reload is refused and the running values are kept. The error names
-  the field and its constraint; the operator's file is not rewritten to a default. The in-memory default for an empty
+  the field and its constraint; the operator's file is not rewritten to a default. As of 7.10.0, `onViolation = USE_DEFAULT`
+  on `@Range`, `@Size` or `@Pattern` chooses the declared default instead (see [Configuration (7.10)](#configuration-710)). The in-memory default for an empty
   `@NotEmpty` list, set or map is a separate case, described in the next entry.
 
 - **`@NotEmpty` on a list, set or map uses a default for an empty value** ([#630](https://github.com/UltiKits/UltiTools-Reborn/issues/630)). A value that a load or reload binds empty - empty or `null` in
