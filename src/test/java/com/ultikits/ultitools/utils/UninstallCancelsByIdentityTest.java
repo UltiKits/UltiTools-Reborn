@@ -298,12 +298,7 @@ class UninstallCancelsByIdentityTest {
     void failedInstallAndOwnUpdate_doNotRefuse() throws IOException {
         var journal = new ModuleFileTransactions(dataFolder);
         queueInstall(journal, "ultitools-demo", "Amber");
-        File[] records = transactions.listFiles((dir, name) -> name.endsWith(".json"));
-        assertThat(records).hasSize(1);
-        Files.writeString(records[0].toPath(), Files.readString(records[0].toPath())
-                .replace("\"state\": \"PENDING\"", "\"state\": \"FAILED\""));
-        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::state)
-                .isEqualTo(PendingChanges.State.FAILED);
+        failTheOnlyRecord();
         stage();
 
         assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("UltiTools-Demo", null, codeSources)))
@@ -360,6 +355,119 @@ class UninstallCancelsByIdentityTest {
 
         assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::module).isEqualTo("AmberShop");
         assertThat(pending().revokeByModule("twin-1.jar").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+    }
+
+    /**
+     * A and A2 type the shared name, A4 a name only the loaded module has. In the shared-identifier row the
+     * identifier belongs to Demo as well, so it does not identify the loaded module.
+     */
+    @ParameterizedTest
+    @CsvSource({"Twin, , Twin, Twin", "Blue, , Twin, Twin", "Blue, , Twin, Blue", "Blue, demo, Twin, Blue"})
+    @DisplayName("#1648: a loaded module without its own identifier never swallows an install of the same name")
+    void loadedWithoutIdentifier_keepsTheInstallOfTheSameName(String runtimeName, String identifyString,
+                                                              String declaredName, String typed) throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        File jar = moduleJar(new File(modules, "blue-1.0.jar"), declaredName, "1.0", identifyString);
+        codeSources.with(loaded(runtimeName, identifyString), jar);
+        queueInstall(journal, "amber", "Twin");
+        List<String> before = treeOf(transactions);
+
+        assertRevokeFirst(PluginInstallUtils.requestUninstall(typed, null, codeSources), runtimeName, "amber", typed);
+
+        assertThat(treeOf(transactions)).isEqualTo(before);
+        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::kind)
+                .isEqualTo(PendingChanges.Kind.INSTALL);
+        revokeThenUninstall("amber", typed, jar);
+    }
+
+    @Test
+    @DisplayName("#1648: a loaded module without an identifier never cancels a download of the same name")
+    void loadedWithoutIdentifier_keepsTheDownloadOfTheSameName() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        File jar = loadTwin(null, "Twin");
+        var staged = journal.stageChange("amber", "1", "Twin", null, List::of, ignored -> null,
+                catalogue("amber", "1"), (link, file, folder) -> {
+                    assertRevokeFirst(PluginInstallUtils.requestUninstall("Twin", null, codeSources), "Twin", "amber", "Twin");
+                    moduleJar(new File(folder, file), "Twin", "1", "amber");
+                }, null);
+
+        assertThat(staged.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::kind)
+                .isEqualTo(PendingChanges.Kind.INSTALL);
+        revokeThenUninstall("amber", "Twin", jar);
+    }
+
+    @Test
+    @DisplayName("#1648: an old JAR without an identifier and the install of its own newer version need a revocation first")
+    void sameModuleWithoutIdentifierInTheOldJar_keepsTheInstall() throws IOException {
+        // Both JARs declare com.example.demo.DemoModule, but only the new one has an identifier.
+        File jar = moduleJar(new File(modules, "twin-old.jar"), "Twin", "1.0", null);
+        UltiToolsPlugin old = loaded("Twin", null);
+        PluginListSeeding.remove(pluginManager, demo);
+        codeSources.with(old, jar);
+        var staged = new ModuleFileTransactions(dataFolder).stageChange("demo", "2", "Twin", null, () -> List.of(old),
+                codeSources, catalogue("demo", "2"), downloading("Twin", "2", "demo"), ignored -> "com.example.demo.DemoModule");
+        assertThat(staged.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        List<String> before = treeOf(transactions);
+
+        assertRevokeFirst(PluginInstallUtils.requestUninstall("Twin", null, codeSources), "Twin", "demo", "Twin");
+
+        assertThat(treeOf(transactions)).isEqualTo(before);
+        revokeThenUninstall("demo", "Twin", jar);
+    }
+
+    @Test
+    @DisplayName("#1648 control: a failed install of the same name does not refuse an uninstall without an identifier")
+    void loadedWithoutIdentifier_ignoresAFailedInstall() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        loadTwin(null, "Twin");
+        queueInstall(journal, "amber", "Twin");
+        failTheOnlyRecord();
+
+        assertThat(PluginInstallUtils.requestUninstall("Twin", null, codeSources).queued()).isTrue();
+    }
+
+    @Test
+    @DisplayName("#1648 control: with an identifier, a name only the loaded module has still uninstalls it")
+    void loadedWithIdentifier_uninstallsByItsOwnName() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        File jar = moduleJar(new File(modules, "blue-1.0.jar"), "Twin", "1.0", "blue");
+        codeSources.with(loaded("Blue", "blue"), jar);
+        queueInstall(journal, "amber", "Twin");
+
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("Blue", null, codeSources)))
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+        assertThat(pending().list()).extracting(PendingChanges.PendingChange::kind)
+                .containsExactlyInAnyOrder(PendingChanges.Kind.INSTALL, PendingChanges.Kind.UNINSTALL);
+    }
+
+    private static void assertRevokeFirst(PluginInstallUtils.PendingResult result, String loaded, String install, String typed) {
+        assertThat(result.queued()).isFalse();
+        assertThat(result.replies()).singleElement().satisfies(reply -> {
+            assertThat(reply.key().path()).isEqualTo("upm.uninstall.refused.loaded_and_pending_revoke_first");
+            assertThat(PendingTestValues.values(reply.args())).containsExactly(typed, loaded,
+                    "Twin / " + install + " / " + install + ("demo".equals(install) ? "-2.jar" : "-1.jar"),
+                    "/upm revoke " + install, "/upm uninstall " + typed);
+        });
+    }
+
+    private void revokeThenUninstall(String install, String typed, File jar) {
+        assertThat(pending().revokeByModule(install).outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall(typed, null, codeSources)))
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+        assertThat(pending().list()).singleElement().satisfies(item -> {
+            assertThat(item.kind()).isEqualTo(PendingChanges.Kind.UNINSTALL);
+            assertThat(item.files()).containsExactly(jar.getName());
+        });
+    }
+
+    private void failTheOnlyRecord() throws IOException {
+        File[] records = transactions.listFiles((dir, name) -> name.endsWith(".json"));
+        assertThat(records).hasSize(1);
+        Files.writeString(records[0].toPath(), Files.readString(records[0].toPath())
+                .replace("\"state\": \"PENDING\"", "\"state\": \"FAILED\""));
+        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::state)
+                .isEqualTo(PendingChanges.State.FAILED);
     }
 
     private File loadTwin(String identifyString, String declaredName) throws IOException {

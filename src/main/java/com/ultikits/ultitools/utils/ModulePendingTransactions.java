@@ -181,21 +181,20 @@ final class ModulePendingTransactions {
         }
     }
 
-    private List<Stored> named(String name) throws IOException {
-        String key = normalize(name);
-        var alias = new RemovedModule(name);
+    private static boolean isNamed(Record record, String name) {
         // An exact identifier can also be another pending module's runtime name.
-        return downloadsAndRecords().stream()
-                .filter(candidate -> key.equals(candidate.record.identifier()) || alias.matches(candidate.record)).toList();
+        return normalize(name).equals(record.identifier()) || new RemovedModule(name).matches(record);
     }
 
     /** Resolve both sources together before a command mutates either one. */
     Stored resolve(String name) throws IOException {
         var matches = new java.util.LinkedHashMap<String, Stored>();
-        for (Stored candidate : named(name)) {
+        for (Stored candidate : downloadsAndRecords()) {
             Record record = candidate.record;
-            // A download and its predecessor represent one choice.
-            matches.putIfAbsent(record.identifier() == null ? idOf(record) : record.identifier(), candidate);
+            if (isNamed(record, name)) {
+                // A download and its predecessor represent one choice.
+                matches.putIfAbsent(record.identifier() == null ? idOf(record) : record.identifier(), candidate);
+            }
         }
         if (matches.size() > 1) {
             throw new AmbiguousModule(matches.values());
@@ -211,6 +210,10 @@ final class ModulePendingTransactions {
     /**
      * The installs still waiting or downloading that a name also matches, other than the loaded module's own.
      *
+     * <p>If the loaded module has no identifier of its own, an install that shares its name can be the same
+     * module or another one: an old JAR may lack the identifier its catalogue entry has. Such an install is
+     * always included, whichever name was given, so the uninstall neither cancels it nor leaves it unmentioned.
+     *
      * @param name   the name given to the command
      * @param loaded the loaded module that the name selects
      * @return one record per pending module, ordered by identifier
@@ -218,10 +221,11 @@ final class ModulePendingTransactions {
      */
     List<Record> otherInstalls(String name, RemovedModule loaded) throws IOException {
         var installs = new java.util.TreeMap<String, Record>();
-        for (Stored candidate : named(name)) {
+        for (Stored candidate : downloadsAndRecords()) {
             Record record = candidate.record;
             boolean waiting = candidate.revision == null || Record.PENDING.equals(record.state);
-            if (waiting && Record.INSTALL.equals(record.type) && !loaded.matches(record)) {
+            boolean conflicts = loaded.matches(record) ? !loaded.hasIdentifier() : isNamed(record, name);
+            if (waiting && Record.INSTALL.equals(record.type) && conflicts) {
                 installs.putIfAbsent(record.key, record);
             }
         }

@@ -912,8 +912,15 @@ loaded module for removal without mentioning the other match. Now it changes not
 both modules and gives a command for each, such as `/upm uninstall blue` and
 `/upm revoke twin`. If no other name selects only the loaded module, revoke the listed
 installs first and repeat the uninstall. A pending update of the loaded module itself does not
-count as a second match. Scripts that run `/upm uninstall` by module name should use the
-identifier. Module authors and external plugin developers do not need to change their code.
+count as a second match.
+
+If the loaded module has no `identify-string` of its own, a pending install with the same name
+may be the same module or a different one. For example, an old JAR can lack the identifier that
+its catalogue entry has. The uninstall then refuses whichever of the module's names you use.
+Previously, it cancelled that install or download. Revoke the install first, then uninstall the
+loaded module. This adds one `/upm revoke` when both are the same module. Module authors can avoid
+it by declaring a stable `identify-string`. Scripts that run `/upm uninstall` by module name should use the
+identifier. Existing code does not need to change. Connected external plugins are not affected.
 
 ### User interfaces and shutdown messages (7.9)
 

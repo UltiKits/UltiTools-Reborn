@@ -824,7 +824,7 @@ class PluginInstallCommandsTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "loaded_and_pending | §cCannot uninstall Twin: it matches the loaded module Twin / blue and modules waiting to be installed (Amber / twin / twin-1.jar). Nothing changed. To uninstall the loaded module, run /upm uninstall blue. To cancel a pending install, run /upm revoke twin.",
-        "loaded_and_pending_revoke_first | §cCannot uninstall Twin: it matches the loaded module Twin / blue and modules waiting to be installed (Amber / twin / twin-1.jar). Nothing changed. To cancel a pending install, run /upm revoke twin. No other name selects only the loaded module, so to uninstall it, cancel these installs first, then run /upm uninstall blue."
+        "loaded_and_pending_revoke_first | §cCannot uninstall Twin: the loaded module Twin / blue shares a name with pending installs (Amber / twin / twin-1.jar). They may be the same module or a different one. Nothing changed. First cancel the pending installs with /upm revoke twin, then run /upm uninstall blue."
     })
     @DisplayName("#1648: a refused uninstall names both modules and a command for each")
     void uninstallSharedWithPendingInstall_replyOffersBothCommands(String key, String expected) {

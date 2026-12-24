@@ -657,7 +657,8 @@ public final class ModuleFileTransactions {
     }
 
     /**
-     * Refuses an uninstall whose name selects a loaded module and also matches another module's pending install.
+     * Refuses an uninstall whose name selects a loaded module and also matches another module's pending install,
+     * or whose loaded module has no identifier to tell it from a pending install of the same name.
      *
      * @param requested the name given to the command
      * @param module    the loaded module's runtime name
@@ -1331,6 +1332,10 @@ public final class ModuleFileTransactions {
                     into.add(value);
                 }
             }
+        }
+
+        boolean hasIdentifier() {
+            return !identifyKeys.isEmpty();
         }
 
         boolean matches(Record record) {
