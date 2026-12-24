@@ -239,6 +239,10 @@ class UltiCloudUatRowsTest {
     private static final Pattern CITED_ID = Pattern.compile("ultitools(?:\\.[a-z0-9-]+)+");
     private static final Pattern SOURCE_ITEM =
             Pattern.compile("^([A-Z][A-Za-z0-9]*)#([A-Za-z_][A-Za-z0-9_]*)(\\([^)]*\\))?$");
+    private static final Path ERROR_PAGES = ROOT.resolve("src/main/agent-docs/errors");
+    /** A diagnostic's code, or the fix or page quoted from it; ErrorCodeDocumentationTest ties pages to the code. */
+    private static final Pattern QUOTED_GUIDANCE =
+            Pattern.compile("\\[(ULTI-\\d{4})\\]|How to fix: ([^`]+)`|Where to read: ([^`]+)`");
     private static final Pattern CELL_SPLIT = Pattern.compile("(?<!\\\\)\\|");
 
     /**
@@ -270,6 +274,32 @@ class UltiCloudUatRowsTest {
             checkFeatureRow(id, base(id), features.get(base(id)), problems);
         }
         assertThat(problems).as("checklist and feature rows of the UltiCloud protocol v2 client").isEmpty();
+    }
+
+    /** Every row of the checklist, not only the listed ones: quoted guidance must match the code's own page. */
+    @Test
+    void quotedErrorGuidanceMatchesThePageOfTheErrorCode() throws IOException {
+        List<String> problems = new ArrayList<>();
+        int compared = 0;
+        for (String line : read(CHECKLIST).split("\n")) {
+            String code = null;
+            Matcher quote = QUOTED_GUIDANCE.matcher(line);
+            while (quote.find()) {
+                if (quote.group(1) != null) {
+                    code = quote.group(1);
+                    continue;
+                }
+                compared++;
+                boolean current = code != null && (quote.group(2) != null
+                        ? Files.readAllLines(ERROR_PAGES.resolve(code + ".md")).contains(quote.group(2))
+                        : quote.group(3).equals("META-INF/ultitools-docs/errors/" + code + ".md in the UltiTools-API JAR"));
+                if (!current) {
+                    problems.add(line.split("\\|")[1].trim() + " (" + code + "): " + quote.group());
+                }
+            }
+        }
+        assertThat(compared).as("quoted guidance found in the checklist").isPositive();
+        assertThat(problems).as("checklist rows whose quoted guidance is not what the framework prints").isEmpty();
     }
 
     @Test
