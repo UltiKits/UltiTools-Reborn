@@ -1048,12 +1048,15 @@ if a limit must survive a reconnect or a restart. No existing behavior changes.
   starts at the system time of the server start and moves 50 ms per tick, also through `TestTime`. Earlier versions
   provided no `Clock`. A `Clock` declared by the module or external plugin itself is still used and is not moved.
   A test field also receives the `Clock` that a listed module declares itself, even if other listed modules declare none.
-
 - As of 7.10.0, the experimental test kit has stand-ins for unit tests that do not start UltiTools:
   `TestEconomy`, `TestDatabase` and `TestMessages` in `com.ultikits.ultitools.testkit.doubles`. Module
   authors and external plugin developers can use them alike. Existing tests do not change. A test that
   uses `TestEconomy` declares `com.github.MilkBowl:VaultAPI` itself, because the test kit does not
   bring Vault's API.
+- As of 7.10.0, the experimental test kit has `TestScheduler` in
+  `com.ultikits.ultitools.testkit.doubles`: a `Scheduler` with a clock that the test advances, for
+  unit tests that start neither UltiTools nor a server. Module authors and external plugin developers
+  can use it alike. Existing tests do not change.
 
 ## 7.9
 
