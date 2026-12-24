@@ -904,6 +904,16 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.10)
 
+- As of 7.10.0, `DataOperator#insertIfAbsent(entity)` stores a row unless its id is already stored (#1845).
+  Its `InsertResult` says `CREATED` or `EXISTED`, or `UNKNOWN` when the MySQL connection was lost before the
+  answer arrived. After `UNKNOWN`, `created()` is `false` and `row()` throws, so read the row again before acting
+  on it. `insert` is unchanged: for an existing id it still throws on SQLite and MySQL and does nothing on JSON.
+- As of 7.10.0, `DataOperator#updateCounted(column, value, id)` and `DataOperator#deleteById(id)` report whether
+  a row was written or removed (#1843). `update(column, value, id)` and `delById` still return nothing.
+  Third-party `DataOperator` implementations keep working. They inherit defaults that check separately whether
+  the row exists, so concurrent writes can be miscounted. Override both methods to report the backend's own count, and implement
+  `insertIfAbsent`, whose default throws `UnsupportedOperationException`.
+
 As of 7.10.0, `DataOperator#forEachBatch(size, action)` goes through a whole table in batches ordered by
 primary key (#1849). Previously `page` had no fixed order and could miss or repeat rows while the table
 changed, and `getAll` loaded everything at once. Both are unchanged. The walk is not a consistent snapshot:
@@ -915,9 +925,11 @@ that do not override it load the table once with `getAll()`.
 As of 7.10.0, opening a MySQL operator logs one warning for each existing column that is narrower than its
 `@Column` type, for example `TEXT` where the entity declares `LONGTEXT` (#1850). Previously the difference
 appeared only when a large value was refused. The warning contains the exact `ALTER TABLE` statement, which
-UltiTools never runs: it can lock a large table for a long time and cannot be undone. Stop the server, back up
-the table, then run it. Only a declared type that holds everything the column can hold, and more, is reported.
-A change of kind such as `INT` to `VARCHAR` is not. SQLite and JSON do not enforce declared lengths and never warn.
+UltiTools never runs: it can lock a large table for a long time and cannot be undone. Stop the server and back up
+the table. The statement replaces the character set, collation, default and nullability of the existing column, so
+compare them with `SHOW CREATE TABLE` and add what you want to keep. `UNIQUE` is left out, because the existing
+index stays. Only a declared type that holds everything the column can hold, and more, is reported. Changes such
+as `INT` to `VARCHAR` or `VARBINARY` to `BINARY` are not. SQLite and JSON do not enforce declared lengths and never warn.
 
 As of 7.10.0, when MySQL refuses a value as too long (1406) or out of range (1264), the message of the
 `DataAccessException` from an insert or update also names the column and the table. The exception type, error

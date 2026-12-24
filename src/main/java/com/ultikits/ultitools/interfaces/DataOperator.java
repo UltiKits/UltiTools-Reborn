@@ -12,6 +12,7 @@ import java.util.function.Predicate;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.entities.InsertResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -226,6 +227,38 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     void insert(T obj);
 
     /**
+     * Stores {@code entity} unless a row with its id is already stored, and reports which of the
+     * two happened. When several callers insert the same id at once, exactly one of them gets
+     * {@link InsertResult#created()}, also across servers sharing one MySQL database. Only the id
+     * decides: rows that must be unique by another value need that value as their id.
+     * <p>
+     * As with {@link #insert}, an entity without an id gets a random one, and {@code onCreate()}
+     * runs on it before the check, whether or not the row is then stored. {@code onLoad()} runs on
+     * a row that was already stored.
+     * <p>
+     * <b>Lost connection.</b> If the database connection breaks before the answer arrives, the
+     * outcome is {@link InsertResult.Outcome#UNKNOWN} instead of an exception. This applies outside
+     * a transaction, on MySQL. Every other failure throws, and then this call stored nothing.
+     * <p>
+     * <b>Inside a transaction</b> the outcome is never {@code UNKNOWN}: a lost connection throws, so
+     * that the transaction rolls back. {@code created()} becomes final only when the transaction
+     * commits. If the commit itself fails, see {@link #transaction(Callable)}. On MySQL the call
+     * reads the latest committed row, which earlier reads of the same transaction may not show.
+     *
+     * @param entity the row to store, subject to the same key rules as {@link #insert}
+     * @return whether the row was created or existed, and the stored row
+     * @throws DataAccessException if the write fails for any reason other than an existing id or a
+     *         lost connection, for example a conflict in another unique column
+     * @throws UnsupportedOperationException if this implementation does not provide it. This is the
+     *         default, so a third-party implementation never reports a guess
+     * @since 7.10.0
+     */
+    default InsertResult<T> insertIfAbsent(T entity) {
+        throw new UnsupportedOperationException(getClass().getName()
+                + " does not implement DataOperator#insertIfAbsent.");
+    }
+
+    /**
      * Delete data record by conditions.
      * <p>
      * Since 6.3.0, a call with no conditions (a {@code null} or zero-length
@@ -245,6 +278,31 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     void delById(Object id);
 
     /**
+     * {@link #delById(Object)}, reporting whether it removed a row. When several callers delete the
+     * same row at once, only the one that removed it gets {@code true}. Inside a transaction the
+     * removal becomes final when the transaction commits.
+     * <p>
+     * The framework's operators use the backend's own count. This default, which a third-party
+     * implementation inherits unless it overrides it, checks that the row exists before
+     * {@code delById} and is gone after it, so two callers can both get {@code true}.
+     *
+     * @param id Record ID
+     * @return {@code true} if this call removed the row, {@code false} if no row had that id
+     * @throws DataAccessException if {@code id} is {@code null}, or the delete fails
+     * @since 7.10.0
+     */
+    default boolean deleteById(Object id) {
+        if (id == null) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Refusing to delete a row by a null id: no row can be addressed by it.");
+        }
+        WhereCondition byId = WhereCondition.builder().column("id").value(id).build();
+        boolean presentBefore = exist(byId);
+        delById(id);
+        return presentBefore && !exist(byId);
+    }
+
+    /**
      * Update one non-key field of one record. To change the primary key, choose an unused ID,
      * insert the new row and confirm the insert succeeded before deleting the old one.
      * JSON silently ignores duplicate IDs, so a normal return alone does not confirm success.
@@ -258,6 +316,39 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * @throws DataAccessException if the column targets the primary key
      */
     void update(String column, Object value, Object id);
+
+    /**
+     * {@link #update(String, Object, Object)}, returning how many rows it wrote. Unlike
+     * {@link #updateCounted(BaseDataEntity)} it leaves every other column alone, so it cannot put
+     * back an old value of a column that someone else just changed.
+     * <p>
+     * A row that already holds {@code value} counts as written. When no row has the id, nothing is
+     * written, one WARNING is logged and {@code 0} is returned.
+     * <p>
+     * The framework's operators use the backend's own count. This default, which a third-party
+     * implementation inherits unless it overrides it, checks with {@link #exist(WhereCondition...)}
+     * whether the row exists and then calls {@code update}, so it reports {@code 1} if another
+     * writer deletes the row in between.
+     *
+     * @param column Column name
+     * @param value  New value
+     * @param id     Record ID
+     * @return the number of rows written: {@code 1}, or {@code 0} when no row has that id
+     * @throws DataAccessException if {@code id} is {@code null}, the column targets the primary key,
+     *         or the write fails
+     * @since 7.10.0
+     */
+    default int updateCounted(String column, Object value, Object id) {
+        if (id == null) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Refusing to update a row by a null id: no row can be addressed by it.");
+        }
+        if (!exist(WhereCondition.builder().column("id").value(id).build())) {
+            return 0;
+        }
+        update(column, value, id);
+        return 1;
+    }
 
     /**
      * Update data record by object. It will not update the fields that the incoming entity does not have.

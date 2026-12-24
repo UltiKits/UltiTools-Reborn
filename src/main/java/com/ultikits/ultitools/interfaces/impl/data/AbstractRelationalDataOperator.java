@@ -35,6 +35,7 @@ import java.util.stream.Collectors;
 
 import javax.sql.DataSource;
 
+import org.apache.commons.dbutils.DbUtils;
 import org.apache.commons.dbutils.QueryRunner;
 import org.apache.commons.dbutils.ResultSetHandler;
 import org.apache.commons.dbutils.handlers.ColumnListHandler;
@@ -61,6 +62,7 @@ import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Index;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.Comparison;
+import com.ultikits.ultitools.entities.InsertResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -101,6 +103,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             new MapMaker().weakKeys().makeMap();
     private final Map<BaseDataEntity<?>, RowKey> storedIds;
     private static final String ID_COLUMN = "id";
+    private static final int INSERT_IF_ABSENT_ATTEMPTS = 3;
     private static final Pattern TEXT_TYPE = Pattern.compile("(?i)^\\s*(?:VARCHAR|CHAR|TEXT)");
     private static final Pattern REFUSED_COLUMN =
             Pattern.compile("(?:Data too long|Out of range value) for column '[^']*'");
@@ -1512,13 +1515,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     @Override
     public void insert(T obj) {
-        // Auto-generate UUID for id if not set
-        if (obj.getId() == null) {
-            obj.setId(UUID.randomUUID().toString());
-        }
-        // Fires before the fields below are read for the SQL parameters, so whatever onCreate()
-        // writes (e.g. AuditableDataEntity's createdAt/createdBy) is what actually gets persisted.
-        obj.onCreate();
+        prepareInsert(obj);
         try {
             Object[] values = insertValues(obj);
             String id = (String) values[idIndex];
@@ -1530,6 +1527,95 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         } catch (SQLException e) {
             throw writeFailure("Failed to insert entity", e);
         }
+    }
+
+    private void prepareInsert(T obj) {
+        // Auto-generate UUID for id if not set
+        if (obj.getId() == null) {
+            obj.setId(UUID.randomUUID().toString());
+        }
+        // Fires before the fields are read for the SQL parameters, so whatever onCreate()
+        // writes (e.g. AuditableDataEntity's createdAt/createdBy) is what actually gets persisted.
+        obj.onCreate();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Inserts first and reads the stored row only after the database refused the key. Reading first
+     * would leave a gap for another writer. {@code INSERT IGNORE} and {@code ON DUPLICATE KEY UPDATE}
+     * are not used on MySQL: they also hide conflicts in other unique columns, and the first hides
+     * invalid values too.
+     */
+    @Override
+    public InsertResult<T> insertIfAbsent(T entity) {
+        prepareInsert(entity);
+        Object[] values;
+        try {
+            values = insertValues(entity);
+        } catch (IllegalAccessException e) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
+        }
+        String id = (String) values[idIndex];
+        SQLException refusal = null;
+        // The holder of the key can delete its row between the refusal and the read below. Then
+        // the key is free again, so insert once more, but never loop on a busy key.
+        for (int attempt = 0; attempt < INSERT_IF_ABSENT_ATTEMPTS; attempt++) {
+            Connection connection;
+            try {
+                connection = dataSource.getConnection();
+            } catch (SQLException e) {
+                throw insertFailed(e);
+            }
+            try {
+                // A trigger can skip the row without an error.
+                if (queryRunner.update(connection, insertSql, values) == 0) {
+                    throw insertFailed(new SQLException("The database accepted the insert but stored no row."));
+                }
+                rememberInsert(entity, id);
+                return InsertResult.ofCreated(entity);
+            } catch (SQLException e) {
+                if (isConnectionLost(e) && !queryManager().hasActiveTransaction()) {
+                    return InsertResult.ofUnknown(insertFailed(e));
+                }
+                if (!isConstraintViolation(e)) {
+                    throw insertFailed(e);
+                }
+                refusal = e;
+                T stored = readStored(connection, id);
+                if (stored != null) {
+                    stored.onLoad();
+                    return InsertResult.ofExisting(stored);
+                }
+            } finally {
+                DbUtils.closeQuietly(connection);
+            }
+        }
+        // No row has this id, so another constraint refused the values.
+        throw insertFailed(refusal);
+    }
+
+    private T readStored(Connection connection, String id) {
+        // Under repeatable read, a plain read can miss the row that refused the key. The refused
+        // insert already holds a shared lock on it, so asking for the same lock cannot deadlock.
+        String sql = this instanceof MysqlDataOperator<?> && queryManager().hasActiveTransaction()
+                ? selectByIdSql + " LOCK IN SHARE MODE" : selectByIdSql;
+        try {
+            List<T> rows = queryRunner.query(connection, sql, getRawListHandler(), id);
+            return rows.isEmpty() ? null : rows.getFirst();
+        } catch (SQLException e) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "The row was not inserted because its id exists, and the stored row could not be read: " + id, e);
+        }
+    }
+
+    private static DataAccessException insertFailed(SQLException cause) {
+        return new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to insert entity", cause);
+    }
+
+    /** SQLState class 08 is "connection exception". QueryRunner keeps the state but not the type. */
+    private static boolean isConnectionLost(SQLException e) {
+        return e.getSQLState() != null && e.getSQLState().startsWith("08");
     }
 
     /**
@@ -1590,6 +1676,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         deleteByIdCounted(id);
     }
 
+    @Override
+    public boolean deleteById(Object id) {
+        return deleteByIdCounted(id) > 0;
+    }
+
     /**
      * {@link #delById(Object)}, returning the affected-row count the database reported for the
      * {@code DELETE} (#521), so {@code Query#delete()} can return rows removed instead of rows
@@ -1616,6 +1707,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     @Override
     public void update(String column, Object value, Object id) {
+        updateCounted(column, value, id);
+    }
+
+    @Override
+    public int updateCounted(String column, Object value, Object id) {
         requireId(id, "update");
         // Accept only a mapped non-key column. SQL also recognizes quoted and
         // case-insensitive identifiers, so a literal comparison with "id" is insufficient.
@@ -1636,7 +1732,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 ? treeText(new JsonPrimitive(text)) : columnValue(mappedColumn, value);
         String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
         try {
-            warnIfNoRow(queryRunner.update(sql, sqlValue, columnValue(ID_COLUMN, id)), id);
+            return warnIfNoRow(queryRunner.update(sql, sqlValue, columnValue(ID_COLUMN, id)), id);
         } catch (SQLException e) {
             throw writeFailure("Failed to update column: " + column, e);
         }

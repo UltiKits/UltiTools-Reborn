@@ -16,6 +16,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.entities.InsertResult;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import fixture.externaldata.SiblingEntry;
@@ -72,6 +73,26 @@ class ExternalPluginInProcessTest {
     void discoversEntityWithoutExplicitList(ServerMock server) throws IOException {
         var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
         assertPersistsInOwnFolder(plugin);
+    }
+
+    @Test
+    void reportsWhatEachWriteDid(ServerMock server) {
+        var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
+        var entries = UltiToolsAPI.getDataOperator(plugin, ExternalEntry.class);
+        var row = new ExternalEntry();
+        row.setId("outcome-1");
+        row.setLabel("first");
+        assertThat(entries.insertIfAbsent(row).created()).isTrue();
+        assertThat(entries.updateCounted("label", "second", "outcome-1")).isOne();
+
+        var late = new ExternalEntry();
+        late.setId("outcome-1");
+        late.setLabel("late");
+        var result = entries.insertIfAbsent(late);
+        assertThat(result.outcome()).isEqualTo(InsertResult.Outcome.EXISTED);
+        assertThat(result.row().getLabel()).isEqualTo("second");
+        assertThat(entries.deleteById("outcome-1")).isTrue();
+        assertThat(entries.deleteById("outcome-1")).isFalse();
     }
 
     @Test
