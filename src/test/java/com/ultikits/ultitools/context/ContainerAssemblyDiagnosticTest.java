@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.context;
 
+import com.ultikits.testfixtures.duplicatebean.BeanNameFactories;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -74,14 +75,6 @@ class ContainerAssemblyDiagnosticTest {
         loggers.forEach(logger -> logger.removeHandler(capture));
     }
 
-    @Configuration public static class FirstFactory {
-        @Bean(name = {"shared", "other", "other"}) public Object first() { return new Object(); }
-    }
-
-    @Configuration public static class SecondFactory {
-        @Bean("shared") public Object second() { return new Object(); }
-    }
-
     interface Factory<T> {
         T create();
     }
@@ -130,33 +123,68 @@ class ContainerAssemblyDiagnosticTest {
     }
 
     @Test
-    void duplicatePrimaryNameWarnsOnceAcrossScansAndKeepsTheLaterProduct() throws Exception {
-        container.setDisplayName("Example");
-        assemble(FirstFactory.class);
+    void duplicatePrimaryNameAcrossConfigurationsIsRefused() throws Exception {
+        assemble(BeanNameFactories.First.class);
         Object first = container.getBean("shared");
-        assemble(SecondFactory.class);
-        assemble(SecondFactory.class);
-        assertThat(container.getBean("shared")).isNotNull().isNotSameAs(first);
-        assertThat(container.getBean("other")).isSameAs(first);
-        assertThat(records).filteredOn(r -> r.getLevel() == Level.WARNING).singleElement()
-                .satisfies(r -> assertThat(r.getMessage()).contains("Example", "@Bean", "'shared'",
-                        FirstFactory.class.getName() + "#first()", SecondFactory.class.getName() + "#second()",
-                        "Remove", "distinct names", "priority", "by name", "ambiguous"));
+
+        var refusal = assertThrows(SimpleContainer.ComponentNameConflict.class, () -> assemble(BeanNameFactories.Second.class));
+
+        assertThat(refusal.getErrorCode()).isEqualTo(DUPLICATE_BEAN);
+        assertThat(refusal.getMessage()).contains("@Bean", "'shared'",
+                BeanNameFactories.First.class.getName() + "#first()",
+                BeanNameFactories.Second.class.getName() + "#second()");
+        assertThat(container.getBean("shared")).isSameAs(first);
+        assertThat(records).noneMatch(r -> r.getLevel().intValue() >= Level.WARNING.intValue());
+    }
+
+    @Test
+    void repeatedAssemblyAndAFreshStartAreNotDuplicates() throws Exception {
+        assemble(BeanNameFactories.Second.class);
+        assemble(BeanNameFactories.Second.class);
         container.close();
         assertThat(container.beanFactories).isEmpty();
-        records.clear();
-        assemble(FirstFactory.class);
+        assemble(BeanNameFactories.First.class);
+        assertThat(container.getBean("shared")).isNotNull();
         assertThat(records).noneMatch(r -> r.getLevel() == Level.WARNING);
+    }
+
+    @Test
+    void refusedProductIsNeverAssembledAndTheRegisteredOneIsDestroyedOnce() throws Exception {
+        assertThrows(ContainerException.class, () -> assemble(BeanNameFactories.SameClass.class));
+        var events = container.getBean(BeanNameFactories.SameClass.class).events;
+        assertThat(events).containsExactly("created", "started", "created");
+        container.close();
+        assertThat(events).containsExactly("created", "started", "created", "stopped");
+    }
+
+    @Test
+    void aliasThatMatchesAnotherPrimaryNameIsNotADuplicate() throws Exception {
+        assemble(BeanNameFactories.AliasMatch.class);
+        assertThat(container.getBean("primary")).isInstanceOf(BeanNameFactories.Product.class);
+        assertThat(container.getBean("alias")).isInstanceOf(BeanNameFactories.Product.class);
+    }
+
+    @Test
+    void factoriesThatRegisterNothingAreNotDuplicates() throws Exception {
+        assemble(BeanNameFactories.OneUsable.class);
+        assertThat(container.getBean("shared")).isSameAs(container.getBean(BeanNameFactories.OneUsable.class).product);
+    }
+
+    @Test
+    void covariantFactoryAndItsBridgeAreOneDeclaration() throws Exception {
+        assemble(BeanNameFactories.Covariant.class);
+        assertThat(container.getBean(BeanNameFactories.Covariant.class).calls).isOne();
+        assertThat(container.getBean("shared")).isInstanceOf(BeanNameFactories.Product.class);
     }
 
     @Test
     void replacedFactoriesAndTheirAliasesAreNotDeclarations() throws Exception {
         var standIn = new Object();
         var replacements = new TestBeanReplacements(container, "Probe", Map.of(Object.class, standIn));
-        replacements.install(List.of(FirstFactory.class), method -> method.getAnnotation(Bean.class).name());
-        assemble(new ComponentScanner(container, replacements), FirstFactory.class);
+        replacements.install(List.of(BeanNameFactories.First.class), method -> method.getAnnotation(Bean.class).name());
+        assemble(new ComponentScanner(container, replacements), BeanNameFactories.First.class);
         assertThat(container.getBean("shared")).isSameAs(standIn);
-        assemble(SecondFactory.class);
+        assemble(BeanNameFactories.Second.class);
         assertThat(container.getBean("shared")).isNotSameAs(standIn);
         assertThat(container.getBean("other")).isSameAs(standIn);
         assertThat(records).noneMatch(r -> r.getLevel() == Level.WARNING);
@@ -762,7 +790,14 @@ class ContainerAssemblyDiagnosticTest {
     private void assemble(ComponentScanner scanner, Class<?> configuration) throws Exception {
         var method = ComponentScanner.class.getDeclaredMethod("assembleConfiguration", Class.class, String.class);
         method.setAccessible(true);
-        method.invoke(scanner, configuration, PACKAGE);
+        try {
+            method.invoke(scanner, configuration, PACKAGE);
+        } catch (InvocationTargetException failure) {
+            if (failure.getCause() instanceof ContainerException refusal) {
+                throw refusal;
+            }
+            throw failure;
+        }
     }
 
     private void scan(URL resource) {

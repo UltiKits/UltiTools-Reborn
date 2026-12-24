@@ -181,15 +181,17 @@ final class ModulePendingTransactions {
         }
     }
 
+    private static boolean isNamed(Record record, String name) {
+        // An exact identifier can also be another pending module's runtime name.
+        return normalize(name).equals(record.identifier()) || new RemovedModule(name).matches(record);
+    }
+
     /** Resolve both sources together before a command mutates either one. */
     Stored resolve(String name) throws IOException {
-        String key = normalize(name);
-        var alias = new RemovedModule(name);
         var matches = new java.util.LinkedHashMap<String, Stored>();
         for (Stored candidate : downloadsAndRecords()) {
             Record record = candidate.record;
-            // An exact identifier can also be another pending module's runtime name.
-            if (key.equals(record.identifier()) || alias.matches(record)) {
+            if (isNamed(record, name)) {
                 // A download and its predecessor represent one choice.
                 matches.putIfAbsent(record.identifier() == null ? idOf(record) : record.identifier(), candidate);
             }
@@ -205,21 +207,68 @@ final class ModulePendingTransactions {
                 .filter(identity::matches).toList();
     }
 
-    String ambiguousRemoval(RemovedModule identity, List<Record> stored) {
-        // A replacement download and its stored predecessor belong to the same module.
-        var modules = new java.util.TreeMap<String, Record>();
-        stored.forEach(record -> modules.put(record.key, record));
-        matchingDownloads(identity, false).map(staging::get).forEach(record -> modules.put(record.key, record));
-        if (modules.size() < 2) {
-            return null;
+    /**
+     * The installs still waiting or downloading that a name also matches, other than the loaded module's own.
+     *
+     * <p>If the loaded module has no identifier of its own, an install that shares its name can be the same
+     * module or another one: an old JAR may lack the identifier its catalogue entry has. Such an install is
+     * always included, whichever name was given, so the uninstall neither cancels it nor leaves it unmentioned.
+     *
+     * @param name   the name given to the command
+     * @param loaded the loaded module that the name selects
+     * @return one record per pending module, ordered by identifier
+     * @throws IOException when the pending changes cannot be listed
+     */
+    List<Record> otherInstalls(String name, RemovedModule loaded) throws IOException {
+        var installs = new java.util.TreeMap<String, Record>();
+        for (Stored candidate : downloadsAndRecords()) {
+            Record record = candidate.record;
+            boolean waiting = candidate.revision == null || Record.PENDING.equals(record.state);
+            boolean conflicts = loaded.matches(record) ? !loaded.hasIdentifier() : isNamed(record, name);
+            if (waiting && Record.INSTALL.equals(record.type) && conflicts) {
+                installs.putIfAbsent(record.key, record);
+            }
         }
+        return List.copyOf(installs.values());
+    }
+
+    /**
+     * A name that {@code /upm revoke} resolves to this install alone, now and after the loaded module is
+     * queued for removal under its own name and identifier.
+     */
+    String revokeName(Record install, String loadedName, String loadedKey) throws IOException {
+        for (String name : new String[] {install.key, install.targetName, displayName(install)}) {
+            if (name == null || name.equals(loadedName) || normalize(name).equals(loadedKey)) {
+                continue;
+            }
+            try {
+                Stored selected = resolve(name);
+                if (selected != null && install.key.equals(selected.record.identifier())) {
+                    return name;
+                }
+            } catch (AmbiguousModule shared) {
+                dependencies.logger().log(Level.FINE, "Not offering a shared name", shared);
+            }
+        }
+        return install.key;
+    }
+
+    static String choices(java.util.Collection<Record> records) {
         var choices = new ArrayList<String>();
-        for (Record record : modules.values()) {
+        for (Record record : records) {
             String name = displayName(record);
             String choice = name.equals(record.key) ? name : name + " / " + record.key;
             choices.add(record.targetName == null ? choice : choice + " / " + record.targetName);
         }
         return String.join(", ", choices);
+    }
+
+    String ambiguousRemoval(RemovedModule identity, List<Record> stored) {
+        // A replacement download and its stored predecessor belong to the same module.
+        var modules = new java.util.TreeMap<String, Record>();
+        stored.forEach(record -> modules.put(record.key, record));
+        matchingDownloads(identity, false).map(staging::get).forEach(record -> modules.put(record.key, record));
+        return modules.size() < 2 ? null : choices(modules.values());
     }
 
     static RemovedModule identityOf(Record record) {

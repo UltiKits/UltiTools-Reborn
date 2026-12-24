@@ -284,6 +284,8 @@ public final class UiRuntime implements AutoCloseable {
     }
 
     void redraw(SlotContainer container) {
+        // Every view closes during a server stop, and the disabled plugin can no longer register viewer tasks.
+        if (shutdownBudgetNanos != null) { return; }
         List<RuntimeGridSession> watching;
         synchronized (lock) {
             watching = sessions.stream().filter(RuntimeGridSession.class::isInstance)

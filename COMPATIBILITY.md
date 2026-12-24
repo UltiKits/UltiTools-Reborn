@@ -902,9 +902,55 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.9)
 
+- As of 7.9.0, `DataOperator#unreadableIds()` (experimental) returns the ids of rows that exist in storage
+  but could not be read when the operator loaded them (#1813). Previously an unreadable JSON row looked the
+  same as a missing one: `getById` returned `null`, `getAll` skipped it, and only the server log named the file.
+  Those reads are unchanged. Before creating a row because none was found, module authors and external plugin
+  developers can check this set. It holds string ids, so compare with `id.toString()` if your id is another type,
+  such as a `UUID`. If you look rows up by a column other than the id, do not create a row while
+  the set is not empty, because any listed row may be the one you need.
+  The set changes only when the table is loaded again: repair or move the file while the server is stopped, then
+  restart. SQLite, MySQL and third-party operators that do not override the method always return an empty set,
+  which does not mean that every row was readable.
+
 ### Commands (7.9)
 
+As of 7.9.0, `/upm uninstall <name>` refuses when the name selects a loaded module and also
+matches another module that is waiting to be installed or still downloading. A match can be on
+the name or the identifier. For example, `Twin` can be the runtime name of the loaded module
+`blue` and the identifier of a pending install, `twin`. Previously, the command queued the
+loaded module for removal without mentioning the other match. Now it changes nothing, lists
+both modules and gives a command for each, such as `/upm uninstall blue` and
+`/upm revoke twin`. If no other name selects only the loaded module, revoke the listed
+installs first and repeat the uninstall. A pending update of the loaded module itself does not
+count as a second match.
+
+If the loaded module has no `identify-string` of its own, a pending install with the same name
+may be the same module or a different one. For example, an old JAR can lack the identifier that
+its catalogue entry has. The uninstall then refuses whichever of the module's names you use.
+Previously, it cancelled that install or download. Revoke the install first, then uninstall the
+loaded module. This adds one `/upm revoke` when both are the same module. Module authors can avoid
+it by declaring a stable `identify-string`. Scripts that run `/upm uninstall` by module name should use the
+identifier. Existing code does not need to change. Connected external plugins are not affected.
+
 ### User interfaces and shutdown messages (7.9)
+
+As of 7.9.0, stopping the server while a player has an edited storage container open no longer logs
+`UI viewer submission failed` with an `IllegalPluginAccessException`. Previously the commit made during
+unload also tried to redraw the closing view. What is saved, what is returned and how often are unchanged.
+Module authors and external plugin developers need no code change.
+
+As of 7.9.0, a valid configuration file whose missing keys or comments could not be written at startup is
+reported at stop, unload or disconnect as a file that `could not be written when it was last loaded`.
+Previously the message said that the file `could not be parsed`. Refused panel edits and operator saves
+also name the failed write. The file still stays protected from writes until a successful reload. Check that
+the server may write to the file and its folder, then reload or restart. Update scripts that match the old
+text for this case.
+
+As of 7.9.0, the stop message for a file that could not be loaded says `could not be read or parsed when it
+was last loaded` and asks to fix the file or its permissions. Previously it said `could not be parsed the
+last time it was read`, even when the server only lacked read permission. Update scripts that match the old
+text.
 
 ### Events and panel (7.9)
 
@@ -924,6 +970,22 @@ external plugin needs to change: responders, panel commands, settings and error 
 and sent as before. With an UltiCloud that does not support it, uploads stay continuous.
 
 ### Module loading (7.9)
+
+As of 7.9.0, two `@Bean` methods with the same primary name in one module or connected
+external plugin are refused with `ULTI-2004`, as scanned components are. The module does not
+start, or `UltiToolsAPI.connect(this)` throws. The message names the bean and both methods.
+Beans already registered for that host are destroyed and other modules load normally.
+Previously 7.8.0 logged a warning and the later registration won. Remove the method you do
+not use. If you need both, give them distinct primary names and update named lookups. For a
+shared type, give the preferred implementation a higher `@Service(priority = ...)` or look up
+beans by name. Otherwise injection by type can be ambiguous. Both factories run before the
+refusal, and the second product is not initialized or destroyed, so do not open resources in
+a factory that shares its name. If assembling one product fails and only logs `ULTI-2010`,
+the result depends on which factory runs first, and that order is not fixed: a product that
+fails first does not take the name, so the host can start. Aliases, factories that throw or return `null`,
+test replacements and compiler-generated bridges are not duplicates. If several scanned
+configuration classes share one inherited `@Bean` method, the host still starts with a warning
+and the later registration wins, as in 7.8.0. An override with its own `@Bean` is refused.
 
 ### Security and logging (7.9)
 
