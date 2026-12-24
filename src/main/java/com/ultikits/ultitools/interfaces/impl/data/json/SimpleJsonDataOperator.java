@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data.json;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
+import com.ultikits.ultitools.interfaces.impl.data.ModifyAttempts;
 
 import java.io.File;
 import java.io.IOException;
@@ -1276,6 +1277,44 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             }
         }
         replaceEntry(id, stored, entity);
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * A stored entry is never changed in place, so the row is unchanged exactly while the operator
+     * still holds the instance that was read.
+     */
+    @Override
+    public ModifyResult modify(Object id, Predicate<? super T> change) {
+        Objects.requireNonNull(change, "change");
+        checkDeadlineBeforeValidation();
+        requireId(id, "modify");
+        String key = id.toString();
+        return ModifyAttempts.run(transactionManager().currentTransaction() != null, () -> {
+            T read = readVisible(transaction -> mergedGet(transaction, key));
+            if (read == null) {
+                return ModifyResult.MISSING;
+            }
+            T entity = detach(read);
+            entity.onLoad();
+            if (!change.test(entity)) {
+                return ModifyResult.UNCHANGED;
+            }
+            entity.onUpdate();
+            return write(transaction -> replaceIfSame(key, read, entity))
+                    ? ModifyResult.WRITTEN : ModifyResult.CONTENDED;
+        });
+    }
+
+    /** {@link #modify}'s check and write, run holding this table's write lock. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity: any other write replaces the instance.
+    private boolean replaceIfSame(String key, T read, T entity) {
+        if (readVisible(transaction -> mergedGet(transaction, key)) != read) {
+            return false;
+        }
+        replaceEntry(key, read, entity);
         return true;
     }
 

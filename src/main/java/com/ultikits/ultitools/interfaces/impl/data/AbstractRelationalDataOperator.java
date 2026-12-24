@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -20,11 +22,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -1685,6 +1689,170 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to conditionally update entity", e);
+        }
+    }
+
+    /** One row as {@link #modify} read it, with each mapped column's value as the driver returned it. */
+    private record ReadRow<E>(E entity, String id, Map<String, Object> values) {}
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The conditions use the values the driver returned, not the entity's fields, so a conversion
+     * between the two cannot make them differ.
+     */
+    @Override
+    public ModifyResult modify(Object id, Predicate<? super T> change) {
+        Objects.requireNonNull(change, "change");
+        requireId(id, "modify");
+        return ModifyAttempts.run(queryManager().hasActiveTransaction(), () -> {
+            ReadRow<T> row = readForModify(id);
+            if (row == null) {
+                return ModifyResult.MISSING;
+            }
+            row.entity.onLoad();
+            if (!change.test(row.entity)) {
+                return ModifyResult.UNCHANGED;
+            }
+            if (writeIfUnchanged(row)) {
+                return ModifyResult.WRITTEN;
+            }
+            refuseIncomparable(row);
+            return ModifyResult.CONTENDED;
+        });
+    }
+
+    private ReadRow<T> readForModify(Object id) {
+        try {
+            return queryRunner.query(selectByIdSql, rs -> {
+                if (!rs.next()) {
+                    return null;
+                }
+                T entity = bindColumns(rs).map(rs);
+                String key = rs.getString(ID_COLUMN);
+                storedIds.put(entity, new RowKey(key, true));
+                Map<String, Object> values = new LinkedHashMap<>();
+                for (ColumnMapping column : columns) {
+                    int index = rs.findColumn(column.columnName);
+                    if (this instanceof MysqlDataOperator<?> && rs.getMetaData().getColumnType(index) == Types.REAL) {
+                        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                                "modify cannot protect column '" + column.columnName + "' of table '" + tableName
+                                        + "': MySQL FLOAT values do not reliably equal the value read from them. "
+                                        + "Nothing was written. Change the column to DOUBLE or DECIMAL.");
+                    }
+                    Object value = rs.getObject(index);
+                    // Connector/J sends a BigInteger as text, which MySQL compares in double precision.
+                    values.put(column.columnName, value instanceof BigInteger number ? new BigDecimal(number) : value);
+                }
+                return new ReadRow<>(entity, key, values);
+            }, columnValue(ID_COLUMN, id));
+        } catch (SQLException e) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to get entity by id: " + id, e);
+        }
+    }
+
+    /** SQL that is true while {@code column} still holds the value read. Binds it unless it is null. */
+    private String unchanged(String column, Object value) {
+        String name = "`" + column + "`";
+        if (value == null) {
+            return name + " IS NULL";
+        }
+        return value instanceof String ? exactTextMatch(name) : name + " = ?";
+    }
+
+    /**
+     * Returns the SQL condition that compares a text column with one bound value by its exact
+     * characters. A dialect whose {@code =} follows a looser collation overrides it.
+     *
+     * @param column the quoted column name
+     * @return a condition with exactly one {@code ?}
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    protected String exactTextMatch(String column) {
+        return column + " = ?";
+    }
+
+    /**
+     * Whether a write failed only because another connection committed after the active
+     * transaction's first read.
+     *
+     * @param failure the failure of the write
+     * @return {@code true} if nothing was written because the transaction's snapshot is out of date
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    protected boolean isStaleSnapshot(SQLException failure) {
+        return false;
+    }
+
+    private boolean writeIfUnchanged(ReadRow<T> row) {
+        row.entity.onUpdate();
+        StringBuilder sql = new StringBuilder(updateSql);
+        List<Object> params;
+        try {
+            params = updateValues(row.entity, row.id);
+        } catch (IllegalAccessException e) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
+        }
+        params.add(row.id);
+        row.values.forEach((column, value) -> {
+            sql.append(" AND ").append(unchanged(column, value));
+            if (value != null) {
+                params.add(value);
+            }
+        });
+        try {
+            return queryRunner.update(sql.toString(), params.toArray()) > 0;
+        } catch (SQLException e) {
+            if (isStaleSnapshot(e)) {
+                return false;
+            }
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to modify entity", e);
+        }
+    }
+
+    /**
+     * Tells another writer's change from a column that never equals the value read from it, for
+     * example a MySQL {@code TIME(6)}, whose fraction the driver drops. One statement reads the row
+     * and evaluates the conditions, so a column is refused only if it holds the same value as before
+     * and still does not match.
+     */
+    private void refuseIncomparable(ReadRow<T> row) {
+        StringBuilder sql = new StringBuilder("SELECT ").append(tableName).append(".*");
+        List<Object> params = new ArrayList<>();
+        row.values.forEach((column, value) -> {
+            sql.append(", (").append(unchanged(column, value)).append(')');
+            if (value != null) {
+                params.add(value);
+            }
+        });
+        params.add(row.id);
+        List<String> incomparable;
+        try {
+            incomparable = queryRunner.query(sql.append(" FROM ").append(tableName).append(" WHERE id = ?").toString(),
+                    rs -> {
+                        List<String> names = new ArrayList<>();
+                        if (rs.next()) {
+                            int match = rs.getMetaData().getColumnCount() - row.values.size();
+                            for (Map.Entry<String, Object> read : row.values.entrySet()) {
+                                Object now = rs.getObject(read.getKey());
+                                now = now instanceof BigInteger number ? new BigDecimal(number) : now;
+                                if (!rs.getBoolean(++match) && Objects.deepEquals(now, read.getValue())) {
+                                    names.add(read.getKey());
+                                }
+                            }
+                        }
+                        return names;
+                    }, params.toArray());
+        } catch (SQLException e) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to modify entity", e);
+        }
+        if (!incomparable.isEmpty()) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "modify cannot protect column(s) " + incomparable + " of table '" + tableName + "': the stored value "
+                            + "does not equal the value read from it. Nothing was written. Change the column type, "
+                            + "or use updateIf with conditions on other columns.");
         }
     }
 

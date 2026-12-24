@@ -2,10 +2,13 @@ package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import java.lang.ref.WeakReference;
 import java.sql.Connection;
+import java.sql.SQLException;
 
 import javax.sql.DataSource;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteException;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
@@ -169,6 +172,34 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
 
     private static boolean isDouble(Class<?> type) {
         return type == double.class || type == Double.class;
+    }
+
+    /**
+     * Ignores a collation declared on the column, such as {@code NOCASE}.
+     *
+     * @since 7.10.0
+     */
+    @Override
+    @ApiStatus.Internal
+    protected String exactTextMatch(String column) {
+        return column + " = ? COLLATE BINARY";
+    }
+
+    /**
+     * In WAL mode SQLite refuses to turn a read into a write once another connection has committed.
+     *
+     * @since 7.10.0
+     */
+    @Override
+    @ApiStatus.Internal
+    protected boolean isStaleSnapshot(SQLException failure) {
+        for (Throwable cause : failure) {
+            if (cause instanceof SQLiteException sqlite
+                    && sqlite.getResultCode() == SQLiteErrorCode.SQLITE_BUSY_SNAPSHOT) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

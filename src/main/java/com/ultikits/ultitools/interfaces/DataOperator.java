@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Predicate;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -29,6 +30,22 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
 
     enum LikeType {
         START, END, CONTAINS
+    }
+
+    /**
+     * What {@link #modify(Object, Predicate)} did.
+     *
+     * @since 7.10.0
+     */
+    enum ModifyResult {
+        /** The changed row was written. */
+        WRITTEN,
+        /** The function returned {@code false}, so nothing was written. */
+        UNCHANGED,
+        /** No row has this id, so nothing was written. */
+        MISSING,
+        /** Other writers kept changing the row, so nothing was written. */
+        CONTENDED
     }
 
     /**
@@ -305,6 +322,64 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     default boolean updateIf(T entity, WhereCondition... expected) {
         throw new UnsupportedOperationException(getClass().getName()
                 + " does not implement DataOperator#updateIf, so it cannot perform a conditional write.");
+    }
+
+    /**
+     * Reads one row, lets {@code change} edit it, and writes it only if no other writer changed any
+     * mapped column in between. After such a conflict it reads the row again and calls
+     * {@code change} again.
+     * <pre>{@code
+     * var result = accounts.modify(id, row -> {
+     *     if (row.getCash() < amount) {
+     *         return false; // nothing to write
+     *     }
+     *     row.setCash(row.getCash() - amount);
+     *     return true;
+     * });
+     * if (result == DataOperator.ModifyResult.WRITTEN) {
+     *     // hand out the item here, not inside the function
+     * }
+     * }</pre>
+     * <b>The function can run more than once, and a run can be thrown away.</b> Only read and edit
+     * the row it receives. Do not send messages, move items, call other services or write other rows
+     * in it: do that after this method returns, depending on the result. A value the function hands
+     * out, for example through an array, must be set on every run.
+     * <p>
+     * Unlike {@link #updateIf}, there are no conditions to list: every column mapped with
+     * {@code @Column} is compared with the value that was read, text by its exact characters. On
+     * SQLite and MySQL the comparison and the write are one statement, so this also holds between
+     * servers that share a database. On JSON they run under the table's lock.
+     * {@code onLoad()} runs after each read and {@code onUpdate()} before each write. The row keeps
+     * its id even if the function sets another one.
+     * <p>
+     * <b>Attempts.</b> Outside a transaction the built-in operators make up to 10 attempts without
+     * waiting in between, then return {@link ModifyResult#CONTENDED}. Inside an active transaction
+     * they make one, because a second read there can return the same old values: on
+     * {@code CONTENDED}, let the transaction end and run all of it again. On SQLite, that result
+     * inside a transaction can also mean that another connection wrote a different row since the
+     * transaction's first read. SQLite then refuses every later write in that transaction.
+     * <p>
+     * <b>Columns that cannot be compared.</b> A MySQL {@code FLOAT} column does not reliably compare
+     * equal to the value it returned, so on a table where a mapped column is a {@code FLOAT} this
+     * method throws before it calls the function. Use {@code DOUBLE} or {@code DECIMAL}. If any
+     * other stored value turns out not to equal what was read from it, this method throws and names
+     * the column instead of retrying. In both cases nothing was written.
+     *
+     * @param id     the id of the row
+     * @param change edits the row it receives, and returns {@code true} to write it or
+     *               {@code false} to leave the stored row as it is
+     * @return what happened; never {@code null}
+     * @throws DataAccessException if {@code id} is {@code null}, a column cannot be compared, or the
+     *         storage fails. If the connection breaks during the write, the row may or may not have
+     *         been written. Whatever {@code change} throws reaches the caller unchanged, with nothing
+     *         written
+     * @throws UnsupportedOperationException if this implementation does not provide this method, which
+     *         is the default for third-party operators
+     * @since 7.10.0
+     */
+    default ModifyResult modify(Object id, Predicate<? super T> change) {
+        throw new UnsupportedOperationException(getClass().getName()
+                + " does not implement DataOperator#modify, so it cannot protect the row from other writers.");
     }
 
     /**
