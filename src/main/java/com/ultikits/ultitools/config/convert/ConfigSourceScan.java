@@ -2,6 +2,7 @@ package com.ultikits.ultitools.config.convert;
 
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.context.PluginCodeSource;
+import com.ultikits.ultitools.context.PluginConditions;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import org.jetbrains.annotations.Nullable;
 
@@ -25,9 +26,10 @@ final class ConfigSourceScan {
             return Set.of();
         }
         Set<Class<?>> classes = new LinkedHashSet<>();
+        var conditions = new PluginConditions(loader);
         try {
             for (String name : source.classNames(packageName)) {
-                if (name.indexOf('$') < 0) {
+                if (name.indexOf('$') < 0 && conditions.missingPlugins(name).isEmpty()) {
                     addAnnotatedClass(classes, annotation, ownerLabel, loader, source, name);
                 }
             }

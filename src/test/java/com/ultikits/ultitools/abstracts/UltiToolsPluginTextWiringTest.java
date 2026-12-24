@@ -245,6 +245,7 @@ class UltiToolsPluginTextWiringTest {
         assertThat(child.getBean(Messages.class)).isSameAs(bean.messages);
         assertThat(root.getBean(Messages.class).namespace()).isEqualTo("ultitools");
         assertThat(shared("sample:greeting")).isEqualTo("Hello");
+        assertThat(bean.messages.plain(bean.messages.text("greeting"))).isEqualTo("Hello");
         module.unregisterSelf();
         assertThat(shared("sample:greeting")).isEqualTo("sample:greeting");
         child.close();

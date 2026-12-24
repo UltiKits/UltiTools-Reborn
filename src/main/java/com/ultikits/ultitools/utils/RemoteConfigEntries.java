@@ -250,9 +250,17 @@ final class RemoteConfigEntries {
                 continue;
             }
             Object raw = document.get(path);
-            if (raw != null && kind != Kind.ENUM && kind != Kind.STRING_LIST) {
+            // An enum name the file spells in another case is shown as the constant the module runs with. A setting whose
+            // converter stores other text is not offered: the panel writes constant names.
+            if (raw != null && kind != Kind.STRING_LIST && !(kind == Kind.ENUM && options.contains(raw))) {
                 try {
                     raw = ConfigEntityPaths.bindScalar(entity, field, raw);
+                    if (raw instanceof Enum<?> constant) {
+                        if (!ConfigEntityPaths.storesName(entity, field, constant)) {
+                            continue;
+                        }
+                        raw = constant.name();
+                    }
                 } catch (ConversionException invalid) {
                     continue;
                 }

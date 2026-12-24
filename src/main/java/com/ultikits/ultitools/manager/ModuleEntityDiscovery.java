@@ -38,6 +38,7 @@ import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.PluginCodeSource;
+import com.ultikits.ultitools.context.PluginConditions;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
@@ -103,6 +104,7 @@ final class ModuleEntityDiscovery {
             ClassLoader owner, String pluginName, List<String> softDepend, boolean externalPlugin) {
         String ownerLabel = (externalPlugin ? "Plugin '" : "Module '") + pluginName + "'";
         Set<Class<?>> entities = new HashSet<>();
+        var conditions = new PluginConditions(owner);
         try (JarFile jar = source.isDirectory() ? null
                 : new JarFile(source.path().toFile(), true, JarFile.OPEN_READ, JarFile.runtimeVersion())) {
             Set<String> scanned = new HashSet<>();
@@ -116,7 +118,9 @@ final class ModuleEntityDiscovery {
                                 "[UltiTools-API] Entity scan of " + pluginName + " has passed 1000 "
                                     + "candidate classes. The scan continues to completion.");
                     }
-                    resolveEntityClass(className, ownerLabel, softDepend, owner, source).ifPresent(entities::add);
+                    if (conditions.missingPlugins(className).isEmpty()) {
+                        resolveEntityClass(className, ownerLabel, softDepend, owner, source).ifPresent(entities::add);
+                    }
                 }
             }
         } catch (IOException | LinkageError | RuntimeException e) {

@@ -52,6 +52,7 @@ reload:
   module_done: "模块 '<module>' 已重载。"
   module_failed: "模块 '<module>' 重载失败：<error>"
   language_pending: "config.yml 中的语言设置已从 <from> 改为 <to>；执行完整的 /ul reload 才会对所有模块生效"
+  hook_failed: "<hook> 执行失败：<error>"
   summary:
     failed: "重载失败 <failed:'0'> 个（共 <total:'0'> 个模块）：<modules>。每个失败的详情见控制台。"
     mixed_partial: "其余模块中有 <partial:'0'> 个只重载了一部分："

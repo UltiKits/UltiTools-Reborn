@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -34,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * cannot show what the handler sent.
  */
 @DisplayName("player.action end to end: fixture to router to handler to MockBukkit player")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class PlayerActionEndToEndTest {
 
@@ -47,6 +49,7 @@ class PlayerActionEndToEndTest {
     void setUp() {
         MockBukkitHelper.ensureCleanState();
         server = MockBukkit.mock();
+        TestHelper.mockUltiToolsInstance();
         mainThread.clear();
     }
 
@@ -74,7 +77,8 @@ class PlayerActionEndToEndTest {
 
         drain();
 
-        assertThat(subject.isOnline()).as("the player is disconnected").isFalse();
+        assertThat(subject.isClosing()).as("the player is being disconnected").isTrue();
+        assertThat(subject.isOnline()).as("Paper removes the player only after kick() has returned").isTrue();
         assertThat(subject.kickReasons).as("the reason reaches Bukkit as plain text")
                 .containsExactly(Component.text(reason));
         JsonObject result = single(channel);
@@ -87,10 +91,6 @@ class PlayerActionEndToEndTest {
         assertThat(audit.denied).isEmpty();
     }
 
-    /**
-     * The kick double restores Paper's cancellation semantics (MockBukkit 4.116.3 discards the
-     * {@code PlayerKickEvent} result), so the handler's post-condition can see the cancelled kick.
-     */
     @Test
     void cancelledKickIsReportedAsInternalError() {
         KickablePlayer subject = addPlayer("Steve");
@@ -105,7 +105,9 @@ class PlayerActionEndToEndTest {
         dispatch(action("kick", "Steve", "bye"), channel);
         drain();
 
-        assertThat(subject.isOnline()).as("the cancelled kick left the player online").isTrue();        JsonObject error = single(channel);
+        assertThat(subject.isOnline()).as("the cancelled kick left the player online").isTrue();
+        assertThat(subject.isClosing()).isFalse();
+        JsonObject error = single(channel);
         assertThat(error.get("type").getAsString()).isEqualTo("player.action.result");
         assertThat(error.getAsJsonObject("payload").get("status").getAsString()).isEqualTo("error");
         assertThat(error.getAsJsonObject("payload").get("code").getAsString()).isEqualTo("internal_error");
@@ -113,6 +115,83 @@ class PlayerActionEndToEndTest {
                 .isEqualTo("kick was cancelled");
         assertThat(audit.denied).singleElement().asString().startsWith("kick:Steve:");
         assertThat(audit.allowed).as("a cancelled action is not an allowed one").isEmpty();
+    }
+
+    /** A listener may cancel the panel's kick and kick again with its own message. */
+    @Test
+    void cancelledKickReplacedByAnotherKickIsReportedAsDone() {
+        KickablePlayer subject = addPlayer("Steve");
+        server.getPluginManager().registerEvents(new Listener() {
+            private boolean replacing;
+
+            @EventHandler
+            public void onKick(PlayerKickEvent event) {
+                if (!replacing) {
+                    replacing = true;
+                    event.setCancelled(true);
+                    event.getPlayer().kick(Component.text("replacement"));
+                }
+            }
+        }, MockBukkit.createMockPlugin());
+        RecordingChannel channel = new RecordingChannel();
+
+        dispatch(action("kick", "Steve", "bye"), channel);
+        drain();
+
+        assertThat(subject.isClosing()).isTrue();
+        assertThat(single(channel).getAsJsonObject("payload").get("status").getAsString()).isEqualTo("ok");
+        assertThat(audit.allowed).containsExactly("kick:Steve");
+    }
+
+    @Test
+    void anotherPlayersKickDoesNotHideTheCancelledOne() {
+        KickablePlayer subject = addPlayer("Steve");
+        KickablePlayer other = addPlayer("Alex");
+        server.getPluginManager().registerEvents(new Listener() {
+            @EventHandler
+            public void onKick(PlayerKickEvent event) {
+                if (event.getPlayer().equals(subject)) {
+                    event.setCancelled(true);
+                    other.kick(Component.text("instead"));
+                }
+            }
+        }, MockBukkit.createMockPlugin());
+        RecordingChannel channel = new RecordingChannel();
+
+        dispatch(action("kick", "Steve", "bye"), channel);
+        drain();
+
+        assertThat(other.isClosing()).isTrue();
+        assertThat(single(channel).getAsJsonObject("payload").get("message").getAsString())
+                .isEqualTo("kick was cancelled");
+        assertThat(audit.allowed).isEmpty();
+    }
+
+    /** Paper ignores a kick of a player whose connection already closed and fires no event for it. */
+    @Test
+    void kickOfAnAlreadyClosedConnectionIsReportedAsNotOnline() {
+        KickablePlayer subject = addPlayer("Steve");
+        subject.closeConnection();
+        RecordingChannel channel = new RecordingChannel();
+
+        dispatch(action("kick", "Steve", "bye"), channel);
+        drain();
+
+        JsonObject payload = single(channel).getAsJsonObject("payload");
+        assertThat(payload.get("code").getAsString()).isEqualTo("player_not_online");
+        assertThat(payload.get("message").getAsString()).isEqualTo("Steve is not online");
+        assertThat(audit.denied).containsExactly("kick:Steve:Steve is not online");
+    }
+
+    @Test
+    void kickLeavesNoEventListenerBehind() {
+        addPlayer("Steve");
+        int before = PlayerKickEvent.getHandlerList().getRegisteredListeners().length;
+
+        dispatch(action("kick", "Steve", "bye"), new RecordingChannel());
+        drain();
+
+        assertThat(PlayerKickEvent.getHandlerList().getRegisteredListeners()).hasSize(before);
     }
 
     @Test
@@ -124,7 +203,7 @@ class PlayerActionEndToEndTest {
         router().dispatch(action("kick", "Steve", reason).toString(), channel);
         drain();
 
-        assertThat(subject.isOnline()).isFalse();
+        assertThat(subject.isClosing()).isTrue();
         assertThat(subject.kickReasons).containsExactly(Component.text(reason));
         assertThat(single(channel).getAsJsonObject("payload").get("status").getAsString()).isEqualTo("ok");
         assertThat(audit.allowed).containsExactly("kick:Steve");
@@ -138,7 +217,7 @@ class PlayerActionEndToEndTest {
         router().dispatch(action("kick", "Steve").toString(), channel);
         drain();
 
-        assertThat(subject.isOnline()).isFalse();
+        assertThat(subject.isClosing()).isTrue();
         assertThat(subject.kicksWithoutReason).as("Player#kick() lets the server supply its own message")
                 .hasValue(1);
         assertThat(subject.kickReasons).isEmpty();
@@ -299,20 +378,22 @@ class PlayerActionEndToEndTest {
     }
 
     /**
-     * Records exactly what the handler hands to Bukkit, then lets MockBukkit perform the real
-     * disconnect. MockBukkit's no-argument {@code kick()} delegates to {@code kick(Component)} with
-     * its own default message, so that delegation is not recorded as a handler call.
+     * Records exactly what the handler hands to Bukkit and disconnects the way Paper 26.3 does.
+     * MockBukkit's no-argument {@code kick()} delegates to {@code kick(Component)} with its own
+     * default message, so that delegation is not recorded as a handler call.
      * <p>
-     * MockBukkit 4.116.3 discards the {@code PlayerKickEvent} result and disconnects even when a
-     * listener cancelled it; Paper 1.21.4 returns without disconnecting
-     * ({@code ServerCommonPacketListenerImpl#disconnect} checks {@code isCancelled()}). The
-     * two-argument override restores Paper's behaviour so the handler's post-condition is what the
-     * cancelled-kick test observes.
+     * MockBukkit discards the {@code PlayerKickEvent} result and takes the player offline inside
+     * {@code kick()}. Paper returns without disconnecting when a listener cancelled the event;
+     * otherwise it only starts closing the connection, and the player stays in the player list, so
+     * {@code isOnline()} stays true, until a later tick. For a connection that is already closed it
+     * returns before any event. The two-argument override reproduces all three.
      */
     public static final class KickablePlayer extends PlayerMock {
         private final List<Component> kickReasons = new CopyOnWriteArrayList<>();
         private final AtomicInteger kicksWithoutReason = new AtomicInteger();
         private boolean delegating;
+        private boolean connectionClosed;
+        private volatile boolean closing;
 
         KickablePlayer(ServerMock server, String name) {
             super(server, name);
@@ -339,12 +420,24 @@ class PlayerActionEndToEndTest {
 
         @Override
         public void kick(Component message, PlayerKickEvent.Cause cause) {
-            PlayerKickEvent event = new PlayerKickEvent(this, message == null ? Component.empty() : message,
-                    Component.text("player kick"), cause);
-            if (!event.callEvent()) {
+            if (connectionClosed) {
                 return;
             }
-            super.kick(message, cause);
+            PlayerKickEvent event = new PlayerKickEvent(this, message == null ? Component.empty() : message,
+                    Component.text("player kick"), cause);
+            if (event.callEvent()) {
+                closing = true;
+            }
+        }
+
+        /** Whether an uncancelled kick started disconnecting this player. */
+        boolean isClosing() {
+            return closing;
+        }
+
+        /** The client's connection is gone, but the server has not removed the player yet. */
+        void closeConnection() {
+            connectionClosed = true;
         }
     }
 

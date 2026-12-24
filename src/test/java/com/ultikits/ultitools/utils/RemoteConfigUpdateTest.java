@@ -2,6 +2,7 @@ package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -11,9 +12,12 @@ import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.annotations.OnConfigChange;
+import com.ultikits.ultitools.annotations.OnReload;
 import com.ultikits.ultitools.annotations.config.Pattern;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.config.ConfigProblems;
+import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.entities.Capability;
@@ -464,6 +468,47 @@ class RemoteConfigUpdateTest {
         assertThat(payload.getAsJsonObject("data").get("version").getAsString()).isEqualTo(version());
         assertThat(read()).contains("prefix: \"[C]\"").contains("cooldown: 99");
         assertThat(entity.prefix).as("the module keeps running its previous values").isEqualTo("[Chat]");
+    }
+
+    public static final class PanelHooks {
+        private final List<String> calls = new ArrayList<>();
+        private boolean failing;
+
+        @OnConfigChange(PatchConfig.class)
+        void rebuild() {
+            calls.add("config");
+            if (failing) {
+                throw new IllegalStateException("cannot show [C]");
+            }
+        }
+
+        @OnReload
+        void restart() {
+            calls.add("reload");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aPanelEditRunsConfigHooksOnlyAndSaysWhenOneFailed(boolean failing) throws Exception {
+        PanelHooks hooks = new PanelHooks();
+        hooks.failing = failing;
+        SimpleContainer context = new SimpleContainer();
+        context.registerSingleton("hooks", hooks);
+        when(module.getContext()).thenReturn(context);
+
+        dispatchUpdate("01JB2Z8Y3K4M5N6P7Q8R9S0TWN", version(), "[{\"key\":\"prefix\",\"value\":\"[C]\"}]");
+
+        assertThat(hooks.calls).containsExactly("config");
+        assertThat(entity.prefix).isEqualTo("[C]");
+        JsonObject payload = payload("config.update.result");
+        assertThat(payload.get("status").getAsString()).isEqualTo("ok");
+        if (failing) {
+            assertThat(payload.get("message").getAsString()).isEqualTo("Saved and reloaded, but part of the module "
+                    + "did not apply the change (config.yml); see the server log.");
+        } else {
+            assertThat(payload.has("message") && !payload.get("message").isJsonNull()).isFalse();
+        }
     }
 
     @Test

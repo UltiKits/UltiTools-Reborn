@@ -58,6 +58,10 @@
             <id>papermc</id>
             <url>https://repo.papermc.io/repository/maven-public/</url>
         </repository>
+        <repository>
+            <id>jitpack.io</id>
+            <url>https://jitpack.io</url>
+        </repository>
     </repositories>
 
     <dependencies>
@@ -71,6 +75,13 @@
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
             <version>26.3.build.258-stable</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Only TestEconomy needs it. It is not on Maven Central, so tests that use TestEconomy declare it themselves. -->
+        <dependency>
+            <groupId>com.github.MilkBowl</groupId>
+            <artifactId>VaultAPI</artifactId>
+            <version>1.7.1</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -256,6 +267,45 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- TestScheduler runs the framework's own scheduler contract, compiled from the one copy in the framework's tests. -->
+            <plugin>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-scheduler-contract</id>
+                        <phase>generate-test-sources</phase>
+                        <goals><goal>copy-resources</goal></goals>
+                        <configuration>
+                            <skip>${maven.test.skip}</skip>
+                            <outputDirectory>${project.build.directory}/framework-contracts</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../src/test/java</directory>
+                                    <includes>
+                                        <include>com/ultikits/ultitools/scheduling/AbstractSchedulerContractTest.java</include>
+                                        <include>com/ultikits/ultitools/utils/MockBukkitHelper.java</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <id>add-scheduler-contract</id>
+                        <phase>generate-test-sources</phase>
+                        <goals><goal>add-test-source</goal></goals>
+                        <configuration>
+                            <sources><source>${project.build.directory}/framework-contracts</source></sources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- Package isolated test fixtures; none is included in the published test kit. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -367,6 +417,25 @@
                         <externalPluginFixtures>${externalPluginFixtures}</externalPluginFixtures>
                     </systemPropertyVariables>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludedGroups>without-vault-api</excludedGroups>
+                        </configuration>
+                    </execution>
+                    <!-- The Vault API is on the kit's own test classpath for TestEconomy, but not on an author's. -->
+                    <execution>
+                        <id>without-vault-api</id>
+                        <goals><goal>test</goal></goals>
+                        <configuration>
+                            <test>EconomyWithoutVaultTest</test>
+                            <classpathDependencyExcludes>
+                                <classpathDependencyExclude>com.github.MilkBowl:VaultAPI</classpathDependencyExclude>
+                            </classpathDependencyExcludes>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

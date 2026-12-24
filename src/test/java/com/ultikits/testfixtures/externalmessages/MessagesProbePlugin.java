@@ -19,5 +19,10 @@ public final class MessagesProbePlugin extends JavaPlugin {
         }
     }
 
-    public record ProbeBinding(Messages messages, boolean definedDuringScan) { }
+    public record ProbeBinding(Messages messages, boolean definedDuringScan) {
+        /** Builds a log line the way a plugin author does, from a key in the plugin's own catalogue. */
+        public String logLine() {
+            return messages.plain(messages.text("greeting"));
+        }
+    }
 }

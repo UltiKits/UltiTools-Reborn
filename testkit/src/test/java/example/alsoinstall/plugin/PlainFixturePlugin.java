@@ -9,6 +9,8 @@ public final class PlainFixturePlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         getLogger().info("also-install: plain plugin enabled");
+        // Loaded without copying a default: only a file that existed before startup supplies a value.
+        getLogger().info("also-install: found data saved by version " + getConfig().getInt("saved-by-version"));
         new IllegalStateException("also-install: redirected stderr fixture").printStackTrace(System.err);
         var trace = new StringWriter();
         try (var writer = new PrintWriter(trace)) {

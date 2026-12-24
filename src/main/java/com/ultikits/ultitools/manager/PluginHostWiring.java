@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.services.Cooldowns;
 import com.ultikits.ultitools.ui.UiService;
 
 import java.lang.invoke.MethodHandles.Lookup;
@@ -305,6 +306,13 @@ final class PluginHostWiring {
         }
         if (manager.uiManager != null) {
             context.registerType(UiService.class, manager.uiManager.serviceFor(ownerToken, name));
+        }
+        PlayerCacheManager caches = manager.playerCacheManager;
+        if (caches != null) {
+            HostCooldowns cooldowns = new HostCooldowns();
+            ledger.push("release cooldowns", () -> caches.unregisterBean(cooldowns));
+            caches.registerBean(cooldowns);
+            context.registerType(Cooldowns.class, cooldowns);
         }
     }
 

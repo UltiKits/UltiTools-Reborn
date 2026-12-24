@@ -35,6 +35,12 @@ public @interface CmdExecutor {
     String description() default "";
 
     /**
+     * The root label followed by its aliases.
+     * <p>
+     * A second command that declares a root label already in use is refused, also when both classes
+     * belong to the same module or connected plugin. A taken alias is dropped and the rest of the
+     * command is registered. Both cases are logged with the two classes (as of 7.10.0).
+     *
      * @return command alias
      */
     String[] alias();
@@ -45,6 +51,10 @@ public @interface CmdExecutor {
     boolean requireOp() default false;
 
     /**
+     * Skips automatic registration. A module then registers the class with
+     * {@code CommandManager#register}; a connected plugin has no way to do so. As of 7.10.0 the
+     * console names executors that were still not registered when the server built its commands.
+     *
      * @return if it is manually register
      */
     boolean manualRegister() default false;

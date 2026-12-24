@@ -2,7 +2,6 @@ package com.ultikits.ultitools.context;
 
 import java.lang.ref.ReferenceQueue;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -105,14 +104,13 @@ final class ContainerLifecycle {
 
         List<Object> beans;
         synchronized (container.singletonLock) {
+            beans = container.singletonsInCreationOrder(); // Empty once the container is marked as closing.
             container.closing = true;
             container.closeGeneration++;
             container.pendingCreations.clear();
             container.pendingInstances.clear();
             container.pendingTypes.clear();
             container.singletonLock.notifyAll();
-            beans = distinctManagedSingletonInstances();
-            beans.sort(Comparator.comparingLong(container.singletonCreationOrder::get));
         }
         for (Object bean : beans.reversed()) {
             ContainerBeanAssembly.invokePreDestroyMethods(bean, logger);

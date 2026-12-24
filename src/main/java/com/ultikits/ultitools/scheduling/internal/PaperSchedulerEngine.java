@@ -14,7 +14,12 @@ public final class PaperSchedulerEngine {
 
     /** Creates an engine for the host plugin, logger and single-delivery backend. */
     public PaperSchedulerEngine(Plugin plugin, Logger logger, PaperBackend backend) {
+        this(logger, backend);
         Objects.requireNonNull(plugin, "plugin");
+    }
+
+    /** Creates an engine whose backend needs no host plugin, such as one with a clock of its own. */
+    public PaperSchedulerEngine(Logger logger, PaperBackend backend) {
         this.logger = Objects.requireNonNull(logger, "logger");
         this.backend = Objects.requireNonNull(backend, "backend");
     }

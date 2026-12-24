@@ -40,7 +40,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
-/** Resolves the exact framework target and only publishes a cache entry after verifying its bytes. */
+/** Resolves the exact framework target or a pinned extra JAR; publishes a cache entry only after verifying its bytes. */
 final class PaperDownload {
     static final String CONTACT_PROPERTY = "ultitools.test.paperContact";
     static final String DEFAULT_CONTACT = "https://dev.ultikits.com/";
@@ -88,7 +88,7 @@ final class PaperDownload {
                 String expected = Files.isRegularFile(checksum) ? Files.readString(checksum).strip() : "";
                 if (!SHA256.matcher(expected).matches() || !Files.isRegularFile(jar)
                         || !sha256(jar).equalsIgnoreCase(expected)) {
-                    expected = fetch(entry, jar, checksum);
+                    expected = fetch(jar, checksum);
                 }
                 prepareBundle(jar, expected);
                 return jar;
@@ -102,6 +102,30 @@ final class PaperDownload {
             throw ServerDiagnostic.DOWNLOAD.failure("Could not resolve Paper " + PaperTarget.VERSION + " build "
                     + PaperTarget.BUILD + " into " + entry + ": " + failure.getMessage(), failure);
         }
+    }
+
+    /** One JAR pinned by its SHA-256. The digest names the entry, so it cannot go stale and concurrent runs agree on it. */
+    Path resolveAdditional(URI uri, String sha256) {
+        Path jar = cacheDirectory.resolve("also-install").resolve(sha256 + ".jar").toAbsolutePath();
+        Duration idle = Duration.ofSeconds(positiveSeconds(IDLE_TIMEOUT, 30));
+        try (HttpClient client = httpClient()) {
+            if (!Files.isRegularFile(jar) || !sha256(jar).equals(sha256)) {
+                Files.createDirectories(jar.getParent());
+                installDownload(client, idle, new Download(uri, sha256), jar, ServerDiagnostic.ADDITIONAL_DOWNLOAD, uri.toString());
+            }
+            return jar;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw ServerDiagnostic.INTERRUPTED.failure("The download of " + uri + " was interrupted.", interrupted);
+        } catch (IOException failure) {
+            throw ServerDiagnostic.ADDITIONAL_DOWNLOAD.failure("Could not download the alsoInstall JAR " + uri + " (" + failure
+                    + "), and there is no usable copy at " + jar + ".", failure);
+        }
+    }
+
+    private static HttpClient httpClient() {
+        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
+                .followRedirects(HttpClient.Redirect.NORMAL).build();
     }
 
     private static FileLock awaitFileLock(FileChannel channel, Path lockPath, long deadline)
@@ -158,13 +182,14 @@ final class PaperDownload {
         }
     }
 
-    private String fetch(Path entry, Path jar, Path checksum) throws IOException, InterruptedException {
-        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
-                .followRedirects(HttpClient.Redirect.NORMAL).build()) {
+    private String fetch(Path jar, Path checksum) throws IOException, InterruptedException {
+        try (HttpClient client = httpClient()) {
             URI metadata = fill.resolve("/v3/projects/paper/versions/" + PaperTarget.VERSION + "/builds/" + PaperTarget.BUILD);
             Duration idle = Duration.ofSeconds(positiveSeconds(IDLE_TIMEOUT, 30));
             Download download = readDownload(client, metadata, idle);
-            installDownload(client, idle, download, entry, jar, checksum);
+            installDownload(client, idle, download, jar, ServerDiagnostic.CHECKSUM,
+                    "Paper " + PaperTarget.VERSION + " build " + PaperTarget.BUILD);
+            Files.writeString(checksum, download.sha256() + "\n");
             return download.sha256();
         }
     }
@@ -186,9 +211,9 @@ final class PaperDownload {
         return new Download(download, artifact.checksums().sha256().toLowerCase(Locale.ROOT));
     }
 
-    private void installDownload(HttpClient client, Duration idle, Download download, Path entry, Path jar, Path checksum)
-            throws IOException, InterruptedException {
-        Path temporary = Files.createTempFile(entry, "paper-", ".part");
+    private void installDownload(HttpClient client, Duration idle, Download download, Path jar,
+                                 ServerDiagnostic mismatch, String label) throws IOException, InterruptedException {
+        Path temporary = Files.createTempFile(jar.getParent(), "download-", ".part");
         try {
             try (var out = Files.newOutputStream(temporary)) {
                 transfer(client, download.uri(), idle, out);
@@ -196,16 +221,14 @@ final class PaperDownload {
             String expected = download.sha256();
             String actual = sha256(temporary);
             if (!actual.equals(expected)) {
-                throw ServerDiagnostic.CHECKSUM.failure("Paper " + PaperTarget.VERSION + " build " + PaperTarget.BUILD
-                        + " expected SHA-256 " + expected + " but downloaded " + actual + ".");
+                throw mismatch.failure(label + " expected SHA-256 " + expected + " but downloaded " + actual + ".");
             }
             try {
                 Files.move(temporary, jar, ATOMIC_MOVE, REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException ignored) {
-                // The cache lock also excludes readers on providers without atomic moves.
+                // Readers check the digest, and the cache lock also excludes them from the Paper launcher.
                 Files.move(temporary, jar, REPLACE_EXISTING);
             }
-            Files.writeString(checksum, expected + "\n");
         } finally {
             Files.deleteIfExists(temporary);
         }
@@ -214,7 +237,7 @@ final class PaperDownload {
     private record Download(URI uri, String sha256) {
     }
 
-    private static boolean isWebUrl(String value) {
+    static boolean isWebUrl(String value) {
         if (value == null) {
             return false;
         }

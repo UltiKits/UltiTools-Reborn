@@ -258,7 +258,7 @@ class RealServerAssertionsTest {
                 UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN, externalName, List.of());
         RealServer server = RealServer.start(run, artifacts,
                 ServerFixtures.paperJar(scenarioDirectory.resolve("fake-paper.jar")), TIMEOUT, allowedErrors,
-                ServerProperties.probeTimeoutSeconds());
+                ServerProperties.probeTimeoutSeconds(), ServerSeed.NONE);
         try {
             scenario.run(server);
         } finally {
