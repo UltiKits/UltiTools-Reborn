@@ -336,32 +336,34 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         private void inject(Object instance) {
             for (Class<?> type = instance.getClass(); type != Object.class; type = type.getSuperclass()) {
                 for (var field : type.getDeclaredFields()) {
-                    injectField(instance, field);
+                    Object bean = beanFor(field);
+                    if (bean == null) {
+                        continue;
+                    }
+                    try {
+                        field.setAccessible(true);
+                        field.set(instance, bean);
+                    } catch (ReflectiveOperationException | RuntimeException failure) {
+                        throw InProcessDiagnostic.INJECTION.failure("Could not set " + field + ".", failure);
+                    }
                 }
             }
         }
 
-        private void injectField(Object instance, Field field) {
+        /** Returns the bean for this field, or null when the field is to be left alone. */
+        private Object beanFor(Field field) {
             var autowired = field.getAnnotation(Autowired.class);
             if (autowired == null || Modifier.isStatic(field.getModifiers())) {
-                return;
+                return null;
             }
             Object bean = null;
             for (var module : modules) {
                 bean = chooseBean(field, module, bean);
             }
-            if (bean == null) {
-                if (autowired.required()) {
-                    throw InProcessDiagnostic.INJECTION.failure("No bean was found for " + field + ".", null);
-                }
-                return;
+            if (bean == null && autowired.required()) {
+                throw InProcessDiagnostic.INJECTION.failure("No bean was found for " + field + ".", null);
             }
-            try {
-                field.setAccessible(true);
-                field.set(instance, bean);
-            } catch (ReflectiveOperationException | RuntimeException failure) {
-                throw InProcessDiagnostic.INJECTION.failure("Could not set " + field + ".", failure);
-            }
+            return bean;
         }
 
         /** Returns the bean to use after also asking this module; {@code bean} is the choice so far, or null. */
