@@ -99,6 +99,10 @@ MockBukkit's class-based loader requires a non-final plugin main class with a pu
 no-argument constructor; use the real-server layer for a plugin that needs its
 packaged JAR, Paper loader or bootstrap behavior.
 
+Modules load before the plugins in `externalPlugins`, so a module component with
+`@ConditionalOnPlugin` is skipped in in-process tests. Create the component directly
+in the test, or test it with the named plugin on a real server.
+
 ## Assert a rendered message
 
 For a module, inject its `Messages` in the test field. `MessageAssertions`

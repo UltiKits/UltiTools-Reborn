@@ -17,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -81,6 +82,9 @@ public class ComponentScanner {
     private final Supplier<ConfigOwner> configOwner;
     private final Set<Class<?>> warnedClasses = new HashSet<>();
     private final Map<Class<?>, String> pendingConstructorDiagnostics = new LinkedHashMap<>();
+    /** The classes this scan skipped for {@code @ConditionalOnPlugin}, with the plugins each one lacks. */
+    private final Map<String, List<String>> skippedForPlugins = new TreeMap<>();
+    private @Nullable PluginConditions pluginConditions;
     /** The definition recorder exists only for a test module with requested replacements. */
     private final @Nullable TestBeanReplacements testReplacements;
 
@@ -167,6 +171,8 @@ public class ComponentScanner {
                 assembleConfiguration(configurationClasses.get(i), configurationPackages.get(i));
             }
         } finally {
+            reportSkippedForPlugins();
+            pluginConditions = null;
             warnedClasses.clear();
             pendingConstructorDiagnostics.clear();
             // D-19: one SEVERE summary per requested package, if (and only if) a class of it was
@@ -245,6 +251,9 @@ public class ComponentScanner {
             List<String> classNames = source.classNames(basePackage);
             foundClasses |= !classNames.isEmpty();
             for (String className : classNames) {
+                if (lacksPlugin(className, scope.loader())) {
+                    continue;
+                }
                 try {
                     Class<?> clazz = scope.loader().loadClass(className);
                     if (source.defines(clazz)) {
@@ -295,6 +304,9 @@ public class ComponentScanner {
                     String className = entryName
                             .replace('/', '.')
                             .replace(".class", "");
+                    if (lacksPlugin(className, classLoader)) {
+                        continue;
+                    }
                     try {
                         Class<?> clazz = classLoader.loadClass(className);
                         processClass(clazz, configurationClasses);
@@ -346,6 +358,9 @@ public class ComponentScanner {
                             configurationClasses);
                 } else if (file.getName().endsWith(".class")) {
                     String className = packageName + "." + file.getName().substring(0, file.getName().length() - 6);
+                    if (lacksPlugin(className, classLoader)) {
+                        continue;
+                    }
                     try {
                         Class<?> clazz = classLoader.loadClass(className);
                         processClass(clazz, configurationClasses);
@@ -362,6 +377,45 @@ public class ComponentScanner {
                 }
             }
         }
+    }
+
+    /**
+     * Decides {@code @ConditionalOnPlugin} from the class file. Every discovery path calls this before
+     * it loads the class, because the class may refer to types of a plugin that is not installed.
+     */
+    private boolean lacksPlugin(String className, ClassLoader classLoader) {
+        if (pluginConditions == null) {
+            pluginConditions = new PluginConditions(classLoader);
+        }
+        List<String> missing = pluginConditions.missingPlugins(className);
+        if (missing.isEmpty()) {
+            return false;
+        }
+        skippedForPlugins.put(className, missing);
+        return true;
+    }
+
+    /** Logs one line per scan. A nested class is covered by the entry of its enclosing class. */
+    private void reportSkippedForPlugins() {
+        if (skippedForPlugins.isEmpty()) {
+            return;
+        }
+        String classes = skippedForPlugins.entrySet().stream()
+                .filter(entry -> !isNestedInSkippedClass(entry.getKey()))
+                .map(entry -> entry.getKey() + " (" + String.join(", ", entry.getValue()) + ")")
+                .collect(Collectors.joining("; "));
+        LOGGER.info(() -> diagnosticPrefix() + "skipped classes whose @ConditionalOnPlugin plugins are not installed: "
+                + classes + ".");
+        skippedForPlugins.clear();
+    }
+
+    private boolean isNestedInSkippedClass(String className) {
+        for (int end = className.lastIndexOf('$'); end > 0; end = className.lastIndexOf('$', end - 1)) {
+            if (skippedForPlugins.containsKey(className.substring(0, end))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
