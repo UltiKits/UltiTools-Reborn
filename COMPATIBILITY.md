@@ -950,10 +950,10 @@ keep each player's command as typed. If those files may hold secrets, restrict w
 A line that the server or another plugin prints without the command's leading slash, such as the
 server's reply to an unknown console command, is not recognized as a command and is not redacted.
 
-As of 7.9.0, when a remote-console command throws and the framework redacts its arguments, the
-logged exception and the `command.result` error message keep the exception types and stack frames
-but no exception message, because a message can repeat the arguments. Earlier versions logged and
-returned the messages. If you need the text for diagnosis, log it in your command without its
+As of 7.9.0, when a remote-console command throws and the framework redacts its arguments, neither
+the log nor the `command.result` error message contains an exception message, because a message can
+repeat the arguments. The log keeps every exception type and the stack frames, and the error message
+names the innermost exception type. Earlier versions logged and returned the messages. If you need the text for diagnosis, log it in your command without its
 arguments. The failure of any other command is logged and answered as before.
 
 ## 7.8
