@@ -205,7 +205,9 @@ public final class ConfiguredCommands {
      *
      * @param accepted the commands that the server accepted, as configured. This does not mean that
      *                 they did what they were meant to do: a command that prints its usage, finds no
-     *                 matching player or finishes its work later is accepted too
+     *                 matching player or finishes its work later is accepted too. So is a command with
+     *                 {@link com.ultikits.ultitools.annotations.command.CmdConfirm @CmdConfirm}, although
+     *                 it only asks its question when it is run as the console
      * @param notRun   the commands that did not run or that failed
      * @since 7.10.0
      */
