@@ -14,6 +14,10 @@ import java.util.stream.Stream;
  * is missing instead of failing, so one message can name everything a new Paper version changed.
  */
 class PaperReflection {
+    private final ClassLoader loader;
+    private final String version;
+    private final Set<String> missing = new LinkedHashSet<>();
+
     /** A resolved member; {@code target} is null for static methods, static fields and constructors. */
     interface Call {
         /** Invokes a method or constructor. A field is read without arguments and written with one. */
@@ -24,10 +28,6 @@ class PaperReflection {
         Object run(Object target, Object... arguments) throws ReflectiveOperationException;
     }
 
-    private final ClassLoader loader;
-    private final String version;
-    private final Set<String> missing = new LinkedHashSet<>();
-
     PaperReflection(ClassLoader loader, String version) {
         this.loader = loader;
         this.version = version;
@@ -35,6 +35,7 @@ class PaperReflection {
 
     final Class<?> type(String name) {
         try {
+            // nosemgrep: java.lang.security.audit.unsafe-reflection.unsafe-reflection -- Names are constants in the kit.
             return Class.forName(name, false, loader);
         } catch (ClassNotFoundException | LinkageError absent) {
             missing.add(name);
@@ -87,15 +88,20 @@ class PaperReflection {
             missing.add(label);
             return null;
         }
-        member.setAccessible(true);
+        member.setAccessible(true); // NOPMD - the server keeps some of these members private
         Invocation invocation = access.apply(member);
         return (target, arguments) -> {
             try {
                 return invocation.run(target, arguments);
+            } catch (InvocationTargetException thrown) {
+                throw failed(label, thrown.getCause());
             } catch (ReflectiveOperationException | IllegalArgumentException failure) {
-                Throwable cause = failure instanceof InvocationTargetException ? failure.getCause() : failure;
-                throw new IllegalStateException(label + " failed on Paper " + version + ": " + cause, cause);
+                throw failed(label, failure);
             }
         };
+    }
+
+    private IllegalStateException failed(String label, Throwable cause) {
+        return new IllegalStateException(label + " failed on Paper " + version + ": " + cause, cause);
     }
 }

@@ -82,6 +82,7 @@ class PaperReflectionTest {
             }
         };
         // Initialization also verifies every method of the probe.
+        // nosemgrep: java.lang.security.audit.unsafe-reflection.unsafe-reflection -- The class name is a constant.
         Class<?> probe = Class.forName(ProbePlugin.class.getName(), true, isolated);
         assertThat(probe.getClassLoader()).isSameAs(isolated);
         assertThat(loaded).contains("ProbePlugin").doesNotContain("ProbeClient", "PaperInternals", "PaperReflection");

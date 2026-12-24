@@ -77,6 +77,7 @@ final class ProbeClient {
                         && ownAddress.equals(paper.remoteAddress.on(paper.channel.on(candidate))))
                 .findFirst().orElse(null));
         // Login events expect an IP address, which an in-memory channel does not have.
+        // nosemgrep: java_ssrf_rule-SSRF -- A label on the in-memory channel; nothing connects to it.
         paper.address.on(serverSide, new InetSocketAddress(InetAddress.getLoopbackAddress(), 1));
         paper.initiateLogin.on(connection, "localhost", 0, login);
         send(paper.hello.on(null, name, UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8))));
