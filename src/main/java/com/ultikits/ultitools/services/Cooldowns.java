@@ -16,7 +16,7 @@ import org.jetbrains.annotations.ApiStatus;
  *
  * <pre>{@code
  * if (!cooldowns.tryStart(player, "mention", Duration.ofSeconds(30))) {
- *     long seconds = cooldowns.remaining(player, "mention").plusMillis(999).toSeconds();
+ *     long seconds = cooldowns.remaining(player, "mention").toSeconds() + 1;
  *     // tell the player to wait; the framework sends no message
  *     return;
  * }
