@@ -916,8 +916,10 @@ As of 7.10.0, `Scheduler.serial(name)` runs a module's or connected external plu
 in submission order. When the owner unloads, disconnects or the server stops, its queues refuse new work with
 `RejectedExecutionException` and the server thread waits for the tasks already accepted. The wait comes after
 asynchronous commands and open screens, and before `onUnregister()` and `@PreDestroy`. Previously every task that had
-not started was cancelled, and tasks on `async()` had no promised order. `async()` itself is unchanged, so existing
-code does not need to change. To use the new behavior, move writes that must keep their order or survive an unload
+not started was cancelled, and tasks on `async()` had no promised order. `async()` still works that way, so existing
+code does not need to change. One edge case is stricter in every context: when an unload overtakes a submission from
+another thread, the call throws `RejectedExecutionException`, as any later one already did. Before, it could return a
+task that was already cancelled. To use the new behavior, move writes that must keep their order or survive an unload
 from `async()` to one `serial` queue.
 
 The wait uses the [ten-second allowance for asynchronous commands](#command-feedback-and-asynchronous-unload-as-of-700)
