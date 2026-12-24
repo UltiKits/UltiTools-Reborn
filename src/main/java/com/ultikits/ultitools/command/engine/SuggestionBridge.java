@@ -117,8 +117,8 @@ final class SuggestionBridge {
 
     /**
      * Offers values for an argument that accepts quotes. Inside an open quote the source first sees the
-     * value typed so far as one argument. If that offers nothing, it sees the text as typed, for sources
-     * that filter values they quoted themselves.
+     * value typed so far as one argument. If that offers nothing, it sees the tokens split at whitespace
+     * with the quote kept, for sources that filter values they quoted themselves.
      */
     private static CompletableFuture<Suggestions> completeQuotable(SuggestionsBuilder builder, String[] args,
             BiFunction<String[], String, List<String>> source) {

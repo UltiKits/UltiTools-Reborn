@@ -62,9 +62,12 @@ public @interface CmdParam {
      * with a double quote, so accepting {@code my shop} inserts {@code "my shop"} and the command
      * receives one argument. A value that is already one complete quoted string is offered as returned.
      * While the sender types inside an open quote, a provider receives the value without the quote as
-     * the current input. If that request offers no match, the provider is called again with the text as
-     * typed. Values for {@link #raw()} arguments, {@code <name...>} placeholders and other argument
-     * types are never quoted, and neither is a hint from step 4.
+     * the current input. If that request offers no match, the provider is called again with the input it
+     * received before 7.10.0: split at whitespace, with the quote. After {@code "my sh}, the first current
+     * input is {@code my sh} and the second is {@code sh}; the second time, only
+     * {@code TabCompletionContext.getPartialArg()} holds the whole text {@code "my sh}. Values for
+     * {@link #raw()} arguments, {@code <name...>} placeholders and other argument types are never
+     * quoted, and neither is a hint from step 4.
      *
      * @see CmdSuggest
      * @see com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager

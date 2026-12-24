@@ -96,6 +96,28 @@ class QuotedSuggestionsTest {
         assertThat(fixture.hookArgs).singleElement().isEqualTo(new String[]{"hook", "my sh"});
     }
 
+    /** The second request repeats the pre-7.10 input, so only the partial argument keeps the text whole. */
+    @Test void withoutAMatchTheSecondRequestSplitsTheTextAtWhitespace() {
+        fixture.values = List.of("market");
+
+        assertThat(applied("test named \"my sh")).isEmpty();
+        assertThat(requests).hasSize(2);
+        assertThat(requests.getFirst().getArgs()).containsExactly("named", "my sh");
+        assertThat(requests.getLast()).satisfies(request -> {
+            assertThat(request.getArgs()).containsExactly("named", "\"my", "sh");
+            assertThat(request.getCurrentArgIndex()).isEqualTo(2);
+            assertThat(request.getCurrentInput()).isEqualTo("sh");
+            assertThat(request.getPartialArg()).isEqualTo("\"my sh");
+        });
+
+        assertThat(applied("test filtering \"my sh")).isEmpty();
+        assertThat(fixture.inputs).containsExactly("my sh", "sh");
+
+        assertThat(applied("test hook \"my sh")).isEmpty();
+        assertThat(fixture.hookArgs).containsExactly(
+                new String[]{"hook", "my sh"}, new String[]{"hook", "\"my", "sh"});
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"named", "method", "hook"})
     void valueTheAuthorAlreadyQuotedIsNotQuotedAgain(String route) {
@@ -186,6 +208,7 @@ class QuotedSuggestionsTest {
     static class Fixture extends BaseCommandExecutor {
         List<String> values = List.of("my shop", "market");
         List<String[]> hookArgs = new ArrayList<>();
+        List<String> inputs = new ArrayList<>();
         String received;
 
         Fixture() { super(ValidatorChain.builder().build()); }
@@ -226,6 +249,7 @@ class QuotedSuggestionsTest {
         public List<String> names() { return values; }
 
         public List<String> matching(CommandSender sender, String input) {
+            inputs.add(input);
             return values.stream().filter(value -> value.toLowerCase().startsWith(input.toLowerCase())).toList();
         }
 

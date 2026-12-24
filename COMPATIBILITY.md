@@ -916,12 +916,16 @@ arguments, and typing `my` did not find a value returned as `"my shop"`.
   existing workarounds keep working.
 - While the sender types inside an open quote, a provider first receives the value without the quote as
   the current argument, for example `my sh`; previously it received the last word after a space. If that
-  offers no match, the provider is called a second time with the text as typed.
+  offers no match, the provider is called a second time with the same input as in earlier versions: split at
+  whitespace, with the quote. After `"my sh` the current argument is then `sh`, and only
+  `TabCompletionContext#getPartialArg()` holds the whole text. A provider that quotes and filters values
+  itself therefore still offers nothing after the first space; return plain values instead.
 - If one suggestion was meant to fill several arguments, bind the remaining text to `<name...>` instead.
 - `raw = true` and `<name...>` parameters, other argument types and hints shown when `suggest` names no
   method stay unquoted.
 - **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
-  arguments at whitespace, so an index into it shifts after such an argument.
+  arguments at whitespace, so an index into it shifts after such an argument. Paper's console dispatch and
+  the panel also collapse repeated whitespace inside the quotes before the command is parsed.
 
 ### User interfaces (7.10)
 

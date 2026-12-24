@@ -949,7 +949,8 @@ public abstract class BaseCommandExecutor {
      * Literal suggestions are always supplied by Brigadier.
      * As of 7.10.0, return plain values: the framework quotes them as described in {@link CmdParam#suggest()}.
      * While the sender types inside an open quote, the last entry of {@code args} is the value typed so far
-     * without the quote. Earlier quoted arguments are still split at whitespace.
+     * without the quote. If that offers no match, the hook is called again with {@code args} split at
+     * whitespace and the quote kept, as before 7.10.0. Earlier quoted arguments are still split at whitespace.
      * @param sender the requesting sender
      * @param label the command label
      * @param args the current input including its partial token
