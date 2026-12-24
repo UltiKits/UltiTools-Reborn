@@ -97,6 +97,22 @@ class IntentBuildersTest {
     }
 
     @Test
+    void form_limitsCombinedTextOnlyWithALongInput() {
+        Form.Builder mail = Form.builder(TITLE).input(TextInput.builder("subject", LABEL).maxLength(192).build())
+                .input(TextInput.builder("text", LABEL).maxLength(8000).maxLines(400).build());
+        assertThat(mail.build().inputs()).hasSize(2);
+        mail.input(TextInput.builder("extra", LABEL).maxLength(1).build());
+        assertThatThrownBy(mail::build).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("The text inputs of a form with an input longer than 256 characters may allow at most 8192"
+                        + " characters together, not 8193");
+        Form.Builder many = Form.builder(TITLE);
+        for (int index = 0; index < 33; index++) {
+            many.input(TextInput.builder("i" + index, LABEL).maxLength(256).build());
+        }
+        assertThat(many.build().inputs()).as("forms accepted before 7.10.0 stay accepted").hasSize(33);
+    }
+
+    @Test
     void textInput_validatesLengthAndLines() {
         TextInput defaults = TextInput.builder("name", LABEL).build();
         assertThat(defaults.initial()).isEmpty();
@@ -106,7 +122,7 @@ class IntentBuildersTest {
         assertThat(input.key()).isEqualTo("name");
         assertThat(input.label()).isEqualTo(LABEL);
         assertThat(input.initial()).isEqualTo("hello");
-        assertThat(input.maxLength()).isEqualTo(256);
+        assertThat(input.maxLength()).isEqualTo(8192);
         assertThat(input.maxLines()).isEqualTo(3);
         assertThat(TextInput.builder("name", LABEL).maxLength(1).build().maxLength()).isOne();
         for (int invalid : new int[] {0, -1, TextInput.MAX_LENGTH + 1}) {
@@ -114,7 +130,7 @@ class IntentBuildersTest {
         }
         assertThatThrownBy(() -> TextInput.builder("name", LABEL).maxLines(0)).isInstanceOf(IllegalArgumentException.class);
         assertThatNullPointerException().isThrownBy(() -> TextInput.builder("name", LABEL).initial(null)).withMessage("value");
-        sameValue(input, TextInput.builder("name", LABEL).initial("hello").maxLength(256).maxLines(3).build());
+        sameValue(input, TextInput.builder("name", LABEL).initial("hello").maxLength(8192).maxLines(3).build());
         assertThat(input).isNotEqualTo(defaults);
     }
 

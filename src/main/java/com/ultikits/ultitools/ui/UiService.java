@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui;
 
 import java.util.List;
 import java.util.concurrent.CompletionStage;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
@@ -68,4 +69,34 @@ public interface UiService {
      * May be called from any thread.
      */
     CompletionStage<Delivery> deliver(Player player, List<ItemStack> items);
+
+    /**
+     * Whether {@link #deliver} would now put every one of {@code items} into {@code player}'s inventory, dropping
+     * nothing. It uses the algorithm of {@code deliver} and changes nothing. Deliveries this service has accepted for
+     * the player but not yet made count as taking their space first; those of other owners do not. An empty list fits.
+     *
+     * <p>This is not a reservation. The inventory can change before the items are given, so ask right before taking
+     * payment, call {@code deliver} in the same handler, and still handle {@link Delivery#dropped()} and
+     * {@link Delivery#undelivered()}. Call on the server thread.
+     * @return false also if the player is offline or the owner has unloaded
+     * @throws IllegalStateException if called off the server thread
+     * @throws UnsupportedOperationException from an implementation, such as a test double, that predates this method
+     * @since 7.10.0
+     */
+    default boolean canDeliver(Player player, List<ItemStack> items) {
+        throw new UnsupportedOperationException("canDeliver");
+    }
+
+    /**
+     * Whether {@code inventory} is the top inventory of a chest screen that this service showed. The answer is
+     * already right while {@link org.bukkit.event.inventory.InventoryOpenEvent} is being called, so a listener that
+     * blocks other screens can let its own through. False for screens of other modules and plugins, for the player's
+     * own inventory and for every inventory the framework did not create. It does not tell whether the screen is
+     * still open. Dialogs have no inventory. Call on the server thread.
+     * @throws UnsupportedOperationException from an implementation, such as a test double, that predates this method
+     * @since 7.10.0
+     */
+    default boolean owns(Inventory inventory) {
+        throw new UnsupportedOperationException("owns");
+    }
 }

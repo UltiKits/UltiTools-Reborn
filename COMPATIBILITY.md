@@ -928,6 +928,19 @@ As of 7.10.0, `GridClick.arrivedAtNanos()` gives the time the server handled a c
 can limit a player's clicks across several screens. The chest backend's own 250 ms check on repeated left
 clicks is unchanged. Code that measured clicks with the time its action ran can use the arrival time instead.
 
+As of 7.10.0, a `TextInput` accepts a `maxLength` of up to 8192; previously the limit was 256. Existing forms
+keep their limits and their appearance. `TextInput.MAX_LENGTH` changes with it and is a compile-time constant:
+code that passes it to `maxLength` keeps 256 until it is recompiled and then allows 8192. If your storage holds
+less, pass your own number. When a form has an input above 256, `Form.Builder#build()` throws an
+`IllegalArgumentException` if its text inputs together allow more than 8192, because the server disconnects a
+player who submits an oversized form. If a form with another text input uses `TextInput.MAX_LENGTH`, write a
+number instead before you recompile: 8192 plus the other input is over the combined limit, so `build()` throws.
+This applies to module authors and external plugin developers.
+
+As of 7.10.0, `UiService` has the methods `canDeliver` and `owns`. Your own implementation of `UiService`, for
+example a test double, still compiles and loads; there both methods throw `UnsupportedOperationException` until
+you implement them.
+
 As of 7.10.0, `GridSession.ask(question, options)` shows a form, choice, confirmation or notice from an open grid
 and brings the grid back when the question ends. Previously `UiService.show` was the only way to show one, and it
 ended the grid with `REPLACED`; that is unchanged for `show`. While the question is open the grid's session stays

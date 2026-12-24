@@ -26,7 +26,7 @@ public final class Form implements UiIntent<FormResponse> {
         submit = builder.submit;
     }
 
-    /** @throws IllegalArgumentException at build if there are no inputs or two inputs share a key */
+    /** See {@link Builder#build()} for what a form may not contain. */
     public static Builder builder(Text title) { return new Builder(Objects.requireNonNull(title, "title")); }
     @Override public Text title() { return title; }
     /** Body lines; unmodifiable. */
@@ -100,7 +100,11 @@ public final class Form implements UiIntent<FormResponse> {
         /** Sets the submit label. */
         public Builder submit(Text label) { submit = Objects.requireNonNull(label, "label"); return this; }
 
-        /** @throws IllegalArgumentException if there are no inputs or two inputs share a key */
+        /**
+         * Builds an immutable form.
+         * @throws IllegalArgumentException if there are no inputs, two inputs share a key, or a text input allows more
+         * than 256 characters while all text inputs together allow more than {@link TextInput#MAX_LENGTH}
+         */
         public Form build() {
             if (inputs.isEmpty()) {
                 throw new IllegalArgumentException("A form needs at least one input");
@@ -111,7 +115,20 @@ public final class Form implements UiIntent<FormResponse> {
                     throw new IllegalArgumentException("Duplicate input key: " + input.key());
                 }
             }
+            checkTextLength();
             return new Form(this);
+        }
+
+        /** An answer too large for the server's packet limit would disconnect the player who submits it. */
+        private void checkTextLength() {
+            List<Integer> lengths = inputs.stream().filter(TextInput.class::isInstance)
+                    .map(input -> ((TextInput) input).maxLength()).toList();
+            long total = lengths.stream().mapToLong(Integer::longValue).sum();
+            if (total > TextInput.MAX_LENGTH && lengths.stream().anyMatch(length -> length > TextInput.UNRESTRICTED_LENGTH)) {
+                throw new IllegalArgumentException("The text inputs of a form with an input longer than "
+                        + TextInput.UNRESTRICTED_LENGTH + " characters may allow at most " + TextInput.MAX_LENGTH
+                        + " characters together, not " + total);
+            }
         }
     }
 }
