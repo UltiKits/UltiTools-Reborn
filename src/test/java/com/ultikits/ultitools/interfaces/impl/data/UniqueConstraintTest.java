@@ -20,6 +20,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
@@ -187,6 +188,26 @@ class UniqueConstraintTest {
                 blocks.insert(new Block("d", "p1", "t1"));
             });
             assertThat(blocks.getAll()).extracting(BaseDataEntity::getId).containsExactlyInAnyOrder("b", "d");
+        }
+
+        @Test
+        void aRepeatedValueInAWriteTransactionIsNotAConflictToRetry() {
+            blocks.insert(new Block("a", "p1", "t1"));
+            blocks.insert(new Block("b", "p1", "t2"));
+            AtomicInteger runs = new AtomicInteger();
+            refused(PAIR, () -> blocks.writeTransaction(() -> {
+                blocks.insert(new Block("c", "p3", "t3"));
+                blocks.modify("b", row -> {
+                    runs.incrementAndGet();
+                    row.setTarget("t1");
+                    return true;
+                });
+            }));
+            assertThat(runs).as("modify does not start over").hasValue(1);
+            assertThat(blocks.getAll()).extracting(BaseDataEntity::getId).containsExactlyInAnyOrder("a", "b");
+            List<String> seen = new ArrayList<>();
+            blocks.forEachBatch(1, batch -> seen.add(batch.getFirst().getTarget()));
+            assertThat(seen).containsExactly("t1", "t2");
         }
 
         @Test
