@@ -256,6 +256,45 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- TestScheduler runs the framework's own scheduler contract, compiled from the one copy in the framework's tests. -->
+            <plugin>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-scheduler-contract</id>
+                        <phase>generate-test-sources</phase>
+                        <goals><goal>copy-resources</goal></goals>
+                        <configuration>
+                            <skip>${maven.test.skip}</skip>
+                            <outputDirectory>${project.build.directory}/framework-contracts</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../src/test/java</directory>
+                                    <includes>
+                                        <include>com/ultikits/ultitools/scheduling/AbstractSchedulerContractTest.java</include>
+                                        <include>com/ultikits/ultitools/utils/MockBukkitHelper.java</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <id>add-scheduler-contract</id>
+                        <phase>generate-test-sources</phase>
+                        <goals><goal>add-test-source</goal></goals>
+                        <configuration>
+                            <sources><source>${project.build.directory}/framework-contracts</source></sources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- Package isolated test fixtures; none is included in the published test kit. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

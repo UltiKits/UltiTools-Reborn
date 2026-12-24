@@ -920,6 +920,11 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Test kit (7.10)
 
+- As of 7.10.0, the experimental test kit has `TestScheduler` in
+  `com.ultikits.ultitools.testkit.doubles`: a `Scheduler` with a clock that the test advances, for
+  unit tests that start neither UltiTools nor a server. Module authors and external plugin developers
+  can use it alike. Existing tests do not change.
+
 ## 7.9
 
 If your module depends on 7.9.0 behavior, declare at least `api-version: 790`.

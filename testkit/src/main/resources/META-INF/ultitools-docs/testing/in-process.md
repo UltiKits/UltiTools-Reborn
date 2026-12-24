@@ -167,6 +167,30 @@ that tick, not from zero. To assert exact boundaries of a schedule registered
 at startup, put that assertion in a test class of its own with one test method
 so it starts with a fresh server and does not depend on method order.
 
+## Test scheduled work without a server
+
+As of v7.10.0, `com.ultikits.ultitools.testkit.doubles.TestScheduler` gives a
+service that you construct yourself a real `Scheduler` whose clock moves only when
+the test advances it. No server or running UltiTools is needed, and it works the
+same for modules and ordinary plugins.
+
+```java
+var time = new TestScheduler();
+var reminder = new Reminder(time.scheduler());
+reminder.start();
+time.advance(Duration.ofMinutes(5));
+```
+
+One `advance` runs everything that becomes due, in order, including tasks submitted
+along the way. Nothing runs before the clock moves, not even `async().run(...)`;
+`advanceTicks(0)` runs async work that has no delay. `removeEntity(player)` ends a
+player's tasks as a quit does, and `unload()` ends all of them.
+
+Async tasks run on another thread, one at a time, so races do not show. The clock
+waits for each one: an async task that blocks on later work, such as
+`global().supply(...).join()`, fails the test after ten seconds. For `@Scheduled`
+methods and anything started by `@UltiToolsTest`, use `TestTime`.
+
 ## Replace a module bean
 
 Declare `@ConfigureTestBeans` on the `@UltiToolsTest` class. Nested tests share its server and cannot add replacements. Use each `BeanOverrides` only inside the callback that receives it. Neither bean nor configuration overrides apply to real Paper tests.
