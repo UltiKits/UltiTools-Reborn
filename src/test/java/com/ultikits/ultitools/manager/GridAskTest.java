@@ -17,7 +17,9 @@ import com.ultikits.ultitools.text.FixedLocaleResolver;
 import com.ultikits.ultitools.text.InMemoryMessages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.BindingMode;
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.CommitPendingException;
 import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.ContainerSpec;
 import com.ultikits.ultitools.ui.ContainerState;
@@ -28,6 +30,7 @@ import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.SlotContainer;
+import com.ultikits.ultitools.ui.StoreAnswer;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
@@ -43,6 +46,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
@@ -50,6 +56,7 @@ import org.bukkit.Material;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
@@ -59,6 +66,7 @@ import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
@@ -66,6 +74,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -78,6 +87,7 @@ class GridAskTest {
     private static final int PRICE_BUTTON = 8;
     private final List<DialogTicket> tickets = new ArrayList<>();
     private final List<Inventory> opened = new ArrayList<>();
+    private final List<Boolean> ownedWhileOpening = new ArrayList<>();
     private final List<CloseReason> gridResults = new ArrayList<>();
     private int dismissals;
     private ServerMock server;
@@ -105,7 +115,10 @@ class GridAskTest {
         when(module.getPluginName()).thenReturn("Sales");
         ui = manager.serviceFor(module);
         listen(new Listener() {
-            @EventHandler public void record(InventoryOpenEvent event) { opened.add(event.getInventory()); }
+            @EventHandler public void record(InventoryOpenEvent event) {
+                opened.add(event.getInventory());
+                ownedWhileOpening.add(ui.owns(event.getInventory()));
+            }
         });
     }
 
@@ -139,6 +152,7 @@ class GridAskTest {
         assertThat(opened).hasSize(2);
         assertThat(session.current().title()).isEqualTo(Text.plain("Sale: 250"));
         assertThat(top().getItem(0)).isEqualTo(new ItemStack(Material.EMERALD, 5));
+        if (asModule) { assertThat(ownedWhileOpening).containsExactly(true, true); }
 
         // The reopened screen is live: it takes clicks, and its close ends the session and returns the items once.
         click(PRICE_BUTTON, InventoryAction.PICKUP_ALL);
@@ -175,8 +189,8 @@ class GridAskTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"DEATH", "WORLD", "INVENTORY"})
-    void whatInterruptsTheQuestionAlsoEndsTheGridAndReturnsTheItems(String event) {
+    @CsvSource({"DEATH, DEATH", "WORLD, WORLD_CHANGE", "INVENTORY, OTHER_SCREEN"})
+    void whatInterruptsTheQuestionAlsoEndsTheGridAndReturnsTheItems(String event, CloseCause cause) {
         SaleScreen sale = new SaleScreen(ui);
         askedSale(sale);
         Inventory foreign = server.createInventory(null, 9);
@@ -191,7 +205,15 @@ class GridAskTest {
         assertClosed(sale.session, CloseReason.INTERRUPTED);
         assertThat(sale.goods.state()).isEqualTo(ContainerState.ENDED);
         assertThat(emeraldsOfViewer()).isEqualTo(5);
+        assertThat(sale.question.closeCause()).contains(cause);
+        assertThat(sale.session.closeCause()).contains(cause);
         if (event.equals("INVENTORY")) { assertThat(top()).isSameAs(foreign); }
+
+        UiSession<Boolean> late = sale.session.ask(confirmation());
+        settle();
+        assertClosed(late, CloseReason.INTERRUPTED);
+        assertThat(late.closeCause()).contains(cause);
+        assertThat(late.wasShown()).isFalse();
     }
 
     @ParameterizedTest
@@ -338,14 +360,17 @@ class GridAskTest {
     @Test
     void aRefusedReturnEndsTheGridAndReturnsTheItems() {
         SaleScreen sale = openSale();
-        sale.session.ask(confirmation());
+        UiSession<Boolean> question = sale.session.ask(confirmation());
         tick();
         listen(new Listener() {
             @EventHandler public void refuse(InventoryOpenEvent event) { event.setCancelled(true); }
         });
         tickets.getFirst().accept(new ButtonRole.Yes(), null, viewer);
         settle();
+        assertThat(question.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(true));
         assertClosed(sale.session, CloseReason.INTERRUPTED);
+        assertThat(sale.session.closeCause()).contains(CloseCause.OPEN_REFUSED);
+        assertThat(sale.session.wasShown()).isTrue();
         assertThat(emeraldsOfViewer()).isEqualTo(5);
     }
 
@@ -361,10 +386,13 @@ class GridAskTest {
         assertThat(sale.session.isOpen()).isTrue();
     }
 
-    @Test
-    void askingFromAnEndedGridOpensNothingAndRepeatsItsReason() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void askingFromAnEndedGridOpensNothingAndRepeatsItsReason(boolean resultDelivered) {
         SaleScreen sale = openSale();
         viewer.closeInventory(InventoryCloseEvent.Reason.PLAYER);
+        if (resultDelivered) { settle(); }
+        assertThat(sale.session.result().toCompletableFuture().isDone()).isEqualTo(resultDelivered);
         UiSession<Boolean> question = sale.session.ask(confirmation());
         settle();
         assertClosed(question, CloseReason.PLAYER);
@@ -378,6 +406,146 @@ class GridAskTest {
         assertThatThrownBy(() -> sale.session.ask(grid)).isInstanceOf(IllegalArgumentException.class);
         GridSession old = mock(GridSession.class, CALLS_REAL_METHODS);
         assertThatThrownBy(() -> old.ask(confirmation())).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    /** The container may be on the grid from the start, or join it in an update that no screen has shown yet. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void quittingDuringTheQuestionReturnsOptedInItemsBeforeTheServerSaves(boolean boundByUpdate) {
+        List<ItemStack> lost = new ArrayList<>();
+        SlotContainer box = ui.container(ContainerSpec.storage(1).disposition(Disposition.RETURN_TO_CONTRIBUTORS)
+                .undelivered((id, items) -> lost.addAll(items)).returnDuringQuit(true)
+                .initial(viewer.getUniqueId(), List.of(new ItemStack(Material.EMERALD, 5))).build());
+        GridSession session = ui.show(viewer, boundByUpdate ? Grid.builder(Text.plain("Menu"), 1).build() : page(box));
+        tick();
+        UiSession<Boolean> question = session.ask(confirmation());
+        tick();
+        if (boundByUpdate) {
+            session.update(page(box));
+            tick();
+        }
+        List<Integer> saved = new ArrayList<>();
+        listen(new Listener() {
+            @EventHandler(priority = EventPriority.LOW)
+            public void save(PlayerQuitEvent event) { saved.add(emeraldsOfViewer()); }
+        });
+        server.getPluginManager().callEvent(new PlayerQuitEvent(viewer, Component.empty()));
+        assertThat(saved).containsExactly(5);
+        assertThat(box.state()).isEqualTo(ContainerState.ENDED);
+        settle();
+        assertClosed(question, CloseReason.DISCONNECTED);
+        assertClosed(session, CloseReason.DISCONNECTED);
+        assertThat(emeraldsOfViewer()).isEqualTo(5);
+        assertThat(lost).isEmpty();
+        assertThat(opened).hasSize(1);
+    }
+
+    @Test
+    void aGridShownInTheTickTheWaitingOneClosesTakesTheContainerOver() {
+        SaleScreen sale = new SaleScreen(ui);
+        askedSale(sale);
+        GridSession waiting = sale.session;
+        waiting.close();
+        GridSession next = sale.open(viewer);
+        settle();
+        assertClosed(waiting, CloseReason.CLOSED_BY_CODE);
+        assertClosed(sale.question, CloseReason.CLOSED_BY_CODE);
+        assertThat(sale.goods.state()).isEqualTo(ContainerState.EDITABLE);
+        assertThat(top().getItem(0)).isEqualTo(new ItemStack(Material.EMERALD, 5));
+        assertThat(emeraldsOfViewer()).isZero();
+        next.close();
+        settle();
+        assertThat(emeraldsOfViewer()).isEqualTo(5);
+        assertThat(sale.undelivered).isEmpty();
+    }
+
+    @Test
+    void aStoredPageStaysTheOneForItsKeyWhileItsGridWaitsAndIsSavedOnce() {
+        List<CompletableFuture<StoreAnswer>> writes = new ArrayList<>();
+        SlotContainer page = storedPage(writes).toCompletableFuture().join();
+        GridSession session = asked(page);
+        PlayerMock other = server.addPlayer("Bob");
+        assertThat(storedPage(writes).toCompletableFuture()).isCompletedWithValue(page);
+        GridSession second = ui.show(other, page(page));
+        tick();
+        second.close();
+        settle();
+        assertThat(page.state()).as("the waiting grid still shows it").isEqualTo(ContainerState.EDITABLE);
+        assertThat(writes).isEmpty();
+
+        session.close();
+        settle();
+        assertThat(page.state()).isEqualTo(ContainerState.COMMITTING);
+        CompletableFuture<SlotContainer> reopened = storedPage(writes).toCompletableFuture();
+        assertThat(reopened).isNotDone();
+        writes.getFirst().complete(StoreAnswer.written());
+        settle();
+        assertThat(writes).hasSize(1);
+        assertThat(reopened).isCompleted();
+        assertThat(reopened.join()).isNotSameAs(page);
+        assertThat(emeraldsOfViewer()).isZero();
+    }
+
+    @Test
+    void aGridThatComesBackDuringASaveShowsTheItemsButRefusesToMoveThemUntilTheAnswer() {
+        List<CompletableFuture<StoreAnswer>> writes = new ArrayList<>();
+        SlotContainer page = storedPage(writes).toCompletableFuture().join();
+        asked(page);
+        page.commit();
+        tickets.getLast().accept(new ButtonRole.Yes(), null, viewer);
+        settle();
+        assertThat(top().getItem(0)).isEqualTo(new ItemStack(Material.EMERALD, 5));
+        click(0, InventoryAction.PICKUP_ALL);
+        assertThat(viewer.getOpenInventory().getCursor().isEmpty()).isTrue();
+        assertThat(page.get(0).getAmount()).isEqualTo(5);
+        writes.getFirst().complete(StoreAnswer.written());
+        settle();
+        click(0, InventoryAction.PICKUP_ALL);
+        assertThat(viewer.getOpenInventory().getCursor()).isEqualTo(new ItemStack(Material.EMERALD, 5));
+        assertThat(page.get(0).isEmpty()).isTrue();
+    }
+
+    @Test
+    void aPageWhoseSaveIsNeverAnsweredDuringTheQuestionComesBackEmptyAndBlocksItsKey() {
+        List<CompletableFuture<StoreAnswer>> writes = new ArrayList<>();
+        SlotContainer page = storedPage(writes).toCompletableFuture().join();
+        GridSession session = asked(page);
+        page.end();
+        clock.advanceTicks(601);
+        assertThat(page.state()).isEqualTo(ContainerState.ENDED);
+        assertThat(session.isOpen()).isTrue();
+        tickets.getLast().accept(new ButtonRole.Yes(), null, viewer);
+        settle();
+        assertThat(showsAChest()).isTrue();
+        assertThat(top().getItem(0) == null || top().getItem(0).isEmpty()).isTrue();
+        assertThat(emeraldsOfViewer()).isZero();
+        assertThatThrownBy(() -> storedPage(writes).toCompletableFuture().join())
+                .hasCauseInstanceOf(CommitPendingException.class);
+    }
+
+    private static Grid page(SlotContainer container) {
+        return Grid.builder(Text.plain("Page"), 1).bindRange(0, 0, 1, container, 0, BindingMode.EDITABLE).build();
+    }
+
+    private CompletionStage<SlotContainer> storedPage(List<CompletableFuture<StoreAnswer>> writes) {
+        Supplier<CompletionStage<ContainerSpec>> loader = () -> CompletableFuture.completedFuture(
+                ContainerSpec.storage(1).disposition(Disposition.COMMIT)
+                        .undelivered((id, items) -> { }).store(snapshot -> {
+                    writes.add(new CompletableFuture<>());
+                    return writes.getLast();
+                }).build());
+        return ui.container("page:1", loader);
+    }
+
+    /** The page waits behind a question and holds five emeralds that its store does not know about yet. */
+    private GridSession asked(SlotContainer page) {
+        GridSession session = ui.show(viewer, page(page));
+        tick();
+        fill();
+        session.ask(confirmation());
+        tick();
+        assertThat(showsAChest()).isFalse();
+        return session;
     }
 
     private SaleScreen openSale() {

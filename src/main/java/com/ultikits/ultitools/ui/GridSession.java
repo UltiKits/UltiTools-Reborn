@@ -40,12 +40,20 @@ public interface GridSession extends UiSession<Ack> {
      * the grid stays as it was. The grid does not come back when
      * <ul>
      * <li>the question ends with {@link CloseReason#INTERRUPTED} (death, world change, another inventory): the
-     * grid then ends with the same reason, so it never covers what interrupted the question;</li>
+     * grid then ends with the same reason and {@link UiSession#closeCause()}, so it never covers what interrupted
+     * the question;</li>
+     * <li>its return is refused, because the viewer is dead or another plugin does not let the inventory open: the
+     * grid ends with {@link CloseReason#INTERRUPTED} and {@link CloseCause#OPEN_REFUSED}, although the question may
+     * already have an answer;</li>
      * <li>this session ends first, through {@link #close()}, its own timeout (which keeps running), the viewer
      * quitting, an intent shown with {@link UiService#show} or the owner's unload: the open question then ends with
      * the same reason. Asking from a session that is no longer open opens nothing and ends the question with this
      * session's reason.</li>
      * </ul>
+     *
+     * <p>Once the question has ended, the grid covers whatever is open when it comes back. To open an inventory that
+     * is not an intent from a dependent of the question's result, such as another plugin's menu, {@link #close()}
+     * this session first.
      *
      * <p>Real items: a bound {@link SlotContainer} keeps its items and its ledger while the question is open. This
      * session still counts as showing it, so {@link SlotContainer#isViewed()} stays true and
