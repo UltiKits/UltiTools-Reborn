@@ -923,7 +923,9 @@ keep their limits and their appearance. `TextInput.MAX_LENGTH` changes with it a
 code that passes it to `maxLength` keeps 256 until it is recompiled and then allows 8192. If your storage holds
 less, pass your own number. When a form has an input above 256, `Form.Builder#build()` throws an
 `IllegalArgumentException` if its text inputs together allow more than 8192, because the server disconnects a
-player who submits an oversized form. This applies to module authors and external plugin developers.
+player who submits an oversized form. If a form with another text input uses `TextInput.MAX_LENGTH`, write a
+number instead before you recompile: 8192 plus the other input is over the combined limit, so `build()` throws.
+This applies to module authors and external plugin developers.
 
 As of 7.10.0, `UiService` has the methods `canDeliver` and `owns`. Your own implementation of `UiService`, for
 example a test double, still compiles and loads; there both methods throw `UnsupportedOperationException` until

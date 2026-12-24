@@ -9,7 +9,9 @@ public final class TextInput implements FormInput<String> {
     /**
      * Maximum supported text length, 8192 as of 7.10.0 (256 before). The server disconnects a player whose submitted
      * form holds more than about 16,000 characters, so a form with an input longer than 256 also may not have text
-     * inputs that together allow more than this; see {@link Form.Builder#build()}.
+     * inputs that together allow more than this; see {@link Form.Builder#build()}. Use this constant only for the
+     * single text input of a form, and a number if there are others. Typing a long text takes time: a form closes
+     * after 10 minutes unless {@link ShowOptions#timeout()} says otherwise.
      */
     public static final int MAX_LENGTH = 8192;
     /** Inputs up to this length never limit the other inputs of their form. */
