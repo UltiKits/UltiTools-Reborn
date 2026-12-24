@@ -918,6 +918,14 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Services and helpers (7.10)
 
+As of 7.10.0, module authors and developers of connected external plugins can inject
+`com.ultikits.ultitools.services.Cooldowns` for cooldowns outside commands, such as on a click or a chat
+message (#1841). Previously each needed its own map, clock and quit clean-up. `tryStart(player, key, duration)`
+returns `false` while a cooldown runs, and `remaining(player, key)` returns the time left. Each module or
+connection has its own cooldowns, separate from `@CmdCD`. They are kept in memory with the same clean-up rules
+as `@CmdCD`: they are removed when the player quits, so reconnecting clears them. Store the end time yourself
+if a limit must survive a reconnect or a restart. No existing behavior changes.
+
 ### Test kit (7.10)
 
 ## 7.9
