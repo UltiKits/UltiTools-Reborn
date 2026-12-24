@@ -129,9 +129,9 @@ public enum ErrorCode {
 
     // ===== Configuration Errors (5000-5999) =====
     CONFIG_ERROR(5000, "Configuration error",
-            "Correct the named file, converter, or binding. For config-bound @Scheduled or @CmdCD, register "
-                    + "the configuration entity with the owning module or connected external plugin. Modules must "
-                    + "also declare the required API level."),
+            "Correct the named file, converter, or binding. For config-bound @Scheduled, @CmdCD or "
+                    + "@EnabledBy, register the configuration entity with the owning module or connected external "
+                    + "plugin. Modules must also declare the required API level."),
     CONFIG_LOAD_FAILED(5001, "Configuration load failed",
             "Restore the missing resource or file access, or fix the load step named in the message before retrying."),
     CONFIG_SAVE_FAILED(5002, "Configuration save failed",

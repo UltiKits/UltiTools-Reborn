@@ -173,8 +173,9 @@ public final class TestTime {
 
     private static void requireTickSchedule(Scheduled schedule) {
         Objects.requireNonNull(schedule, "schedule");
-        // For a registered task, ConfigBindings.isBound requires at least one timing key.
-        if (schedule.async() && schedule.delayKey().isEmpty() && schedule.periodKey().isEmpty()) {
+        // For a registered task, ConfigBindings.isBound requires at least one of these keys.
+        if (schedule.async() && schedule.delayKey().isEmpty() && schedule.periodKey().isEmpty()
+                && schedule.enabledKey().isEmpty()) {
             throw new IllegalArgumentException(InProcessDiagnostic.WALL_CLOCK_SCHEDULE.message(
                     "Literal async @Scheduled delays and periods use wall-clock time on Paper. No ticks were advanced."));
         }
