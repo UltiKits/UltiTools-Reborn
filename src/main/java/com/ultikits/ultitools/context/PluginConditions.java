@@ -68,8 +68,9 @@ public final class PluginConditions {
                 for (String parent : parents(model, internalName)) {
                     required.addAll(requiredPlugins(parent));
                 }
-            } catch (IllegalArgumentException malformed) {
-                // The class file API reads attributes lazily. Loading the class reports the defect.
+            } catch (RuntimeException malformed) {
+                // The class file API reads attributes lazily and is stricter than the JVM. Let the scan load
+                // the class: it either works or reports the defect for this class alone.
                 return Set.of();
             }
         }
@@ -84,7 +85,8 @@ public final class PluginConditions {
         }
         try (InputStream input = loader.getResourceAsStream(internalName + ".class")) {
             return input == null ? null : ClassFile.of().parse(input.readAllBytes());
-        } catch (IOException | IllegalArgumentException unreadable) {
+        } catch (IOException | RuntimeException unreadable) {
+            // For example a SecurityException from a signed JAR with a changed entry.
             return null;
         }
     }

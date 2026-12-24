@@ -11,7 +11,8 @@ import java.lang.annotation.Target;
  * Put it on a component that refers to another plugin's types. If a named plugin is not installed,
  * the framework's scans skip the class <b>without loading it</b>, so its superclass, fields and
  * method signatures may use types that do not exist on that server. One {@code INFO} line per
- * module or external plugin lists the skipped components and the missing plugins.
+ * module or external plugin lists the classes skipped in its component scan packages and the missing
+ * plugins. A nested class is not listed when its enclosing class is.
  *
  * <pre>{@code
  * public interface PriceFormatter {
@@ -38,18 +39,25 @@ import java.lang.annotation.Target;
  * {@link org.bukkit.plugin.PluginManager#getPlugin(String)} finds the plugin. It does not check that
  * the plugin is enabled. Vault and PlaceholderAPI enable before UltiTools. Another plugin can enable
  * after the modules load, so a module must not call its API before it is enabled. An external plugin
- * controls this order with its own {@code depend} or {@code softdepend}.
+ * controls this order with its own dependency declaration.
  *
- * <p><b>Declare the plugin too.</b> List it under {@code softdepend} in your {@code plugin.yml}. This
- * annotation does not make another plugin's classes visible.
+ * <p><b>Declare the plugin too.</b> List it under {@code softdepend} in your {@code plugin.yml}, or
+ * under {@code dependencies.server} with {@code load: BEFORE}, {@code required: false} and
+ * {@code join-classpath: true} in an external plugin's {@code paper-plugin.yml}. This annotation does
+ * not make another plugin's classes visible.
  *
  * <p><b>What it covers.</b> The condition applies to components, {@code @Configuration} classes,
  * {@code @ConfigEntity} classes, configuration converters and {@code @Table} entities found by a scan
  * of a module or a connected external plugin. It also applies to classes nested in the annotated class
  * and to its subclasses. A subclass or nested class with its own annotation needs the plugins of both.
- * It has no effect on classes that you register or create yourself, on the main class, or when
- * it is placed on another annotation. To refuse the whole module without a plugin, use {@code depend}
- * in its {@code plugin.yml}. For a dependency on another module, use {@link PluginDependency}.
+ * The condition does not pass through interfaces: a class that implements an annotated interface needs
+ * its own annotation. It has no effect on classes that you register or create yourself, or when it is
+ * placed on another annotation.
+ *
+ * <p><b>Do not put it on the main class.</b> It does not stop the module or plugin from loading, but
+ * components nested in the main class are skipped. To refuse the whole module without a plugin, use
+ * {@code depend} in its {@code plugin.yml}. For a dependency on another module, use
+ * {@link PluginDependency}.
  *
  * <p>The framework decides once, when it loads the module or connects the external plugin. With
  * {@link ConditionalOnConfig} on the same class, both conditions must hold.

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -23,6 +24,10 @@ import java.util.logging.Logger;
 
 import javax.tools.ToolProvider;
 
+import net.bytebuddy.jar.asm.Attribute;
+import net.bytebuddy.jar.asm.ByteVector;
+import net.bytebuddy.jar.asm.ClassReader;
+import net.bytebuddy.jar.asm.ClassWriter;
 import org.bukkit.Bukkit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.UltiTools;
@@ -37,6 +43,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.ComponentScanner;
 import com.ultikits.ultitools.context.PluginCodeSource;
+import com.ultikits.ultitools.context.PluginConditions;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
@@ -171,6 +178,47 @@ class ConditionalOnPluginScanTest {
             assertThat(fixture.context.getBeanDefinitionNames()).contains("shop");
             assertThat(logs.atOrAbove(Level.WARNING)).anyMatch(line -> line.contains(ROOT + ".Broken"));
         }
+    }
+
+    /** The JVM ignores these names at class level, so the class loads; the class file API throws ClassCastException. */
+    @ParameterizedTest
+    @ValueSource(strings = {"Code", "StackMapTable"})
+    void aLoadableClassWithAMisplacedAttributeRemainsAComponent(String attribute) throws Exception {
+        try (var fixture = fixture(Route.MODULE_DIRECTORY, false, shop())) {
+            Path shop = fixture.location.resolve(ROOT + "/Shop.class");
+            var writer = new ClassWriter(0);
+            new ClassReader(Files.readAllBytes(shop)).accept(writer, 0);
+            writer.visitAttribute(new Attribute(attribute) {
+                @Override
+                protected ByteVector write(ClassWriter target, byte[] code, int length, int maxStack, int maxLocals) {
+                    return new ByteVector().putByteArray(new byte[12], 0, 12);
+                }
+            });
+            Files.write(shop, writer.toByteArray());
+
+            fixture.scan();
+
+            assertThat(fixture.context.getBeanDefinitionNames()).contains("shop");
+            assertThat(logs.atOrAbove(Level.WARNING)).isEmpty();
+        }
+    }
+
+    /** A signed JAR with a changed entry throws SecurityException while the entry is read. */
+    @Test
+    void aClassWhoseBytesAreRefusedIsLeftToTheScan() {
+        var loader = new ClassLoader(null) {
+            @Override
+            public InputStream getResourceAsStream(String name) {
+                return new InputStream() {
+                    @Override
+                    public int read() {
+                        throw new SecurityException("digest error for " + name);
+                    }
+                };
+            }
+        };
+
+        assertThat(new PluginConditions(loader).missingPlugins(ROOT + ".Changed")).isEmpty();
     }
 
     @Test
@@ -344,6 +392,7 @@ class ConditionalOnPluginScanTest {
                         loader.loadClass(ROOT + ".Main").asSubclass(UltiToolsPlugin.class), null, ROOT);
                 case EXTERNAL_JAR -> context.scanExternalComponents(loader.loadClass(ROOT + ".Main"), ROOT);
                 case CLASS_LOADER_JAR, CLASS_LOADER_DIRECTORY -> context.scanComponents(ROOT);
+                default -> throw new IllegalArgumentException("Unknown route " + route);
             }
         }
 
