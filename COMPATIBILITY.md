@@ -1070,6 +1070,7 @@ not find a value returned as `"my shop"`.
 - As of 7.10.0, a `TypeParser` that is a component of a module, or of an external plugin connected with a scan package, serves the annotation commands of that owner without registration, and no other owner. Such a component may already exist, because the class also registers itself in `TypeParserRegistry`. It now comes before the registry's parsers for the same declared type in its owner's commands, whatever the priorities. A registered parser for the exact parameter type still comes before a component that only supports a supertype. Before, the parser with the highest priority on the whole server applied. If you want the shared parser instead, do not make your own parser a component. Commands of other owners still use the registry as before.
 - As of 7.10.0, a command bound again without a new Paper commands event, for example after an external plugin disconnects and connects, reads its arguments with the parser of the new connection. Before, it kept calling the parser registered first, with that parser's old dependencies. Arrays declared with `<name...>` now use the parser found when the command was registered, as single arguments already did; before, they looked it up in the registry on every call.
 - As of 7.10.0, a `TypeParser` can throw `TypeParseException.localized(text)` to answer in the sender's language. The existing constructors with a plain message behave as before.
+- As of 7.10.0, a `TypeParser` can override the new default method `suggestions(CommandSender)` to offer tab completion. UltiTools before 7.10.0 never calls it, so such a parser still parses there but offers nothing.
 - `TypeParser.parse` and `TypeParser.suggestions` run on the server thread, before cooldowns, usage limits and custom validators, and possibly more than once for one input. Only read values already in memory.
 
 - As of 7.10.0, `@CmdConfirm` makes the sender confirm before a mapping runs (#1839). A player answers a
@@ -1431,9 +1432,16 @@ As of 7.10.0, the partial-reload reason for a reload that ran off the main threa
 
 As of 7.10.0, the framework's scans skip a class with `@ConditionalOnPlugin("Vault")`, without loading it, when that
 server plugin is not installed. Module authors and developers of connected external plugins can therefore use another
-plugin's types in a component. Keep `softdepend`, because the condition checks that the plugin is installed, not that
-it is enabled. UltiTools before 7.10.0 ignores the annotation and scans the class as an ordinary component, so modules
-must declare `api-version: 71000`, and external plugins must require UltiTools 7.10.0 themselves.
+plugin's types in a component. UltiTools before 7.10.0 ignores the annotation and scans the class as an ordinary
+component, so modules must declare `api-version: 71000`, and external plugins must require UltiTools 7.10.0 themselves.
+The condition checks only that the plugin is installed, not that it is enabled. Declare the dependency as well:
+
+- **Modules:** `softdepend` in the module's `plugin.yml` makes the plugin's classes visible. It does not change the
+  order in which server plugins enable. Vault and PlaceholderAPI enable before UltiTools; any other plugin can enable
+  after the modules load, so do not call its API before it is enabled.
+- **External plugins:** `softdepend` in your `plugin.yml` makes the classes visible and also makes the server enable
+  that plugin before yours. In a `paper-plugin.yml`, declare it under `dependencies.server` with `load: BEFORE`,
+  `required: false` and `join-classpath: true`.
 
 As of 7.10.0, two base classes have new `public final` methods for the framework's own use: `AbstractConfigEntity`
 has `List<String> loadWarnings()`, and `BaseCommandExecutor` has `boolean refuseWhileOff(CommandContext)`. If a
