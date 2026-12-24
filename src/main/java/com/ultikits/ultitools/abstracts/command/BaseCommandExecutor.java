@@ -49,6 +49,7 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.annotations.command.RunAsync;
+import com.ultikits.ultitools.command.engine.GeneratedHelp;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
@@ -72,7 +73,8 @@ import lombok.Getter;
  * whether it returns normally or throws, but not when dispatch is refused before invocation), and
  * usage locking (acquired and released around the call in a try-finally). Brigadier matches
  * and parses the command; the typed invocation then runs this executor's validator chain and
- * its existing synchronous or asynchronous body. Subclasses implement {@link #handleHelp}.
+ * its existing synchronous or asynchronous body. {@link #handleHelp} lists the mappings unless a
+ * subclass overrides it.
  * <p>
  * <b>Validator release at unload (case 48, @since 6.3.0).</b> {@code CooldownValidator} and
  * {@code UsageLockValidator} register themselves with {@link PlayerCacheManager} at their first
@@ -94,6 +96,8 @@ public abstract class BaseCommandExecutor {
     private record InvalidProcessingKey(Method method, String value) { }
 
     private final Set<InvalidProcessingKey> invalidProcessingKeys = ConcurrentHashMap.newKeySet();
+    /** The root label this executor was last registered with; null until then. */
+    volatile String registeredLabel;
     private final Object asyncCommandsMonitor = new Object();
     private int asyncCommands;
     private boolean asyncUnloading;
@@ -445,10 +449,20 @@ public abstract class BaseCommandExecutor {
     
     /**
      * Handles the help command. Override to provide custom help.
+     * <p>
+     * As of 7.10.0 this method has a default body, and a subclass may leave it out. It prints a title and
+     * one line for each {@code @CmdMapping} the sender may use, with {@link
+     * com.ultikits.ultitools.annotations.command.CmdMapping#description() its description} if it has one.
+     * A mapping is left out when the sender lacks its permission or operator status, or is excluded by
+     * {@code @CmdTarget}. Custom validators, cooldowns and usage limits are not consulted. Lines are
+     * ordered by format and are not split into pages; override this method for grouping or paging.
+     * It works the same in modules and in external plugins connected with {@code UltiToolsAPI.connect(this)}.
      *
      * @param sender the command sender
      */
-    protected abstract void handleHelp(CommandSender sender);
+    protected void handleHelp(CommandSender sender) {
+        GeneratedHelp.send(this, registeredLabel, sender);
+    }
 
     /**
      * Gets the help command string.

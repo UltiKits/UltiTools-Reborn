@@ -87,6 +87,15 @@ public final class CommandRuntime {
     }
 
     /**
+     * Records the root label that generated help prints for an executor.
+     * @param executor the accepted executor
+     * @param label its root label
+     */
+    public static void registered(BaseCommandExecutor executor, String label) {
+        executor.registeredLabel = label;
+    }
+
+    /**
      * Refuses unfinished profile arguments before the quit sweep frees the player's locks.
      * @param player the departing session
      */

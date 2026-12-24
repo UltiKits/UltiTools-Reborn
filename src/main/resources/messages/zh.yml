@@ -19,6 +19,11 @@ command:
     unknown: "<red>未知指令，请使用/<label> <help>获取帮助"
     usage: "<yellow>正确用法: <gray>/<label> <format>"
     argument_error: "<red><error>"
+  help:
+    title: "<gold>/<label> 的命令："
+    empty: "<gray>/<label> 没有你能用的命令。"
+    entry: "<yellow><usage>"
+    entry_described: "<yellow><usage> <gray>- <description>"
 ui:
   ok: "确定"
   "yes": "是"

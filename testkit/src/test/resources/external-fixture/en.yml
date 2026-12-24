@@ -1,2 +1,5 @@
 external:
   greeting: "<green>Hello from the bundled catalogue</green>"
+help:
+  send: "Sends a message"
+  purge: "Deletes every message"

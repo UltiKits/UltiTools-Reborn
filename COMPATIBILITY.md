@@ -906,6 +906,15 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.10)
 
+- As of 7.10.0, `BaseCommandExecutor#handleHelp` has a default body, so module authors and external plugin
+  developers can leave it out (#1836). It lists each `@CmdMapping` the sender may use, ordered by format, with the
+  text of the new optional `@CmdMapping(description = "<namespace>:<path>")` message key. Previously the method was
+  abstract and every executor wrote its own help. An executor that overrides `handleHelp` is unchanged. To switch,
+  delete the override and add descriptions; keep it if you need grouping or pages. UltiTools 7.9 and earlier ignore
+  `description` and throw `AbstractMethodError` when help is requested from an executor without `handleHelp`, so
+  module authors who remove it must declare `api-version: 71000`, and external plugin developers must require
+  UltiTools 7.10.0. A class that implements the `CmdMapping` interface directly must add `description()` to recompile.
+
 ### User interfaces (7.10)
 
 ### Configuration (7.10)

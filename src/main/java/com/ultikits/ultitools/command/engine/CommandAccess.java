@@ -20,8 +20,9 @@ record CommandAccess(Method method, CmdTarget.CmdTargetType senderType, String p
         return permission(permission, requireOp, source.getSender());
     }
 
-    boolean suggestible(CommandSourceStack source) {
-        CommandSender sender = source.getSender();
+    boolean suggestible(CommandSourceStack source) { return suggestible(source.getSender()); }
+
+    boolean suggestible(CommandSender sender) {
         return target(senderType, sender) && permission(permission, requireOp, sender);
     }
 

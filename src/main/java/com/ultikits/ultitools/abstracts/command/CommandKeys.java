@@ -22,6 +22,10 @@ public final class CommandKeys {
     public static final MessageKey UNKNOWN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.unknown");
     public static final MessageKey USAGE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.usage");
     public static final MessageKey ARGUMENT_ERROR = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.argument_error");
+    public static final MessageKey HELP_TITLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.help.title");
+    public static final MessageKey HELP_EMPTY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.help.empty");
+    public static final MessageKey HELP_ENTRY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.help.entry");
+    public static final MessageKey HELP_ENTRY_DESCRIBED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.help.entry_described");
 
     private CommandKeys() {
         // Static keys only.
