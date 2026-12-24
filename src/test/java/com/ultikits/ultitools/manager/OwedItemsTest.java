@@ -25,6 +25,7 @@ import com.ultikits.ultitools.commands.CoreCommandMessageTestSupport;
 import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.WhereCondition;
+import com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
@@ -32,7 +33,9 @@ import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.impl.data.RelationalTestEngines;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.StatementInterceptor;
 import com.ultikits.ultitools.scheduling.ManualScheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.services.OwedItems;
@@ -45,6 +48,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -57,6 +61,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -741,6 +746,75 @@ class OwedItemsTest {
             assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
             assertThat(logged(Level.SEVERE)).singleElement().asString().contains(row().getId(), "Not given: nothing");
             assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.UNCLEAR);
+            assertThat(diamonds(alice)).isEqualTo(5);
+        }
+
+        /**
+         * No commit succeeds from the {@code from}th on. Either SQLite never sees them, or it stores the first one
+         * and nothing answers after it. The framework reports both as an unknown outcome.
+         */
+        private void loseCommits(int from, boolean stored) {
+            AtomicInteger commits = new AtomicInteger();
+            ((SQLiteDataOperator<OwedItemRow>) rows()).intercept(new StatementInterceptor() {
+                @Override public <T> T around(Connection connection, String sql, Call<T> call) throws SQLException {
+                    boolean commit = COMMIT.equals(sql);
+                    int seen = commit ? commits.incrementAndGet() : commits.get();
+                    if (seen < from || !stored && !commit) { return call.run(); }
+                    if (stored && commit && seen == from) { call.run(); }
+                    throw new SQLException("connection lost", "08006");
+                }
+            });
+        }
+
+        private void reconnect() { ((SQLiteDataOperator<OwedItemRow>) rows()).intercept(null); }
+
+        private void assertReportedAsUnknownCommit(Level level) {
+            synchronized (log) {
+                assertThat(log).filteredOn(entry -> entry.getLevel().equals(level)).singleElement()
+                        .satisfies(entry -> assertThat(entry.getThrown()).hasCauseInstanceOf(CommitOutcomeUnknownException.class));
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void aClaimWithAnUnknownCommitGivesNothing(boolean stored) {
+            OwedItemManager manager = start();
+            OwedItems shop = manager.serviceFor(true, "Shop");
+            SavedPlayer alice = join();
+            loseCommits(2, stored);
+            assertThat(await(shop.give(ALICE, diamonds(5), "prize"))).isEqualTo(Outcome.UNCLEAR);
+            reconnect();
+            assertThat(diamonds(alice)).isZero();
+            if (stored) {
+                assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
+                assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.UNCLEAR);
+                assertThat(diamonds(alice)).isZero();
+                var unfinished = await(manager.unfinished()).getFirst();
+                assertThat(await(manager.resolve(unfinished.id(), unfinished.code(), true, "Console"))).isTrue();
+            } else {
+                assertReportedAsUnknownCommit(Level.WARNING);
+                assertThat(row().getState()).isEqualTo(OwedItemRow.WAITING);
+                assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.DELIVERED);
+            }
+            awaitRow(row().getId(), row -> row.getState().equals(OwedItemRow.DELIVERED));
+            assertThat(diamonds(alice)).isEqualTo(5);
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void aResultWithAnUnknownCommitIsNeitherRepeatedNorCountedAsDelivered(boolean stored) {
+            OwedItemManager manager = start();
+            OwedItems shop = manager.serviceFor(true, "Shop");
+            SavedPlayer alice = join();
+            CompletionStage<Outcome> given = shop.give(ALICE, diamonds(5), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            loseCommits(1, stored);
+            assertThat(await(given)).isEqualTo(Outcome.UNCLEAR);
+            reconnect();
+            if (!stored) { assertReportedAsUnknownCommit(Level.SEVERE); }
+            assertThat(row().getState()).isEqualTo(stored ? OwedItemRow.DELIVERED : OwedItemRow.DELIVERING);
+            assertThat(await(manager.unfinished())).hasSize(stored ? 0 : 1);
+            assertThat(await(shop.deliver(alice))).isEqualTo(stored ? Outcome.DELIVERED : Outcome.UNCLEAR);
             assertThat(diamonds(alice)).isEqualTo(5);
         }
 
