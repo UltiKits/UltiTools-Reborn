@@ -143,6 +143,7 @@ public class PluginManager {
     @Getter
     TaskManager taskManager;
     UiManager uiManager;
+    RecipeManager recipeManager;
     @Getter
     PlayerCacheManager playerCacheManager;
 
@@ -340,6 +341,8 @@ public class PluginManager {
         this.taskManager = new TaskManager(UltiTools.getInstance());
         DependenceManagers dependencies = UltiTools.getInstance().getDependenceManagers();
         if (dependencies != null) { this.uiManager = dependencies.getUiManager(); }
+        this.recipeManager = new RecipeManager();
+        Bukkit.getPluginManager().registerEvents(recipeManager, UltiTools.getInstance());
         this.playerCacheManager = new PlayerCacheManager();
         ModuleLifecycle.registerFrameworkScheduledOwners(this);
         moduleLifecycle().registerPlayerQuitListener(this);
