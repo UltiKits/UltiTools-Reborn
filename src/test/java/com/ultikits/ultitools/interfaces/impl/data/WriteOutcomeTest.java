@@ -249,13 +249,9 @@ class WriteOutcomeTest {
             return source;
         }
 
-        private static void loseConnection(SQLException refused) throws SQLException {
-            throw new SQLException("Communications link failure", CONNECTION_LOST);
-        }
-
         @Test
         void aLostAnswerIsUnknownAndNeverReadsAsExisting() throws SQLException {
-            var lossy = managed(afterInsert(Relational::loseConnection));
+            var lossy = managed(afterInsert(AfterInsert.LOSE_CONNECTION));
             InsertResult<Row> result = lossy.insertIfAbsent(new Row("a", "stored anyway"));
 
             assertThat(result.outcome()).isEqualTo(Outcome.UNKNOWN);
@@ -267,7 +263,7 @@ class WriteOutcomeTest {
 
         @Test
         void aLostAnswerInsideATransactionThrowsAndRollsBack() throws SQLException {
-            var lossy = managed(afterInsert(Relational::loseConnection));
+            var lossy = managed(afterInsert(AfterInsert.LOSE_CONNECTION));
             assertThatThrownBy(() -> lossy.transaction(() -> lossy.insertIfAbsent(new Row("a", "first"))))
                     .isInstanceOf(DataAccessException.class).hasMessageContaining("Failed to insert entity");
             assertThat(rows.getById("a")).isNull();
@@ -358,12 +354,12 @@ class WriteOutcomeTest {
         void twoTransactionsRefusedByTheSameKeyDoNotDeadlock() throws Exception {
             rows.insert(new Row("a", "first"));
             var other = managed(pool);
-            rows.transaction((Callable<Void>) () -> {
-                assertThat(rows.insertIfAbsent(new Row("a", "x")).outcome()).isEqualTo(Outcome.EXISTED);
-                assertThat(inAnotherThread(() -> other.transaction(() -> other.insertIfAbsent(new Row("a", "y")))).outcome())
-                        .isEqualTo(Outcome.EXISTED);
-                return null;
+            List<Outcome> outcomes = rows.transaction(() -> {
+                Outcome own = rows.insertIfAbsent(new Row("a", "x")).outcome();
+                return List.of(own, inAnotherThread(() ->
+                        other.transaction(() -> other.insertIfAbsent(new Row("a", "y")))).outcome());
             });
+            assertThat(outcomes).containsExactly(Outcome.EXISTED, Outcome.EXISTED);
         }
 
         @Test
@@ -429,6 +425,10 @@ class WriteOutcomeTest {
     }
 
     interface AfterInsert {
+        AfterInsert LOSE_CONNECTION = refused -> {
+            throw new SQLException("Communications link failure", CONNECTION_LOST);
+        };
+
         void run(SQLException refused) throws SQLException;
     }
 
