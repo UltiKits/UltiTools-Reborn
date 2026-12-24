@@ -539,6 +539,13 @@ public class TaskManager {
             handle.armTick = now;
             handle.hasRunSinceArmed = false;
         }
+        rearm(owner, handle, now);
+    }
+
+    /** Replaces the trigger of an enabled task whose timing or switch has just changed, at tick {@code now}. */
+    private void rearm(ConfigOwner owner, BoundTask handle, int now) {
+        long newPeriodTicks = handle.periodTicks;
+        long newDelayTicks = handle.delayTicks;
         boolean hasRun = handle.hasRun;
         if (hasRun && newPeriodTicks <= 0) {
             Bukkit.getLogger().log(Level.INFO, String.format(
