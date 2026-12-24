@@ -29,6 +29,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
+import com.ultikits.ultitools.config.OperatorFiles;
+
 /**
  * Complete publication only, selected solely by the opt-in YAML gate. Never opens the final target for writing.
  * All uses are under WRITE_LOAD_LOCK. No scanning/recovery or inference of prior temporary ownership is performed.
@@ -54,8 +56,13 @@ final class StrictYamlPublication {
     /** Policy refusal, distinguished from an I/O failure and reported once by the gate without values. */
     static final class Refused extends IOException {
         private static final long serialVersionUID = 1L;
-        Refused(String reason) {
+        private final OperatorFiles.Refusal refusal;
+        Refused(OperatorFiles.Refusal refusal, String reason) {
             super(reason);
+            this.refusal = refusal;
+        }
+        OperatorFiles.Refusal refusal() {
+            return refusal;
         }
     }
 
@@ -72,13 +79,15 @@ final class StrictYamlPublication {
         Operations operations = FILES.get();
         Operations files = operations == null ? REAL : operations;
         if (!file.getFileSystem().equals(FileSystems.getDefault())) {
-            throw new Refused("strict YAML publication requires the default local POSIX filesystem");
+            throw new Refused(OperatorFiles.Refusal.UNSUPPORTED_FILE_SYSTEM,
+                    "strict YAML publication requires the default local POSIX filesystem");
         }
         Path absolute = file.toAbsolutePath();
         checkKind(absolute, creating, files);
         Path parent = absolute.getParent();
         if (parent == null || absolute.getFileName() == null) {
-            throw new Refused("the destination must have an existing parent and a file name");
+            throw new Refused(OperatorFiles.Refusal.UNSUPPORTED_TARGET,
+                    "the destination must have an existing parent and a file name");
         }
         Path realParent = parent.toRealPath();
         Path target = realParent.resolve(absolute.getFileName());
@@ -100,7 +109,8 @@ final class StrictYamlPublication {
             throw new Changed("an entry already exists at the creation target");
         }
         if (!attributes.isRegularFile() || attributes.isSymbolicLink()) {
-            throw new Refused("strict YAML edits require a regular file, never a final symbolic link or special file");
+            throw new Refused(OperatorFiles.Refusal.UNSUPPORTED_TARGET,
+                    "strict YAML edits require a regular file, never a final symbolic link or special file");
         }
     }
 
@@ -123,7 +133,8 @@ final class StrictYamlPublication {
             if (!creating) {
                 expected = new Metadata(requirePosix(path, files));
                 if (!expected.hasWriteBit() || !files.writable(path)) {
-                    throw new Refused("the target is deliberately read-only or not writable by this process");
+                    throw new Refused(OperatorFiles.Refusal.UNSUPPORTED_TARGET,
+                            "the target is deliberately read-only or not writable by this process");
                 }
             }
             // Retry only an exclusive name collision. No existing entry is ever reused or cleaned.
@@ -195,11 +206,13 @@ final class StrictYamlPublication {
 
     private static PosixFileAttributes requirePosix(Path path, Operations files) throws IOException {
         if (files.hasAcl(path)) {
-            throw new Refused("strict YAML publication does not support an exposed ACL view");
+            throw new Refused(OperatorFiles.Refusal.UNSUPPORTED_FILE_SYSTEM,
+                    "strict YAML publication does not support an exposed ACL view");
         }
         PosixFileAttributes attributes = files.posix(path);
         if (attributes == null) {
-            throw new Refused("strict YAML publication requires working POSIX attributes");
+            throw new Refused(OperatorFiles.Refusal.UNSUPPORTED_FILE_SYSTEM,
+                    "strict YAML publication requires working POSIX attributes");
         }
         return attributes;
     }
