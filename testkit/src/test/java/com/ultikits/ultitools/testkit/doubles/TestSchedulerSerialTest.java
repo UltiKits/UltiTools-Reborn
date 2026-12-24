@@ -136,6 +136,7 @@ class TestSchedulerSerialTest {
 
         assertThat(warnings).singleElement().asString().contains("queue 'writes' dropped 1 task(s)");
         assertThat(waiting.state()).isEqualTo(TaskState.CANCELLED);
+        unloaded.advanceTicks(1); // Does not wait for the endless task again.
         assertThat(events).isEmpty();
     }
 

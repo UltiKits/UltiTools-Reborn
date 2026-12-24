@@ -193,13 +193,17 @@ quit does, and `unload()` ends all of them.
 The clock also drives the queues of `scheduler.serial(name)`. Their work starts when
 the clock moves, and `advance` waits until each queue is empty. `unload()` first
 finishes the work a queue has accepted, for up to ten seconds, as a real unload does.
+Unlike on a server, async work does not run during `unload()`, so a queued task that
+waits for it cannot finish: `unload()` gives up on it after the ten seconds and warns.
 
 Async tasks run on another thread, one at a time, so races do not show. The clock
 waits for each one: an async task that blocks on later work, such as
-`global().supply(...).join()`, fails the test after ten seconds. An async
-task that keeps resubmitting itself needs a delay; without one, `advance` never
-returns. Advancing does not change the system clock. For `@Scheduled`
-methods and anything started by `@UltiToolsTest`, use `TestTime`.
+`global().supply(...).join()`, fails the test after ten seconds. For a queue, the ten
+seconds cover all its work until it is empty, not each task. After such a failure, the
+rest of that queue may run while the clock stands still. An async task that keeps
+resubmitting itself needs a delay; without one, `advance` never returns. Advancing does
+not change the system clock. For `@Scheduled` methods and anything started by
+`@UltiToolsTest`, use `TestTime`.
 
 ## Replace a module bean
 

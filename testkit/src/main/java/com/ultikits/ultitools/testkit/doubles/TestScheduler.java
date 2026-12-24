@@ -114,7 +114,8 @@ public final class TestScheduler {
      *
      * @param duration non-negative duration; zero runs what is already due
      * @throws IllegalStateException on another thread, or from inside a task
-     * @throws AssertionError if an async task does not end within ten seconds of real time
+     * @throws AssertionError if an async task, or all the work of a serial queue, does not end within ten
+     *     seconds of real time; the rest of that queue may then run while the clock stands still
      */
     public void advance(Duration duration) {
         if (duration.isNegative()) {
@@ -154,7 +155,8 @@ public final class TestScheduler {
     /**
      * Ends the owner as unloading its module or disconnecting its plugin does. Work already accepted by
      * {@link Scheduler#serial(String)} queues finishes first, for up to ten seconds of real time; what is
-     * left then is dropped with a warning. Submissions are refused afterwards.
+     * left then is dropped with a warning. Unlike on a server, async work does not run meanwhile, so a
+     * queued task that waits for it cannot finish. Submissions are refused afterwards.
      *
      * @throws IllegalStateException on another thread than the tick thread
      */
@@ -177,6 +179,10 @@ public final class TestScheduler {
             TimeUnit.NANOSECONDS.timedWait(monitor, left);
             return true;
         });
+        synchronized (queue) {
+            // Only queues are left here: finished, or given up and not to be waited for again.
+            queue.clear();
+        }
     }
 
     /** Makes the clock run an ordered queue until it is empty, as one async task. */
