@@ -341,6 +341,7 @@ class ModifyTest {
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // contendInTransaction asserts the result.
         void aConflictInsideATransactionIsReportedAfterOneAttempt() {
             contendInTransaction(this);
         }
@@ -433,6 +434,7 @@ class ModifyTest {
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // contendInTransaction asserts the result.
         void aConflictInsideATransactionIsReportedAfterOneAttempt() {
             contendInTransaction(this);
         }
