@@ -16,6 +16,20 @@ public @interface CmdMapping {
     /**
      * @return command format  <br>
      * For example: if command is "/test" then <br> "" stands for "/test";<br>"&lt;player&gt;" stands for "/test &lt;player&gt;"; <br>"send &lt;message&gt;" stands for "/test send &lt;message&gt;"
+     * <p>
+     * As of 7.10.0 the last parameter can be optional: {@code "<amount> [currency]"} runs the same
+     * method for {@code <amount>} and for {@code <amount> <currency>}, and passes {@code null} for
+     * {@code currency} when it is omitted. The following is refused when the command is compiled:
+     * <ul>
+     *     <li>an optional parameter that is not last, so a format has at most one;</li>
+     *     <li>an optional parameter of a primitive type, which cannot hold {@code null};</li>
+     *     <li>{@code [name...]}, because {@code <name...>} already accepts an empty tail;</li>
+     *     <li>a literal at the same position in another mapping of the executor, because the input
+     *     would be ambiguous. The framework's own help literal is not a mapping: it keeps
+     *     precedence over an optional parameter directly after the command label.</li>
+     * </ul>
+     * A bracketed word is a parameter only if the method has a {@link CmdParam} of that name;
+     * otherwise it remains a literal, as before 7.10.0.
      */
     String format();
 

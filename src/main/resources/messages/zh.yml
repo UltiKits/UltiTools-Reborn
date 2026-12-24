@@ -11,6 +11,7 @@ command:
     player_lookup_busy: "<red>玩家查询繁忙，请稍后重试。"
     player_lookup_failed: "<red>玩家查询出错，请稍后重试。"
     player_not_found: "<red>没找到这个玩家：<name>"
+    world_not_found: "<red>没找到这个世界：<name>"
     execution_failed: "<red>命令执行出错: <error>"
   async:
     processing: "<yellow>处理中..."

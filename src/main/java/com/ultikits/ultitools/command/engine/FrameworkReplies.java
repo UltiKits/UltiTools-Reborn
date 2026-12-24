@@ -278,6 +278,10 @@ final class FrameworkReplies {
     }
 
     private static void sendArgumentError(CommandSender sender, Message message) {
+        if (message instanceof TextMessage reply) {
+            CommandRuntime.messages().send(sender, reply.text());
+            return;
+        }
         CommandRuntime.messages().send(sender, Text.of(CommandKeys.ARGUMENT_ERROR, argumentError(message)));
     }
 

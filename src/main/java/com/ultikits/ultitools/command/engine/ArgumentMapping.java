@@ -6,6 +6,7 @@ import java.lang.reflect.Array;
 import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
 import java.util.regex.Pattern;
+import org.bukkit.World;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -41,6 +42,12 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         return new ArgumentMapping(type, false, single(type, raw, nativeTypes), nativeTypes, null);
     }
 
+    /** A loaded world's name or key. Reported and diagnosed like any other parsed token. */
+    static ArgumentMapping worldByName(boolean raw, NativeArgumentTypes nativeTypes) {
+        return new ArgumentMapping(World.class, false, new TypeParserArgumentType<>(new WorldNameParser(), tokenType(raw)),
+                nativeTypes, null);
+    }
+
     private static ArgumentType<?> single(Class<?> type, boolean raw, NativeArgumentTypes nativeTypes) {
         if (type.equals(String.class)) return tokenType(raw);
         ArgumentType<?> numeric = numeric(type);
@@ -60,9 +67,15 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
     }
 
     ArgumentType<?> typeForNode(boolean terminal) {
-        if (!terminal || !raw()) return type;
-        return type instanceof TypeParserArgumentType<?> custom
-                ? custom.withTokenType(RawArgumentType.TERMINAL) : RawArgumentType.TERMINAL;
+        if (!terminal) return type;
+        // World keys contain ':', which the client's quotable string would mark red.
+        var token = raw() ? RawArgumentType.TERMINAL : worldByName() ? TokenArgumentType.TERMINAL : null;
+        if (token == null) return type;
+        return type instanceof TypeParserArgumentType<?> custom ? custom.withTokenType(token) : token;
+    }
+
+    boolean worldByName() {
+        return type instanceof TypeParserArgumentType<?> custom && custom.parser() instanceof WorldNameParser;
     }
 
     private static ArgumentType<?> numeric(Class<?> type) {

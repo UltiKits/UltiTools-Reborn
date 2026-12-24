@@ -34,6 +34,7 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import org.bukkit.World;
 import org.jetbrains.annotations.Nullable;
 
 /** Compiles the annotation model once, never matching strings during normal dispatch. */
@@ -138,8 +139,10 @@ final class CommandTreeCompiler {
         String[] parts = format.isBlank() ? new String[0] : format.trim().split("\\s+");
         Map<String, Parameter> parameters = parameters(method);
         Spec current = root;
+        Spec beforeLast = root;
         Set<String> names = new HashSet<>();
         for (int i = 0; i < parts.length; i++) {
+            beforeLast = current;
             current = addPart(current, owner, method, format, parts, i, parameters, names, warn);
         }
         for (String name : parameters.keySet()) {
@@ -148,18 +151,50 @@ final class CommandTreeCompiler {
                         "@CmdParam " + name + " is absent from format");
             }
         }
-        if (current.access != null) {
-            throw invalid(ErrorCode.COMMAND_MAPPING_DUPLICATE_PATH, owner, method, format,
-                    "duplicate path with " + current.access.method().getName());
+        claim(current, owner, access, format);
+        if (parts.length > 0 && optionalName(parts[parts.length - 1], parameters) != null) {
+            // The omitted form is an ordinary mapping of the same method, one node earlier.
+            claim(beforeLast, owner, access, format);
+            beforeLast.optionalChild = access;
         }
-        current.access = access;
-        current.format = format;
+    }
+
+    private static void claim(Spec spec, Class<?> owner, CommandAccess access, String format) {
+        if (spec.access != null) {
+            throw invalid(ErrorCode.COMMAND_MAPPING_DUPLICATE_PATH, owner, access.method(), format,
+                    "duplicate path with " + spec.access.method().getName());
+        }
+        spec.access = access;
+        spec.format = format;
+    }
+
+    /** The parameter named by {@code [name]} or {@code [name...]}; null for a literal in brackets. */
+    private static @Nullable String optionalName(String part, Map<String, Parameter> parameters) {
+        if (!part.startsWith("[") || !part.endsWith("]")) return null;
+        String name = part.substring(1, part.length() - (part.endsWith("...]") ? 4 : 1));
+        return parameters.containsKey(name) ? name : null;
+    }
+
+    private static void checkOptional(String part, boolean last, Class<?> type, Class<?> owner, Method method, String format) {
+        String reason = null;
+        if (part.endsWith("...]")) {
+            reason = "optional parameter " + part + " cannot be greedy; <name...> already accepts an empty tail";
+        } else if (!last) {
+            reason = "optional parameter must be last: " + part;
+        } else if (type.isPrimitive()) {
+            reason = "optional parameter " + part + " is null when omitted, so it cannot be " + type.getName()
+                    + "; use the wrapper type";
+        }
+        if (reason != null) throw invalid(ErrorCode.COMMAND_PARAMETER_BINDING_MISMATCH, owner, method, format, reason);
     }
 
     private Spec addPart(Spec parent, Class<?> owner, Method method, String format, String[] parts, int index,
             Map<String, Parameter> parameters, Set<String> names, Consumer<String> warn) {
         String part = parts[index];
-        if (!part.startsWith("<") || !part.endsWith(">")) {
+        String optional = optionalName(part, parameters);
+        if (optional != null) {
+            checkOptional(part, index == parts.length - 1, parameters.get(optional).getType(), owner, method, format);
+        } else if (!part.startsWith("<") || !part.endsWith(">")) {
             return child(parent, part.toLowerCase(Locale.ROOT), null, owner, method, format);
         }
         boolean greedy = part.endsWith("...>");
@@ -167,17 +202,24 @@ final class CommandTreeCompiler {
             throw invalid(ErrorCode.COMMAND_GREEDY_POSITION_INVALID, owner, method, format,
                     "greedy parameter must be last: " + part);
         }
-        String name = part.substring(1, part.length() - (greedy ? 4 : 1));
+        String name = optional != null ? optional : part.substring(1, part.length() - (greedy ? 4 : 1));
         Parameter parameter = parameters.get(name);
         if (parameter == null) {
             throw invalid(ErrorCode.COMMAND_PARAMETER_BINDING_MISMATCH, owner, method, format,
                     "missing @CmdParam for " + name);
         }
         boolean firstOccurrence = names.add(name);
-        boolean rawRequested = parameter.getAnnotation(CmdParam.class).raw();
+        CmdParam binding = parameter.getAnnotation(CmdParam.class);
+        boolean rawRequested = binding.raw();
+        if (binding.byName() && (greedy || !parameter.getType().equals(World.class))) {
+            throw invalid(ErrorCode.COMMAND_ARGUMENT_TYPE_UNMAPPED, owner, method, format,
+                    "@CmdParam(byName = true) on " + part + " needs a single org.bukkit.World parameter, not "
+                            + (greedy ? "greedy " : "") + parameter.getType().getTypeName());
+        }
         ArgumentMapping argument;
         try {
-            argument = ArgumentMapping.of(parameter.getType(), greedy, rawRequested, nativeTypes);
+            argument = binding.byName() ? ArgumentMapping.worldByName(rawRequested, nativeTypes)
+                    : ArgumentMapping.of(parameter.getType(), greedy, rawRequested, nativeTypes);
         } catch (CommandCompilationException failure) {
             var diagnostic = failure.diagnostic();
             throw invalid(diagnostic == null ? ErrorCode.COMMAND_ARGUMENT_TYPE_UNMAPPED : diagnostic.code(),
@@ -220,7 +262,8 @@ final class CommandTreeCompiler {
 
     private static String parameterDescription(String name, ArgumentMapping argument, boolean includeType) {
         return "'" + name + "'" + (includeType ? " (" + argument.javaType().getTypeName()
-                + (argument.greedy() ? ", greedy" : argument.raw() ? ", raw" : "") + ")" : "");
+                + (argument.greedy() ? ", greedy" : argument.raw() ? ", raw" : "")
+                + (argument.worldByName() ? ", by name" : "") + ")" : "");
     }
 
     private static Map<String, Parameter> parameters(Method method) {
@@ -242,6 +285,11 @@ final class CommandTreeCompiler {
                 : argumentBuilder(spec, spec.argument.typeForNode(spec.children.isEmpty()), suggestions, uses);
         if (spec.access != null) builder.executes(new MappingCommand(spec.access, path, null, invocation));
         for (Spec child : spec.children.values()) {
+            if (spec.optionalChild != null && child.argument == null) {
+                throw invalid(ErrorCode.COMMAND_MAPPING_NODE_CONFLICT, owner, spec.optionalChild.method(), spec.format,
+                        "literal '" + child.name + "' in " + child.firstMethod.getName()
+                                + " is at the position of the optional parameter; use a required parameter or move the literal");
+            }
             builder.then(build(child, invocation, suggestions, owner, path, rootRequiresOp));
             if (child.argument != null && child.argument.greedy()) {
                 if (spec.access != null) {
@@ -276,7 +324,8 @@ final class CommandTreeCompiler {
         List<CommandAccess> methods = new ArrayList<>();
         if (spec.access != null) methods.add(spec.access);
         spec.children.values().forEach(child -> methods.addAll(methods(child)));
-        return List.copyOf(methods);
+        // A mapping with an optional parameter owns two nodes but supplies its suggestions once.
+        return methods.stream().distinct().toList();
     }
 
     private static <T> RequiredArgumentBuilder<CommandSourceStack, T> argumentBuilder(Spec spec, ArgumentType<T> type,
@@ -324,6 +373,8 @@ final class CommandTreeCompiler {
         final Map<String, Spec> children = new LinkedHashMap<>();
         CommandAccess access;
         String format;
+        /** The mapping that also runs here because its last parameter is optional. */
+        CommandAccess optionalChild;
         Spec(String name, ArgumentMapping argument, Method firstMethod) {
             this.name = name;
             this.argument = argument;

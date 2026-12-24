@@ -319,7 +319,7 @@ for the same label it routed to the native handler, not the annotation handler.
 | `short` / `Short`, `byte` / `Byte` | Integer argument restricted to the Java type's range, then narrowed |
 | `Player` | Paper player selector resolved against the command source |
 | `OfflinePlayer` | Player-name token with online-name suggestions. As of 7.8.0, synchronous mappings require an online or cached name (see [Commands](#commands-78)). |
-| `World`, `GameMode`, `UUID` | Paper's native world, game-mode and UUID arguments |
+| `World`, `GameMode`, `UUID` | Paper's native world, game-mode and UUID arguments. As of 7.10.0, `@CmdParam(byName = true)` reads a `World` by name (see [Commands](#commands-710)). |
 | `Enchantment` | Paper's enchantment registry-resource argument |
 | `Material` | Namespaced material key, checked with `Material.matchMaterial` |
 | `Location` | Paper fine position, resolved in the source's world: **`x y z`**, including relative coordinates, not the old `world,x,y,z` string |
