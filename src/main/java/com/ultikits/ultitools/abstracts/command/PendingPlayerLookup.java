@@ -180,6 +180,11 @@ final class PendingPlayerLookup {
             refuse(null);
             return;
         }
+        // Turned off meanwhile: neither the lookup's own answer nor a custom validator may speak for the command.
+        if (executor.refuseWhileOff(context)) {
+            refuse(null);
+            return;
+        }
         if (result.error != null) {
             reject(result.error);
             return;

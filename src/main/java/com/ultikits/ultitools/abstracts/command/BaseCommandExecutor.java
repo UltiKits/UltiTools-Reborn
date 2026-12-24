@@ -540,12 +540,6 @@ public abstract class BaseCommandExecutor {
             sendValidationFailure(context.getSender(), validationResult.getErrorText(), validationResult.getErrorMessage());
             return true;
         }
-        if (!enabled.getAsBoolean()) {
-            // Turned off while a player lookup was pending; earlier dispatches stop at refuseWhileOff.
-            notifyRefused(context, validationResult);
-            CommandRuntime.messages().send(context.getSender(), Text.of(CommandKeys.FEATURE_OFF));
-            return true;
-        }
         Object[] methodParams;
         try {
             methodParams = buildMethodParams(context, context.getMatchedMethod());
