@@ -55,6 +55,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * UltiTools.getInstance().getSensitiveCommandRegistry()
  *         .register("login", "l", "register", "reg", "changepassword");
  * }</pre>
+ * As of 7.10.0 a managed bean of a module or a connected external plugin can also inject the framework's registry by
+ * this type and register from its {@code @PostConstruct} method.
+ * <p>
  * Registration is safe from any thread, takes effect immediately whether or not the server is
  * linked to UltiCloud, and is idempotent, so registering again after a module reload is harmless.
  * There is deliberately no way to unregister: a name stays redacted until the server restarts,

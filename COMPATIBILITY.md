@@ -1011,6 +1011,13 @@ change the inventory only after it returns.
 As of 7.10.0, `Messages.plain(Text)` returns a text in the server's fallback language without styles, for log
 lines of modules and connected external plugins. Existing methods are unchanged.
 
+- As of 7.10.0, `CloudPlayerLinks` and `SensitiveCommandRegistry` can be injected by type, through a constructor
+  or an `@Autowired` field, into managed beans of modules and of connected external plugins. They are the objects
+  that `UltiTools#getCloudPlayerLinks()` and `UltiTools#getSensitiveCommandRegistry()` return, and both getters
+  keep working. Before 7.10.0 a required injection of either type failed and `@Autowired(required = false)` left
+  the field unchanged; an optional field now receives the object. A bean of the same type in your own container is
+  still used first, so nothing needs to change if you already provide one.
+
 ### Test kit (7.10)
 
 - As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs
