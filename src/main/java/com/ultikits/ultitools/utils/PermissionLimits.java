@@ -25,10 +25,16 @@ public final class PermissionLimits {
      * <pre>{@code
      * int homes = PermissionLimits.highest(player, "home.max").orElse(config.getDefaultHomes());
      * }</pre>
-     * Only permissions that are actually granted count, whether set directly, through a group or as a child of
-     * another permission. A denied number is skipped and does not cap a lower or higher one. An operator has every
-     * permission without being granted a number, and {@code home.max.*} names none either: neither counts, so check a
-     * separate permission for "no limit". A number above {@link Integer#MAX_VALUE} counts as that value.
+     * Only granted numbers that {@link Permissible#getEffectivePermissions()} lists count. A denied number is skipped
+     * and does not cap a lower or higher one. Operator status alone names no number and neither does
+     * {@code home.max.*}, so check a separate permission for "no limit". A number above {@link Integer#MAX_VALUE}
+     * counts as that value.
+     *
+     * <p>Let server owners grant the number itself, to a player or a group, and do not declare numbered permissions in
+     * {@code plugin.yml}. The server's own permission system also lists children of a granted permission and declared
+     * permissions whose default applies: a declared {@code home.max.1} counts for every operator unless its
+     * {@code default} says otherwise. A permission plugin may list neither; LuckPerms does not, although
+     * {@code hasPermission} answers true for them.
      *
      * <p>Call it on the server thread.
      *

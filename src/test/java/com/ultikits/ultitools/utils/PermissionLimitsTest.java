@@ -87,6 +87,17 @@ class PermissionLimitsTest {
         assertThat(PermissionLimits.highest(player, "home.max")).isEmpty();
     }
 
+    @Test
+    void aDeclaredNumberCountsForThePlayersItsDefaultCovers() {
+        server.getPluginManager().addPermission(new Permission("home.max.1"));
+        assertThat(PermissionLimits.highest(player, "home.max")).isEmpty();
+        player.setOp(true);
+        assertThat(PermissionLimits.highest(player, "home.max")).as("the default of a declared permission is op").hasValue(1);
+        server.getPluginManager().addPermission(new Permission("home.max.2", PermissionDefault.TRUE));
+        player.setOp(false);
+        assertThat(PermissionLimits.highest(player, "home.max")).hasValue(2);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "home.max."})
     void refusesANodeThatCouldNeverMatch(String node) {

@@ -1003,7 +1003,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * @param sender receives the reply
      * @since 7.10.0
      */
-    public final void reloadAndReply(CommandSender sender) {
+    public void reloadAndReply(CommandSender sender) {
         ReloadReplies.reload(sender, getPluginName(), getPluginName(), this::reloadWithReport, false);
     }
 

@@ -24,6 +24,8 @@ import org.mockbukkit.mockbukkit.ServerMock;
 
 /** Uses the helpers the way a module or an external plugin does: public API only, from its own package. */
 class HomeListUsageTest {
+    private ServerMock server;
+
     /** Lists homes in pages and acts on "number n of the list I was just shown". */
     static final class Homes {
         @PlayerCache
@@ -47,8 +49,6 @@ class HomeListUsageTest {
             return homes.size() < PermissionLimits.highest(player, "home.max").orElse(1);
         }
     }
-
-    private ServerMock server;
 
     @BeforeEach
     void setUp() {

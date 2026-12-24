@@ -944,8 +944,10 @@ existing changes, and code that already does the same can stay.
 - `UltiToolsPlugin.reloadAndReply(sender)` and `UltiToolsAPI.reloadAndReply(plugin, sender)` reload a module or a
   connected external plugin from its own command and answer with the messages of `/ul reload <name>`. A failure is
   logged and answered, not thrown. `reloadWithReport()` and `UltiToolsAPI.reload(plugin)` still leave the reply to you.
-- `PermissionLimits.highest(player, "home.max")` returns the highest granted number `n` in `home.max.n`. Being an
-  operator, or having `home.max.*`, grants no number.
+- `PermissionLimits.highest(player, "home.max")` returns the highest granted number `n` in `home.max.n`. Operator
+  status alone and `home.max.*` name no number. Have the number itself granted to a player or group. With the server's
+  own permissions, a number declared in `plugin.yml` counts for every player its `default` covers, which is operators
+  if it has none, and so does a child of a granted permission. A permission plugin may leave both out, as LuckPerms does.
 - `ChatPage` selects one page of a list for chat and draws clickable arrows to the pages before and after.
 - `Players.visibleTo(viewer)` (experimental) selects the online players that the viewer can see.
 - `ItemStackUtils.toSlots(items, size)` turns an item array into the slot list that a `ContainerSpec` needs. It throws
