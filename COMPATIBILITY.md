@@ -923,7 +923,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 - As of 7.10.0, module authors and external plugin developers can join a player in an `@UltiToolsServerTest` with
   `RealServer.join(name)` (#1901). The returned `TestPlayer` runs commands, waits for a screen, clicks, disconnects and
   reports whether its command tree offers a command. `clickAndDisconnect` has the server handle the click and remove
-  the player in the same tick; separate `click` and `disconnect` calls never do. No dependency is added.
+  the player in the same tick, so work the click defers, even with `runTask`, finds the player gone. Separate `click`
+  and `disconnect` calls never share a tick. No dependency is added.
 - Test players are experimental and use Paper's internal classes. When the framework moves to another Paper version,
   `join` may return one release later than the rest of the test kit. Until then it fails with `ULTI-TEST-SERVER-025`,
   naming the Paper version and every missing server member. Server tests that do not call `join` are unaffected.

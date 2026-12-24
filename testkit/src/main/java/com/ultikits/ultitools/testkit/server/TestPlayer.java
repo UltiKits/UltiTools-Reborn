@@ -40,7 +40,9 @@ public final class TestPlayer {
 
     /**
      * Sends a command as this player and returns once the server has run it. An optional leading slash is accepted.
-     * Replies sent to the player are not captured.
+     * Replies sent to the player are not captured. Two server rules apply: a player who is not an operator is kicked
+     * for spam after about ten commands in quick succession, so run {@code op} first; and the server may refuse
+     * commands that need a signed chat message, such as {@code /msg}, which it reports as an error in its log.
      *
      * @throws IllegalStateException if the player is not connected
      */
@@ -55,7 +57,7 @@ public final class TestPlayer {
      * The server sends a new tree asynchronously after a permission or registration change, so repeat this check
      * until it reports the change you expect.
      *
-     * @throws IllegalStateException if this test disconnected the player
+     * @throws IllegalStateException if the player is not connected
      */
     public boolean offersCommand(String label) {
         String root = RealServer.stripLeadingSlash(RealServer.requireText(label, "Command label"), "Command label");
@@ -93,8 +95,9 @@ public final class TestPlayer {
 
     /**
      * Left-clicks a slot like {@link #click(int)}, then disconnects this player so that the server handles the click
-     * and removes the player in the same tick. Use it to test work that a click defers to a later tick. Calling
-     * {@code click} and {@link #disconnect()} separately leaves in a later tick.
+     * and removes the player in the same tick. Work the click defers, even with
+     * {@code runTask}, runs after the player is gone. Calling {@code click} and {@link #disconnect()} separately
+     * leaves in a later tick.
      *
      * @param slot the raw slot, as in {@code InventoryClickEvent#getRawSlot()}
      * @throws IllegalStateException if the player is not connected or has no open screen
@@ -139,11 +142,11 @@ public final class TestPlayer {
         }
     }
 
-    /** {@code screen} is null when none is open. */
+    /** {@code screen} is null when none is open. A screen that was open when the player left does not count. */
     private record Status(String state, String screen) {
         static Status parse(String reply) {
             String[] parts = reply.split("\n", 2);
-            return new Status(parts[0], parts[1].startsWith("+") ? parts[1].substring(1) : null);
+            return new Status(parts[0], reply.startsWith(ProbeProtocol.PLAYER_READY + "\n+") ? parts[1].substring(1) : null);
         }
     }
 }

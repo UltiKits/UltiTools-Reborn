@@ -88,10 +88,9 @@ class PaperReflection {
             return null;
         }
         member.setAccessible(true); // NOPMD - the server keeps some of these members private
-        Invocation invocation = access.apply(member);
         return (target, arguments) -> {
             try {
-                return invocation.run(target, arguments);
+                return access.apply(member).run(target, arguments);
             } catch (ReflectiveOperationException | IllegalArgumentException failure) {
                 // Reflection wraps what the member itself threw.
                 Throwable cause = failure.getCause() == null ? failure : failure.getCause();

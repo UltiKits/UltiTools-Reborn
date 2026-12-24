@@ -18,6 +18,7 @@ import static java.nio.file.StandardOpenOption.CREATE;
 /** A standalone Java executable jar; no server, Bukkit, or network dependencies. */
 public final class FakePaper {
     private static int alexPolls;
+    private static int kickedPolls;
 
     private FakePaper() {
     }
@@ -150,11 +151,12 @@ public final class FakePaper {
     private static void replyWithPlayerStatus(String id, String name) {
         String state = switch (name) {
             case "Denied" -> "disconnected: Refused by a fixture";
+            case "Kicked" -> kickedPolls++ == 0 ? "ready" : "disconnected: Kicked by a fixture";
             case "Alex" -> alexPolls++ == 0 ? "joining (login)" : "ready";
             default -> throw new IllegalStateException("Unexpected test player: " + name);
         };
         // The screen opens on the poll after the one that reports the player ready.
-        reply(id, "OK", state + "\n" + (alexPolls > 3 ? "+Shop: page 1" : "-"));
+        reply(id, "OK", state + "\n" + (alexPolls > 3 || kickedPolls > 0 ? "+Shop: page 1" : "-"));
     }
 
     private static void replyToConsole(String id, String value) {

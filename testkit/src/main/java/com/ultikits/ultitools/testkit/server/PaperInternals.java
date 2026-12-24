@@ -1,8 +1,16 @@
 package com.ultikits.ultitools.testkit.server;
 
 /**
- * Every server member a test player depends on. Check this list first when the framework moves to another Paper
- * version; packet handlers are listed in {@link ProbeClient}.
+ * Every server member a test player depends on; packet handlers are listed in {@link ProbeClient}. When the framework
+ * moves to another Paper version, check this list first, then the behavior no lookup can check:
+ * <ul>
+ * <li>a tick runs the scheduler, then {@code processQueue}, then the connection phase that removes players;</li>
+ * <li>player commands go through the server's own first-in, first-out executor;</li>
+ * <li>packets still queued when a connection closes are dropped.</li>
+ * </ul>
+ * {@code TestPlayerServerIT} covers this, and CI fails if that test fails or is skipped. To ship one release without
+ * {@code join}, remove {@code test-player} from both places in {@code maven-ci.yml} (the Maven goals and
+ * {@code --require-executed}) and from {@code test_demo_server_workflow.py}, and say so in {@code COMPATIBILITY.md}.
  */
 final class PaperInternals extends PaperReflection {
     static final String PACKETS = "net.minecraft.network.protocol.";
@@ -17,6 +25,7 @@ final class PaperInternals extends PaperReflection {
     final Call minecraftServer = method("org.bukkit.craftbukkit.CraftServer", "getServer", 0);
     final Call connectionListener = method(SERVER, "getConnection", 0);
     final Call registryAccess = method(SERVER, "registryAccess", 0);
+    final Call processQueue = field(SERVER, "processQueue");
     final Call packetProcessor = method(SERVER, "packetProcessor", 0);
     final Call processQueuedPackets = method("net.minecraft.network.PacketProcessor", "processQueuedPackets", 0);
     final Call startMemoryChannel = method(LISTENER, "startMemoryChannel", 0);

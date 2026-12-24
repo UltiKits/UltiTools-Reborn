@@ -74,7 +74,12 @@ void refundsAPlayerWhoLeavesInTheTickOfTheClick(RealServer server) {
 ```
 
 `click` and `disconnect` are handled in different ticks. Use `clickAndDisconnect` to have the server handle the click
-and remove the player in the same tick. `offersCommand` reads the command tree the client received.
+and remove the player in the same tick: work the click defers, even with `runTask`, then finds the player gone.
+`offersCommand` reads the command tree the client received.
+
+A player who is not an operator is kicked for spam after about ten commands in quick succession; run
+`server.console("op Alex")` first. The server may refuse commands that need a signed chat message, such as `/msg`, and
+then reports an error, which `assertNoErrors` finds.
 
 The test server starts with its whitelist off, so players can join. Run `server.console("whitelist on")` to test a
 refusal.

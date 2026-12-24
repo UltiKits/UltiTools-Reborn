@@ -179,6 +179,16 @@ class RealServerAssertionsTest {
         });
     }
 
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
+    void aScreenThatWasOpenWhenThePlayerLeftDoesNotCount() throws Exception {
+        withServer("normal", List.of(), server -> {
+            TestPlayer player = server.join("Kicked");
+            assertThatThrownBy(() -> player.awaitScreen("Shop: page 1")).isInstanceOf(AssertionError.class)
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-026", "state: disconnected: Kicked by a fixture");
+        });
+    }
+
     private static void restore(String property, String previous) {
         if (previous == null) {
             System.clearProperty(property);

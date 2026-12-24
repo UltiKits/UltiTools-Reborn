@@ -43,12 +43,12 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
             String value = ProbeProtocol.decode(args[2]);
             if (args[1].equals("console")) {
                 // Paper queues nested Brigadier dispatches. Leave that context before collecting feedback.
-                getServer().getScheduler().runTask(this, () -> replyToConsole(id, value));
+                getServer().getScheduler().runTask(this, () -> guarded(id, () -> reply(id, "OK", executeWithFeedback(value))));
                 return;
             }
             if (args[1].startsWith("player-")) {
                 // Scheduler tasks run early in a tick, before the phase that removes disconnected players.
-                getServer().getScheduler().runTask(this, () -> runPlayerOperation(id, args[1], value));
+                getServer().getScheduler().runTask(this, () -> guarded(id, () -> runPlayerOperation(id, args[1], value)));
                 return;
             }
             String result = switch (args[1]) {
@@ -79,34 +79,31 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
     }
 
     private void runPlayerOperation(String id, String operation, String value) {
-        try {
-            // The operand after the name may itself contain anything but a line break.
-            String[] parts = value.split("\n", 2);
-            String name = parts[0];
-            switch (operation) {
-                case "player-join" -> {
-                    if (getServer().getPlayerExact(name) != null) {
-                        throw new IllegalStateException(name + " is already online");
-                    }
-                    testPlayers.put(name, new ProbeClient(getServer(), name));
-                    reply(id, "OK", "");
+        // The operand after the name may itself contain anything but a line break.
+        String[] parts = value.split("\n", 2);
+        String name = parts[0];
+        switch (operation) {
+            case "player-join" -> {
+                if (getServer().getPlayerExact(name) != null) {
+                    throw new IllegalStateException(name + " is already online");
                 }
-                case "player-status" -> reply(id, "OK", testPlayer(name).status(getServer().getPlayerExact(name) != null));
-                case "player-offers" -> reply(id, "OK", Boolean.toString(testPlayer(name).offers(parts[1])));
-                case "player-command" -> testPlayer(name).command(parts[1], () -> reply(id, "OK", ""));
-                case "player-click" -> {
-                    testPlayer(name).click(Integer.parseInt(parts[1]));
-                    reply(id, "OK", "");
-                }
-                case "player-click-leave" -> {
-                    testPlayer(name).click(Integer.parseInt(parts[1]));
-                    leave(id, name);
-                }
-                case "player-leave" -> leave(id, name);
-                default -> throw new IllegalArgumentException("Unknown probe operation " + operation);
+                testPlayers.put(name, new ProbeClient(getServer(), name));
+                reply(id, "OK", "");
             }
-        } catch (RuntimeException | LinkageError failure) {
-            reply(id, "FAIL", failure.toString());
+            case "player-status" -> reply(id, "OK", testPlayer(name).status(getServer().getPlayerExact(name) != null));
+            case "player-offers" -> reply(id, "OK", Boolean.toString(testPlayer(name).offers(parts[1])));
+            case "player-command" -> testPlayer(name).command(parts[1], () -> reply(id, "OK", ""));
+            case "player-click" -> {
+                testPlayer(name).click(Integer.parseInt(parts[1]));
+                reply(id, "OK", "");
+            }
+            // Tasks the click schedules must not run in this tick's scheduler phase, before the player is removed.
+            case "player-click-leave" -> testPlayer(name).afterScheduler(() -> guarded(id, () -> {
+                testPlayer(name).click(Integer.parseInt(parts[1]));
+                leave(id, name);
+            }));
+            case "player-leave" -> leave(id, name);
+            default -> throw new IllegalArgumentException("Unknown probe operation " + operation);
         }
     }
 
@@ -123,14 +120,14 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
         if (client != null) {
             client.leave();
         }
-        // Paper removes the player later in this tick.
-        getServer().getScheduler().runTask(this, () -> reply(id, "OK", ""));
+        // Paper removes the player later in this tick. A task without a delay could still run before that.
+        getServer().getScheduler().runTaskLater(this, () -> reply(id, "OK", ""), 1);
     }
 
-    private void replyToConsole(String id, String command) {
+    private void guarded(String id, Runnable operation) {
         try {
-            reply(id, "OK", executeWithFeedback(command));
-        } catch (RuntimeException failure) {
+            operation.run();
+        } catch (RuntimeException | LinkageError failure) {
             reply(id, "FAIL", failure.toString());
         }
     }
