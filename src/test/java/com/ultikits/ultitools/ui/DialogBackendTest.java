@@ -37,7 +37,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @Timeout(20)
@@ -207,7 +207,12 @@ class DialogBackendTest {
         }
 
         assertThat(presenter.models).isEmpty();
-        verify(callbacks).closed(offline ? CloseReason.DISCONNECTED : CloseReason.INTERRUPTED);
+        if (offline) {
+            verify(callbacks).closed(CloseReason.DISCONNECTED);
+        } else {
+            verify(callbacks).interrupted(CloseCause.OPEN_REFUSED);
+        }
+        verifyNoMoreInteractions(callbacks);
     }
 
     @Test
@@ -218,7 +223,8 @@ class DialogBackendTest {
         DialogTicket ticket = presenter.last();
         backend.close(session);
         ticket.accept(new ButtonRole.Yes(), null, viewer);
-        verifyNoInteractions(callbacks);
+        verify(callbacks).shown();
+        verifyNoMoreInteractions(callbacks);
         assertThat(presenter.dismissed).containsExactly(viewer);
     }
 
