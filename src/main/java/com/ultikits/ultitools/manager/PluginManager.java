@@ -145,6 +145,7 @@ public class PluginManager {
     UiManager uiManager;
     RecipeManager recipeManager;
     final OwedItemManager owedItems = new OwedItemManager();
+    final PlayerDataManager playerData = new PlayerDataManager();
     @Getter
     PlayerCacheManager playerCacheManager;
 

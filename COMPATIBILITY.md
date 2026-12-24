@@ -990,6 +990,23 @@ as `INT` to `VARCHAR` or `VARBINARY` to `BINARY` are not. SQLite and JSON do not
 As of 7.10.0, when MySQL refuses a value as too long (1406) or out of range (1264), the message of the
 `DataAccessException` from an insert, update or `modify` names the column and the table. The exception type, error
 code and cause are unchanged. Code that compares the whole message must accept the longer text.
+- As of 7.10.0, a component can inject `PlayerDataService` to keep one stored row per online player in memory
+  (#1851). Previously module authors and external plugin developers loaded the row themselves on join, off the
+  server thread, and removed it on quit. `@PlayerCache` is unchanged and still loads nothing. To move a cache
+  over, call `players.of(Entity.class)` in the component's constructor and replace writes with `change(...)`.
+  The row's id must be the player's UUID as text; a table with other ids shows every player as having no row.
+  - Check `PlayerRow#isLoaded()` before you treat an empty `row()` as a player without data. The row may still
+    be loading, or storage may have failed.
+  - Changes are stored when they are made. `change` throws `RejectedExecutionException` from `@PreDestroy` and
+    `unregisterSelf()`, so do not save there. `@PreDestroy` starts after waiting up to 10 seconds for changes
+    that were called before. A server stop waits up to 10 seconds for each module or plugin, one after another.
+  - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
+  - The copy does not see writes by another server until the row is loaded again. `change` starts from the
+    stored row, so it does not write such an old copy back.
+  - With the storage type `json`, do not replace a running module through `PluginManager#register` with a copy
+    from another class loader. The new copy can miss the last changes of the old one and overwrite them (#1981).
+    This also applies to `getDataOperator` and to earlier versions. Restart the server instead. Updates
+    installed through `/upm` take effect at a restart and are not affected.
 
 ### Commands (7.10)
 

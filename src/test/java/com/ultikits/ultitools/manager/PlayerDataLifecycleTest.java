@@ -1,0 +1,262 @@
+package com.ultikits.ultitools.manager;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
+
+import com.ultikits.testfixtures.playerdata.PlayerDataModule;
+import com.ultikits.testfixtures.playerdata.PlayerDataPlugin;
+import com.ultikits.testfixtures.playerdata.TradeSettingsService;
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.entities.ModifyResult;
+import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
+import com.ultikits.ultitools.scheduling.internal.PaperBackend;
+import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.ReflectionUtil;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.logging.Logger;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.IllegalPluginAccessException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockito.MockedStatic;
+
+/**
+ * Real hosts, real SQLite and real join and quit events around fixtures that use only the public API
+ * (#1851).
+ */
+@Timeout(60)
+class PlayerDataLifecycleTest {
+    @TempDir Path folder;
+    private ServerMock server;
+    private PluginManager plugins;
+    private DataStore store;
+    private boolean refusingTasks;
+    private MockedStatic<UltiTools> singleton;
+    private ExecutorService async;
+
+    @BeforeEach
+    void setUp() {
+        MockBukkitHelper.ensureCleanState();
+        async = Executors.newCachedThreadPool();
+        server = MockBukkit.mock();
+        store = new SQLiteDataStore();
+        var dependencies = mock(DependenceManagers.class);
+        when(dependencies.getContext()).thenReturn(new SimpleContainer());
+        var framework = mock(UltiTools.class);
+        when(framework.getDependenceManagers()).thenReturn(dependencies);
+        when(framework.getDataFolder()).thenReturn(folder.toFile());
+        when(framework.getLogger()).thenReturn(Logger.getAnonymousLogger());
+        when(framework.getDataStore()).thenReturn(store);
+        when(framework.getConfigManager()).thenReturn(mock(ConfigManager.class));
+        when(framework.getCommandManager()).thenReturn(mock(CommandManager.class));
+        when(framework.getListenerManager()).thenReturn(mock(ListenerManager.class));
+        when(framework.getConfig()).thenReturn(new YamlConfiguration());
+        singleton = mockStatic(UltiTools.class, CALLS_REAL_METHODS);
+        singleton.when(UltiTools::getInstance).thenReturn(framework);
+        singleton.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
+        plugins = new PluginManager();
+        when(framework.getPluginManager()).thenReturn(plugins);
+        var bukkitPlugin = MockBukkit.createMockPlugin("UltiTools");
+        // As Paper does, and unlike MockBukkit, start async tasks at once instead of on a tick.
+        var backend = mock(PaperBackend.class, delegatesTo(PaperBackend.live(bukkitPlugin)));
+        doAnswer(call -> {
+            if (refusingTasks) {
+                throw new IllegalPluginAccessException("disabled");
+            }
+            Consumer<ScheduledTask> task = call.getArgument(0);
+            var handle = mock(ScheduledTask.class);
+            async.execute(() -> task.accept(handle));
+            return handle;
+        }).when(backend).async(any(), eq(0L));
+        ReflectionUtil.setFieldValue(plugins, "taskManager",
+                new TaskManager(new PaperSchedulerEngine(bukkitPlugin, bukkitPlugin.getLogger(), backend)));
+        plugins.moduleLifecycle().registerPlayerQuitListener(plugins);
+    }
+
+    @AfterEach
+    void tearDown() {
+        try {
+            plugins.close();
+            store.destroyAllOperators();
+            async.shutdownNow();
+        } finally {
+            singleton.close();
+            MockBukkitHelper.safeUnmock();
+        }
+    }
+
+    /** One of the two kinds of consumer, seen through what it may use itself. */
+    private record Host(TradeSettingsService service, Runnable unload) { }
+
+    private Host attach(boolean module) {
+        if (module) {
+            return attachModule("1.0.0");
+        }
+        var plugin = MockBukkit.loadSimple(PlayerDataPlugin.class);
+        UltiToolsAPI.connect(plugin);
+        return new Host(UltiToolsAPI.getBeanRegistry(plugin).getBean(TradeSettingsService.class),
+                () -> UltiToolsAPI.disconnect(plugin));
+    }
+
+    private Host attachModule(String version) {
+        var module = new PlayerDataModule(folder, version);
+        assertThat(plugins.register(module)).isTrue();
+        return new Host(module.getContext().getBean(TradeSettingsService.class), () -> plugins.unregister(module));
+    }
+
+    private static void awaitState(TradeSettingsService service, UUID player, String expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!expected.equals(service.describe(player)) && System.nanoTime() < deadline) {
+            TimeUnit.MILLISECONDS.sleep(5);
+        }
+        assertThat(service.describe(player)).isEqualTo(expected);
+    }
+
+    private static void complete(CompletableFuture<ModifyResult> change) throws Exception {
+        assertThat(change.get(10, TimeUnit.SECONDS)).isEqualTo(ModifyResult.WRITTEN);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void loadsOnJoinDropsOnQuitAndLoadsAgain(boolean module) throws Exception {
+        var service = attach(module).service();
+        var player = server.addPlayer();
+        UUID id = player.getUniqueId();
+        awaitState(service, id, "no row");
+        complete(service.countTrade(id));
+        assertThat(service.describe(id)).isEqualTo("trades=1");
+
+        player.disconnect();
+        assertThat(service.describe(id)).isEqualTo("not loaded");
+
+        player.reconnect();
+        awaitState(service, id, "trades=1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unloadStoresWhatWasCalledAndALaterStartLoadsPlayersWhoAreOnline(boolean module) throws Exception {
+        UUID id = server.addPlayer().getUniqueId();
+        var first = attach(module);
+        CompletableFuture<?>[] changes = new CompletableFuture<?>[20];
+        for (int i = 0; i < changes.length; i++) {
+            changes[i] = first.service().countTrade(id);
+        }
+        first.unload().run();
+
+        assertThat(changes).allSatisfy(change -> assertThat(change).isCompleted());
+        assertThat(first.service().refusedOnDestroy).isTrue();
+        assertThat(first.service().describe(id)).isEqualTo("not loaded");
+
+        if (module) {
+            var second = attach(true);
+            assertThat(second.service().describe(id)).isEqualTo("not loaded");
+            server.getScheduler().performOneTick();
+            awaitState(second.service(), id, "trades=20");
+        }
+    }
+
+    /** The new copy is assembled before the old one is unloaded, but must not load before that. */
+    @Test
+    void aReplacementLoadsWhatTheOldCopyStoredLast() throws Exception {
+        UUID id = server.addPlayer().getUniqueId();
+        var old = attachModule("1.0.0");
+        // The old copy's change ends well after the new copy could have read the row.
+        var change = old.service().settings.change(id, row -> {
+            try {
+                while (hosts().size() < 2) {
+                    TimeUnit.MILLISECONDS.sleep(5);
+                }
+                TimeUnit.MILLISECONDS.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            row.setTrades(20);
+            return true;
+        });
+        var replacement = attachModule("2.0.0");
+        assertThat(change).isCompletedWithValue(ModifyResult.WRITTEN);
+        assertThat(old.service().refusedOnDestroy).isTrue();
+
+        server.getScheduler().performOneTick();
+
+        awaitState(replacement.service(), id, "trades=20");
+    }
+
+    private Map<?, ?> hosts() {
+        return (Map<?, ?>) ReflectionUtil.getFieldValue(plugins.playerData, "hosts");
+    }
+
+    private void openStore(boolean json) {
+        store = json ? new JsonStore(folder.resolve("json").toString()) : new SQLiteDataStore();
+        when(UltiTools.getInstance().getDataStore()).thenReturn(store);
+    }
+
+    /** The order of a server stop: Paper takes no more tasks, screens end, modules unload, storage closes. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aChangeMadeWhileTheServerStopsIsStoredBeforeStorageCloses(boolean json) throws Exception {
+        openStore(json);
+        UUID id = server.addPlayer().getUniqueId();
+        var service = attachModule("1.0.0").service();
+        complete(service.countTrade(id));
+
+        refusingTasks = true;
+        var last = service.settings.change(id, row -> {
+            try {
+                TimeUnit.MILLISECONDS.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            row.setTrades(row.getTrades() + 1);
+            return true;
+        });
+        assertThat(last).isNotDone();
+        plugins.close();
+        assertThat(last).isCompletedWithValue(ModifyResult.WRITTEN);
+        store.destroyAllOperators();
+
+        refusingTasks = false;
+        openStore(json); // Empty caches, so this reads what reached the disk.
+        var afterRestart = attachModule("1.0.0");
+        server.getScheduler().performOneTick();
+        awaitState(afterRestart.service(), id, "trades=2");
+    }
+
+    @Test
+    void anUnloadedHostIsForgotten() {
+        var host = attach(true);
+        assertThat(hosts()).hasSize(1);
+        host.unload().run();
+        assertThat(hosts()).isEmpty();
+    }
+}

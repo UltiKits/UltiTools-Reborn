@@ -333,7 +333,7 @@ final class ModuleLifecycle {
     }
 
     /**
-     * Register a Bukkit listener for PlayerQuitEvent to clean up @PlayerCache maps.
+     * Register the listeners that clean up @PlayerCache maps and that load and drop player data.
      */
     void registerPlayerQuitListener(PluginManager manager) {
         plugins.get().registerEvents(new Listener() {
@@ -345,6 +345,7 @@ final class ModuleLifecycle {
                 }
             }
         }, plugins.get().getPlugin("UltiTools"));
+        plugins.get().registerEvents(manager.playerData, plugins.get().getPlugin("UltiTools"));
     }
 
     /**
