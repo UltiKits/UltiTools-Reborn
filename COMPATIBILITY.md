@@ -912,6 +912,22 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Scheduling (7.10)
 
+As of 7.10.0, `scheduling` has three additions for module authors and connected external plugins.
+Existing methods behave as before: a one-shot entity task that falls due on the death screen still ends
+`RETIRED` unless it asks to wait.
+
+- As of 7.10.0, `TaskContext.runLater(Duration, WhenUnavailable, Runnable)` with `WhenUnavailable.DEFER`
+  keeps a one-shot entity task `SCHEDULED` while its entity is dead or temporarily removed and runs it
+  once after the entity is back. Use it for work that must follow a respawn instead of resubmitting.
+- As of 7.10.0, `PendingTasks` keeps at most one waiting delayed task per entity and purpose. It can
+  replace a map from player to pending task and the code that cleans that map up.
+- As of 7.10.0, `TaskContext.runOrElse(task, otherwise)` calls exactly one of the two, once, and does not
+  throw when the owner is already unloaded. `otherwise` can run during an unload, on the thread that
+  unloads; do the work there directly, because the scheduler already refuses new tasks. Give a `switch`
+  over `NotRunReason` a default branch: later minor releases may add constants.
+- As of 7.10.0, a hand-written `TaskContext` in your tests still compiles, but the two new methods throw
+  `UnsupportedOperationException` there until you implement them.
+
 ### Events and panel (7.10)
 
 ### Module loading and components (7.10)
