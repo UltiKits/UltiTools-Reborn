@@ -224,6 +224,8 @@ public final class CommandContext {
     /** Builds a {@link CommandContext}; Lombok supplies the members not written here. */
     public static class CommandContextBuilder {
         // Written by hand to keep it private: only toBuilder() may carry an identity over.
+        // PMD reads the source before Lombok generates toBuilder(), its only caller.
+        @SuppressWarnings("PMD.UnusedPrivateMethod")
         private CommandContextBuilder callIdentity(Object identity) {
             this.callIdentity$value = identity;
             this.callIdentity$set = true;
