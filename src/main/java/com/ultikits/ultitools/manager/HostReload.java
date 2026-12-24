@@ -38,11 +38,13 @@ final class HostReload {
         Logger logger = module ? MODULE_LOGGER : EXTERNAL_LOGGER;
         Arg name = Arg.string(module ? "module" : "plugin", owner.name());
         try {
-            BeanReloadHooks.runDeferringConfigHooks(owner, report, () -> runReloadSteps(owner, reloadMessages, report));
-            BeanReloadHooks.runReloadHooks(owner, report);
-            if (moduleHook != null) {
-                moduleHook.accept(report);
-            }
+            BeanReloadHooks.runDeferringConfigHooks(owner, report,
+                    () -> runReloadSteps(owner, reloadMessages, report), () -> {
+                        BeanReloadHooks.runReloadHooks(owner, report);
+                        if (moduleHook != null) {
+                            moduleHook.accept(report);
+                        }
+                    });
         } catch (Exception | Error failure) {
             logFailure(logger, module, name, failure);
             throw failure;

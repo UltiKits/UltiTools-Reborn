@@ -104,13 +104,13 @@ final class ContainerLifecycle {
 
         List<Object> beans;
         synchronized (container.singletonLock) {
+            beans = container.singletonsInCreationOrder(); // Empty once the container is marked as closing.
             container.closing = true;
             container.closeGeneration++;
             container.pendingCreations.clear();
             container.pendingInstances.clear();
             container.pendingTypes.clear();
             container.singletonLock.notifyAll();
-            beans = container.singletonsInCreationOrder();
         }
         for (Object bean : beans.reversed()) {
             ContainerBeanAssembly.invokePreDestroyMethods(bean, logger);

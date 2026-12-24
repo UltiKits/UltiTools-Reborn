@@ -19,6 +19,9 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,10 +39,25 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class BeanReloadHooks {
     private static final Logger LOGGER = Logger.getLogger(BeanReloadHooks.class.getName());
-    /** The operation on this thread that runs the config hooks itself once it is done, if any. */
-    private static final ThreadLocal<Deferral> DEFERRED = new ThreadLocal<>();
+    /** The reload running on this thread, if any. */
+    private static final ThreadLocal<ActiveReload> ACTIVE = new ThreadLocal<>();
+    /** The hook calls on this thread's stack, innermost first. */
+    private static final ThreadLocal<Deque<Call>> RUNNING = ThreadLocal.withInitial(ArrayDeque::new);
 
-    private record Deferral(Object ownerKey, Set<Class<?>> reloaded) { }
+    private record Call(Object bean, Method method) { }
+
+    /** A reload that collects failures in one report, and the configurations reloaded until its config hooks run. */
+    private static final class ActiveReload {
+        private final Object ownerKey;
+        private final ReloadReport report;
+        private final Set<Class<?>> reloaded = new HashSet<>();
+        private boolean deferring = true;
+
+        private ActiveReload(Object ownerKey, ReloadReport report) {
+            this.ownerKey = ownerKey;
+            this.report = report;
+        }
+    }
 
     /** An operation that reloads configurations. */
     @FunctionalInterface
@@ -51,7 +69,21 @@ public final class BeanReloadHooks {
         // Static dispatch.
     }
 
-    /** Refuses a bean that declares a hook the framework could not call. */
+    /** Refuses a host with a bean that declares a hook the framework could not call. */
+    static void validate(Object ownerKey, Collection<Object> beans) {
+        for (Object bean : beans) {
+            if (!isMainClass(ownerKey, bean)) {
+                validate(bean);
+            }
+        }
+    }
+
+    /** A module's main class is one of its container's singletons, but it is not a bean that hooks run on. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // The owner token is the main-class instance itself.
+    private static boolean isMainClass(Object ownerKey, Object bean) {
+        return bean == ownerKey;
+    }
+
     static void validate(Object bean) {
         for (Method method : hooks(bean, OnReload.class)) {
             requireReloadHook(method);
@@ -64,32 +96,41 @@ public final class BeanReloadHooks {
     /** Called by a configuration after a successful reload. Runs its hooks now, or leaves them to the enclosing reload. */
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // Owner tokens are compared by identity.
     public static void configReloaded(ConfigOwner owner, AbstractConfigEntity config) {
-        Deferral deferral = DEFERRED.get();
-        if (deferral != null && deferral.ownerKey() == owner.key()) {
-            deferral.reloaded().add(config.getClass());
-        } else {
+        ActiveReload active = ACTIVE.get();
+        if (active == null || active.ownerKey != owner.key()) {
             runConfigHooks(owner, Set.of(config.getClass()), new ReloadReport());
+        } else if (active.deferring) {
+            active.reloaded.add(config.getClass());
+        } else {
+            runConfigHooks(owner, Set.of(config.getClass()), active.report);
         }
     }
 
     /**
      * Runs {@code reload}, then each config hook of the owner's configurations that it reloaded, once. The hooks also
      * run when {@code reload} throws: the configurations reloaded before the failure already have their new values.
+     * Runs {@code afterwards} last, unless {@code reload} threw. A configuration that a hook or {@code afterwards}
+     * reloads again runs its hooks at once, and their failures go to the same report.
      */
     public static <E extends Exception> void runDeferringConfigHooks(ConfigOwner owner, ReloadReport report,
-            ConfigReload<E> reload) throws E {
-        Deferral enclosing = DEFERRED.get();
-        Deferral current = new Deferral(owner.key(), new HashSet<>());
-        DEFERRED.set(current);
+            ConfigReload<E> reload, Runnable afterwards) throws E {
+        ActiveReload enclosing = ACTIVE.get();
+        ActiveReload current = new ActiveReload(owner.key(), report);
+        ACTIVE.set(current);
         try {
-            reload.run();
+            try {
+                reload.run();
+            } finally {
+                current.deferring = false;
+                runConfigHooks(owner, current.reloaded, report);
+            }
+            afterwards.run();
         } finally {
             if (enclosing == null) {
-                DEFERRED.remove();
+                ACTIVE.remove();
             } else {
-                DEFERRED.set(enclosing);
+                ACTIVE.set(enclosing);
             }
-            runConfigHooks(owner, current.reloaded(), report);
         }
     }
 
@@ -129,17 +170,41 @@ public final class BeanReloadHooks {
             return;
         }
         for (Object bean : context.singletonsInCreationOrder()) {
+            if (isMainClass(owner.key(), bean)) {
+                continue;
+            }
             for (Method method : hooks(bean, type)) {
-                try {
-                    call.invoke(bean, method);
-                } catch (InvocationTargetException failure) {
-                    if (failure.getCause() instanceof VirtualMachineError fatal) {
-                        throw fatal;
-                    }
-                    reportFailure(owner, bean, method, failure.getCause(), report);
-                } catch (ReflectiveOperationException | RuntimeException failure) {
-                    reportFailure(owner, bean, method, failure, report);
+                if (!isRunning(bean, method)) {
+                    runOne(owner, bean, method, report, call);
                 }
+            }
+        }
+    }
+
+    /** Whether this thread is inside this very hook, which then reloaded something that would call it again. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // A bean may override equals.
+    private static boolean isRunning(Object bean, Method method) {
+        return RUNNING.get().stream().anyMatch(call -> call.bean() == bean && call.method().equals(method));
+    }
+
+    private static void runOne(ConfigOwner owner, Object bean, Method method, ReloadReport report, HookCall call) {
+        Deque<Call> running = RUNNING.get();
+        running.push(new Call(bean, method));
+        try {
+            call.invoke(bean, method);
+        } catch (InvocationTargetException failure) {
+            Throwable cause = failure.getCause();
+            // Endless recursion in one hook leaves the stack usable again here, unlike other JVM errors.
+            if (cause instanceof VirtualMachineError fatal && !(cause instanceof StackOverflowError)) {
+                throw fatal;
+            }
+            reportFailure(owner, bean, method, cause, report);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            reportFailure(owner, bean, method, failure, report);
+        } finally {
+            running.pop();
+            if (running.isEmpty()) {
+                RUNNING.remove();
             }
         }
     }
@@ -151,7 +216,9 @@ public final class BeanReloadHooks {
         String reason = FrameworkMessages.plain(RELOAD_HOOK_FAILED, Arg.string("hook", hook),
                 Arg.string("error", detail == null ? failure.getClass().getName() : detail));
         LOGGER.log(Level.WARNING, failure, () -> owner.name() + ": " + reason);
-        report.partial(reason);
+        if (!report.getPartialReasons().contains(reason)) {
+            report.partial(reason);
+        }
     }
 
     private static boolean watches(Method method, Set<Class<?>> reloaded) {

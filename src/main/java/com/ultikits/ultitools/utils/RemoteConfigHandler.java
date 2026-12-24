@@ -542,7 +542,7 @@ final class RemoteConfigHandler {
         try {
             ReloadReport report = new ReloadReport();
             BeanReloadHooks.runDeferringConfigHooks(UltiToolsPlugin.configOwner(registered.module), report,
-                    registered.entity::reload);
+                    registered.entity::reload, () -> { /* Only the config hooks follow a panel edit. */ });
             // The hook failures are in the server log. Their text comes from the module and can hold a value.
             return report.isPartial() ? bounded(PARTLY_APPLIED + registered.file.getName()
                     + "); see the server log.") : null;

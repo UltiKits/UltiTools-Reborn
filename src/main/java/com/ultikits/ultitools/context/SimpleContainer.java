@@ -937,11 +937,15 @@ public class SimpleContainer implements BeanRegistry {
     /**
      * The instances of {@link #getSingletonValues()} in the order in which their creation completed.
      *
-     * @return a snapshot; an injected bean comes before the bean that received it, except in a dependency cycle
+     * @return a snapshot; an injected bean comes before the bean that received it, except in a dependency cycle.
+     *         Empty while the container closes, because some of its beans may already be destroyed
      */
     @ApiStatus.Internal
     public List<Object> singletonsInCreationOrder() {
         synchronized (singletonLock) {
+            if (closing) {
+                return List.of();
+            }
             List<Object> beans = lifecycle().distinctManagedSingletonInstances();
             beans.sort(Comparator.comparingLong(singletonCreationOrder::get));
             return beans;

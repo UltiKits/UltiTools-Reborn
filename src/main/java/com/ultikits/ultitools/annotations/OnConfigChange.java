@@ -38,16 +38,17 @@ import java.lang.annotation.Target;
  * It runs whenever the file was read again, even if no value differs. It does not run for the first load at startup,
  * for a refused reload, for {@code save()} or for a value set in code.
  * <p>
- * The method must not reload the configuration it watches: that would call it again without end.
+ * A reload that the method itself starts does not call that same method again; other methods still run for it.
  * <p>
  * <b>Failures.</b> If the method throws, the framework logs a WARNING with the stack trace and continues with the
- * next method. A reload of the whole module or plugin is then reported as partial, and a panel edit is answered as
- * saved but not fully applied. The caller of {@code AbstractConfigEntity.reload()} does not receive the exception.
+ * next method. A reload of the whole module or plugin is then reported as partial, also when an {@link OnReload}
+ * method or the main class's {@code onReload} reloaded the configuration again and the method failed for that second
+ * reload. A panel edit is answered as saved but not fully applied. The caller of {@code AbstractConfigEntity.reload()} does not receive the exception.
  * <p>
  * <b>Order</b> is that of {@link OnReload}. <b>Declaration.</b> Any visibility; not static; returns {@code void};
  * no parameters. Any other declaration refuses the module or plugin at startup. Unlike a listener passed to
  * {@code AbstractConfigEntity.addChangeListener}, nothing is registered, so the method cannot be registered twice
- * and stops running when the container no longer holds the bean.
+ * and stops running when the container starts to close or no longer holds the bean.
  *
  * @since 7.10.0
  */

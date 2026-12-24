@@ -18,6 +18,7 @@ import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.OnConfigChange;
 import com.ultikits.ultitools.annotations.OnReload;
+import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -222,6 +223,96 @@ class BeanReloadHooksTest {
         module.reloadSelf();
 
         assertThat(calls).containsExactly("main");
+    }
+
+    class Recursing {
+        @OnReload
+        void restart() { restart(); }
+    }
+
+    @Test
+    void endlessRecursionInOneHookIsAnOrdinaryFailure() {
+        context.registerSingleton("recursing", new Recursing());
+        context.registerSingleton("service", new Service());
+
+        assertThat(module.reloadWithReport().getPartialReasons()).singleElement().asString()
+                .contains("Recursing#restart").contains(StackOverflowError.class.getName());
+
+        assertThat(calls).containsExactly("config 1 1", "reload 1 1", "main");
+    }
+
+    class SelfReloading {
+        @OnConfigChange(First.class)
+        void rebuild() throws IOException {
+            calls.add("self");
+            first.reload();
+        }
+    }
+
+    @Test
+    void hookThatReloadsItsOwnConfigurationIsNotCalledByThatReload() throws Exception {
+        context.registerSingleton("one", new SelfReloading());
+        context.registerSingleton("two", new SelfReloading());
+
+        first.reload();
+
+        // Each of the two runs once by itself and once for the reload that the other one started.
+        assertThat(calls).containsExactly("self", "self", "self", "self");
+    }
+
+    class ReloadsOnDestroy {
+        @PreDestroy
+        void stop() throws IOException {
+            calls.add("stop");
+            first.reload();
+        }
+    }
+
+    class Destroyed {
+        @PreDestroy
+        void stop() { calls.add("destroyed"); }
+
+        @OnConfigChange(First.class)
+        void rebuild() { calls.add("rebuild"); }
+    }
+
+    @Test
+    void closingContainerRunsNoHook() {
+        context.registerSingleton("first", new ReloadsOnDestroy());
+        context.registerSingleton("second", new Destroyed());
+
+        context.close();
+
+        assertThat(calls).containsExactly("destroyed", "stop");
+    }
+
+    class ReloadsAgain {
+        @OnReload
+        void restart() throws IOException { first.reload(); }
+    }
+
+    static class FailsLater {
+        private int runs;
+
+        @OnConfigChange(First.class)
+        void rebuild() {
+            if (++runs > 1) {
+                throw new IllegalStateException("second run");
+            }
+        }
+    }
+
+    @Test
+    void configurationReloadedAgainDuringTheReloadReportsIntoIt() throws Exception {
+        context.registerSingleton("again", new ReloadsAgain());
+        context.registerSingleton("failing", new FailsLater());
+        doAnswer(call -> {
+            first.reload();
+            return null;
+        }).when(module).onReload(any(ReloadReport.class));
+
+        assertThat(module.reloadWithReport().getPartialReasons())
+                .containsExactly("FailsLater#rebuild failed: second run");
     }
 
     static class StaticHook {

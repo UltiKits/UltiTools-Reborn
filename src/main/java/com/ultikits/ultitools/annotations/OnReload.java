@@ -40,7 +40,8 @@ import java.lang.annotation.Target;
  * <p>
  * <b>Declaration.</b> Any visibility; not static; returns {@code void}; takes no parameter or one
  * {@link ReloadReport}, to record parts that did not reload without throwing. Any other declaration refuses the
- * module or plugin at startup. Nothing is registered: a bean that its container no longer holds is not called.
+ * module or plugin at startup. Nothing is registered: a bean is not called once its container starts to close or no
+ * longer holds it.
  *
  * @since 7.10.0
  */
