@@ -1,9 +1,13 @@
 package com.ultikits.ultitools.interfaces;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Predicate;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -153,6 +157,65 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * @return Data record list
      */
     List<T> page(int page, int size, WhereCondition... whereConditions);
+
+    /**
+     * Goes through the whole table in batches of at most {@code size} rows, ordered by primary key,
+     * until every row was visited or {@code action} returns {@code false}. Use it for work such as
+     * interest, leaderboards or deleting expired rows, where {@link #page} can miss or repeat rows
+     * and {@link #getAll()} loads the table at once.
+     * <pre>{@code
+     * accounts.forEachBatch(128, batch -> {
+     *     for (Account account : batch) {
+     *         if (account.isExpired()) {
+     *             accounts.delById(account.getId());
+     *         }
+     *     }
+     *     return true; // false stops early
+     * });
+     * }</pre>
+     * The action can read, update and delete rows of this table. No batch is empty, so an empty
+     * table never calls it. Everything runs on the calling thread, so do not call this on the server
+     * thread. {@code onLoad()} fires once per row, and an exception from the action ends the call.
+     * <p>
+     * <b>This is not a consistent snapshot.</b> Each batch shows the rows as they were when it was
+     * read. A row that exists for the whole call is visited exactly once. A row inserted or deleted
+     * meanwhile may or may not be visited. Another writer can change a row after its batch was read,
+     * so write back with {@link #updateIf} or change single columns.
+     * <p>
+     * SQLite and MySQL use no connection while the action runs. Inside an active transaction they
+     * read through that transaction and keep its connection and locks until it ends, so prefer to
+     * open a short transaction inside the action. The order is the one the storage gives ids: the
+     * column's collation on SQLite and MySQL, {@link String#compareTo(String)} on JSON.
+     * <p>
+     * This default, used only by a third-party operator that does not override it, calls
+     * {@link #getAll()} once and splits the result, so it does not limit memory use.
+     *
+     * @param size   the largest number of rows in one batch, at least 1
+     * @param action receives each batch as a list it may change, and returns whether to continue
+     * @throws IllegalArgumentException if {@code size} is less than 1
+     * @throws DataAccessException if a read fails, or, before the first batch, if a SQLite row has
+     *         no id. Opening such a table logs a warning that counts those rows
+     * @since 7.10.0
+     */
+    default void forEachBatch(int size, Predicate<? super List<T>> action) {
+        if (size < 1) {
+            throw new IllegalArgumentException("Batch size must be at least 1: " + size);
+        }
+        Objects.requireNonNull(action, "action");
+        List<T> rows = new ArrayList<>(getAll());
+        if (rows.stream().anyMatch(row -> row.getId() == null)) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Cannot go through the rows in batches: one of them has no id.");
+        }
+        rows.sort(Comparator.comparing(BaseDataEntity::getId));
+        for (int start = 0; start < rows.size(); start += size) {
+            // Compare by subtraction: start + size can overflow.
+            int end = size < rows.size() - start ? start + size : rows.size();
+            if (!action.test(new ArrayList<>(rows.subList(start, end))) || end == rows.size()) {
+                return;
+            }
+        }
+    }
 
     /**
      * Insert data record. Use a new instance to insert a copy under a different key.

@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -895,6 +896,36 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             end = all.size();
         }
         return loadAll(all.subList(start, end));
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The ids are listed once, when the call starts, and each batch then copies the current rows.
+     * Rows inserted later are not visited. Rows deleted before their batch are skipped.
+     */
+    @Override
+    public void forEachBatch(int size, Predicate<? super List<T>> action) {
+        if (size < 1) {
+            throw new IllegalArgumentException("Batch size must be at least 1: " + size);
+        }
+        Objects.requireNonNull(action, "action");
+        Iterator<Object> keys = readVisible(tx -> mergedEntries(tx).<Object>map(Map.Entry::getKey).toList())
+                .stream().sorted(Comparator.comparing(Object::toString)).iterator();
+        List<Map.Entry<Object, T>> batch;
+        do {
+            batch = readVisible(tx -> {
+                List<Map.Entry<Object, T>> rows = new ArrayList<>();
+                while (rows.size() < size && keys.hasNext()) {
+                    Object key = keys.next();
+                    T row = mergedGet(tx, key);
+                    if (row != null) {
+                        rows.add(Map.entry(key, row));
+                    }
+                }
+                return rows;
+            });
+        } while (!batch.isEmpty() && action.test(loadAll(batch)));
     }
 
     /**

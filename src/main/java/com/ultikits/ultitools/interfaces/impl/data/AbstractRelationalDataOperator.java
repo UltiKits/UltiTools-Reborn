@@ -20,11 +20,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -229,6 +231,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.rowReader = buildRowReader(reader);
         this.enumBinaryType = initializeTable();
         var definitions = reconcileColumns();
+        warnNarrowColumns(definitions);
         boolean checkTypes = indexes.length > 0 && this instanceof MysqlDataOperator<?>;
         Set<String> numericText = checkTypes ? numericTextColumns(definitions) : Set.of();
         new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey, warnings, numericText).reconcile(indexes);
@@ -416,6 +419,23 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             failure.addSuppressed(e);
         }
         throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to add column " + target, failure);
+    }
+
+    /**
+     * Changing a column can lock a large table for a long time and cannot be undone, so only name
+     * the statement. SQLite does not enforce declared lengths and always has empty definitions here.
+     */
+    private void warnNarrowColumns(Map<String, String> definitions) {
+        for (ColumnMapping mapping : columns) {
+            String stored = definitions.getOrDefault(columnKey(mapping.columnName), "");
+            String declared = mapping.field.getAnnotation(Column.class).type();
+            if (ColumnWidth.isNarrower(stored, declared)) {
+                LOGGER.warning("MySQL column " + tableName + "." + mapping.columnName + " is " + stored + ", but "
+                        + type.getName() + " declares " + declared + ". Values that do not fit cannot be stored. "
+                        + "UltiTools does not change the column. Stop the server and back up the table, then run: "
+                        + "ALTER TABLE `" + tableName + "` MODIFY COLUMN `" + mapping.columnName + "` " + declared + ";");
+            }
+        }
     }
 
     private Set<String> numericTextColumns(Map<String, String> definitions) {
@@ -1383,6 +1403,59 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Each batch is one {@code WHERE id > ? ORDER BY id LIMIT ?} read that seeks through the primary
+     * key, in the column's collation. Outside a transaction its connection is returned to the pool
+     * before the callback runs.
+     */
+    @Override
+    public void forEachBatch(int size, Predicate<? super List<T>> action) {
+        if (size < 1) {
+            throw new IllegalArgumentException("Batch size must be at least 1: " + size);
+        }
+        Objects.requireNonNull(action, "action");
+        String last = null;
+        List<T> batch;
+        boolean more;
+        do {
+            batch = batchAfter(last, size);
+            if (batch.isEmpty()) {
+                return;
+            }
+            last = checkedLastId(batch, last);
+            // The callback owns the list and can change it.
+            more = batch.size() == size;
+        } while (action.test(batch) && more);
+    }
+
+    private List<T> batchAfter(String last, int size) {
+        try {
+            return last == null
+                    ? queryRunner.query(selectSql + " ORDER BY id LIMIT ?", getListHandler(), size)
+                    : queryRunner.query(selectSql + " WHERE id > ? ORDER BY id LIMIT ?", getListHandler(), last, size);
+        } catch (SQLException e) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Failed to read a batch of table '" + tableName + "'", e);
+        }
+    }
+
+    /** Returns the stored id to continue after, refusing ids that cannot mark a position. */
+    private String checkedLastId(List<T> batch, String previous) {
+        // Both databases sort NULL first, so one check of the first batch finds every missing id.
+        if (rowId(batch.getFirst()) == null) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Cannot go through table '" + tableName + "' in batches: it has a row without an id.");
+        }
+        // A hand-made id column of another type can sort an id after itself, which would never end.
+        if (previous != null && batch.stream().anyMatch(row -> previous.equals(rowId(row)))) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Cannot go through table '" + tableName
+                    + "' in batches: the database returned id '" + previous + "' again.");
+        }
+        return rowId(batch.getLast());
+    }
+
     @Override
     public List<T> getLike(String column, String value, LikeType likeType) {
         String sql = selectSql + " WHERE " + column + " LIKE ?";
@@ -1462,8 +1535,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         } catch (IllegalAccessException e) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to insert entity", e);
+            throw writeFailure("Failed to insert entity", e);
         }
     }
 
@@ -1573,8 +1645,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             warnIfNoRow(queryRunner.update(sql, sqlValue, columnValue(ID_COLUMN, id)), id);
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to update column: " + column, e);
+            throw writeFailure("Failed to update column: " + column, e);
         }
     }
 
@@ -1614,8 +1685,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             return warnIfNoRow(queryRunner.update(updateSql, params.toArray()), id);
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to update entity", e);
+            throw writeFailure("Failed to update entity", e);
         }
     }
 
@@ -1683,9 +1753,19 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             return queryRunner.update(sql.toString(), params.toArray()) > 0;
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to conditionally update entity", e);
+            throw writeFailure("Failed to conditionally update entity", e);
         }
+    }
+
+    /**
+     * Names the column when MySQL refuses a value that is too long (1406) or out of range (1264).
+     * Other driver messages can quote stored values, so they stay in the cause.
+     */
+    private DataAccessException writeFailure(String message, Exception e) {
+        boolean tooLarge = this instanceof MysqlDataOperator<?> && e instanceof SQLException refused
+                && (refused.getErrorCode() == 1406 || refused.getErrorCode() == 1264);
+        return new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                tooLarge ? message + " in table '" + tableName + "': " + e.getMessage() : message, e);
     }
 
     private Object[] insertValues(T obj) throws IllegalAccessException {
@@ -1796,8 +1876,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     insertJdbcBatch(conn, entities);
                 }
             } catch (SQLException | IllegalAccessException e) {
-                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                        "Batch insert failed", e);
+                throw writeFailure("Batch insert failed", e);
             }
         });
     }
@@ -1953,8 +2032,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         warnIfNoRow(changed[row], ids.get(row));
                     }
                 } catch (SQLException | IllegalAccessException e) {
-                    throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                            "Batch update failed", e);
+                    throw writeFailure("Batch update failed", e);
                 }
                 return null;
             });
