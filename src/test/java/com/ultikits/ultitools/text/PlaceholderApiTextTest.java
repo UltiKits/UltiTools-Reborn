@@ -132,7 +132,7 @@ class PlaceholderApiTextTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"%probe_throw%", "%probe_link%"})
+    @ValueSource(strings = {"%probe_throw%", "%probe_checked%", "%probe_link%"})
     void aFailingExpansionReturnsTheWholeTextAndLogsItsStackTrace(String failing) {
         String text = "%probe_name%: " + failing;
         assertThat(PlaceholderApiText.resolve(viewer, text)).isEqualTo(text);
@@ -240,9 +240,16 @@ class PlaceholderApiTextTest {
                 case "nested" -> "%probe_name%";
                 case "markup" -> INJECTION;
                 case "throw" -> throw new IllegalArgumentException("broken expansion");
+                case "checked" -> throw undeclared(new IOException("broken expansion"));
                 case "link" -> throw new NoSuchMethodError("broken expansion");
                 default -> null;
             };
+        }
+
+        /** Throws a checked exception without declaring it, as an expansion written in Kotlin can. */
+        @SuppressWarnings("unchecked")
+        private static <X extends Throwable> RuntimeException undeclared(Throwable failure) throws X {
+            throw (X) failure;
         }
     }
 

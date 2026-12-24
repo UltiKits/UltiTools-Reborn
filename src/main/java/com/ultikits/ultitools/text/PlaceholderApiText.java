@@ -54,8 +54,8 @@ public final class PlaceholderApiText {
      * <p>If an expansion throws, or the installed PlaceholderAPI is incompatible, the whole text comes back
      * unchanged and a warning with the stack trace is logged, at most once a minute for the server.
      *
-     * @param viewer the player the values are for; may be offline. Without one, many expansions leave
-     *               their placeholder as written
+     * @param viewer the player the values are for; may be offline. Without an online player, many expansions
+     *               return empty text and others leave their placeholder as written
      * @param text   text that you or the server operator wrote. Never pass text typed by a player, who
      *               could then read any placeholder on the server
      * @return the text with raw placeholder values, untrusted as described above
@@ -76,7 +76,7 @@ public final class PlaceholderApiText {
         }
         try {
             return PlaceholderAPI.setPlaceholders(viewer, text);
-        } catch (RuntimeException | LinkageError failure) {
+        } catch (Exception | LinkageError failure) {
             report(text, failure);
             return text;
         }
