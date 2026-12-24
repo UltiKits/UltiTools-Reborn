@@ -78,6 +78,7 @@ class GridAskTest {
     private static final int PRICE_BUTTON = 8;
     private final List<DialogTicket> tickets = new ArrayList<>();
     private final List<Inventory> opened = new ArrayList<>();
+    private final List<CloseReason> gridResults = new ArrayList<>();
     private int dismissals;
     private ServerMock server;
     private PlayerMock viewer;
@@ -194,38 +195,41 @@ class GridAskTest {
     }
 
     @ParameterizedTest
-    @EnumSource(names = {"CLOSED_BY_CODE", "TIMED_OUT", "REPLACED", "OWNER_UNLOADED", "DISCONNECTED"})
-    void endingTheGridDuringTheQuestionEndsBothAndReleasesTheItemsOnce(CloseReason reason) {
-        SaleScreen sale = new SaleScreen(ui);
-        sale.session = ui.show(viewer, sale.grid("timed"), ShowOptions.builder().timeout(Duration.ofSeconds(5)).build());
-        tick();
-        fill();
-        click(PRICE_BUTTON, InventoryAction.PICKUP_ALL);
-        tick();
-        List<CloseReason> results = new ArrayList<>();
-        sale.session.result().thenAccept(result -> results.add(((UiResult.Closed<?>) result).reason()));
-        GridSession other = null;
+    @EnumSource(names = {"CLOSED_BY_CODE", "TIMED_OUT", "OWNER_UNLOADED"})
+    void endingTheGridDuringTheQuestionEndsBothAndReturnsTheItemsOnce(CloseReason reason) {
+        SaleScreen sale = askedTimedSale();
         switch (reason) {
             case CLOSED_BY_CODE -> sale.session.close();
             case TIMED_OUT -> clock.advanceTicks(100);
-            case REPLACED -> other = ui.show(viewer, Grid.builder(Text.plain("Other"), 1).build());
-            case OWNER_UNLOADED -> manager.unload(module);
-            default -> viewer.disconnect();
+            default -> manager.unload(module);
         }
-        settle();
-        assertThat(results).containsExactly(reason);
-        assertClosed(sale.question, reason);
-        assertThat(sale.goods.state()).isEqualTo(ContainerState.ENDED);
-        boolean quit = reason == CloseReason.DISCONNECTED;
-        assertThat(sale.undelivered).isEqualTo(quit ? List.of(new ItemStack(Material.EMERALD, 5)) : List.of());
-        assertThat(emeraldsOfViewer()).isEqualTo(quit ? 0 : 5);
-        assertThat(dismissals).isEqualTo(quit ? 0 : 1);
-        // Only the replacement opened a second chest, and a late answer changes nothing.
-        assertThat(opened).hasSize(other == null ? 1 : 2);
-        tickets.getFirst().accept(new ButtonRole.Submit(), response("9"), viewer);
-        settle();
-        assertThat(opened).hasSize(other == null ? 1 : 2);
-        if (other != null) { assertThat(other.isOpen()).isTrue(); }
+        assertBothEndedOnce(sale, reason);
+        assertThat(sale.undelivered).isEmpty();
+        assertThat(emeraldsOfViewer()).isEqualTo(5);
+        assertThat(dismissals).isEqualTo(1);
+        assertThat(opened).hasSize(1);
+    }
+
+    @Test
+    void anotherScreenDuringTheQuestionReplacesBothAndReturnsTheItemsOnce() {
+        SaleScreen sale = askedTimedSale();
+        GridSession other = ui.show(viewer, Grid.builder(Text.plain("Other"), 1).build());
+        assertBothEndedOnce(sale, CloseReason.REPLACED);
+        assertThat(sale.undelivered).isEmpty();
+        assertThat(emeraldsOfViewer()).isEqualTo(5);
+        assertThat(dismissals).isEqualTo(1);
+        assertThat(opened).hasSize(2);
+        assertThat(other.isOpen()).isTrue();
+    }
+
+    @Test
+    void quittingDuringTheQuestionEndsBothAndHandsTheItemsOverOnce() {
+        SaleScreen sale = askedTimedSale();
+        viewer.disconnect();
+        assertBothEndedOnce(sale, CloseReason.DISCONNECTED);
+        assertThat(sale.undelivered).containsExactly(new ItemStack(Material.EMERALD, 5));
+        assertThat(emeraldsOfViewer()).isZero();
+        assertThat(opened).hasSize(1);
     }
 
     @Test
@@ -392,6 +396,27 @@ class GridAskTest {
         tick();
         assertThat(tickets).hasSize(1);
         return session;
+    }
+
+    /** A grid with its own five-second timeout, waiting behind its price question. */
+    private SaleScreen askedTimedSale() {
+        SaleScreen sale = new SaleScreen(ui);
+        sale.session = ui.show(viewer, sale.grid("timed"), ShowOptions.builder().timeout(Duration.ofSeconds(5)).build());
+        sale.session.result().thenAccept(result -> gridResults.add(((UiResult.Closed<?>) result).reason()));
+        tick();
+        fill();
+        click(PRICE_BUTTON, InventoryAction.PICKUP_ALL);
+        tick();
+        return sale;
+    }
+
+    /** Also sends a late answer, which must change nothing. */
+    private void assertBothEndedOnce(SaleScreen sale, CloseReason reason) {
+        settle();
+        submit("9");
+        assertThat(gridResults).containsExactly(reason);
+        assertClosed(sale.question, reason);
+        assertThat(sale.goods.state()).isEqualTo(ContainerState.ENDED);
     }
 
     /** Puts five emeralds from the cursor into the bound slot. */
