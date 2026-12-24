@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.testkit.internal;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Optional;
@@ -332,50 +333,60 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             }
         }
 
-        // The question is whether two containers returned the same bean, not two equal ones.
-        @SuppressWarnings("PMD.CompareObjectsWithEquals")
         private void inject(Object instance) {
             for (Class<?> type = instance.getClass(); type != Object.class; type = type.getSuperclass()) {
                 for (var field : type.getDeclaredFields()) {
-                    var autowired = field.getAnnotation(Autowired.class);
-                    if (autowired == null || Modifier.isStatic(field.getModifiers())) {
-                        continue;
-                    }
-                    Object bean = null;
-                    for (var module : modules) {
-                        Object candidate;
-                        Object shared = null;
-                        try {
-                            candidate = module.getContext().getBean(field.getType());
-                            if (bean != null && candidate != null && bean != candidate) {
-                                shared = boot.frameworkBean(field.getType());
-                            }
-                        } catch (ContainerException failure) {
-                            throw InProcessDiagnostic.INJECTION.failure(
-                                    "Could not resolve " + field + " in module '" + module.getPluginName() + "'.", failure);
-                        }
-                        // A module without its own bean answers with the framework's; another module's own bean wins.
-                        if (candidate != null && (bean == null || candidate != shared)) {
-                            if (bean != null && bean != candidate && bean != shared) {
-                                throw InProcessDiagnostic.INJECTION.failure("Multiple modules supplied a bean for " + field + ".", null);
-                            }
-                            bean = candidate;
-                        }
-                    }
-                    if (bean == null) {
-                        if (autowired.required()) {
-                            throw InProcessDiagnostic.INJECTION.failure("No bean was found for " + field + ".", null);
-                        }
-                        continue;
-                    }
-                    try {
-                        field.setAccessible(true);
-                        field.set(instance, bean);
-                    } catch (ReflectiveOperationException | RuntimeException failure) {
-                        throw InProcessDiagnostic.INJECTION.failure("Could not set " + field + ".", failure);
-                    }
+                    injectField(instance, field);
                 }
             }
+        }
+
+        private void injectField(Object instance, Field field) {
+            var autowired = field.getAnnotation(Autowired.class);
+            if (autowired == null || Modifier.isStatic(field.getModifiers())) {
+                return;
+            }
+            Object bean = null;
+            for (var module : modules) {
+                bean = chooseBean(field, module, bean);
+            }
+            if (bean == null) {
+                if (autowired.required()) {
+                    throw InProcessDiagnostic.INJECTION.failure("No bean was found for " + field + ".", null);
+                }
+                return;
+            }
+            try {
+                field.setAccessible(true);
+                field.set(instance, bean);
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                throw InProcessDiagnostic.INJECTION.failure("Could not set " + field + ".", failure);
+            }
+        }
+
+        /** Returns the bean to use after also asking this module; {@code bean} is the choice so far, or null. */
+        // The question is whether two containers returned the same bean, not two equal ones.
+        @SuppressWarnings("PMD.CompareObjectsWithEquals")
+        private Object chooseBean(Field field, UltiToolsPlugin module, Object bean) {
+            Object candidate;
+            Object shared = null;
+            try {
+                candidate = module.getContext().getBean(field.getType());
+                if (bean != null && candidate != null && bean != candidate) {
+                    shared = boot.frameworkBean(field.getType());
+                }
+            } catch (ContainerException failure) {
+                throw InProcessDiagnostic.INJECTION.failure(
+                        "Could not resolve " + field + " in module '" + module.getPluginName() + "'.", failure);
+            }
+            // A module without its own bean answers with the framework's; another module's own bean wins.
+            if (candidate != null && (bean == null || candidate != shared)) {
+                if (bean != null && bean != candidate && bean != shared) {
+                    throw InProcessDiagnostic.INJECTION.failure("Multiple modules supplied a bean for " + field + ".", null);
+                }
+                return candidate;
+            }
+            return bean;
         }
 
         @Override
