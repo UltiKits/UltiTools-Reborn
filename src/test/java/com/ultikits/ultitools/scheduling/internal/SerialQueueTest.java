@@ -172,6 +172,20 @@ class SerialQueueTest {
     }
 
     @Test
+    void anOwnerCountsAsRetiredWhileItsUnloadStillWaitsForAQueue() throws Exception {
+        List<Boolean> seen = new CopyOnWriteArrayList<>();
+        blockQueue();
+        assertThat(engine.isRetired(scheduler)).isFalse();
+        engine.retire(scheduler, monitor -> {
+            seen.add(engine.isRetired(scheduler));
+            gate.countDown();
+            return PATIENT.await(monitor);
+        });
+        assertThat(seen).isNotEmpty().doesNotContain(false);
+        assertThat(engine.isRetired(scheduler)).isTrue();
+    }
+
+    @Test
     void cancelledTasksNeverStart() throws Exception {
         AtomicInteger runs = new AtomicInteger();
         blockQueue();

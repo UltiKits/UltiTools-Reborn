@@ -24,7 +24,8 @@ final class OwnedScheduler implements Scheduler {
     private final Context global;
     private final Context async;
     private final Map<String, SerialQueue> queues = new HashMap<>();
-    private boolean queuesClosed;
+    /** Set as the first step of retiring, before the wait for the queues; written under {@code queues}. */
+    private volatile boolean queuesClosed;
     private volatile boolean retired;
 
     OwnedScheduler(PaperSchedulerEngine engine, String name) {
@@ -84,8 +85,9 @@ final class OwnedScheduler implements Scheduler {
         }
     }
 
+    /** Whether retiring has begun, which includes the wait for the ordered queues. */
     boolean isRetired() {
-        return retired;
+        return queuesClosed || retired;
     }
 
     void checkActive() {
