@@ -383,6 +383,78 @@ class SensitiveCommandRegistryTest {
         }
     }
 
+    /** The server's own commands that run the rest of their line as another command. */
+    @Nested
+    @DisplayName("a command run by another command")
+    class IndirectDispatch {
+
+        @BeforeEach
+        void register() {
+            registry.register("login", "l");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "execute as @s run login pw",
+                "execute run example:LOGIN pw",
+                "minecraft:EXECUTE as @a at @s run login pw",
+                "execute as run run login pw",
+                "return run login pw",
+                "minecraft:return run l pw",
+                "execute as @s run return run login pw",
+                "execute as @s run execute at @s run login pw",
+                "execute as @s run\u2007login\u200Bpw",
+                "execute as @s run /login pw"})
+        void losesItsArguments(String line) {
+            String expected = line.replaceFirst("(?i)(login|run l)\\Wpw$", "$1 ***");
+
+            assertThat(expected).endsWith(" ***").doesNotContain("pw");
+            assertThat(registry.redactCommandLine("/" + line)).isEqualTo("/" + expected);
+            assertThat(registry.redactCommandLine(line)).isEqualTo(expected);
+            assertThat(registry.redactText("Steve issued server command: /" + line))
+                    .isEqualTo("Steve issued server command: /" + expected);
+            assertThat(registry.redactText("Command exception: /" + line + "\nkept"))
+                    .isEqualTo("Command exception: /" + expected + "\nkept");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "execute as @s run say hello",
+                "execute as @s run loginfo pw",
+                "execute as @s run login",
+                "execute as login run say hello",
+                "execute as @s login pw",
+                "return 1",
+                "return fail",
+                "executes as @s run login pw",
+                "say run login pw",
+                "help execute",
+                "home run login pw",
+                "execute as @s rerun login pw"})
+        void unrelatedLinesAreKept(String line) {
+            String text = "Steve issued server command: /" + line;
+
+            assertThat(registry.redactCommandLine("/" + line)).isEqualTo("/" + line);
+            assertThat(registry.redactText(text)).isSameAs(text);
+        }
+
+        @Test
+        void theFirstRegisteredCommandOnTheLineIsCut() {
+            assertThat(registry.redactText("said /login a then /execute run login b")).isEqualTo("said /login ***");
+            assertThat(registry.redactText("said /execute run say \"/login a\" run login b"))
+                    .isEqualTo("said /execute run say \"/login ***");
+        }
+
+        @Test
+        void aLongLineIsScannedInOnePass() {
+            String text = "/execute run ".repeat(200_000);
+
+            String redacted = assertTimeout(Duration.ofSeconds(5), () -> registry.redactText(text));
+
+            assertThat(redacted).isSameAs(text);
+        }
+    }
+
     @Nested
     @DisplayName("registeredNames")
     class RegisteredNames {

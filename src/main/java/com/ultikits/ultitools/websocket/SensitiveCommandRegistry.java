@@ -43,6 +43,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * character ends the name too. Any other character is part of the name, so with {@code login} registered
  * {@code /loginfo} and {@code /login-info} stay different commands.
  * <p>
+ * <b>Nested commands.</b> The server's {@code execute} and {@code return} commands run what follows {@code run} as
+ * another command. As of 7.9.0 redaction looks for a registered command there as well.
+ * <p>
  * <b>The table starts empty</b> when constructed. The framework's own registry
  * ({@code UltiTools#getSensitiveCommandRegistry()}) is built by {@link #withFrameworkCommands()} and, as of 6.4.0,
  * holds the framework's one secret-carrying command, {@code ulticloud} ({@code /ulticloud login <code>} carries a
@@ -72,6 +75,16 @@ public final class SensitiveCommandRegistry {
      * no arguments, so redacting the whole command loses nothing.
      */
     static final String[] FRAMEWORK_COMMANDS = {"ulticloud"};
+
+    /**
+     * The server's own commands that parse the text after a {@link #NESTED_COMMAND_KEYWORD} argument as a command of
+     * its own. No other command of Paper 26.3 leads back to the root of the command tree.
+     */
+    private static final Set<String> NESTING_COMMANDS = Set.of("execute", "return");
+
+    private static final int LONGEST_NESTING_COMMAND = "execute".length();
+
+    private static final String NESTED_COMMAND_KEYWORD = "run";
 
     /** The registered names, normalised by {@link #normalize(String)}. */
     private final Set<String> names = ConcurrentHashMap.newKeySet();
@@ -129,8 +142,8 @@ public final class SensitiveCommandRegistry {
      * @return {@code true} if the line's command is registered
      */
     public boolean isSensitive(String commandLine) {
-        return commandLine != null
-                && registeredEnd(commandLine, nameStart(commandLine), commandLine.length()) >= 0;
+        return commandLine != null && nameEnd(commandLine, nameStart(commandLine, 0, commandLine.length()),
+                commandLine.length(), names, longestName.get()) >= 0;
     }
 
     /**
@@ -173,7 +186,7 @@ public final class SensitiveCommandRegistry {
         if (commandLine == null) {
             return "";
         }
-        int start = nameStart(commandLine);
+        int start = nameStart(commandLine, 0, commandLine.length());
         int end = start;
         while (end < commandLine.length() && !isSeparator(commandLine.codePointAt(end))) {
             end += Character.charCount(commandLine.codePointAt(end));
@@ -183,7 +196,8 @@ public final class SensitiveCommandRegistry {
 
     /**
      * Redacts one command line: when its command is registered and arguments follow, keeps the
-     * command as typed and replaces the arguments with {@code ***}.
+     * command as typed and replaces the arguments with {@code ***}. A registered command that the
+     * line's command runs in turn is treated the same way.
      * <p>
      * With {@code login} registered, {@code "/login hunter2"} gives {@code "/login ***"}, while
      * {@code "/login"} and {@code "/login   "} (no arguments) are returned unchanged, as is any
@@ -196,11 +210,8 @@ public final class SensitiveCommandRegistry {
         if (commandLine == null || names.isEmpty()) {
             return commandLine;
         }
-        int end = registeredEnd(commandLine, nameStart(commandLine), commandLine.length());
-        if (end >= 0 && hasArgument(commandLine, end, commandLine.length())) {
-            return commandLine.substring(0, end) + REDACTED;
-        }
-        return commandLine;
+        int cut = findRedactionPoint(commandLine, 0, commandLine.length(), true);
+        return cut < 0 ? commandLine : commandLine.substring(0, cut) + REDACTED;
     }
 
     /**
@@ -247,7 +258,7 @@ public final class SensitiveCommandRegistry {
             while (lineEnd < length && text.charAt(lineEnd) != '\n' && text.charAt(lineEnd) != '\r') {
                 lineEnd++;
             }
-            int cut = findRedactionPoint(text, lineStart, lineEnd);
+            int cut = findRedactionPoint(text, lineStart, lineEnd, false);
             if (cut >= 0) {
                 if (out == null) {
                     out = new StringBuilder(length);
@@ -275,41 +286,64 @@ public final class SensitiveCommandRegistry {
     /**
      * Finds where one line must be cut: the end of the first registered command that is followed
      * by an argument, or {@code -1} when the line needs no redaction.
+     * <p>
+     * After a nesting command every later {@code run} counts, because only the server's parser can tell the keyword
+     * from an argument that is spelled the same.
+     *
+     * @param commandLine whether the line is one command, whose slash is optional, rather than free text
      */
-    private int findRedactionPoint(String text, int lineStart, int lineEnd) {
+    private int findRedactionPoint(String text, int lineStart, int lineEnd, boolean commandLine) {
+        boolean nesting = false;
         for (int i = lineStart; i < lineEnd; i++) {
-            if (text.charAt(i) == '/' && (i == lineStart || isSeparator(text.codePointBefore(i)))) {
-                int end = registeredEnd(text, skipBlank(text, i + 1, lineEnd), lineEnd);
+            int start = -1;
+            if (commandLine) {
+                start = i == lineStart ? nameStart(text, i, lineEnd) : -1;
+            } else if (text.charAt(i) == '/' && (i == lineStart || isSeparator(text.codePointBefore(i)))) {
+                start = skipBlank(text, i + 1, lineEnd);
+            }
+            if (start < 0 && nesting && isNestedCommandKeyword(text, i, lineEnd)) {
+                start = nameStart(text, i + NESTED_COMMAND_KEYWORD.length(), lineEnd);
+            }
+            if (start >= 0) {
+                int end = nameEnd(text, start, lineEnd, names, longestName.get());
                 if (end >= 0 && hasArgument(text, end, lineEnd)) {
                     return end;
                 }
+                nesting = nesting || nameEnd(text, start, lineEnd, NESTING_COMMANDS, LONGEST_NESTING_COMMAND) >= 0;
             }
         }
         return -1;
     }
 
+    private static boolean isNestedCommandKeyword(String text, int at, int to) {
+        int end = at + NESTED_COMMAND_KEYWORD.length();
+        return end < to && isBlank(text.codePointBefore(at)) && isBlank(text.codePointAt(end))
+                && text.regionMatches(true, at, NESTED_COMMAND_KEYWORD, 0, NESTED_COMMAND_KEYWORD.length());
+    }
+
     /** Where the command name of a command line starts: after its optional slash and any blank around that. */
-    private static int nameStart(String commandLine) {
-        int start = skipBlank(commandLine, 0, commandLine.length());
-        return commandLine.startsWith("/", start) ? skipBlank(commandLine, start + 1, commandLine.length()) : start;
+    private static int nameStart(String text, int from, int to) {
+        int start = skipBlank(text, from, to);
+        return start < to && text.charAt(start) == '/' ? skipBlank(text, start + 1, to) : start;
     }
 
     /**
-     * Where the registered command name that starts at {@code from} ends, or {@code -1} when there is none.
+     * Where the command name that starts at {@code from} ends if it is one of the {@code wanted} names, otherwise
+     * {@code -1}. No name in {@code wanted} is longer than {@code longest}.
      * <p>
      * Only whitespace certainly ends a name. An invisible or a quote character may end it or belong to it, so the
      * name is looked up at each of them and, failing that, the scan goes on; invisible characters are left out of the
      * name as {@link #normalize(String)} leaves them out of a registered one. The scan stops at a slash after such a
      * character, because the caller treats that as the start of another command; this keeps it linear.
      */
-    private int registeredEnd(String text, int from, int to) {
+    private static int nameEnd(String text, int from, int to, Set<String> wanted, int longest) {
         StringBuilder name = new StringBuilder();
         boolean afterSeparator = false;
         int i = from;
         while (i < to && !Character.isWhitespace(text.codePointAt(i))) {
             int c = text.codePointAt(i);
             boolean separator = isSeparator(c);
-            if (separator && isRegistered(name)) {
+            if (separator && matches(name, wanted, longest)) {
                 return i;
             }
             if (c == '/' && afterSeparator) {
@@ -323,11 +357,11 @@ public final class SensitiveCommandRegistry {
             afterSeparator = separator;
             i += Character.charCount(c);
         }
-        return isRegistered(name) ? i : -1;
+        return matches(name, wanted, longest) ? i : -1;
     }
 
-    private boolean isRegistered(StringBuilder name) {
-        return name.length() <= longestName.get() && names.contains(name.toString().toLowerCase(Locale.ROOT));
+    private static boolean matches(StringBuilder name, Set<String> wanted, int longest) {
+        return name.length() <= longest && wanted.contains(name.toString().toLowerCase(Locale.ROOT));
     }
 
     /**

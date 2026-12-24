@@ -9,6 +9,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.Command;
+import org.bukkit.command.CommandException;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +25,8 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.invocation.Invocation;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -62,6 +65,8 @@ class CommandExecutionManagerSensitiveTest {
     private RemoteActionLog actionLog;
     private Logger logger;
     private SensitiveCommandRegistry registry;
+    /** The failure messages sent back to the panel. */
+    private final List<String> results = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -238,6 +243,106 @@ class CommandExecutionManagerSensitiveTest {
         assertThat(entry.getAllValues()).extracting(RemoteActionLog.Entry::getTarget).containsOnly("logadmin ***");
     }
 
+    @Test
+    void theFailureOfASensitiveCommandIsLoggedWithoutAnyMessage() {
+        IllegalStateException cause = new IllegalStateException("rejected " + SECRET,
+                new IllegalArgumentException("bad value " + SECRET));
+        cause.addSuppressed(new IllegalStateException("also " + SECRET));
+        AtomicReference<CommandException> failure = failDispatchLikePaper(cause);
+
+        execute("/logadmin reset Steve " + SECRET);
+
+        String trace = stackTrace(loggedFailure());
+        assertThat(trace).doesNotContain(SECRET).contains(CommandException.class.getName(),
+                "Caused by: java.lang.IllegalStateException", "Caused by: java.lang.IllegalArgumentException",
+                "Suppressed: java.lang.IllegalStateException");
+        assertThat(loggedFailure().getStackTrace()).isEqualTo(failure.get().getStackTrace());
+        assertThat(loggedFailure().getCause().getStackTrace()).isEqualTo(cause.getStackTrace());
+        assertThat(results).containsExactly("The command threw java.lang.IllegalArgumentException");
+    }
+
+    @Test
+    void theFailureOfAnIndirectSensitiveCommandIsLoggedWithoutAnyMessage() {
+        config.set("ultipanel.commands.blocklist", List.of());
+        failDispatchLikePaper(new IllegalStateException("handler failed"));
+
+        execute("execute as Steve run logadmin " + SECRET);
+
+        assertThat(loggedLines()).noneMatch(line -> line.contains(SECRET))
+                .contains("[远程命令] > execute as Steve run logadmin ***");
+        assertThat(stackTrace(loggedFailure())).doesNotContain(SECRET);
+        assertThat(results).containsExactly("The command threw java.lang.IllegalStateException");
+        ArgumentCaptor<RemoteActionLog.Entry> entry = ArgumentCaptor.forClass(RemoteActionLog.Entry.class);
+        verify(actionLog, atLeastOnce()).record(entry.capture());
+        assertThat(entry.getAllValues()).extracting(RemoteActionLog.Entry::getTarget)
+                .containsOnly("execute as Steve run logadmin ***");
+    }
+
+    @Test
+    void theFailureOfAnotherCommandIsLoggedAndAnsweredUnchanged() {
+        AtomicReference<CommandException> failure = failDispatchLikePaper(new IllegalStateException("handler failed"));
+
+        execute("/say hello " + SECRET);
+
+        assertThat(loggedFailure()).isSameAs(failure.get());
+        assertThat(results).containsExactly("Unhandled exception executing 'say hello " + SECRET + "' in target");
+    }
+
+    @Test
+    void aCyclicCauseChainIsLoggedOnce() {
+        IllegalStateException cause = new IllegalStateException("first " + SECRET);
+        cause.initCause(new IllegalArgumentException("second " + SECRET, cause));
+        failDispatchLikePaper(cause);
+
+        execute("/logadmin " + SECRET);
+
+        assertThat(stackTrace(loggedFailure())).doesNotContain(SECRET);
+        assertThat(results).hasSize(1).noneMatch(message -> message.contains(SECRET));
+    }
+
+    @Test
+    void everyRegisteredNameIsFoundInTheFrameworkRecords() {
+        registry.register("//setpw");
+
+        execute("//setpw " + SECRET);
+
+        assertThat(loggedLines()).noneMatch(line -> line.contains(SECRET)).contains("[远程命令] > /setpw ***");
+        ArgumentCaptor<RemoteActionLog.Entry> entry = ArgumentCaptor.forClass(RemoteActionLog.Entry.class);
+        verify(actionLog, atLeastOnce()).record(entry.capture());
+        assertThat(entry.getAllValues()).extracting(RemoteActionLog.Entry::getTarget).containsOnly("/setpw ***");
+    }
+
+    /** Paper's CraftServer#dispatchCommand puts the whole command line into the exception it throws. */
+    private AtomicReference<CommandException> failDispatchLikePaper(Throwable cause) {
+        AtomicReference<CommandException> thrown = new AtomicReference<>();
+        doAnswer(invocation -> {
+            thrown.set(new CommandException(
+                    "Unhandled exception executing '" + invocation.getArgument(1) + "' in target", cause));
+            throw thrown.get();
+        }).when(server).dispatchCommand(any(), any());
+        return thrown;
+    }
+
+    /** The one exception the framework logger received. */
+    private Throwable loggedFailure() {
+        List<Throwable> failures = new ArrayList<>();
+        for (Invocation invocation : mockingDetails(logger).getInvocations()) {
+            for (Object argument : invocation.getArguments()) {
+                if (argument instanceof Throwable failure) {
+                    failures.add(failure);
+                }
+            }
+        }
+        assertThat(failures).hasSize(1);
+        return failures.get(0);
+    }
+
+    private static String stackTrace(Throwable failure) {
+        StringWriter out = new StringWriter();
+        failure.printStackTrace(new PrintWriter(out));
+        return out.toString();
+    }
+
     /** Every string message the framework logger received, at any level. */
     private List<String> loggedLines() {
         List<String> lines = new ArrayList<>();
@@ -266,7 +371,7 @@ class CommandExecutionManagerSensitiveTest {
 
                     @Override
                     public void failed(String message) {
-                        // As above: only the framework's own records are asserted.
+                        results.add(message);
                     }
                 });
     }

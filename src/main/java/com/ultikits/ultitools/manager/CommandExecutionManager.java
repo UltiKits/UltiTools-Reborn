@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -434,10 +435,18 @@ public class CommandExecutionManager {
     static String loggedCommandLine(String raw, String canonical) {
         UltiTools instance = UltiTools.getInstance();
         SensitiveCommandRegistry registry = instance == null ? null : instance.getSensitiveCommandRegistry();
-        if (registry == null || canonical == null || !registry.isSensitive(canonical)) {
+        if (registry == null || canonical == null) {
             return raw;
         }
-        return registry.redactCommandLine(canonical);
+        // The canonical form has lost its one optional slash, so a name that starts with a slash needs it back.
+        for (String slash : List.of("/", "")) {
+            String line = slash + canonical;
+            String redacted = registry.redactCommandLine(line);
+            if (registry.isSensitive(line) || !redacted.equals(line)) {
+                return redacted.substring(slash.length());
+            }
+        }
+        return raw;
     }
 
     /**
@@ -707,10 +716,53 @@ public class CommandExecutionManager {
     private static void commandFailed(String commandLine, CapturedFeedback feedback, CommandResultSink sink,
                                       Throwable failure) {
         feedback.take();
-        // The panel receives only the message. Keep the stack locally, without command arguments.
+        // Paper puts the whole command line into the exception, and a cause can quote an argument. When the line has
+        // something to hide, no message is logged or answered: the exception types and stack frames stay.
+        boolean sensitive = !loggedCommandLine(commandLine, commandLine).equals(commandLine);
+        Throwable logged = sensitive ? withoutMessages(failure, Collections.newSetFromMap(new IdentityHashMap<>()))
+                : failure;
         frameworkLogger().log(Level.WARNING,
-                FrameworkMessages.plain(ManagerKeys.REMOTE_COMMAND_FAILED, Arg.string("command", loggedName(commandLine))), failure);
-        sink.failed(resultMessage(failure.getMessage()));
+                FrameworkMessages.plain(ManagerKeys.REMOTE_COMMAND_FAILED, Arg.string("command", loggedName(commandLine))), logged);
+        sink.failed(resultMessage(sensitive ? "The command threw " + rootType(logged) : failure.getMessage()));
+    }
+
+    /** The type name of the innermost cause of an exception made by {@link #withoutMessages(Throwable, Set)}. */
+    private static String rootType(Throwable outline) {
+        Throwable root = outline;
+        while (root.getCause() != null) {
+            root = root.getCause();
+        }
+        return root.toString();
+    }
+
+    /** A copy of {@code failure} with its causes and suppressed exceptions that keeps only types and stack frames. */
+    private static Throwable withoutMessages(Throwable failure, Set<Throwable> seen) {
+        if (failure == null || !seen.add(failure)) {
+            return null;
+        }
+        FailureOutline outline = new FailureOutline(failure, withoutMessages(failure.getCause(), seen));
+        for (Throwable suppressed : failure.getSuppressed()) {
+            Throwable copy = withoutMessages(suppressed, seen);
+            if (copy != null) {
+                outline.addSuppressed(copy);
+            }
+        }
+        return outline;
+    }
+
+    /** Prints as the original exception without its message. */
+    private static final class FailureOutline extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        private FailureOutline(Throwable original, Throwable cause) {
+            super(original.getClass().getName(), cause);
+            setStackTrace(original.getStackTrace());
+        }
+
+        @Override
+        public String toString() {
+            return getMessage();
+        }
     }
 
     private static Logger frameworkLogger() {

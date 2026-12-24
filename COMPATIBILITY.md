@@ -921,7 +921,7 @@ text with one, use the address you passed to the send method instead. A replacem
 prints the unmasked SMTP exchange when an operator turns it on.
 
 As of 7.9.0, the framework recognizes a command registered with
-`UltiTools#getSensitiveCommandRegistry()` in spellings that earlier versions missed, so its
+`UltiTools#getSensitiveCommandRegistry()` in forms that earlier versions missed, so its
 arguments are replaced with `***` in text sent to UltiCloud and in the framework's own records of
 remote-console commands. Modules and external plugins that register commands need no change:
 keep registering the name and every alias. A longer name remains a different command, and a command
@@ -930,6 +930,14 @@ registered command after a slash can lose its remaining text where it was forwar
 `SensitiveCommandRegistry.normalize` and `commandName` follow the same rule, so they can return a
 shorter name than before for such a spelling. The server's own console and `logs/latest.log` still
 keep each player's command as typed. If those files may hold secrets, restrict who can read them.
+A line that the server or another plugin prints without the command's leading slash, such as the
+server's reply to an unknown console command, is not recognized as a command and is not redacted.
+
+As of 7.9.0, when a remote-console command throws and the framework redacts its arguments, the
+logged exception and the `command.result` error message keep the exception types and stack frames
+but no exception message, because a message can repeat the arguments. Earlier versions logged and
+returned the messages. If you need the text for diagnosis, log it in your command without its
+arguments. The failure of any other command is logged and answered as before.
 
 ## 7.8
 
@@ -5032,7 +5040,8 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
   whitespace, no-break spaces included, removed; a `namespace:` prefix and letter case ignored), so `/ logadmin ...`
   or a no-break space after the name does not hide it. The command keeps the spelling it was sent with
   (`/UltiLogin:LogAdmin reset ...` is logged as `UltiLogin:LogAdmin ***`).
-- The command itself is still dispatched with its arguments, and its reply (`command.result`) is unchanged: what the
+- The command itself is still dispatched with its arguments, and its reply (`command.result`) is unchanged, except when
+  it throws (see [Security and logging (7.9)](#security-and-logging-79)): what the
   command prints is the module's own output, and redacting it is the module's decision.
 - A command that is not registered is logged and recorded exactly as received.
 - Out of scope: a player's own `issued server command` line in the local log files (written by Paper, unchanged
