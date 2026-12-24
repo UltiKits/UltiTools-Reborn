@@ -48,6 +48,8 @@ final class AgentCapabilities {
     private static final String POWER = "power";
     private static final String LINK = "link";
     static final String UPM_PENDING = "upm:pending";
+    /** Upload only while someone is watching. No switch: what may be uploaded follows the kinds' own switches. */
+    static final String ON_DEMAND = "on-demand";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -114,6 +116,7 @@ final class AgentCapabilities {
         names.add(POWER);
         names.add(LINK);
         names.add(UPM_PENDING);
+        names.add(ON_DEMAND);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -146,6 +149,7 @@ final class AgentCapabilities {
             return false;
         }
         if (POWER.equals(contractCapability) || LINK.equals(contractCapability) || UPM_PENDING.equals(contractCapability)
+                || ON_DEMAND.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;

@@ -62,7 +62,7 @@ public class FileOperationManager {
         "usercache.json", "bukkit.yml", "spigot.yml",
         "paper.yml", "paper-global.yml", "paper-world-defaults.yml",
         "commands.yml", "permissions.yml", "paper-world.yml",
-        "purpur.yml", "help.yml"
+        "purpur.yml", "help.yml", "velocity.toml"
     ));
 
     /**
@@ -97,7 +97,8 @@ public class FileOperationManager {
      * for any install that has not yet restarted onto a migrated {@code CredentialStore}.
      */
     private static final Set<String> DENY_EXACT_BASENAMES = new HashSet<String>(Arrays.asList(
-        "data.json", CredentialStore.CREDENTIAL_FILE_NAME, "secring.gpg", "access_key.txt", ".dev.vars"
+        "data.json", CredentialStore.CREDENTIAL_FILE_NAME, "secring.gpg", "access_key.txt", ".dev.vars",
+        "forwarding.secret"
     ));
 
     /**

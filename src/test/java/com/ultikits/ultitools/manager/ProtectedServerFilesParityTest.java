@@ -88,7 +88,8 @@ class ProtectedServerFilesParityTest {
     @ValueSource(strings = {
         "commands.yml", "permissions.yml", "paper-world.yml", "purpur.yml", "help.yml",
         "start.cmd", "start.ps1", "start.command",
-        "COMMANDS.YML", "world/paper-world.yml", "plugins/run.command"
+        "COMMANDS.YML", "world/paper-world.yml", "plugins/run.command",
+        "velocity.toml", "forwarding.secret", "Velocity.TOML", "plugins/proxy/forwarding.secret"
     })
     @DisplayName("a newly protected file is refused for read and write and keeps its bytes")
     void newlyProtectedFileIsRefusedForReadAndWrite(String relative) throws IOException {
@@ -121,9 +122,10 @@ class ProtectedServerFilesParityTest {
         "server.properties", "ops.json", "whitelist.json", "banned-players.json", "banned-ips.json",
         "eula.txt", "usercache.json", "bukkit.yml", "spigot.yml", "paper.yml", "paper-global.yml",
         "paper-world-defaults.yml", "commands.yml", "permissions.yml", "paper-world.yml", "purpur.yml",
-        "help.yml", "a.jar", "a.sh", "a.bat", "a.cmd", "a.ps1", "a.exe", "a.class", "a.command",
+        "help.yml", "velocity.toml", "a.jar", "a.sh", "a.bat", "a.cmd", "a.ps1", "a.exe", "a.class", "a.command",
         "data.json", "credentials.json", "secring.gpg", "access_key.txt", ".dev.vars",
-        ".ultikits/x.yml", "plugins/UltiTools/security/log.jsonl"
+        "forwarding.secret", ".env",
+        ".ultikits/x.yml", ".ultikits/history/logs.jsonl", "plugins/UltiTools/security/log.jsonl"
     })
     @DisplayName("every entry of the panel's protected list is refused")
     void everyPanelEntryIsRefused(String path) {

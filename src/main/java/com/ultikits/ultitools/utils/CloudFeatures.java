@@ -6,6 +6,7 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -78,7 +79,8 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * <b>Registered request types</b> (each only when its port is bound; {@link Bindings#forPlugin} binds every one):
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
- * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17).
+ * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
+ * {@code history.request} (contract 2.3.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -87,7 +89,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * <p>
  * <b>Outbound (plan 22-22).</b> One {@link AgentOutboundFeeds} lives as long as the plugin is enabled. On every
  * established connection it gets the live channel; the connection's agent scheduler then runs its once-a-second send
- * (log lines) until the close, and a main-thread task every 20 ticks, started at the first connection, samples TPS,
+ * (log lines) until the close, and a main-thread task every 20 ticks, started when the server is linked, samples TPS,
  * CPU and the server state and advances the telemetry cadence. {@code snapshot.request} is registered on every
  * connection. A {@code /ul reload} that changes an operator setting sends {@code settings.changed} once
  * ({@link #onReload()}).
@@ -114,6 +116,8 @@ public final class CloudFeatures {
 
     private static final String SETTINGS_CHANGED = "settings.changed";
     private static final String TELEMETRY = "telemetry";
+    /** Inside the framework's state directory, which the panel's file manager refuses as a whole. */
+    private static final String HISTORY_DIRECTORY = "history";
 
     private static volatile CloudFeatures installed;
 
@@ -136,7 +140,7 @@ public final class CloudFeatures {
 
     private final AgentOutboundFeeds outbound;
 
-    /** Cancels the main-thread sampling task, or {@code null} before the first connection. Guarded by {@code this}. */
+    /** Cancels the main-thread sampling task, or {@code null} before the server is linked. Guarded by {@code this}. */
     private Runnable mainTimerCancel;
 
     private CloudFeatures(Bindings bindings) {
@@ -170,6 +174,7 @@ public final class CloudFeatures {
         Bukkit.getPluginManager().registerEvents(new Listener() {
             @EventHandler(priority = EventPriority.MONITOR)
             public void onServerLoad(ServerLoadEvent ignored) {
+                features.outbound.serverLoaded();
                 features.playerLinkChannel.completeServerStartup();
             }
         }, plugin);
@@ -198,6 +203,48 @@ public final class CloudFeatures {
         return new ErrorReportCollector(() -> CloudSession.current().errorReportScope());
     }
 
+    /**
+     * The server is linked: the local history is recorded from now on, connected or not. Returns at once; the files
+     * are read on the history thread.
+     *
+     * @param serverId the linked server's id
+     */
+    void linked(String serverId) {
+        Path directory;
+        try {
+            directory = CredentialStore.stateDirectory().resolve(HISTORY_DIRECTORY);
+        } catch (RuntimeException failure) {
+            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the local history has nowhere to live ("
+                    + failure.getMessage() + "). It is kept in memory only.");
+            directory = null;
+        }
+        outbound.historyOpened(directory, serverId);
+        try {
+            startMainTimer();
+        } catch (RuntimeException failure) {
+            // The next connection starts the timer again; recording must not make a login fail.
+            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the per-minute history starts with the next connection ("
+                    + failure.getClass().getSimpleName() + ").");
+        }
+    }
+
+    /** The server is no longer linked: the local history is deleted. */
+    void unlinked() {
+        outbound.historyDiscarded();
+    }
+
+    /**
+     * Records one player join or leave in the local history while the {@code player-events} switch is on.
+     *
+     * @param type    {@code player.join} or {@code player.leave}
+     * @param payload the event's payload
+     */
+    void recordPlayer(String type, JsonObject payload) {
+        if (capabilities.enabled("events:players")) {
+            outbound.recordPlayer(type, payload);
+        }
+    }
+
     /** @return the player-link API; the same object for the whole enabled lifetime, never {@code null} */
     public CloudPlayerLinks playerLinks() {
         return playerLinks;
@@ -205,7 +252,7 @@ public final class CloudFeatures {
 
     /**
      * Stops the player-link threads and answers every pending create as not connected. New connections no longer
-     * register these features. Never waits for a thread.
+     * register these features. Waits only for the last write of the local history, for a bounded time.
      */
     public void shutdown() {
         if (installed == this) {
@@ -276,6 +323,8 @@ public final class CloudFeatures {
         router.register("credential.rotate", new CredentialRotationHandler(rotation));
         playerLinkChannel.register(router);
         registerSnapshots(router);
+        router.register("watch.set", outbound.watchRequests());
+        registerHistory(router, protocol);
         // The protocol layer consumes inbound error frames itself; the link channel hears them as reply listener.
         protocol.addReplyListener(playerLinkChannel::onErrorReply);
         protocol.addLifecycleListener(new AgentProtocol.Listener() {
@@ -294,8 +343,14 @@ public final class CloudFeatures {
                     return;
                 }
                 Set<String> accepted = protocol.acceptedCapabilities();
-                outbound.established(live, agent, accepted.contains("logs"), accepted.contains("errors"),
-                        errorReportScope);
+                if (accepted.contains(AgentCapabilities.ON_DEMAND)) {
+                    outbound.establishedOnDemand(live, agent, accepted.contains("errors"), errorReportScope,
+                            (type, payload, ts) -> capabilities.enabled("events:players")
+                                    && protocol.sendAt(type, payload, ts));
+                } else {
+                    outbound.established(live, agent, accepted.contains("logs"), accepted.contains("errors"),
+                            errorReportScope);
+                }
                 reportSettingsIfChanged(live);
                 startMainTimer();
                 try {
@@ -317,6 +372,11 @@ public final class CloudFeatures {
                     reconnectForNewCapabilities(protocol);
                 }
                 previouslyObservedChange = changed;
+            }
+
+            @Override
+            public void acknowledged(List<String> ids) {
+                outbound.acknowledged(ids);
             }
 
             @Override
@@ -368,12 +428,41 @@ public final class CloudFeatures {
         });
     }
 
+    /**
+     * Registers {@code history.request}. Each kind also needs the capability its live data needs; the router has
+     * already checked {@code on-demand}. Served pages are not recorded in the action log: the same data was uploaded
+     * continuously before without an entry.
+     */
+    private void registerHistory(AgentMessageRouter router, AgentProtocol connection) {
+        CloudRequestHandler pages = outbound.historyRequests();
+        router.register("history.request", (request, reply) -> {
+            String capability = AgentOutboundFeeds.historyCapability(request);
+            boolean enabled = capabilities.enabled(capability);
+            if (enabled && connection.acceptedCapabilities().contains(capability)) {
+                pages.handle(request, reply);
+                return;
+            }
+            String message = capabilities.refusal(capability);
+            if (enabled) {
+                message = "UltiCloud did not accept this capability at the handshake.";
+            } else {
+                recordSwitchRefusal(request, capability, message);
+            }
+            JsonObject details = new JsonObject();
+            details.addProperty("capability", capability);
+            reply.replyError(request.id(), "error", "capability_not_accepted", message, details);
+        });
+    }
+
     /** @return whether the feature behind a contract capability can run now (only telemetry can be missing) */
     private boolean available(String contractCapability) {
         return !TELEMETRY.equals(contractCapability) || outbound.telemetryAvailable();
     }
 
-    /** Keeps TPS running until {@link #shutdown()}. Only the panel snapshots pause between connections. */
+    /**
+     * Keeps TPS and the local history running until {@link #shutdown()}. Only the panel snapshots pause between
+     * connections.
+     */
     private void startMainTimer() {
         if (bindings.mainTimer == null) {
             return;
@@ -393,7 +482,7 @@ public final class CloudFeatures {
      * @param commandLine the command line as the player typed it
      */
     void sendPlayerCommand(String commandLine) {
-        if (!capabilities.enabled("events:commands")) {
+        if (!capabilities.enabled("events:commands") || !outbound.wantsPlayerCommands()) {
             return;
         }
         CloudChannel channel = liveChannel();
@@ -485,7 +574,8 @@ public final class CloudFeatures {
         CommandExecutionManager manager = bindings.commands.get();
         if (manager != null) {
             router.register("command.execute",
-                    new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling));
+                    new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling,
+                            outbound::recordCommand));
         }
     }
 

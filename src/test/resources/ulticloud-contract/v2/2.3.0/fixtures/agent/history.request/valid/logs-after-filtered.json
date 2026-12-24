@@ -1,0 +1,16 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "history.request",
+  "ts": 1761274800000,
+  "payload": {
+    "kind": "logs",
+    "after": 1761274800000000,
+    "levels": [
+      "WARN",
+      "ERROR",
+      "CMD"
+    ],
+    "limit": 500
+  }
+}

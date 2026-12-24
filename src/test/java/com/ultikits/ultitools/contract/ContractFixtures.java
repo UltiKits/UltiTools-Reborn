@@ -3,6 +3,7 @@ package com.ultikits.ultitools.contract;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.websocket.CloudRequest;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -13,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 public final class ContractFixtures {
-    public static final String ROOT = "ulticloud-contract/v2/2.2.0";
+    public static final String ROOT = "ulticloud-contract/v2/2.3.0";
     /** The frozen catalogue REST contract 1.1.0 (UltiKits/ulticloud main 73f651e7), vendored byte for byte. */
     public static final String CATALOGUE_ROOT = "ulticloud-contract/rest/catalogue/1.1.0";
 
@@ -59,6 +60,15 @@ public final class ContractFixtures {
 
     public static List<Fixture> invalidFrames(String type) {
         return fixtures("fixtures/agent/" + type + "/invalid/", false, "frame");
+    }
+
+    /**
+     * @param frame an agent frame
+     * @return the request a handler gets for it
+     */
+    public static CloudRequest request(JsonObject frame) {
+        return new CloudRequest(frame.get("id").getAsString(), frame.get("type").getAsString(),
+                frame.get("ts").getAsLong(), null, frame.getAsJsonObject("payload"));
     }
 
     public static List<Fixture> restBodies(String operation, String part, boolean valid) {

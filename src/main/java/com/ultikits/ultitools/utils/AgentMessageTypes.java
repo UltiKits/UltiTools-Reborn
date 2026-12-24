@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 
 final class AgentMessageTypes {
-    static final String CONTRACT_VERSION = "2.2.0";
+    static final String CONTRACT_VERSION = "2.3.0";
     enum Direction { UP, DOWN, BOTH }
     enum ReplyTo { REQUIRED, FORBIDDEN, OPTIONAL }
 
@@ -82,6 +82,10 @@ final class AgentMessageTypes {
         add(specs, "upm.pending.list.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
         add(specs, "upm.pending.revoke", Direction.DOWN, ReplyTo.FORBIDDEN, "upm:pending", false, false);
         add(specs, "upm.pending.revoke.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "watch.set", Direction.DOWN, ReplyTo.FORBIDDEN, "on-demand", false, false);
+        add(specs, "history.request", Direction.DOWN, ReplyTo.FORBIDDEN, "on-demand", false, false);
+        add(specs, "history.request.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "stats.hourly", Direction.UP, ReplyTo.FORBIDDEN, "on-demand", false, true);
         SPECS = Collections.unmodifiableMap(specs);
     }
 

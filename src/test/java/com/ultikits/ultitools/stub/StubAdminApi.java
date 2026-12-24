@@ -53,6 +53,7 @@ public final class StubAdminApi {
             "POST /_stub/send        {\"type\": \"<down type>\", \"fixture\"?: \"<name>\", \"payload\"?: {...}, "
                     + "\"id\"?: \"<ULID>\", \"replyTo\"?: \"<ULID>\"}  send a frame built from its vendored fixture",
             "POST /_stub/welcome     {\"serverId\": \"<ULID>\"|null}  the next welcome carries this serverId",
+            "POST /_stub/on-demand   {\"on\": true|false}  later welcomes accept on-demand, or leave it out (default)",
             "POST /_stub/refuse      {\"capabilities\": [\"<name>\", ...]}  later welcomes leave these out of"
                     + " accepted; [] accepts everything again",
             "POST /_stub/ack         {\"enabled\": true|false}  stop or resume acknowledging reliable events",
@@ -236,6 +237,9 @@ public final class StubAdminApi {
                     refused.add(name.getAsString());
                 }
                 stub.gateway().refuseCapabilities(refused);
+                break;
+            case "on-demand":
+                stub.gateway().acceptOnDemand(bool(body, "on"));
                 break;
             case "ack":
                 stub.gateway().setAcking(bool(body, "enabled"));

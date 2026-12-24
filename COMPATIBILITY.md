@@ -902,6 +902,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.9)
 
+- As of 7.9.0, `DataOperator#unreadableIds()` (experimental) returns the ids of rows that exist in storage
+  but could not be read when the operator loaded them (#1813). Previously an unreadable JSON row looked the
+  same as a missing one: `getById` returned `null`, `getAll` skipped it, and only the server log named the file.
+  Those reads are unchanged. Before creating a row because none was found, module authors and external plugin
+  developers can check this set. It holds string ids, so compare with `id.toString()` if your id is another type,
+  such as a `UUID`. If you look rows up by a column other than the id, do not create a row while
+  the set is not empty, because any listed row may be the one you need.
+  The set changes only when the table is loaded again: repair or move the file while the server is stopped, then
+  restart. SQLite, MySQL and third-party operators that do not override the method always return an empty set,
+  which does not mean that every row was readable.
+
 As of 7.9.0, SQLite and MySQL bind a `Character` as text for modules and connected
 external plugins. This covers mapped `char` and `Character` fields in inserts, batches
 and updates, and `Character` arguments to `WhereCondition` and `update(column, value, id)`.
@@ -930,6 +941,23 @@ same `@Column(type = ...)` to every server that shares the table.
 ### Commands (7.9)
 
 ### User interfaces and shutdown messages (7.9)
+
+### Events and panel (7.9)
+
+As of 7.9.0, a server linked to UltiCloud also keeps the console lines of the log stream in
+`.ultikits/history` on its own disk, with player joins and leaves and one reading per minute.
+The arguments of registered sensitive commands are replaced before a line is stored. Module authors
+and external plugin developers should therefore register sensitive commands while enabling, because
+start-up lines are redacted with the commands registered when the server has loaded, or when the
+connection opens if that is earlier. Every line is recorded, so the stack trace of a line over the
+upload limit is now rendered too, on a background thread. An unlinked server records nothing.
+The panel's file manager also refuses `velocity.toml` and `forwarding.secret`.
+
+As of 7.9.0, a server connected to an UltiCloud that supports it uploads status, console lines and
+player joins and leaves only while someone is watching in the panel, and answers history requests from
+the files above. A command sent from the panel is stored in the history as `> <command>`. No module or
+external plugin needs to change: responders, panel commands, settings and error reports are answered
+and sent as before. With an UltiCloud that does not support it, uploads stay continuous.
 
 ### Module loading (7.9)
 

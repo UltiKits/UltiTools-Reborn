@@ -852,8 +852,58 @@ class PublishedArtifactSourceTests(unittest.TestCase):
     def test_snapshot(self):
         self.fixture(self.version); self.check(self.version, True)
 
+    def add_build(self, aid, build, source='central-snapshots', extensions=('pom', 'jar')):
+        folder = self.repo / 'com/ultikits' / aid / self.version
+        with (folder / '_remote.repositories').open('a') as tracking:
+            for ext in extensions:
+                name = '%s-%s.%s' % (aid, self.version.replace('SNAPSHOT', build), ext)
+                (folder / name).write_bytes(b'artifact')
+                tracking.write('%s>%s=\n' % (name, source))
+
+    def test_snapshot_ignores_older_builds_from_the_expected_source(self):
+        self.fixture(self.version)
+        for aid in self.artifacts:
+            self.add_build(aid, '20261129.235959-0')
+        self.check(self.version, True)
+
+    def test_snapshot_refuses_other_builds(self):
+        root = self.repo
+        for defect, build, source in [('older-from-proxy', '20261129.235959-0', 'papermc'),
+                                      ('older-installed-locally', '20261129.235959-0', ''),
+                                      ('newer-than-metadata', '20261201.000000-9', 'central-snapshots'),
+                                      ('not-a-build', 'extra', 'central-snapshots')]:
+            for aid in self.artifacts:
+                for ext in ('pom', 'jar'):
+                    with self.subTest(defect=defect, artifact=aid, extension=ext):
+                        self.repo = root / defect / aid / ext
+                        self.fixture(self.version)
+                        self.add_build(aid, build, source, (ext,))
+                        self.check(self.version, False)
+
+    def test_snapshot_refuses_only_an_older_build(self):
+        root = self.repo
+        for aid in self.artifacts:
+            for ext in ('pom', 'jar'):
+                with self.subTest(artifact=aid, extension=ext):
+                    self.repo = root / aid / ext
+                    self.fixture(self.version)
+                    self.add_build(aid, '20261129.235959-0')
+                    tracking = self.repo / 'com/ultikits' / aid / self.version / '_remote.repositories'
+                    tracking.write_text(''.join(line for line in tracking.read_text().splitlines(True)
+                                                if '20261130.' not in line or '.%s>' % ext not in line))
+                    self.check(self.version, False)
+
     def test_release(self):
         self.fixture('7.1.0'); self.check('7.1.0', True)
+
+    def test_release_refuses_a_second_file(self):
+        self.version = '7.1.0'
+        self.fixture(self.version)
+        folder = self.repo / 'com/ultikits/UltiTools-API/7.1.0'
+        (folder / 'UltiTools-API-7.0.0.jar').write_bytes(b'artifact')
+        with (folder / '_remote.repositories').open('a') as tracking:
+            tracking.write('UltiTools-API-7.0.0.jar>central=\n')
+        self.check(self.version, False)
 
     def test_refuses_wrong_or_missing_evidence(self):
         root = self.repo

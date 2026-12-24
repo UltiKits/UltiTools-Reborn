@@ -1,0 +1,25 @@
+{
+  "expect": "invalid_message",
+  "why": "同一帧里要么每行都带 seq，要么都不带",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "log.lines",
+    "ts": 1761274800000,
+    "payload": {
+      "lines": [
+        {
+          "seq": 1761274800000000,
+          "ts": 1761274800000,
+          "level": "INFO",
+          "message": "x"
+        },
+        {
+          "ts": 1761274800000,
+          "level": "INFO",
+          "message": "y"
+        }
+      ]
+    }
+  }
+}
