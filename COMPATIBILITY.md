@@ -913,6 +913,33 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   Third-party `DataOperator` implementations keep working. They inherit defaults that check separately whether
   the row exists, so concurrent writes can be miscounted. Override both methods to report the backend's own count, and implement
   `insertIfAbsent`, whose default throws `UnsupportedOperationException`.
+- As of 7.10.0, `DataOperator#modify(id, change)` reads a row, lets `change` edit it, and writes it only
+  if no other writer changed a mapped column in between (#1844). Previously module authors and external
+  plugin developers wrote that loop with `updateIf` and listed every column as a condition. Existing
+  methods are unchanged. The function can run more than once, so do not send messages or move items in it.
+  A third-party `DataOperator` that does not override the method throws `UnsupportedOperationException`.
+  - A table with a mapped MySQL `FLOAT` column is refused with a `DataAccessException`, because a stored
+    `FLOAT` does not reliably equal the value read from it. Change the column to `DOUBLE` or `DECIMAL`.
+  - Inside a transaction there is one attempt. `CONTENDED` is a result, not an exception, so a transaction
+    that then returns normally still commits what it wrote before. To start over, throw an exception so that
+    the transaction rolls back, and then run all of it again. On SQLite that result can also come from another
+    connection that has written a different row since the transaction's first read, or is writing one now.
+    `writeTransaction(...)` prevents this, because it holds the write lock from the start.
+- As of 7.10.0, `DataOperator#writeTransaction(...)` runs an action that reads first and writes later, for
+  module authors and external plugin developers (#1848). On SQLite it takes the write lock before the action
+  starts. In an ordinary `transaction(...)` the first write after a read fails at once if another connection
+  wrote in between or holds the write lock. `transaction(...)` and `@Transactional` are unchanged. A
+  third-party `DataOperator` that does not override the method throws `UnsupportedOperationException`.
+  - On SQLite, writes outside a transaction and other `writeTransaction(...)` calls on the same database file
+    wait until the action ends, 3 seconds by default, and then fail. An ordinary `transaction(...)` or
+    `@Transactional` method that has already read something does not wait. Its first write fails at once, so
+    use `writeTransaction(...)` there too. Keep the action short, and call the method from a worker thread.
+  - On MySQL nothing is locked at the start. Another thread or server can change a row between the action's
+    read and its write. Make that write conditional with `updateIf` or `modify`. If the result is `false` or
+    `CONTENDED`, leave the action and run all of it again in a new transaction. Throw if it has already
+    written something.
+  - Inside a transaction begun by `transaction(...)` or `@Transactional` the call throws
+    `IllegalStateException` on every backend. Begin the outermost transaction with `writeTransaction(...)`.
 
 As of 7.10.0, `DataOperator#forEachBatch(size, action)` goes through a whole table in batches ordered by
 primary key (#1849). Previously `page` had no fixed order and could miss or repeat rows while the table
@@ -932,7 +959,7 @@ index stays. Only a declared type that holds everything the column can hold, and
 as `INT` to `VARCHAR` or `VARBINARY` to `BINARY` are not. SQLite and JSON do not enforce declared lengths and never warn.
 
 As of 7.10.0, when MySQL refuses a value as too long (1406) or out of range (1264), the message of the
-`DataAccessException` from an insert or update also names the column and the table. The exception type, error
+`DataAccessException` from an insert, update or `modify` names the column and the table. The exception type, error
 code and cause are unchanged. Code that compares the whole message must accept the longer text.
 
 ### Commands (7.10)
@@ -5021,7 +5048,7 @@ one commit or rollback.
 
 Servers with long-held SQLite write locks should use MySQL; keep SQLite transactions short and do not share or externally modify a live SQLite file.
 
-A read-before-write transaction can still fail immediately when upgrading its read lock would deadlock with another transaction. A busy handler does not remove that SQLite behavior: do not assume every SQLITE_BUSY waits for the full timeout, or retry an entire transaction blindly. The framework does not switch transactions to IMMEDIATE to hide it. Direct changes to SQLite-owned busy handlers or PRAGMA busy_timeout by module code are outside the framework-managed wait policy.
+A read-before-write transaction can still fail immediately when upgrading its read lock would deadlock with another transaction. A busy handler does not remove that SQLite behavior: do not assume every SQLITE_BUSY waits for the full timeout, or retry an entire transaction blindly. The framework does not switch these transactions to IMMEDIATE to hide it. As of 7.10.0, `DataOperator#writeTransaction(...)` takes the write lock at the start instead (see [Data and storage (7.10)](#data-and-storage-710)). Direct changes to SQLite-owned busy handlers or PRAGMA busy_timeout by module code are outside the framework-managed wait policy.
 
 The elapsed-time busy handler is built for the SQLite JDBC driver Paper ships (#823). If another plugin or a fork places a different `org.sqlite` driver where UltiTools' classes resolve it, the wait budget can behave differently without a warning. Do not replace or shadow the shipped SQLite driver.
 

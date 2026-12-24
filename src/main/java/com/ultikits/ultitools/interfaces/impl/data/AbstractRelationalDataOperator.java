@@ -63,6 +63,7 @@ import com.ultikits.ultitools.annotations.Index;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.InsertResult;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -1602,6 +1603,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             } catch (SQLException e) {
                 throw insertFailed(e);
             }
+            T stored;
             try {
                 // A trigger can skip the row without an error.
                 if (queryRunner.update(connection, insertSql, values) == 0) {
@@ -1617,13 +1619,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     throw insertFailed(e);
                 }
                 refusal = e;
-                T stored = readStored(connection, id);
-                if (stored != null) {
-                    stored.onLoad();
-                    return InsertResult.ofExisting(stored);
-                }
+                stored = readStored(connection, id);
             } finally {
                 DbUtils.closeQuietly(connection);
+            }
+            if (stored != null) {
+                // Runs after the connection is returned: onLoad() may need one itself.
+                stored.onLoad();
+                return InsertResult.ofExisting(stored);
             }
         }
         // No row has this id, so another constraint refused the values.
@@ -1896,6 +1899,167 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, message, e);
     }
 
+    /** One row as {@link #modify} read it, with each mapped column's value as the driver returned it. */
+    private record ReadRow<E>(E entity, String id, Map<String, Object> values) {}
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The conditions use the values the driver returned, not the entity's fields, so a conversion
+     * between the two cannot make them differ.
+     */
+    @Override
+    public ModifyResult modify(Object id, Predicate<? super T> change) {
+        Objects.requireNonNull(change, "change");
+        requireId(id, "modify");
+        return ModifyAttempts.run(queryManager().hasActiveTransaction(), () -> {
+            ReadRow<T> row = readForModify(id);
+            if (row == null) {
+                return ModifyResult.MISSING;
+            }
+            row.entity.onLoad();
+            if (!change.test(row.entity)) {
+                return ModifyResult.UNCHANGED;
+            }
+            if (writeIfUnchanged(row)) {
+                return ModifyResult.WRITTEN;
+            }
+            refuseIncomparable(row);
+            return ModifyResult.CONTENDED;
+        });
+    }
+
+    private ReadRow<T> readForModify(Object id) {
+        try {
+            return queryRunner.query(selectByIdSql, rs -> {
+                if (!rs.next()) {
+                    return null;
+                }
+                T entity = bindColumns(rs).map(rs);
+                String key = rs.getString(ID_COLUMN);
+                storedIds.put(entity, new RowKey(key, true));
+                Map<String, Object> values = new LinkedHashMap<>();
+                for (ColumnMapping column : columns) {
+                    int index = rs.findColumn(column.columnName);
+                    if (this instanceof MysqlDataOperator<?> && rs.getMetaData().getColumnType(index) == Types.REAL) {
+                        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                                "modify cannot protect column '" + column.columnName + "' of table '" + tableName
+                                        + "': MySQL FLOAT values do not reliably equal the value read from them. "
+                                        + "Nothing was written. Change the column to DOUBLE or DECIMAL.");
+                    }
+                    values.put(column.columnName, rs.getObject(index));
+                }
+                return new ReadRow<>(entity, key, values);
+            }, columnValue(ID_COLUMN, id));
+        } catch (SQLException e) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to get entity by id: " + id, e);
+        }
+    }
+
+    /** SQL that is true while {@code column} still holds the value read. Binds it unless it is null. */
+    private String unchanged(String column, Object value) {
+        String name = "`" + column + "`";
+        if (value == null) {
+            return name + " IS NULL";
+        }
+        return value instanceof String ? exactTextMatch(name) : name + " = ?";
+    }
+
+    /**
+     * Returns the SQL condition that compares a text column with one bound value by its exact
+     * characters. A dialect whose {@code =} follows a looser collation overrides it.
+     *
+     * @param column the quoted column name
+     * @return a condition with exactly one {@code ?}
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    protected String exactTextMatch(String column) {
+        return column + " = ?";
+    }
+
+    /**
+     * Whether a write in the active transaction was refused only because another connection has
+     * written, or is writing, since the transaction's first read.
+     *
+     * @param failure the failure of the write
+     * @return {@code true} if nothing was written because of another writer
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    protected boolean isWriteConflict(SQLException failure) {
+        return false;
+    }
+
+    private boolean writeIfUnchanged(ReadRow<T> row) {
+        row.entity.onUpdate();
+        StringBuilder sql = new StringBuilder(updateSql);
+        List<Object> params;
+        try {
+            params = updateValues(row.entity, row.id);
+        } catch (IllegalAccessException e) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
+        }
+        params.add(row.id);
+        row.values.forEach((column, value) -> {
+            sql.append(" AND ").append(unchanged(column, value));
+            if (value != null) {
+                params.add(value);
+            }
+        });
+        try {
+            return queryRunner.update(sql.toString(), params.toArray()) > 0;
+        } catch (SQLException e) {
+            if (queryManager().hasActiveTransaction() && isWriteConflict(e)) {
+                return false;
+            }
+            throw writeFailure("Failed to modify entity", e);
+        }
+    }
+
+    /**
+     * Tells another writer's change from a column that never equals the value read from it, for
+     * example a MySQL {@code TIME(6)}, whose fraction the driver drops. One statement reads the row
+     * and evaluates the conditions, so a column is refused only if it holds the same value as before
+     * and still does not match.
+     */
+    private void refuseIncomparable(ReadRow<T> row) {
+        StringBuilder sql = new StringBuilder("SELECT ").append(tableName).append(".*");
+        List<Object> params = new ArrayList<>();
+        row.values.forEach((column, value) -> {
+            sql.append(", (").append(unchanged(column, value)).append(')');
+            if (value != null) {
+                params.add(value);
+            }
+        });
+        params.add(row.id);
+        List<String> incomparable;
+        try {
+            incomparable = queryRunner.query(sql.append(" FROM ").append(tableName).append(" WHERE id = ?").toString(),
+                    rs -> {
+                        List<String> names = new ArrayList<>();
+                        if (rs.next()) {
+                            int match = rs.getMetaData().getColumnCount() - row.values.size();
+                            for (Map.Entry<String, Object> read : row.values.entrySet()) {
+                                if (!rs.getBoolean(++match)
+                                        && Objects.deepEquals(rs.getObject(read.getKey()), read.getValue())) {
+                                    names.add(read.getKey());
+                                }
+                            }
+                        }
+                        return names;
+                    }, params.toArray());
+        } catch (SQLException e) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to modify entity", e);
+        }
+        if (!incomparable.isEmpty()) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "modify cannot protect column(s) " + incomparable + " of table '" + tableName + "': the stored value "
+                            + "does not equal the value read from it. Nothing was written. Change the column type, "
+                            + "or use updateIf with conditions on other columns.");
+        }
+    }
+
     private Object[] insertValues(T obj) throws IllegalAccessException {
         Object[] values = new Object[columns.size()];
         int index = 0;
@@ -1932,15 +2096,35 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return transactionManager == null ? action.call() : inTransaction(transactionManager, action);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws UnsupportedOperationException if this operator has no transaction manager, or one the
+     *         framework did not create
+     */
+    @Override
+    public <R> R writeTransaction(Callable<R> action) throws Exception {
+        if (!(transactionManager instanceof DataSourceTransactionManager manager)) {
+            throw new UnsupportedOperationException(
+                    "writeTransaction(...) needs an operator obtained from the framework's data store.");
+        }
+        manager.beginWrite();
+        return complete(manager, action);
+    }
+
     TransactionManager queryManager() {
         return transactionManager == null ? standaloneDeletes : transactionManager;
+    }
+
+    static <R> R inTransaction(TransactionManager manager, Callable<R> action) throws Exception {
+        manager.begin();
+        return complete(manager, action);
     }
 
     // PMD.AvoidCatchingThrowable: an Error must roll the transaction back too (#634); it is
     // rethrown unchanged, never swallowed.
     @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.AvoidCatchingGenericException"})
-    static <R> R inTransaction(TransactionManager manager, Callable<R> action) throws Exception {
-        manager.begin();
+    private static <R> R complete(TransactionManager manager, Callable<R> action) throws Exception {
         R result;
         try {
             result = action.call();

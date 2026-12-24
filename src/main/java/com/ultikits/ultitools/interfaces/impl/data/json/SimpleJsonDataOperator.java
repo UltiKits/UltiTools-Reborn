@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data.json;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
+import com.ultikits.ultitools.interfaces.impl.data.ModifyAttempts;
 
 import java.io.File;
 import java.io.IOException;
@@ -53,6 +54,7 @@ import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.InsertResult;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -1336,6 +1338,44 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     }
 
     /**
+     * {@inheritDoc}
+     * <p>
+     * A stored entry is never changed in place, so the row is unchanged exactly while the operator
+     * still holds the instance that was read.
+     */
+    @Override
+    public ModifyResult modify(Object id, Predicate<? super T> change) {
+        Objects.requireNonNull(change, "change");
+        checkDeadlineBeforeValidation();
+        requireId(id, "modify");
+        String key = id.toString();
+        return ModifyAttempts.run(transactionManager().currentTransaction() != null, () -> {
+            T read = readVisible(transaction -> mergedGet(transaction, key));
+            if (read == null) {
+                return ModifyResult.MISSING;
+            }
+            T entity = detach(read);
+            entity.onLoad();
+            if (!change.test(entity)) {
+                return ModifyResult.UNCHANGED;
+            }
+            entity.onUpdate();
+            return write(transaction -> replaceIfSame(key, read, entity))
+                    ? ModifyResult.WRITTEN : ModifyResult.CONTENDED;
+        });
+    }
+
+    /** {@link #modify}'s check and write, run holding this table's write lock. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity: any other write replaces the instance.
+    private boolean replaceIfSame(String key, T read, T entity) {
+        if (readVisible(transaction -> mergedGet(transaction, key)) != read) {
+            return false;
+        }
+        replaceEntry(key, read, entity);
+        return true;
+    }
+
+    /**
      * The non-empty conditions of an {@link #updateIf} call, each checked before anything is
      * read: a {@code null} condition, a column the entity does not map with {@code @Column}, a
      * {@code null} value under any comparison other than {@link Comparison#EQUAL} (under EQUAL it
@@ -1482,9 +1522,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * with: inside a default {@code @Transactional} method, reads stay at read committed and take
      * no table lock.
      */
-    // PMD.AvoidCatchingThrowable: an Error must roll the transaction back too (#634); it is
-    // rethrown unchanged, never swallowed.
-    @SuppressWarnings("PMD.AvoidCatchingThrowable")
     @Override
     public <R> R transaction(Callable<R> action) throws Exception {
         JsonTransactionManager manager = transactionManager();
@@ -1493,6 +1530,20 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (outermost) {
             manager.currentTransaction().setLockAtFirstRead(true);
         }
+        return complete(manager, action);
+    }
+
+    @Override
+    public <R> R writeTransaction(Callable<R> action) throws Exception {
+        JsonTransactionManager manager = transactionManager();
+        manager.beginWrite();
+        return complete(manager, action);
+    }
+
+    // PMD.AvoidCatchingThrowable: an Error must roll the transaction back too (#634); it is
+    // rethrown unchanged, never swallowed.
+    @SuppressWarnings("PMD.AvoidCatchingThrowable")
+    private static <R> R complete(JsonTransactionManager manager, Callable<R> action) throws Exception {
         R result;
         try {
             result = action.call();

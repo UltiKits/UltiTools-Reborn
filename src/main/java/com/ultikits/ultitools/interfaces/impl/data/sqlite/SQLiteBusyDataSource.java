@@ -23,6 +23,7 @@ import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariDataSource;
 
 import org.sqlite.BusyHandler;
+import org.sqlite.SQLiteConfig.TransactionMode;
 import org.sqlite.SQLiteConnection;
 import org.sqlite.SQLiteDataSource;
 import org.sqlite.SQLiteErrorCode;
@@ -256,12 +257,18 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
 
         @Override
         public void setAutoCommit(boolean autoCommit) throws SQLException {
-            if (!autoCommit && getAutoCommit()) {
+            boolean begins = !autoCommit && getAutoCommit();
+            boolean locks = begins && getConnectionConfig().getTransactionMode() == TransactionMode.IMMEDIATE;
+            if (locks) {
+                checkWrite();
+            }
+            if (begins) {
                 wrote = false;
                 initialChanges = getDatabase().total_changes();
                 read = false;
             }
             super.setAutoCommit(autoCommit);
+            wrote |= locks;
         }
 
         private boolean blocksWrite() throws SQLException {

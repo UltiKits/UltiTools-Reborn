@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -47,6 +48,7 @@ import com.ultikits.ultitools.aop.ReflectiveMethodInvocation;
 import com.ultikits.ultitools.aop.TransactionInterceptor;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.manager.DataScope;
+import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariDataSource;
 
 class SQLiteSuspensionTest {
@@ -304,6 +306,42 @@ class SQLiteSuspensionTest {
             if (manager.hasActiveTransaction()) {
                 manager.rollback();
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aWriteTransactionThatHasNotWrittenYetBlocksIndependentWrites(boolean wal) throws SQLException {
+        if (!wal) {
+            useRollbackJournal();
+        }
+        ((DataSourceTransactionManager) manager).beginWrite();
+        try {
+            SQLException failure = assertTimeout(Duration.ofSeconds(1),
+                    () -> assertThrows(SQLException.class, () -> independentWrite("requiresNew")));
+            assertThat(failure.getMessage()).contains("SQLite", "suspended");
+        } finally {
+            manager.rollback();
+        }
+    }
+
+    /** Without WAL the suspended reader would let it begin and then block its commit. */
+    @Test
+    void rollbackJournalSuspendedReaderRefusesAWriteTransactionAtItsStart() throws SQLException {
+        useRollbackJournal();
+        manager.begin();
+        try {
+            assertEquals(0, count(manager.getConnection()));
+            Object suspended = manager.suspend();
+            try {
+                var writer = (DataSourceTransactionManager) manager;
+                assertThatThrownBy(writer::beginWrite).rootCause().hasMessageContaining("suspended transaction");
+                assertThat(manager.hasActiveTransaction()).isFalse();
+            } finally {
+                manager.resume(suspended);
+            }
+        } finally {
+            manager.rollback();
         }
     }
 
