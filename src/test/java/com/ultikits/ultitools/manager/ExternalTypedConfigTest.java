@@ -185,6 +185,7 @@ class ExternalTypedConfigTest {
         when(framework.isEnabled()).thenReturn(true);
         var frameworkLoader = MockBukkit.createMockPlugin().getPluginLoader();
         when(framework.getPluginLoader()).thenReturn(frameworkLoader);
+        when(framework.getServer()).thenReturn(server);
         when(framework.getListenerManager()).thenReturn(new ListenerManager());
         commandScheduler = manager.getTaskManager().schedulerFor(this, "framework command test");
         FrameworkScheduling.install(commandScheduler);

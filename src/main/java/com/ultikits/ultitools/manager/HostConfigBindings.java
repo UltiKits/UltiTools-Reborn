@@ -57,8 +57,8 @@ final class HostConfigBindings {
     void applyReloadedConfigBindings(PluginManager manager, ConfigOwner owner, ReloadReport report) {
         if (wrongThread.getAsBoolean()) {
             logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
-                    String.format("%s: reload was called off the main thread (%s); config-bound @Scheduled and "
-                                    + "@CmdCD values were not applied. Run /ul reload from the console or in game.",
+                    String.format("%s: reload was called off the main thread (%s); config-bound @Scheduled, "
+                                    + "@CmdCD and @EnabledBy values were not applied. Run /ul reload from the console or in game.",
                             owner.name(), threadName.get())).render());
             report.partial(reloadReason.render(CONFIG_BINDING_OFF_THREAD));
             return;
