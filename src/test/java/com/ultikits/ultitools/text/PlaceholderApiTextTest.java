@@ -206,7 +206,7 @@ class PlaceholderApiTextTest {
     }
 
     private Object rankWithoutPlaceholderApiClasses(Class<?> consumer) throws Exception {
-        Class<?> isolated = Class.forName(consumer.getName(), true, new WithoutPlaceholderApi());
+        Class<?> isolated = new WithoutPlaceholderApi().loadClass(consumer.getName());
         assertThat(isolated).isNotSameAs(consumer);
         assertThat(isolated.getDeclaredMethods()).isNotEmpty();
         return isolated.getMethod("rank", OfflinePlayer.class)
