@@ -21,9 +21,9 @@ import java.util.List;
  * name, ignoring case. To accept only some constants of an enum, supply a parser for it. The
  * parser is chosen when the command is registered.
  * <p>
- * Parsing and suggestions run on the server thread, before the command's sender, permission and
- * cooldown validators, and possibly more than once for one input. Only look up values already in
- * memory: do not query a database, read a file or call a remote service, and do not change state.
+ * Parsing and suggestions run on the server thread, before cooldowns, usage limits and custom
+ * validators, and possibly more than once for one input. Only look up values already in memory: do
+ * not query a database, read a file or call a remote service, and do not change state.
  *
  * @param <T> the target type to parse into
  * @author wisdomme

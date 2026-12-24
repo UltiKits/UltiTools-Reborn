@@ -323,7 +323,8 @@ for the same label it routed to the native handler, not the annotation handler.
 | `Enchantment` | Paper's enchantment registry-resource argument |
 | `Material` | Namespaced material key, checked with `Material.matchMaterial` |
 | `Location` | Paper fine position, resolved in the source's world: **`x y z`**, including relative coordinates, not the old `world,x,y,z` string |
-| Other explicitly registered `TypeParser<T>` types | One token parsed by that parser; its `TypeParseException` detail is retained |
+| Other types with a `TypeParser<T>` | One token parsed by that parser; its `TypeParseException` detail is retained. As of 7.10.0, the parser can be a component of the owner |
+| Other enum types, as of 7.10.0 | One constant name, ignoring case. A `TypeParser` for the enum type takes its place |
 | Other arrays with `<name...>` | Remaining text parsed element by element using the component type's mapping |
 
 Competing parameter children at one position, duplicate normalized paths, non-terminal greedy
@@ -402,8 +403,8 @@ Additional 6.x migration differences:
 - **`/ul reload` does not register command trees again.** It does not recreate containers or executors,
   rebind commands, or add/remove conditional commands. A changed conditional-registration key
   still reports that a restart is required. Installing/updating module JARs still needs a restart:
-  Paper retains the registered argument-type instances, including a module's custom `TypeParser`.
-  Rebinding an executor does not replace those parsers and may retain the old module classes.
+  Paper retains the registered argument-type instances. Before 7.10.0 these included a module's custom
+  `TypeParser`, so rebinding an executor did not replace the parser. See [Commands (7.10)](#commands-710).
 - Permission changes while a player stays online do not automatically refresh their client command
   tree. Reconnect or run `/minecraft:reload` to refresh it. Execution permissions are always checked
   live, independently of that cached client tree.
@@ -905,6 +906,11 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 ### Data and storage (7.10)
 
 ### Commands (7.10)
+
+- As of 7.10.0, a `@CmdParam` of any enum type is accepted if neither Paper nor a `TypeParser` serves that type. Before, registering such a command failed with `ULTI-4015`. The input is a constant name, ignoring case; constants that differ only in case are matched exactly first. Tab completion offers the names in lower case. A refusal lists the accepted values, at most 20 of them. The constant names become command syntax, so renaming a constant changes the command. To leave out some constants, for example `World.Environment.CUSTOM`, supply a `TypeParser` for the enum. `GameMode` and `Material` keep their Paper mappings, and an existing `TypeParser` for an enum still applies.
+- As of 7.10.0, a `TypeParser` that is a component of a module, or of an external plugin connected with a scan package, serves the annotation commands of that owner without registration, and no other owner. Such a component may already exist, because the class also registers itself in `TypeParserRegistry`. It now comes before every parser in the registry for its owner's commands, whatever the priorities. Before, the parser with the highest priority on the whole server applied. If you want the shared parser instead, do not make your own parser a component. Commands of other owners still use the registry as before.
+- As of 7.10.0, a command bound again without a new Paper commands event, for example after an external plugin disconnects and connects, reads its arguments with the parser of the new connection. Before, it kept calling the parser registered first, with that parser's old dependencies. Arrays declared with `<name...>` now use the parser found when the command was registered, as single arguments already did; before, they looked it up in the registry on every call.
+- `TypeParser.parse` and `TypeParser.suggestions` run on the server thread, before cooldowns, usage limits and custom validators, and possibly more than once for one input. Only read values already in memory.
 
 ### User interfaces (7.10)
 
