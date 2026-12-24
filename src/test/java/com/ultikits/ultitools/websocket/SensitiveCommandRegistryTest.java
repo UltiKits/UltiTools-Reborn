@@ -2,7 +2,9 @@ package com.ultikits.ultitools.websocket;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -18,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Pins the matching, normalisation and redaction rules of {@link SensitiveCommandRegistry}.
@@ -276,6 +280,178 @@ class SensitiveCommandRegistryTest {
             assertThat(SensitiveCommandRegistry.commandName("/MSG Alex hi")).isEqualTo("msg");
             assertThat(SensitiveCommandRegistry.commandName(null)).isEmpty();
             assertThat(SensitiveCommandRegistry.commandName("   ")).isEmpty();
+        }
+    }
+
+    /**
+     * Minecraft lets every character a player can put in the chat box through to the server except those below U+0020,
+     * U+007F and the section sign, so each of these can stand between a command and its arguments.
+     */
+    @Nested
+    @DisplayName("separators other than an ASCII space")
+    class Separators {
+
+        @BeforeEach
+        void register() {
+            registry.register("login", "l");
+        }
+
+        @ParameterizedTest(name = "code point {0}")
+        @ValueSource(ints = {
+                // whitespace, no-break and typographic spaces, line and paragraph separators
+                0x20, 0x9, 0x3000, 0x2003, 0x2028, 0x2029, 0xA0, 0x2007, 0x202F,
+                // control and format characters, a supplementary one included
+                0x85, 0x9F, 0xAD, 0x180E, 0x200B, 0x200C, 0x200D, 0x200E, 0x202E, 0x2060, 0xFEFF, 0xE0020,
+                // characters of other categories that are drawn blank or not at all
+                0x34F, 0x115F, 0x1160, 0x17B4, 0x180B, 0x2800, 0x3164, 0xFE0F, 0xFFA0, 0xE0100})
+        void hideNeitherTheCommandNorItsArguments(int codePoint) {
+            String s = Character.toString(codePoint);
+            String issued = "Steve issued server command: ";
+
+            // after the name
+            assertThat(registry.redactText(issued + "/login" + s + "pw" + s + "pw"))
+                    .isEqualTo(issued + "/login ***");
+            assertThat(registry.redactCommandLine("example:LOGIN" + s + "pw")).isEqualTo("example:LOGIN ***");
+            assertThat(registry.isSensitive("/login" + s + "pw")).isTrue();
+            assertThat(SensitiveCommandRegistry.commandName("/login" + s + "pw")).isEqualTo("login");
+            // between the slash and the name
+            assertThat(registry.redactText(issued + "/" + s + "login pw")).isEqualTo(issued + "/" + s + "login ***");
+            assertThat(registry.redactCommandLine("/" + s + "login pw")).isEqualTo("/" + s + "login ***");
+            assertThat(SensitiveCommandRegistry.commandName("/" + s + "login pw")).isEqualTo("login");
+            // before the slash
+            assertThat(registry.redactText("said" + s + "/login pw")).isEqualTo("said" + s + "/login ***");
+            assertThat(registry.redactCommandLine(s + "/login pw")).isEqualTo(s + "/login ***");
+            // alone after the name: only whitespace is certainly no argument
+            boolean kept = Character.isWhitespace(codePoint);
+            assertThat(registry.redactText(issued + "/login" + s)).isEqualTo(issued + "/login" + (kept ? s : " ***"));
+            assertThat(registry.redactCommandLine("/login" + s)).isEqualTo("/login" + (kept ? s : " ***"));
+        }
+
+        @ParameterizedTest(name = "code point {0}")
+        @ValueSource(ints = {0xA0, 0x85, 0xAD, 0x200B, 0x3164, 0xFEFF, 0xE0020})
+        void insideTheNameDoNotHideIt(int codePoint) {
+            String s = Character.toString(codePoint);
+
+            assertThat(registry.redactText("x /lo" + s + "gin pw")).isEqualTo("x /lo" + s + "gin ***");
+            assertThat(registry.redactText("x /lo" + s + "gin" + s + "pw")).isEqualTo("x /lo" + s + "gin ***");
+            assertThat(registry.isSensitive("/example" + s + ":" + s + "lo" + s + "gin pw")).isTrue();
+        }
+
+        @Test
+        @DisplayName("a registered name that holds such a character still matches")
+        void registeredNameWithAnInvisibleCharacter() {
+            registry.register("si\u200Cgn", "pass\u00A0word", "\u200B/pin\u00A0");
+
+            assertThat(registry.redactText("x /si\u200Cgn pw")).isEqualTo("x /si\u200Cgn ***");
+            assertThat(registry.redactText("x /sign\u200Bpw")).isEqualTo("x /sign ***");
+            assertThat(registry.redactText("x /pass\u00A0word pw")).isEqualTo("x /pass\u00A0word ***");
+            assertThat(registry.redactText("x /pin 1")).isEqualTo("x /pin ***");
+            assertThat(registry.registeredNames()).containsExactly("l", "login", "password", "pin", "sign");
+        }
+
+        @Test
+        @DisplayName("a quote character ends the name in a command line as it does in text")
+        void quoteEndsTheName() {
+            assertThat(registry.redactText("x /login\"pw\"")).isEqualTo("x /login ***");
+            assertThat(registry.redactCommandLine("/login\"pw\"")).isEqualTo("/login ***");
+            assertThat(SensitiveCommandRegistry.commandName("/login'pw")).isEqualTo("login");
+            registry.register("l'aide");
+            assertThat(registry.redactCommandLine("/l'aide pw")).startsWith("/l").doesNotContain("pw");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/loginfo pw", "/login2 pw", "/login-info pw", "/login_info pw", "/login.info pw",
+                "/logi pw", "/list pw", "/log in", "/login\u00E9 pw", "/login\u4E2D pw", "/login\uD83D\uDE00 pw",
+                "//login pw", "/login:info pw", "/home\u00A0login pw", "/home\u200Blogin pw"})
+        void anotherCommandIsNotRedacted(String command) {
+            String text = "Steve issued server command: " + command;
+
+            assertThat(registry.redactText(text)).isSameAs(text);
+            assertThat(registry.redactCommandLine(command)).isSameAs(command);
+            assertThat(registry.isSensitive(command)).isFalse();
+        }
+
+        @Test
+        @DisplayName("a long run of such characters is scanned in one pass")
+        void longRunsStayLinear() {
+            String text = "/\u200Ba".repeat(200_000) + " /a\u200B".repeat(200_000) + "/\u200B".repeat(200_000)
+                    + "/" + "b\u200B".repeat(400_000);
+
+            String redacted = assertTimeout(Duration.ofSeconds(5), () -> registry.redactText(text));
+
+            assertThat(redacted).isSameAs(text);
+        }
+    }
+
+    /** The server's own commands that run the rest of their line as another command. */
+    @Nested
+    @DisplayName("a command run by another command")
+    class IndirectDispatch {
+
+        @BeforeEach
+        void register() {
+            registry.register("login", "l");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "execute as @s run login pw",
+                "execute run example:LOGIN pw",
+                "minecraft:EXECUTE as @a at @s run login pw",
+                "execute as run run login pw",
+                "return run login pw",
+                "minecraft:return run l pw",
+                "execute as @s run return run login pw",
+                "execute as @s run execute at @s run login pw",
+                "execute as @s run\u2007login\u200Bpw",
+                "execute as @s run /login pw"})
+        void losesItsArguments(String line) {
+            String expected = line.replaceFirst("(?i)(login|run l)\\Wpw$", "$1 ***");
+
+            assertThat(expected).endsWith(" ***").doesNotContain("pw");
+            assertThat(registry.redactCommandLine("/" + line)).isEqualTo("/" + expected);
+            assertThat(registry.redactCommandLine(line)).isEqualTo(expected);
+            assertThat(registry.redactText("Steve issued server command: /" + line))
+                    .isEqualTo("Steve issued server command: /" + expected);
+            assertThat(registry.redactText("Command exception: /" + line + "\nkept"))
+                    .isEqualTo("Command exception: /" + expected + "\nkept");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "execute as @s run say hello",
+                "execute as @s run loginfo pw",
+                "execute as @s run login",
+                "execute as login run say hello",
+                "execute as @s login pw",
+                "return 1",
+                "return fail",
+                "executes as @s run login pw",
+                "say run login pw",
+                "help execute",
+                "home run login pw",
+                "execute as @s rerun login pw"})
+        void unrelatedLinesAreKept(String line) {
+            String text = "Steve issued server command: /" + line;
+
+            assertThat(registry.redactCommandLine("/" + line)).isEqualTo("/" + line);
+            assertThat(registry.redactText(text)).isSameAs(text);
+        }
+
+        @Test
+        void theFirstRegisteredCommandOnTheLineIsCut() {
+            assertThat(registry.redactText("said /login a then /execute run login b")).isEqualTo("said /login ***");
+            assertThat(registry.redactText("said /execute run say \"/login a\" run login b"))
+                    .isEqualTo("said /execute run say \"/login ***");
+        }
+
+        @Test
+        void aLongLineIsScannedInOnePass() {
+            String text = "/execute run ".repeat(200_000);
+
+            String redacted = assertTimeout(Duration.ofSeconds(5), () -> registry.redactText(text));
+
+            assertThat(redacted).isSameAs(text);
         }
     }
 

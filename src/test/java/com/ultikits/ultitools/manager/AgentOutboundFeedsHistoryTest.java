@@ -2,9 +2,11 @@ package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -58,7 +60,7 @@ class AgentOutboundFeedsHistoryTest {
         MockBukkitHelper.ensureCleanState();
         server = MockBukkit.mock();
         SensitiveCommandRegistry registry = new SensitiveCommandRegistry();
-        registry.register("login");
+        registry.register("login", "//setpw");
         YamlConfiguration config = new YamlConfiguration();
         TestHelper.mockUltiToolsInstance(plugin -> {
             org.mockito.Mockito.lenient().when(plugin.getConfig()).thenReturn(config);
@@ -91,6 +93,34 @@ class AgentOutboundFeedsHistoryTest {
         feeds.shutdown();
         assertThat(Files.readString(temp.resolve("history/logs.jsonl"))).contains("/login ***")
                 .doesNotContain("secret");
+    }
+
+    @Test
+    void everyRecordedAndUploadedFormOfASensitiveCommandIsRedacted() throws Exception {
+        open();
+        feeds.serverLoaded();
+        settle();
+        connectOnDemand();
+        watchLogs();
+
+        CONSOLE.info("Notch issued server command: /execute as @s run login secret");
+        CONSOLE.info("Notch issued server command: /execute as @s run say public");
+        feeds.recordCommand("01JB2Z8Y3K4M5N6P7Q8R9S0TV1", "return run login secret");
+        feeds.recordCommand("01JB2Z8Y3K4M5N6P7Q8R9S0TV2", "//setpw secret");
+        feeds.recordCommand("01JB2Z8Y3K4M5N6P7Q8R9S0TV3", "execute as @s run say public");
+        settle();
+
+        String[] expected = {
+                "Notch issued server command: /execute as @s run login ***",
+                "Notch issued server command: /execute as @s run say public",
+                "> return run login ***",
+                "> /setpw ***",
+                "> execute as @s run say public"};
+        assertThat(messages()).containsExactly(expected);
+        feeds.agentSecond();
+        assertThat(sent()).containsExactly(expected);
+        feeds.shutdown();
+        assertThat(Files.readString(temp.resolve("history/logs.jsonl"))).contains("login ***").doesNotContain("secret");
     }
 
     @Test
@@ -214,6 +244,21 @@ class AgentOutboundFeedsHistoryTest {
     private void connect() {
         channel = new RecordingChannel();
         feeds.established(channel, Runnable::run, true);
+    }
+
+    private void connectOnDemand() {
+        channel = new RecordingChannel();
+        feeds.establishedOnDemand(channel, Runnable::run, false, null,
+                (type, payload, ts) -> channel.send(type, payload));
+    }
+
+    /** The panel starts watching the console live. */
+    private void watchLogs() {
+        JsonObject frame = ContractFixtures.object("fixtures/agent/watch.set/valid/start-live.json");
+        JsonArray kinds = new JsonArray();
+        kinds.add("logs");
+        frame.getAsJsonObject("payload").add("data", kinds);
+        feeds.watchRequests().handle(ContractFixtures.request(frame), channel);
     }
 
     /** @return the messages of every {@code log.lines} frame of the current connection */

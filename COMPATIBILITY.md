@@ -1055,6 +1055,37 @@ test replacements and compiler-generated bridges are not duplicates. If several 
 configuration classes share one inherited `@Bean` method, the host still starts with a warning
 and the later registration wins, as in 7.8.0. An override with its own `@Bean` is refused.
 
+### Security and logging (7.9)
+
+As of 7.9.0, `EmailService#getLastError()` in the framework's default implementation masks every
+email address: only the first character before the `@` and the domain remain, as in
+`s***@example.com`. This covers the recipient and any address that a mail server repeats in its
+reply. Earlier versions returned the full address. The log lines and logged exceptions of the
+regular send, failure and connection-test paths are masked in the same way. The text can still be
+shown or logged. If your module or external plugin reads an address out of this text or compares the
+text with one, use the address you passed to the send method instead. A replacement
+`EmailService` implementation decides its own text. The optional `email.debug` setting still
+prints the unmasked SMTP exchange when an operator turns it on.
+
+As of 7.9.0, the framework recognizes a command registered with
+`UltiTools#getSensitiveCommandRegistry()` in forms that earlier versions missed, so its
+arguments are replaced with `***` in text sent to UltiCloud and in the framework's own records of
+remote-console commands. Modules and external plugins that register commands need no change:
+keep registering the name and every alias. A longer name remains a different command, and a command
+that is not registered is not redacted. Free text is redacted more readily: a line that contains a
+registered command after a slash can lose its remaining text where it was forwarded unchanged before.
+`SensitiveCommandRegistry.normalize` and `commandName` follow the same rule, so they can return a
+shorter name than before for such a spelling. The server's own console and `logs/latest.log` still
+keep each player's command as typed. If those files may hold secrets, restrict who can read them.
+A line that the server or another plugin prints without the command's leading slash, such as the
+server's reply to an unknown console command, is not recognized as a command and is not redacted.
+
+As of 7.9.0, when a remote-console command throws and the framework redacts its arguments, neither
+the log nor the `command.result` error message contains an exception message, because a message can
+repeat the arguments. The log keeps every exception type and the stack frames, and the error message
+names the innermost exception type. Earlier versions logged and returned the messages. If you need the text for diagnosis, log it in your command without its
+arguments. The failure of any other command is logged and answered as before.
+
 ## 7.8
 
 If your module depends on 7.8.0 behavior, declare at least `api-version: 780`.
@@ -5160,7 +5191,8 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
   whitespace, no-break spaces included, removed; a `namespace:` prefix and letter case ignored), so `/ logadmin ...`
   or a no-break space after the name does not hide it. The command keeps the spelling it was sent with
   (`/UltiLogin:LogAdmin reset ...` is logged as `UltiLogin:LogAdmin ***`).
-- The command itself is still dispatched with its arguments, and its reply (`command.result`) is unchanged: what the
+- The command itself is still dispatched with its arguments, and its reply (`command.result`) is unchanged, except when
+  it throws (see [Security and logging (7.9)](#security-and-logging-79)): what the
   command prints is the module's own output, and redacting it is the module's decision.
 - A command that is not registered is logged and recorded exactly as received.
 - Out of scope: a player's own `issued server command` line in the local log files (written by Paper, unchanged
