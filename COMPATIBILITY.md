@@ -949,6 +949,9 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   - A delivery that a crash cut off is never repeated automatically, because the player may already have the
     items. Its record stays `DELIVERING` until an administrator runs `/ul owed redeliver` or `/ul owed void`.
     `/ul owed list` shows these records.
+  - Servers that share one MySQL database share the records. The next server that the player joins hands over the
+    items, which is not necessarily the server that owes them. Do not share the database between servers whose
+    inventories are separate.
 
 ### Test kit (7.10)
 
