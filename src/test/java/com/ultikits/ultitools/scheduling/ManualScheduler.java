@@ -2,9 +2,10 @@ package com.ultikits.ultitools.scheduling;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -77,7 +78,7 @@ public final class ManualScheduler implements Scheduler {
     public static final class Engine implements AbstractSchedulerContractTest.Fixture {
         private final Map<String, ManualScheduler> owners = new HashMap<>();
         private final List<ManualTask> tasks = new ArrayList<>();
-        private final Set<Entity> retired = new HashSet<>();
+        private final Set<Entity> retired = Collections.newSetFromMap(new IdentityHashMap<>());
         private final List<LogRecord> warnings = new CopyOnWriteArrayList<>();
         private final Thread tickThread = Thread.currentThread();
         private final ExecutorService asyncExecutor = Executors.newSingleThreadExecutor(action -> {

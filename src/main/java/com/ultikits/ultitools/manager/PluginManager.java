@@ -143,6 +143,7 @@ public class PluginManager {
     @Getter
     TaskManager taskManager;
     UiManager uiManager;
+    final OwedItemManager owedItems = new OwedItemManager();
     @Getter
     PlayerCacheManager playerCacheManager;
 
@@ -536,6 +537,13 @@ public class PluginManager {
     public void close() {
         runBulkUnload(() -> moduleLifecycle().close(this));
     }
+
+    /**
+     * Waits a bounded time until items owed to players are stored. Called after the last module and
+     * session ended, because they can still hand items over, and before the data stores close.
+     */
+    @ApiStatus.Internal
+    public void finishOwedItems() { owedItems.close(); }
 
     private void runBulkUnload(Runnable unload) {
         if (unloadingModules.isBound()) {
