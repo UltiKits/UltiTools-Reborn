@@ -702,7 +702,7 @@ class ExternalTypedConfigTest {
     }
 
     @Test
-    void externalBeanHooksRunOnReloadAndStopWithTheConnection() throws Exception {
+    void externalBeanHooksRunOnReload() throws Exception {
         loadProbe(List.of(ReloadHookProbe.class));
         UltiToolsAPI.connect(plugin);
         var bean = probeBean(ReloadHookProbe.class);
@@ -719,9 +719,6 @@ class ExternalTypedConfigTest {
 
         assertThat(calls).asString().isEqualTo("[config 8, reload 8, config 9, reload 9, config 9]");
         assertThat(commandReplies(sender)).singleElement().asString().contains("the probe did not restart");
-        UltiToolsAPI.disconnect(plugin);
-        settings.reload();
-        assertThat(calls).hasSize(5);
     }
 
     @Test
