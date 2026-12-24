@@ -931,6 +931,27 @@ executor, so remove the flag there. Each time the server builds its commands, on
 names a module or plugin command that replaces a vanilla command, which stays available with the
 `minecraft:` prefix. Nothing needs to change if either is intended.
 
+As of 7.10.0, completion of a single `String` argument, or an argument parsed by a registered
+`TypeParser`, writes a suggested value as one quoted argument when the value contains whitespace or starts
+with a double quote (#1834). This applies to `@CmdParam(suggest = ...)` providers and the executor's
+`suggest` hook, for modules and connected external plugins. Previously, accepting `my shop` inserted two
+arguments, and typing `my` did not find a value returned as `"my shop"`.
+
+- Return plain values. A value that is already one complete quoted string is offered as returned, so
+  existing workarounds keep working.
+- While the sender types inside an open quote, a provider first receives the value without the quote as
+  the current argument, for example `my sh`; previously it received the last word after a space. If that
+  offers no match, the provider is called a second time with the same input as in earlier versions: split at
+  whitespace, with the quote. After `"my sh` the current argument is then `sh`, and only
+  `TabCompletionContext#getPartialArg()` holds the whole text. A provider that quotes and filters values
+  itself therefore still offers nothing after the first space; return plain values instead.
+- If one suggestion was meant to fill several arguments, bind the remaining text to `<name...>` instead.
+- `raw = true` and `<name...>` parameters, other argument types and hints shown when `suggest` names no
+  method stay unquoted.
+- **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
+  arguments at whitespace, so an index into it shifts after such an argument. Paper's console dispatch and
+  the panel also collapse repeated whitespace inside the quotes before the command is parsed.
+
 ### User interfaces (7.10)
 
 As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next
