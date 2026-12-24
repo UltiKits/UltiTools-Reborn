@@ -1238,9 +1238,10 @@ at any depth, with the outcome they have on a setting; `USE_DEFAULT` replaces th
 applies to records only. On the fields of other value types, and on records that have a converter or
 Bukkit serialization, the annotations are still not checked, so validate those in the converter.
 
-While the file holds a record that could not be read, `save()` keeps it, and `saveOperatorChange` on
-that setting throws `ConfigWriteRefusedException`, because writing the setting would delete it.
-`saveOperatorMapEntry` still writes the other entries of a map, and refuses an entry that itself holds
+While the file holds a record that could not be read, `save()` keeps it, and `saveOperatorChange` and
+`changeAndSave` on that setting throw `ConfigWriteRefusedException`, because writing the setting would
+delete it. `saveOperatorMapEntry`, `putOperatorEntry` and `removeOperatorEntry` still write the other
+entries of a map, and refuse an entry that itself holds
 such a record, for example in a list. Show the reason in your command: the operator corrects the file
 and reloads. A `null` in a component that is not `@Nullable` is refused when
 your code saves it.

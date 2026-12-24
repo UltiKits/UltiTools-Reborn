@@ -474,7 +474,7 @@ final class ConfigEntityWrites {
                 refuseChangedInPlace(field, ReflectionUtil.getFieldValue(entity, field), value);
                 proposed.put(field, value);
             });
-            for (Field field : proposed.keySet()) { refuseInvalidInFile(field); }
+            for (Field field : proposed.keySet()) { refuseInvalidInFile(field); refuseLeftOutRecords(field, List.of()); }
             writeThenApply(proposed, () -> wholeSettings(proposed.keySet()));
         }
     }

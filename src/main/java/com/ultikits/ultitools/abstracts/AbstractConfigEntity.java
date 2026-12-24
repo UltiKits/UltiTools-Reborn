@@ -439,8 +439,8 @@ public abstract class AbstractConfigEntity {
      * The values are checked against the declared types and the {@code @Range}/{@code @NotEmpty}/{@code @Size}/
      * {@code @Pattern} constraints, by this configuration's own {@link #check} against the other running values, and then
      * written as {@link #saveOperatorChange(String...)} writes named settings: they replace what the file holds there, and
-     * nothing else in the file changes. A setting whose declared default stands in for an invalid value in the file is
-     * refused as there. When the class overrides {@link #check}, the change is also refused while the file differs from
+     * nothing else in the file changes. A setting whose declared default stands in for an invalid value in the file, or
+     * that holds a record the file spells wrongly, is refused as there. When the class overrides {@link #check}, the change is also refused while the file differs from
      * what was last read. The fields are set only after the write. As with a panel edit, change listeners are not called.
      * <p>
      * <b>Pass a new value, not the held one changed.</b> The objects passed become the configuration's values, so do not
