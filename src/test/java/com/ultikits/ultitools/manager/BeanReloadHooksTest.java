@@ -72,6 +72,7 @@ class BeanReloadHooksTest {
         void both() { calls.add("config " + first.value + " " + second.value); }
 
         @OnReload
+        @SuppressWarnings("PMD.UnusedPrivateMethod") // Called by the framework; private on purpose, to cover any visibility.
         private void restart() { calls.add("reload " + first.value + " " + second.value); }
     }
 
