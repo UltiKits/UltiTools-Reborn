@@ -907,7 +907,21 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.10)
 
+- As of 7.10.0, commands of modules and connected external plugins can declare a `java.time.Duration`
+  parameter. It reads one token such as `1d12h30m`: lower-case `w`, `d`, `h`, `m` (minutes) and `s`,
+  each at most once and largest first. A number without a unit, any other text, or a length above half
+  of `Long.MAX_VALUE` milliseconds is refused with an explanation, and the method does not run.
+  Previously such a parameter was refused at registration unless a `TypeParser<Duration>` was registered.
+  A registered parser still takes precedence and no change is needed. The parser registry is shared, so
+  a parser that one module registers for `Duration` also applies to other modules' commands compiled after it.
+
 ### User interfaces (7.10)
+
+- As of 7.10.0, `Arg.duration(name, value)` shows a `java.time.Duration` in the viewer's language, such as
+  `1 day 12 hours 30 minutes`. The sealed `Arg` interface has a new subtype, `Arg.Span`. Code that
+  switches over `Arg` without a `default` branch no longer compiles, and an already compiled switch
+  throws `MatchException` when it meets the new subtype; add a `default` branch. `Arg.of` still turns
+  a `Duration` into its ISO form, such as `PT36H`.
 
 ### Configuration (7.10)
 
