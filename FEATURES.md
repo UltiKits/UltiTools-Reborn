@@ -495,6 +495,12 @@ way every row in that section's own reconciliation note accounts for — all are
 | ultitools.players.find | As of v7.10.0, `PlayerLookup.find(name)` finds an online or cached player at once and looks up any other name on a worker, one at a time, so the calling thread never waits for the network. On a server that authenticates players the result is empty for an unknown name or a failed request instead of a player with an offline UUID. Module authors and connected external plugins use it the same way | gate | a module or connected external plugin calls `PlayerLookup.find` on the server thread | n/a | n/a | internal | brief | PlayerLookup#find; QueuedPlayerLookup#find; QueuedPlayerLookup#request |
 | ultitools.mail.send-by-uuid | As of v7.10.0, `GameMailService.sendMailTo` and `sendSystemMailTo` take the receiver's UUID and return `SENT` or the reason nothing was sent. A mail service that implements only the name-based methods is called with the receiver's name from the server's profile cache, and only while that name also leads back to the UUID | gate | a module or connected external plugin calls `GameMailService.sendMailTo` or `sendSystemMailTo` | n/a | n/a | internal | brief | GameMailService#sendMailTo; GameMailService#sendSystemMailTo; GameMailService#sendByName; MailResult |
 
+## PlaceholderAPI text
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|---|---|---|---|---|---|---|---|---|
+| ultitools.placeholder-text.resolve | As of v7.10.0, replace PlaceholderAPI placeholders in a text for an optional, possibly offline player. The text comes back unchanged if PlaceholderAPI is missing, disabled or incompatible, or if an expansion throws; the last two log a warning with the stack trace, at most once a minute for the server. Any thread other than the server thread is refused. The result is untrusted text. Module authors and external `JavaPlugin` developers can call it without a PlaceholderAPI dependency; external plugins declare a dependency on UltiTools but need not connect. | gate | `PlaceholderApiText.resolve(viewer, text)` on the server thread | n/a | n/a | internal | brief | PlaceholderApiText#resolve |
+
 ## Scheduled tasks
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |

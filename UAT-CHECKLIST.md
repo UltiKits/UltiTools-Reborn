@@ -952,6 +952,27 @@ external plugin has no mail service.
 | ultitools.mail.send-by-uuid.neg-not-cached | Fresh disposable Paper with `online-mode=true`, no proxy, and a `usercache.json` that is absent or contains only `[]`. Both probes loaded. Nobody has joined. The UUID of an existing account whose name has not been looked up on this server, read beforehand from the profile service URL in `ultitools.players.find`. | Run `lookupmod mail <uuid>`. | The module logs `mail <uuid> UNKNOWN_RECEIVER` and no `stored for` line. | server | | codex |
 | ultitools.mail.send-by-uuid.neg-name-taken | The receiver's cached name now leads to another player's UUID in the profile cache, and the mail service implements only the name-based methods. | Run the named regression; it sends a mail with an item and a system mail to the receiver's UUID. | Both calls return `UNKNOWN_RECEIVER` and the mail service stores nothing. | unit | | com.ultikits.ultitools.services.GameMailServiceByUuidTest#sendsNothingWhenSomeoneElseHasTakenTheName |
 
+## PlaceholderAPI text
+
+Use a disposable Paper server with the candidate and two consumer probes compiled against its public API:
+a module `PapiTextModule`, and a plain `JavaPlugin` named `PapiTextPlugin` with `depend: [UltiTools]` that does not
+call `UltiToolsAPI.connect(this)`. Neither probe mentions PlaceholderAPI in its code or descriptor.
+A third plugin, `PapiExpansionProbe`, has `depend: [PlaceholderAPI]` and registers an expansion with the identifier
+`utprobe` in `onEnable`. Its `onRequest` returns the player's UUID for `viewer`, or `none` without a player; throws
+`IllegalStateException("utprobe failure")` for `throw`; and returns `null` for anything else.
+Each consumer has its own console command. On the server thread, in this order, it logs the result of
+`PlaceholderApiText.resolve(viewer, text)` for
+(a) `null` and `V=%utprobe_viewer% U=%utprobe_unknown%`;
+(b) `Bukkit.getOfflinePlayer(UUID.fromString("00000000-0000-0000-0000-000000007100"))` and the same text; and
+(c) `null` and `T=%utprobe_throw%`.
+It then (d) starts a Bukkit asynchronous task that logs `Bukkit.isPrimaryThread()`, makes call (a) again and logs the
+returned text or the exception type and message.
+
+| ID | Preconditions | Steps | Expected | Layer | Covers | Owned by |
+|---|---|---|---|---|---|---|
+| ultitools.placeholder-text.resolve | PlaceholderAPI 2.12.3, `PapiExpansionProbe` and both consumer probes are installed and enabled. The server has finished starting and no probe command has run. | Run the module probe's command from the console, then the plain plugin probe's command within 30 seconds. Read the new log lines. | Each probe logs (a) `V=none U=%utprobe_unknown%`, (b) `V=00000000-0000-0000-0000-000000007100 U=%utprobe_unknown%` and (c) `T=%utprobe_throw%`. For (d) each logs `false`, then an `IllegalStateException` whose message starts with `PlaceholderApiText.resolve must be called on the server thread, not on `. The two commands together log exactly one WARNING starting with `[UltiTools-API] Could not resolve the PlaceholderAPI placeholders in "T=%utprobe_throw%"`; its stack trace has the message `utprobe failure` and names the expansion's class. (Source: PlaceholderApiText#resolve, PlaceholderApiText#report) | server | | codex |
+| ultitools.placeholder-text.resolve.neg-absent | The same candidate and consumer probes. Neither PlaceholderAPI nor `PapiExpansionProbe` is installed. | Start the server and keep its startup log. Run `/ul list` and `plugins`, then both probe commands, from the console. | `/ul list` includes `PapiTextModule` and `plugins` lists `PapiTextPlugin` as enabled. Each probe logs (a) and (b) as `V=%utprobe_viewer% U=%utprobe_unknown%` and (c) as `T=%utprobe_throw%`. For (d) each logs `false`, then the same `IllegalStateException` message start as in `ultitools.placeholder-text.resolve`. From startup to the last command, no log line contains `me/clip/placeholderapi`, `me.clip.placeholderapi` or `Could not resolve the PlaceholderAPI placeholders`. (Source: PlaceholderApiText#resolve) | server | | codex |
+
 ## Scheduled tasks
 
 | ID | Preconditions | Steps | Expected | Layer | Covers | Owned by |
