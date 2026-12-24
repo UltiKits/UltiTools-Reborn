@@ -457,6 +457,24 @@ final class AgentTelemetry implements CloudRequestHandler {
     }
 
     /**
+     * Builds one point of the per-minute curve from the sampled values, in the units of {@code status}.
+     *
+     * @param at      the start of the minute
+     * @param players how many players are online
+     */
+    JsonObject minutePoint(long at, int players) {
+        Runtime runtime = Runtime.getRuntime();
+        JsonObject point = new JsonObject();
+        point.addProperty("at", at);
+        point.addProperty("playerCount", clampInt(players, 0, MAX_PLAYERS_COUNT));
+        point.addProperty("tps", round(clamp(monitor.getCurrentTPS(), 0.0, 100.0), 2));
+        point.addProperty("cpuPercent", round(clamp(monitor.sampledCpuPercent(), 0.0, 10000.0), 2));
+        point.addProperty("memUsedMb",
+                clampLong((runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L), 0L, MAX_MEMORY_MB));
+        return point;
+    }
+
+    /**
      * Builds the contract {@code status} payload: exactly its ten fields, every value inside the
      * schema bounds. Bukkit state comes from the monitor's sample; memory, uptime, TPS and CPU are
      * JVM readings taken here (all four are safe off the main thread).

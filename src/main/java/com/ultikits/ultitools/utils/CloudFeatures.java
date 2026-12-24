@@ -6,6 +6,7 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +88,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * <p>
  * <b>Outbound (plan 22-22).</b> One {@link AgentOutboundFeeds} lives as long as the plugin is enabled. On every
  * established connection it gets the live channel; the connection's agent scheduler then runs its once-a-second send
- * (log lines) until the close, and a main-thread task every 20 ticks, started at the first connection, samples TPS,
+ * (log lines) until the close, and a main-thread task every 20 ticks, started when the server is linked, samples TPS,
  * CPU and the server state and advances the telemetry cadence. {@code snapshot.request} is registered on every
  * connection. A {@code /ul reload} that changes an operator setting sends {@code settings.changed} once
  * ({@link #onReload()}).
@@ -114,6 +115,8 @@ public final class CloudFeatures {
 
     private static final String SETTINGS_CHANGED = "settings.changed";
     private static final String TELEMETRY = "telemetry";
+    /** Inside the framework's state directory, which the panel's file manager refuses as a whole. */
+    private static final String HISTORY_DIRECTORY = "history";
 
     private static volatile CloudFeatures installed;
 
@@ -136,7 +139,7 @@ public final class CloudFeatures {
 
     private final AgentOutboundFeeds outbound;
 
-    /** Cancels the main-thread sampling task, or {@code null} before the first connection. Guarded by {@code this}. */
+    /** Cancels the main-thread sampling task, or {@code null} before the server is linked. Guarded by {@code this}. */
     private Runnable mainTimerCancel;
 
     private CloudFeatures(Bindings bindings) {
@@ -170,6 +173,7 @@ public final class CloudFeatures {
         Bukkit.getPluginManager().registerEvents(new Listener() {
             @EventHandler(priority = EventPriority.MONITOR)
             public void onServerLoad(ServerLoadEvent ignored) {
+                features.outbound.serverLoaded();
                 features.playerLinkChannel.completeServerStartup();
             }
         }, plugin);
@@ -198,6 +202,42 @@ public final class CloudFeatures {
         return new ErrorReportCollector(() -> CloudSession.current().errorReportScope());
     }
 
+    /**
+     * The server is linked: the local history is recorded from now on, connected or not. Returns at once; the files
+     * are read on the history thread.
+     *
+     * @param serverId the linked server's id
+     */
+    void linked(String serverId) {
+        Path directory;
+        try {
+            directory = CredentialStore.stateDirectory().resolve(HISTORY_DIRECTORY);
+        } catch (RuntimeException failure) {
+            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the local history has nowhere to live ("
+                    + failure.getMessage() + "). It is kept in memory only.");
+            directory = null;
+        }
+        outbound.historyOpened(directory, serverId);
+        startMainTimer();
+    }
+
+    /** The server is no longer linked: the local history is deleted. */
+    void unlinked() {
+        outbound.historyDiscarded();
+    }
+
+    /**
+     * Records one player join or leave in the local history while the {@code player-events} switch is on.
+     *
+     * @param type    {@code player.join} or {@code player.leave}
+     * @param payload the event's payload
+     */
+    void recordPlayer(String type, JsonObject payload) {
+        if (capabilities.enabled("events:players")) {
+            outbound.recordPlayer(type, payload);
+        }
+    }
+
     /** @return the player-link API; the same object for the whole enabled lifetime, never {@code null} */
     public CloudPlayerLinks playerLinks() {
         return playerLinks;
@@ -205,7 +245,7 @@ public final class CloudFeatures {
 
     /**
      * Stops the player-link threads and answers every pending create as not connected. New connections no longer
-     * register these features. Never waits for a thread.
+     * register these features. Waits only for the last write of the local history, for a bounded time.
      */
     public void shutdown() {
         if (installed == this) {
@@ -373,7 +413,10 @@ public final class CloudFeatures {
         return !TELEMETRY.equals(contractCapability) || outbound.telemetryAvailable();
     }
 
-    /** Keeps TPS running until {@link #shutdown()}. Only the panel snapshots pause between connections. */
+    /**
+     * Keeps TPS and the local history running until {@link #shutdown()}. Only the panel snapshots pause between
+     * connections.
+     */
     private void startMainTimer() {
         if (bindings.mainTimer == null) {
             return;
