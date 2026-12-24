@@ -180,18 +180,18 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         }
     }
 
-    @Override void clicked(GridSlot slot, ClickKind kind) {
+    @Override void clicked(GridSlot slot, ClickKind kind, long arrivedAtNanos) {
         GridAction action;
         synchronized (runtime.lock) {
             if (!isOpenLocked()) { return; }
             action = rendered.item(slot).flatMap(GridItem::action).orElse(null);
         }
-        if (action != null) { dispatch(() -> runAction(action, slot, kind)); }
+        if (action != null) { dispatch(() -> runAction(action, new Click(viewer, slot, kind, arrivedAtNanos, this))); }
     }
 
-    private void runAction(GridAction action, GridSlot slot, ClickKind kind) {
+    private void runAction(GridAction action, GridClick click) {
         if (!isOpen()) { return; }
-        try { action.onClick(new Click(viewer, slot, kind, this)); } catch (Throwable failure) {
+        try { action.onClick(click); } catch (Throwable failure) {
             runtime.warn(service.owner(), "Grid action failed", failure);
             UiRuntime.rethrowFatal(failure);
         }
@@ -201,16 +201,19 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         private final Player viewer;
         private final GridSlot slot;
         private final ClickKind kind;
+        private final long arrivedAtNanos;
         private final GridSession session;
-        Click(Player viewer, GridSlot slot, ClickKind kind, GridSession session) {
+        Click(Player viewer, GridSlot slot, ClickKind kind, long arrivedAtNanos, GridSession session) {
             this.viewer = viewer;
             this.slot = slot;
             this.kind = kind;
+            this.arrivedAtNanos = arrivedAtNanos;
             this.session = session;
         }
         @Override public Player viewer() { return viewer; }
         @Override public GridSlot slot() { return slot; }
         @Override public ClickKind kind() { return kind; }
+        @Override public long arrivedAtNanos() { return arrivedAtNanos; }
         @Override public GridSession session() { return session; }
     }
 }

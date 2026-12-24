@@ -3,6 +3,9 @@ package com.ultikits.ultitools.scheduling.internal;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,6 +23,9 @@ final class OwnedScheduler implements Scheduler {
     private final String name;
     private final Context global;
     private final Context async;
+    private final Map<String, SerialQueue> queues = new HashMap<>();
+    /** Set as the first step of retiring, before the wait for the queues; written under {@code queues}. */
+    private volatile boolean queuesClosed;
     private volatile boolean retired;
 
     OwnedScheduler(PaperSchedulerEngine engine, String name) {
@@ -64,6 +70,26 @@ final class OwnedScheduler implements Scheduler {
         return new Context(this, Context.Affinity.ENTITY, null, 0, 0, Objects.requireNonNull(entity, "entity"));
     }
 
+    @Override
+    public Context serial(String queueName) {
+        Objects.requireNonNull(queueName, "name");
+        if (queueName.isBlank()) {
+            throw new IllegalArgumentException("queue name must not be blank");
+        }
+        synchronized (queues) {
+            SerialQueue queue = queues.computeIfAbsent(queueName, key -> new SerialQueue(name, key, engine.serialStarter));
+            if (queuesClosed) {
+                queue.close();
+            }
+            return new Context(this, queue);
+        }
+    }
+
+    /** Whether retiring has begun, which includes the wait for the ordered queues. */
+    boolean isRetired() {
+        return queuesClosed || retired;
+    }
+
     void checkActive() {
         if (retired) {
             throw new RejectedExecutionException("Owner unloaded: " + name);
@@ -88,9 +114,38 @@ final class OwnedScheduler implements Scheduler {
     }
 
     void retire() {
-        retired = true;
-        for (TaskRecord record : new ArrayList<>(live)) {
-            record.cancel();
+        retire(monitor -> false);
+    }
+
+    void retire(UnloadWait wait) {
+        try {
+            finishQueues(wait);
+        } finally {
+            retired = true;
+            for (TaskRecord record : new ArrayList<>(live)) {
+                record.cancel();
+            }
         }
+    }
+
+    /** Refuses new ordered work, then waits for what was accepted while the owner's other contexts still work. */
+    private void finishQueues(UnloadWait wait) {
+        List<SerialQueue> closing;
+        synchronized (queues) {
+            if (queuesClosed) {
+                return;
+            }
+            queuesClosed = true;
+            closing = new ArrayList<>(queues.values());
+        }
+        // Every queue stops accepting before the first wait, so they all finish side by side.
+        closing.forEach(SerialQueue::close);
+        for (TaskRecord record : new ArrayList<>(live)) {
+            if (record.isRepeating() && record.isSerial()) {
+                record.cancel();
+            }
+        }
+        closing.forEach(queue -> queue.awaitIdle(wait));
+        closing.forEach(queue -> queue.discard(engine.logger));
     }
 }

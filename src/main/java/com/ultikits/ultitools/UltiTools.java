@@ -461,6 +461,9 @@ public class UltiTools extends JavaPlugin {
         logStreamManager = LogStreamManager.getInstance();
         // Plan 22-21 (S-60): the player-link API exists before the modules that set its handler load.
         cloudFeatures = CloudFeatures.start(this);
+        // Injectable by type before any module or external plugin container uses this one as its parent.
+        dependenceManagers.getContext().registerSingleton("cloudPlayerLinks", cloudFeatures.playerLinks());
+        dependenceManagers.getContext().registerSingleton("sensitiveCommandRegistry", sensitiveCommandRegistry);
         registerModuleDependencyLoaders();
         initPluginModules();
         migrateCapabilitiesConfig();

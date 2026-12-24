@@ -7,14 +7,27 @@ command:
     console_only: "This command can only be performed in CONSOLE!"
     sender_locked: "<red>Please wait for last Command Processing!"
     server_locked: "<red>Please wait for last Command Processing which sent by other players!"
+    feature_off: "<red>This feature is turned off."
     cooldown: "<red>Frequent operations, please try again in <seconds:'0'> seconds"
     player_lookup_busy: "<red>Too many player lookups. Try again shortly."
     player_lookup_failed: "<red>Player lookup failed. Try again later."
     player_not_found: "<red>Player not found: <name>"
+    world_not_found: "<red>World not found: <name>"
     execution_failed: "<red>Command execution failed: <error>"
+    invalid_choice: "<value> is not an accepted value. Accepted values: <accepted>"
+  argument:
+    duration:
+      invalid: "'<value>' is not a valid length of time. Write a number before each unit, largest unit first: w (weeks), d (days), h (hours), m (minutes), s (seconds). Example: 1d12h30m"
+      too_long: "'<value>' is too long."
   async:
     processing: "<yellow>Processing..."
     timeout: "<red>Command execution timed out; no longer waiting. The command continues running in the background."
+  confirm:
+    title: "Confirm command"
+    question: "<yellow>Run <command>?"
+    repeat: "<yellow>Not run yet. Repeat the same command within <seconds:'0'> seconds to confirm."
+    not_run: "<red><command> was not run."
+    unsupported: "<red>This command needs confirmation. Only players, the console and the panel can run it."
   reply:
     unknown: "<red>Unknown command, please enter /<label> <help> for help"
     usage: "<yellow>Correct Usage: <gray>/<label> <format>"
@@ -29,6 +42,11 @@ text:
   fallback:
     time_zone: "Fallback language: <language> (system time zone <zone>; set fallback-language in config.yml to override)"
     configured: "Fallback language: <language> (configuration; set fallback-language in config.yml to override)"
+  duration:
+    days: "<count:choice:'0#<count> days|1#<count> day|1<<count> days'>"
+    hours: "<count:choice:'0#<count> hours|1#<count> hour|1<<count> hours'>"
+    minutes: "<count:choice:'0#<count> minutes|1#<count> minute|1<<count> minutes'>"
+    seconds: "<count:choice:'0#<count> seconds|1#<count> second|1<<count> seconds'>"
 startup:
   data_store: "Data Storage Method: <store>"
   enabled: "UltiTools-API enabled, current version: <version>"
@@ -52,6 +70,7 @@ reload:
   module_done: "Module '<module>' reloaded."
   module_failed: "Module '<module>' failed to reload: <error>"
   language_pending: "the language setting in config.yml changed from <from> to <to>; a full /ul reload applies it to every module"
+  hook_failed: "<hook> failed: <error>"
   summary:
     failed: "Failed to reload <failed:'0'> of <total:'0'> modules: <modules>. See the console for each failure."
     mixed_partial: "<partial:'0'> of the others reloaded only partially:"
@@ -69,6 +88,8 @@ reload:
 config:
   binding:
     timer_rule: "a bound @Scheduled period or delay must be a whole number of seconds from 1 to <max:'0'> (0 does not mean off)"
+    timer_rule_unit: "a bound @Scheduled period or delay with unit = <unit> must be a whole number from 1 to <max:'0'> (0 does not mean off)"
+    switch_kept: "<target>: the reload of <file> did not complete, so the on/off setting <config> key '<config_key>' was not applied; it stays <state>"
     cooldown_rule: "a bound @CmdCD cooldown must be a whole number of seconds from 0 (no cooldown) to <max:'0'>"
     cooldown_invalid: "it has value <value> after the reload; <rule>"
     reload_incomplete: "the reload of <file> did not complete (for example, its write-back threw an IOException), so its values were not validated"
@@ -79,7 +100,7 @@ config:
     scheduled_not_validated_warning: "<module>: <task> is bound to <config> key '<config_key>', but the reload of <file> did not complete (for example, its write-back threw an IOException), so its values were not validated; keeping <seconds:'0'>s"
     cooldown_not_updated_warning: "<module>: @CmdCD bound to <binding> is not updated: <reason>; keeping <seconds:'0'>s"
     step_failed: "applying the reloaded config-bound <what> values failed: <cause>; updates applied before the failure remain in effect; remaining updates did not complete"
-    off_thread: "config-bound @Scheduled and @CmdCD values were not applied: the reload ran off the main thread"
+    off_thread: "config-bound @Scheduled, @CmdCD and @EnabledBy values were not applied: the reload ran off the main thread"
 datastore:
   reason:
     mysql_disabled: "mysql.enable is false, so the MySQL data source was never initialized"
@@ -440,6 +461,7 @@ upm:
       held_for_operator: "<red>Cannot uninstall <module>: a change needs manual attention. See <file>. Nothing changed."
       loaded_and_pending: "<red>Cannot uninstall <module>: it matches the loaded module <loaded> and modules waiting to be installed (<matches>). Nothing changed. To uninstall the loaded module, run <uninstall_command>. To cancel a pending install, run <revoke_commands>."
       loaded_and_pending_revoke_first: "<red>Cannot uninstall <module>: the loaded module <loaded> shares a name with pending installs (<matches>). They may be the same module or a different one. Nothing changed. First cancel the pending installs with <revoke_commands>, then run <uninstall_command>."
+      on_disk_and_pending: "<red>Cannot uninstall <module>: it matches the module <on_disk>, which is in the modules folder but not loaded (<files>), and modules waiting to be installed (<matches>). Nothing changed. To cancel a pending install, run <revoke_commands>. To uninstall the module in the modules folder, cancel the pending installs first, then run <uninstall_command>."
       pending_ambiguous: "<red>Cannot uninstall <module>: multiple pending modules match (<matches>). Nothing changed. Run /upm uninstall with a unique module name or identifier, or /upm revoke with a unique JAR filename."
       shared_jar: "<red>Cannot uninstall <module>: <file> is also used by loaded module <other>. Nothing changed."
     undetermined: "<yellow><count:'0'> file(s) in the modules folder could not be identified, so whether any of them is a copy of this module is unknown; if one is, the module will load again after a restart: <files>"

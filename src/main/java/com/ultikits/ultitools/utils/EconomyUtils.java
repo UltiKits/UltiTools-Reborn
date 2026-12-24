@@ -287,10 +287,12 @@ public final class EconomyUtils {
     }
 
     /**
-     * Formats an amount according to the economy's format.
+     * Formats an amount according to the economy's format. As of 7.10.0, an economy plugin whose own
+     * formatting returns {@code null} or throws gets the plain two-decimal format instead, and one
+     * warning names it. Errors from balance and payment calls are not hidden.
      *
      * @param amount the amount to format
-     * @return the formatted amount string
+     * @return the formatted amount string, never {@code null}
      */
     public static String format(double amount) {
         reportIfUnavailable();

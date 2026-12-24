@@ -319,11 +319,13 @@ for the same label it routed to the native handler, not the annotation handler.
 | `short` / `Short`, `byte` / `Byte` | Integer argument restricted to the Java type's range, then narrowed |
 | `Player` | Paper player selector resolved against the command source |
 | `OfflinePlayer` | Player-name token with online-name suggestions. As of 7.8.0, synchronous mappings require an online or cached name (see [Commands](#commands-78)). |
-| `World`, `GameMode`, `UUID` | Paper's native world, game-mode and UUID arguments |
+| `World`, `GameMode`, `UUID` | Paper's native world, game-mode and UUID arguments. As of 7.10.0, `@CmdParam(byName = true)` reads a `World` by name (see [Commands](#commands-710)). |
 | `Enchantment` | Paper's enchantment registry-resource argument |
 | `Material` | Namespaced material key, checked with `Material.matchMaterial` |
 | `Location` | Paper fine position, resolved in the source's world: **`x y z`**, including relative coordinates, not the old `world,x,y,z` string |
-| Other explicitly registered `TypeParser<T>` types | One token parsed by that parser; its `TypeParseException` detail is retained |
+| Other types with a `TypeParser<T>` | One token parsed by that parser; its `TypeParseException` detail is retained. As of 7.10.0, the parser can be a component of the owner |
+| `Duration`, as of 7.10.0 | One token such as `1d12h30m`. A `TypeParser` for `Duration` takes its place |
+| Other enum types, as of 7.10.0 | One constant name, ignoring case. A `TypeParser` for the enum type takes its place |
 | Other arrays with `<name...>` | Remaining text parsed element by element using the component type's mapping |
 
 Competing parameter children at one position, duplicate normalized paths, non-terminal greedy
@@ -402,8 +404,8 @@ Additional 6.x migration differences:
 - **`/ul reload` does not register command trees again.** It does not recreate containers or executors,
   rebind commands, or add/remove conditional commands. A changed conditional-registration key
   still reports that a restart is required. Installing/updating module JARs still needs a restart:
-  Paper retains the registered argument-type instances, including a module's custom `TypeParser`.
-  Rebinding an executor does not replace those parsers and may retain the old module classes.
+  Paper retains the registered argument-type instances. Before 7.10.0 these included a module's custom
+  `TypeParser`, so rebinding an executor did not replace the parser. See [Commands (7.10)](#commands-710).
 - Permission changes while a player stays online do not automatically refresh their client command
   tree. Reconnect or run `/minecraft:reload` to refresh it. Execution permissions are always checked
   live, independently of that cached client tree.
@@ -480,7 +482,7 @@ At server shutdown, **all command executors share about ten seconds of waiting i
 accepted async invocations' completion hooks. Framework-owned executors are explicitly registered
 and drained at the start of `onDisable`, before any framework service is shut down; module and root
 container drains use the same remaining allowance. Only time actually waiting for command bodies
-consumes it, not intervening service cleanup; starting shutdown again does not reset it. A single
+and, as of 7.10.0, for [ordered background queues](#scheduling-710) consumes it, not intervening service cleanup; starting shutdown again does not reset it. A single
 module unload outside shutdown gives that module's executors one fresh shared ten-second allowance;
 separate module unloads do not consume each other's allowance. Command waiting is independent of
 the [UI shutdown allowance](#ui-storage-waits-at-shutdown-as-of-700).
@@ -566,7 +568,7 @@ so such modules were using the framework's copies.
 | 6.x | 7.0 |
 |---|---|
 | Extend `BaseInventoryPage`, implement `setupContent`, use `createActionButton` / `addToBottomRow` | Extend `DeclarativeGui`, call `super(ui, scheduler, player, id, Text.plain("Title"), rows)`, return a tree of `Container`, `TextButton` and `ItemDisplay` from `build(BuildContext)`, then call `open()`; see "Declarative screens use the UI service" above |
-| Extend `BasePaginationPage`, implement `provideItems()`, call `goToPage(n)` | Keep the current page in a `StatefulWidget`'s `State`; build its data slice with `GridView.builder().startSlot(...).columns(...).items(pageItems, itemBuilder).build()`. Use a `TextButton`'s `onClick(Runnable)` to call `setState(...)` and rebuild the slice. `GridView` has no page-number API. For route navigation, `Navigator.of(context)` may return null; otherwise its state offers `push(route)`, `pop()`, `pushReplacement(route)` and `canPop()` |
+| Extend `BasePaginationPage`, implement `provideItems()`, call `goToPage(n)` | Keep the current page in a `StatefulWidget`'s `State`; build its data slice with `GridView.builder().startSlot(...).columns(...).items(pageItems, itemBuilder).build()`. Use a `TextButton`'s `onClick(Runnable)` to call `setState(...)` and rebuild the slice. `GridView` has no page-number API. For route navigation, `Navigator.of(context)` may return null; otherwise its state offers `push(route)`, `pop()`, `pushReplacement(route)` and `canPop()`. As of 7.10.0, a list screen outside a `DeclarativeGui` can use [`PagedGrid`](#user-interfaces-710) instead |
 | `BaseConfirmationPage`, `BaseConfirmationPage.builder(player)...open()`, or `Confirm.gui(player, title, desc, onConfirm, onCancel)` | `ui.show(player, Confirm.builder(Text.plain(title)).addBody(Text.plain(desc)).build()).result()` using `com.ultikits.ultitools.ui.Confirm`; observe `UiResult.Completed` (`true` = yes, `false` = no) or `UiResult.Closed(reason)`. Labels default to framework keys `ui.yes` / `ui.no`; override with `.yes(Text)` / `.no(Text)` |
 | `Confirm.chat(player, title, desc, onConfirm, onCancel)` | Send two clickable Adventure components from the module; see the example below |
 | `ViewType`, `Buttons` | No replacement enum; use a `TextButton`'s own label or framework keys `ui.ok` / `ui.cancel` |
@@ -743,8 +745,9 @@ off-thread safety for item and registry APIs.
 #### Stored-item limitations and backups
 
 - `deserializeItem` returns `null` both for a successfully read empty item and for a read failure.
-  Do not use that result alone to decide whether a saved value was corrupt; check the conversion log or
-  use the array result from `deserializeItems` when the distinction matters.
+  Do not use that result alone to decide whether a saved value was corrupt. As of 7.10.0, use
+  [`deserializeItemOrThrow`](#services-and-helpers-710) when the distinction matters; on earlier versions check
+  the conversion log or use the array result from `deserializeItems`.
 - Back up stored inventories and item strings **before upgrading**. A downgrade to an older game version
   cannot read item data written by a newer version. If a caller then saves its current or empty inventory
   normally, it can overwrite the unreadable original. Restore a matching backup when rolling back, and
@@ -904,9 +907,126 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.10)
 
+- As of 7.10.0, `DataOperator#insertIfAbsent(entity)` stores a row unless its id is already stored (#1845).
+  Its `InsertResult` says `CREATED` or `EXISTED`, or `UNKNOWN` when the MySQL connection was lost before the
+  answer arrived. After `UNKNOWN`, `created()` is `false` and `row()` throws, so read the row again before acting
+  on it. `insert` is unchanged: for an existing id it still throws on SQLite and MySQL and does nothing on JSON.
+- As of 7.10.0, `DataOperator#updateCounted(column, value, id)` and `DataOperator#deleteById(id)` report whether
+  a row was written or removed (#1843). `update(column, value, id)` and `delById` still return nothing.
+  Third-party `DataOperator` implementations keep working. They inherit defaults that check separately whether
+  the row exists, so concurrent writes can be miscounted. Override both methods to report the backend's own count, and implement
+  `insertIfAbsent`, whose default throws `UnsupportedOperationException`.
+
 ### Commands (7.10)
 
+As of 7.10.0, a second command class that declares a root label already used by the same module or
+connected plugin is refused with `ULTI-4017`, which names both classes (#1829). Previously the class
+registered last replaced the earlier one without a message. The first one registered now keeps the
+root: commands that a module registers in `registerSelf()` come first, then scanned commands in
+bean-name order, with annotated executors before `BrigadierCommand` beans. If a class stops
+answering after the upgrade, move the `@CmdMapping` methods of both classes into one, or give one of
+them another root.
+
+As of 7.10.0, an alias that another UltiTools command already uses is dropped with a `ULTI-4017`
+warning that names both sides, and the rest of the command is registered (#1837). Previously a taken
+alias refused the whole command if the other command belonged to another module or plugin. The
+command registered first keeps the alias, so load order can decide. Inside one module or plugin, a
+root label still wins over an alias. A root label that another module or plugin uses as a root or an
+alias is refused as before. If the module or plugin that holds the alias is unloaded while the server
+runs, restart the server to give the alias to the other command; `/minecraft:reload` does not bring
+it back. To keep a spelling whatever else is installed, choose an alias that is unlikely to be taken.
+
+As of 7.10.0, two console messages at INFO level explain missing or changed commands (#1837). When
+the server first builds its commands, one line names the scanned executors marked
+`manualRegister = true` that were never registered. A connected plugin cannot register such an
+executor, so remove the flag there. Each time the server builds its commands, one line per label
+names a module or plugin command that replaces a vanilla command, which stays available with the
+`minecraft:` prefix. Nothing needs to change if either is intended.
+
+As of 7.10.0, completion of a single `String`, an enum, a `World` read by name (`byName = true`), or an
+argument parsed by a `TypeParser`, whether a component or registered, writes a suggested value as one quoted
+argument when the value contains whitespace or starts with a double quote (#1834). This applies to
+`@CmdParam(suggest = ...)` providers, the executor's `suggest` hook and `TypeParser#suggestions`, for modules
+and connected external plugins. Previously, accepting `my shop` inserted two arguments, and typing `my` did
+not find a value returned as `"my shop"`.
+
+- Return plain values. A value that is already one complete quoted string is offered as returned, so
+  existing workarounds keep working.
+- While the sender types inside an open quote, a provider first receives the value without the quote as
+  the current argument, for example `my sh`; previously it received the last word after a space. If that
+  offers no match, the provider is called a second time with the same input as in earlier versions: split at
+  whitespace, with the quote. After `"my sh` the current argument is then `sh`, and only
+  `TabCompletionContext#getPartialArg()` holds the whole text. A provider that quotes and filters values
+  itself therefore still offers nothing after the first space; return plain values instead.
+- If one suggestion was meant to fill several arguments, bind the remaining text to `<name...>` instead.
+- `raw = true` and `<name...>` parameters, other argument types and hints shown when `suggest` names no
+  method stay unquoted.
+- **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
+  arguments at whitespace, so an index into it shifts after such an argument. Paper's console dispatch and
+  the panel also collapse repeated whitespace inside the quotes before the command is parsed.
+
+- As of 7.10.0, a mapping format can end in an optional parameter, such as `<amount> [currency]`. Before, a bracketed parameter was refused with `ULTI-4012`. The method now runs with or without that argument and receives `null` when it is omitted. The parameter must be last and cannot be primitive or greedy, and no other mapping may use a literal at that position. A bracketed word without a matching `@CmdParam` stays a literal. If a format uses `[name]` or `[name...]` as a literal and also has a `<name>` parameter, rename the literal; registration now refuses that format.
+- As of 7.10.0, `@CmdParam(value = "world", byName = true) World world` accepts the name of a loaded world, ignoring case, or its key. Before, a `World` parameter accepted only a resource key; that remains the default. An unknown world gets one framework reply (`command.error.world_not_found`). The option is refused on any other type, including `World[]`. Classes that implement the `CmdParam` interface directly must add `byName()` to recompile; annotation uses need no change.
+- Known limitation: on UltiTools before 7.10.0, a module or external plugin that uses `byName = true` still loads, but the option is ignored and the argument is read as a key. A format with an optional parameter is refused there with `ULTI-4012`.
+- As of 7.10.0, a `@CmdParam` of any enum type is accepted if neither Paper nor a `TypeParser` serves that type. Before, registering such a command failed with `ULTI-4015`. The input is a constant name, ignoring case; constants that differ only in case are matched exactly first. Tab completion offers the names in lower case. A refusal lists the accepted values, at most 20 of them. The constant names become command syntax, so renaming a constant changes the command. To leave out some constants, for example `World.Environment.CUSTOM`, supply a `TypeParser` for the enum. `GameMode` and `Material` keep their Paper mappings, and an existing `TypeParser` for an enum still applies.
+- As of 7.10.0, a `TypeParser` that is a component of a module, or of an external plugin connected with a scan package, serves the annotation commands of that owner without registration, and no other owner. Such a component may already exist, because the class also registers itself in `TypeParserRegistry`. It now comes before the registry's parsers for the same declared type in its owner's commands, whatever the priorities. A registered parser for the exact parameter type still comes before a component that only supports a supertype. Before, the parser with the highest priority on the whole server applied. If you want the shared parser instead, do not make your own parser a component. Commands of other owners still use the registry as before.
+- As of 7.10.0, a command bound again without a new Paper commands event, for example after an external plugin disconnects and connects, reads its arguments with the parser of the new connection. Before, it kept calling the parser registered first, with that parser's old dependencies. Arrays declared with `<name...>` now use the parser found when the command was registered, as single arguments already did; before, they looked it up in the registry on every call.
+- `TypeParser.parse` and `TypeParser.suggestions` run on the server thread, before cooldowns, usage limits and custom validators, and possibly more than once for one input. Only read values already in memory.
+
+- As of 7.10.0, `@CmdConfirm` makes the sender confirm before a mapping runs (#1839). A player answers a
+  dialog; the server console, remote console and panel repeat the same command in time, in a later server
+  tick; every other sender, such as a command block, is refused. Mappings without the annotation are unchanged. If you replace your own
+  "repeat the command" step with it, keep the method's own checks, because the state can change before the
+  sender confirms. UltiTools 7.9 and earlier ignore the annotation and run the command without asking, so
+  module authors must declare `api-version: 71000`, and external plugin developers must refuse to register such
+  commands on an older UltiTools.
+
+As of 7.10.0, `/upm uninstall <name>` also refuses when the name selects a module whose JAR is in the
+modules folder but which is not loaded, and matches another module that is waiting to be installed or
+still downloading. For example, `blue-1.0.jar` declares the name `Twin` and is not loaded, and an install
+with the identifier `twin` is pending. Previously, the command queued the JAR for removal without
+mentioning the install. If the JAR declared no `identify-string`, it cancelled an install of the same name
+instead. Now it changes nothing, lists the module, its JARs and the installs, and gives the commands:
+revoke the listed installs with `/upm revoke`, then repeat the uninstall. The module's own pending install,
+one with the same identifier, is still cancelled as before. Code does not need to change. This concerns
+module JARs only, so connected external plugins are not affected.
+
+As of 7.10.0, commands of modules and connected external plugins can declare a `java.time.Duration`
+parameter. It reads one token such as `1d12h30m`: lower-case `w`, `d`, `h`, `m` (minutes) and `s`,
+each at most once and largest first. A number without a unit, any other text, or a length above half
+of `Long.MAX_VALUE` milliseconds is refused with an explanation, and the method does not run.
+Previously such a parameter was refused at registration unless a `TypeParser<Duration>` was registered.
+A parser for `Duration`, either registered or a component of the owner, still takes precedence and no
+change is needed. The parser registry is shared, so a parser that one module registers for `Duration` also
+applies to other modules' commands registered after it. A parser component serves only its owner's commands.
+
 ### User interfaces (7.10)
+
+As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next
+buttons and a page indicator. Previously authors kept the page number and sliced the list themselves; that
+code keeps working and nothing existing changes. `PagedGrid.page(n)` returns an ordinary `Grid`, so module
+authors and external plugin developers show it with their own `UiService`. Pages are numbered from 1. The list
+is copied: to show changed data, build a new `PagedGrid` and pass
+`page(PagedGrid.pageOf(session.current()))` to `GridSession.update`, all in one task of
+`scheduler.entity(player)` or in a click action. On another thread a page turn can fall in between and bring
+the old list back. The removed `BasePaginationPage` does not return. A `DeclarativeGui` still pages with
+`State` and `GridView`.
+
+As of 7.10.0, a `UiSession` tells the cases behind `CloseReason.INTERRUPTED` apart. `wasShown()` says whether
+the server ever opened the screen, and `closeCause()` names a death, a world change, another inventory, a
+plugin's `closeInventory()` or a refused open. Previously these cases looked the same. `CloseReason` has no new
+constants and `UiResult.Closed` has no new component, so existing `switch` branches, record patterns and
+equality checks keep working. Module authors and external plugin developers need no code change.
+
+As of 7.10.0, `GridClick.arrivedAtNanos()` gives the time the server handled a click, and one `ClickThrottle`
+can limit a player's clicks across several screens. The chest backend's own 250 ms check on repeated left
+clicks is unchanged. Code that measured clicks with the time its action ran can use the arrival time instead.
+
+- As of 7.10.0, `Arg.duration(name, value)` shows a `java.time.Duration` in the viewer's language, such as
+  `1 day 12 hours 30 minutes`. The sealed `Arg` interface has a new subtype, `Arg.Span`. Code that
+  switches over `Arg` without a `default` branch no longer compiles, and an already compiled switch
+  throws `MatchException` when it meets the new subtype; add a `default` branch. `Arg.of` still turns
+  a `Duration` into its ISO form, such as `PT36H`.
 
 ### Configuration (7.10)
 
@@ -928,8 +1048,8 @@ and satisfy the field's constraints, or the configuration class is refused at lo
 for money and permissions, where running on another value can do more harm than not loading.
 
 While the default stands in for an invalid value on such a setting, the running value cannot be
-written over it. `saveOperatorChange` and `saveOperatorMapEntry` throw `ConfigWriteRefusedException`,
-whose reason names the key, and `save()` leaves the setting out and logs that. Show the reason in your
+written over it. `saveOperatorChange`, `saveOperatorMapEntry`, `changeAndSave`, `putOperatorEntry` and
+`removeOperatorEntry` throw `ConfigWriteRefusedException`, whose reason names the key, and `save()` leaves the setting out and logs that. Show the reason in your
 command: the operator corrects the file and reloads, or sets the whole setting to a valid value in
 the panel. A setting without `USE_DEFAULT` is written as before, including one whose value could not
 be read or whose `@NotEmpty` container is empty.
@@ -941,13 +1061,75 @@ unsaved changes. If the file holds a valid map and your code added entries in me
 As of 7.10.0, a configuration class can override `check(ConfigProblems)` to compare its settings after
 a load, a reload or a panel edit (#1855). `refuse` has the outcome of a violated constraint, and `warn`
 accepts the values and lists the text in the reload report. `save()`, `saveOperatorChange` and
-`saveOperatorMapEntry` do not run it. Do not change fields in `check`: a later `save()` may write such
+`saveOperatorMapEntry` do not run it; `changeAndSave`, `putOperatorEntry` and `removeOperatorEntry` do. Do not change fields in `check`: a later `save()` may write such
 a change to the file. When one panel edit changes several settings, they are now judged together, so a
 combination that is only valid as a whole is accepted, and one that is only invalid as a whole is
 refused before the file is written. The edit is judged with the running values. If the file changed
 since it was last read, a panel edit of a class that overrides `check` is therefore refused until the
-configuration is reloaded; other classes accept such an edit as before. The server log now names the
+configuration is reloaded, and so are those three methods, with `ConfigWriteRefusedException`; other
+classes accept such an edit as before. The server log now names the
 full reason when a panel edit is refused by validation; the panel still shows only the kind of rule.
+
+- As of 7.10.0, singleton beans of modules and connected external plugins can declare `@OnReload` and
+  `@OnConfigChange` methods. Previously only a module's main class had a reload hook, and connected external plugins
+  had none. Existing code needs no change: a module's `onReload` still runs, after the bean methods, and a
+  `ConfigChangeListener` runs as before. Declare the 7.10.0 floor before you use the annotations. If you move work
+  from a listener or `onReload` to a bean method, remove the old call so that the work does not run twice.
+- As of 7.10.0, enum names in configuration files are matched ignoring case and surrounding spaces, an exact name first
+  ([#1858](https://github.com/UltiKits/UltiTools-Reborn/issues/1858)). Before, `both` for `BOTH` logged a warning and the
+  setting ran on its declared default (a map entry or list element was skipped); now it takes effect. If a file holds such
+  a value, check that it is the one you want before upgrading. In a map with enum keys, two keys that differ only in case
+  now name the same entry: the first one in the file is used, the other is skipped with a warning, and the framework does
+  not write that map until you delete one of them. The panel shows such an enum setting as its constant, unless your own
+  converter stores other text for it. The warning for an
+  unknown name lists up to 20 accepted values.
+- As of 7.10.0, a setting can be declared as `Sound`, `PotionEffectType`, `Enchantment` or another Bukkit registry type
+  ([#1858](https://github.com/UltiKits/UltiTools-Reborn/issues/1858)). Before, module loading or plugin connection was
+  refused unless you registered a converter; your own converter still takes precedence. The value is written as a namespaced
+  key. A constant name is read too when it is the current key with underscores for dots, such as `BLOCK_ANVIL_LAND`, so a
+  setting can change from `String` to `Sound` without editing existing files. A renamed constant is not recognized: `SLOW`
+  for `minecraft:slowness` or `DAMAGE_ALL` for `minecraft:sharpness` uses the declared default with a warning. If files may
+  hold such names, register your own converter or tell operators to edit them. Only values in the server registry bind;
+  keep a resource-pack sound in a `String` setting. The panel's settings editor does not list settings of these types, so
+  a `String` setting you change to one can then only be edited in the file.
+- As of 7.10.0, `@RemovedKey(path = "...", now = "...")` on a configuration class adds where a removed key went to the
+  existing start-up warning about undeclared keys ([#1859](https://github.com/UltiKits/UltiTools-Reborn/issues/1859)).
+  Before, that warning could not explain it. Without the annotation the warning is unchanged. If your module or plugin logs
+  its own notice for a removed key, replace that notice with the annotation.
+
+As of 7.10.0, a module or a connected external plugin can change a setting without rolling it back
+by hand when the file could not be written
+([#1853](https://github.com/UltiKits/UltiTools-Reborn/issues/1853)):
+
+- `AbstractConfigEntity#changeAndSave(String, Object)` and `#changeAndSave(Map)` change whole settings.
+- `#putOperatorEntry` and `#removeOperatorEntry` change one entry of a map setting. Entries the
+  operator added by hand stay in the file.
+
+The file is written first, by the rules of `saveOperatorChange` and `saveOperatorMapEntry`. The
+configuration takes the new value only after that. After any exception it holds the same objects as
+before. Existing methods behave as before. Three things to know when you switch:
+
+- Pass a new object. If you change the list or map the configuration already holds and pass that
+  same object, the call throws `IllegalArgumentException`.
+- `putOperatorEntry` and `removeOperatorEntry` replace the map with a copy. A reference you kept to
+  the old map does not show the change, so read the map from the configuration each time.
+- Another thread can briefly see a new value while it is being checked, even if it is then refused.
+  Fields are not synchronized, and change listeners are not called.
+
+As of 7.10.0, `OperatorFiles#writeAndReport`, `CrashSafeYamlFiles#writeAndReport` and
+`#createAndReport` also return the snapshot of the text they wrote and, for `REFUSED`, the kind of
+obstacle ([#1854](https://github.com/UltiKits/UltiTools-Reborn/issues/1854)). Use the snapshot for
+the next write instead of reading the file again. The kinds are `UNSUPPORTED_FILE_SYSTEM`,
+`UNSUPPORTED_TARGET` and `UNEDITABLE_CONTENT`; later versions may add more, so treat an unknown kind
+as "do not write". Fall back from `CrashSafeYamlFiles` to `OperatorFiles` only for
+`UNSUPPORTED_FILE_SYSTEM`. `write` and `create` behave as before.
+
+As of 7.10.0, `AbstractConfigEntity#isPresentInFile` returns `true` for the keys a file contains even if
+UltiTools could not write missing keys or comments to that file at startup, for example because the file
+and its folder are read-only. Previously it returned `false` for every key until a successful reload, so
+code that uses it to tell an operator's setting from a missing one treated every setting as missing. This
+applies to modules and connected external plugins without a code change. A file that cannot be read or
+parsed still reports `false` for every key, and the file stays protected from writes until it is reloaded.
 
 As of 7.10.0, a record is a supported configuration type without a converter: as a setting, a list
 element, a map value or a component of another record, in modules and in connected external plugins
@@ -970,9 +1152,10 @@ at any depth, with the outcome they have on a setting; `USE_DEFAULT` replaces th
 applies to records only. On the fields of other value types, and on records that have a converter or
 Bukkit serialization, the annotations are still not checked, so validate those in the converter.
 
-While the file holds a record that could not be read, `save()` keeps it, and `saveOperatorChange` on
-that setting throws `ConfigWriteRefusedException`, because writing the setting would delete it.
-`saveOperatorMapEntry` still writes the other entries of a map, and refuses an entry that itself holds
+While the file holds a record that could not be read, `save()` keeps it, and `saveOperatorChange` and
+`changeAndSave` on that setting throw `ConfigWriteRefusedException`, because writing the setting would
+delete it. `saveOperatorMapEntry`, `putOperatorEntry` and `removeOperatorEntry` still write the other
+entries of a map, and refuse an entry that itself holds
 such a record, for example in a list. Show the reason in your command: the operator corrects the file
 and reloads. A `null` in a component that is not `@Nullable` is refused when
 your code saves it.
@@ -983,13 +1166,182 @@ the file; add it in the file.
 
 ### Scheduling (7.10)
 
+As of 7.10.0, `Scheduler.serial(name)` runs a module's or connected external plugin's background tasks one at a time,
+in submission order. When the owner unloads, disconnects or the server stops, its queues refuse new work with
+`RejectedExecutionException` and the server thread waits for the tasks already accepted. The wait comes after
+asynchronous commands and open screens, and before `onUnregister()` and `@PreDestroy`. Previously every task that had
+not started was cancelled, and tasks on `async()` had no promised order. `async()` still works that way, so existing
+code does not need to change. One edge case is stricter in every context: when an unload overtakes a submission from
+another thread, the call throws `RejectedExecutionException`, as any later one already did. Before, it could return a
+task that was already cancelled. To use the new behavior, move writes that must keep their order or survive an unload
+from `async()` to one `serial` queue.
+
+The wait uses the [ten-second allowance for asynchronous commands](#command-feedback-and-asynchronous-unload-as-of-700)
+of the same unload and adds nothing to it. At server stop all modules share one allowance. An external plugin that is
+disabled before UltiTools has its own. A command that uses the whole allowance leaves none for the queues. At server
+stop the reverse also holds: time spent on one module's queues leaves less for the asynchronous commands of modules
+unloaded after it. Once the allowance is used up,
+tasks that have not started are cancelled and lost, and a running task is no longer waited for. The server log then has
+one WARNING per queue, `Ordered background work of <owner> did not finish before unload`, with the queue's name and the
+number of dropped tasks. Submit final writes before the unload begins. `onUnregister()`, `@PreDestroy` and an external
+plugin's `onDisable()` are too late, so write directly there. A queued task must not wait for `global()`, `region(...)`
+or `entity(...)` work, because the server thread cannot run it during the wait.
+
+As of 7.10.0, an async `@Scheduled` method can set `overlap = Overlap.SKIP` to drop a due run while its
+previous run is unfinished, and a scheduled method can take one
+`com.ultikits.ultitools.scheduling.StopSignal`. The default is still `Overlap.ALLOW`: existing tasks run as
+before. Earlier releases ignore `overlap`; a class that uses `StopSignal` does not load on them. See
+[Scheduled Tasks](https://dev.ultikits.com/guide/advanced/scheduled-tasks).
+
+As of 7.10.0, a `void` method annotated `@Scheduled` whose only parameter is a `StopSignal` is scheduled.
+For any other parameter list, the method is still skipped, and the warning now ends with
+`must have no parameters, or only a StopSignal. Skipping.` instead of `must have no parameters. Skipping.`
+Update tests or log filters that match the whole line.
+
+As of 7.10.0, `@Scheduled` has `enabledKey`, a boolean configuration key that starts and stops the task at
+each reload, and `unit`, the unit of `periodKey` and `delayKey`. A module that uses either must declare at
+least `api-version: 71000`; otherwise it is refused with `ULTI-5000`, because earlier releases ignore
+both and would run a task whose setting is off. An external plugin must require UltiTools 7.10.0 itself.
+
 ### Events and panel (7.10)
+
+As of 7.10.0, a kick from the UltiCloud panel is answered with the outcome of its `PlayerKickEvent`.
+Trigger: the panel kicks an online player while `ultipanel.capabilities.player-actions` is on. Before,
+the framework checked whether the player was still online right after the kick; Paper 26.3 removes the
+player only later, so a kick that worked was shown as `kick was cancelled` and recorded as `DENIED` in
+the remote action log. Now it is answered as done and recorded as `ALLOWED`. A kick that another
+plugin cancels is still answered with `kick was cancelled`. Paper fires no
+`PlayerKickEvent` when the player's connection had already closed, or when the server has begun to
+stop; the answer is then `player_not_online`, although a stopping server still disconnects the player.
+Modules and external plugins that listen for `PlayerKickEvent`, or cancel it, need no change.
 
 ### Module loading and components (7.10)
 
+As of 7.10.0, `@EnabledBy(config, key)` on a `BaseCommandExecutor` or a listener registered by the framework
+turns it on and off at each `/ul reload` or `UltiToolsAPI.reload(this)`. While the setting is `false`, every
+use of the command gets the reply `command.error.feature_off`, or the usual refusal when the sender lacks a
+required permission or sender type, and the listener receives no events. The same
+`api-version: 71000` rule applies to modules, and external plugins must require UltiTools 7.10.0 themselves.
+Components without the annotation behave as before. Unlike `@ConditionalOnConfig`, which is read only at
+load, the component is always created. See
+[Conditional Registration](https://dev.ultikits.com/guide/advanced/conditional-registration).
+
+As of 7.10.0, the partial-reload reason for a reload that ran off the main thread names `@EnabledBy` beside
+`@Scheduled` and `@CmdCD`.
+
 ### Services and helpers (7.10)
 
+As of 7.10.0, `EconomyUtils.format` returns the plain two-decimal text used without Vault when the economy
+plugin's own formatting returns `null` or throws, and logs one warning per provider and server session.
+Previously the `null` or the exception reached the caller, often after the money was taken. Errors from
+balance, deposit and withdrawal calls still reach the caller. Module authors and external plugin developers
+need no code change; a fallback of your own around `format` can stay.
+
+As of 7.10.0, `ItemStackUtils` has `serializeItemsOrThrow`, `deserializeItemsOrThrow`, `serializeItemOrThrow`
+and `deserializeItemOrThrow` for modules and connected external plugins. They throw a checked
+`ItemSerializationException`, which names the slot when it is known, instead of logging and returning `null`.
+`deserializeItemsOrThrow` returns `null` only for null or empty input. It reads the same formats as
+`deserializeItems`, but also reports damage that the older method can accept: characters that are neither
+Base64 nor whitespace, data left over after the last slot, and an item whose bytes no longer match their
+checksum or hold no item. Strings in the 6.x format have no checksum, so a change that still decodes is not
+noticed there. The older methods return the same values as before. For a
+damaged 6.x string, the exception they log is now an `ItemSerializationException` with the original failure as
+its cause. If you replace an inventory with stored items, read them with `deserializeItemsOrThrow` first and
+change the inventory only after it returns.
+
+As of 7.10.0, `Messages.plain(Text)` returns a text in the server's fallback language without styles, for log
+lines of modules and connected external plugins. Existing methods are unchanged.
+
+- As of 7.10.0, `CloudPlayerLinks` and `SensitiveCommandRegistry` can be injected by type, through a constructor
+  or an `@Autowired` field, into managed beans of modules and of connected external plugins. They are the objects
+  that `UltiTools#getCloudPlayerLinks()` and `UltiTools#getSensitiveCommandRegistry()` return, and both getters
+  keep working. Before 7.10.0 a required injection of either type failed and `@Autowired(required = false)` left
+  the field unchanged; an optional field now receives the object. A bean of the same type in your own container is
+  still used first, so nothing needs to change if you already provide one.
+
+As of 7.10.0, module authors and developers of connected external plugins can inject
+`com.ultikits.ultitools.services.Cooldowns` for cooldowns outside commands, such as on a click or a chat
+message (#1841). Previously each needed its own map, clock and quit clean-up. `tryStart(player, key, duration)`
+returns `false` while a cooldown runs, and `remaining(player, key)` returns the time left. Each module or
+connection has its own cooldowns, separate from `@CmdCD`. They are kept in memory with the same clean-up rules
+as `@CmdCD`: they are removed when the player quits, so reconnecting clears them. Store the end time yourself
+if a limit must survive a reconnect or a restart. No existing behavior changes.
+
+- As of 7.10.0, managed beans of modules and of connected external plugins can inject a `java.time.Clock`. It is
+  `Clock.systemDefaultZone()`, the same time that `Instant.now()` and `LocalDateTime.now()` read. Before 7.10.0
+  a required injection of `Clock` failed unless your own container had one, and `@Autowired(required = false)` left
+  the field unchanged; an optional field now receives the system clock. A `Clock` bean in your own container is
+  still used first, so nothing changes if you declare one.
+
+As of 7.10.0, these small helpers are available to module authors and to external plugin developers. Nothing
+existing changes, and code that already does the same can stay.
+
+- `UltiToolsPlugin.reloadAndReply(sender)` and `UltiToolsAPI.reloadAndReply(plugin, sender)` reload a module or a
+  connected external plugin from its own command and answer with the messages of `/ul reload <name>`. A failure is
+  logged and answered, not thrown. `reloadWithReport()` and `UltiToolsAPI.reload(plugin)` still leave the reply to you.
+- `PermissionLimits.highest(player, "home.max")` returns the highest granted number `n` in `home.max.n`. Operator
+  status alone and `home.max.*` name no number. Have the number itself granted to a player or group. With the server's
+  own permissions, a number declared in `plugin.yml` counts for every player its `default` covers, which is operators
+  if it has none, and so does a child of a granted permission. A permission plugin may leave both out, as LuckPerms does.
+- `ChatPage` selects one page of a list for chat and draws clickable arrows to the pages before and after.
+- `Players.visibleTo(viewer)` (experimental) selects the online players that the viewer can see.
+- `ItemStackUtils.toSlots(items, size)` turns an item array into the slot list that a `ContainerSpec` needs. It throws
+  instead of losing an item that lies beyond `size`.
+
+- As of 7.10.0, module authors and connected external plugins can inject `PlayerLookup` and call `find(name)`
+  to look a player up by name without blocking the server thread (#1885). Online and cached names answer at
+  once; other names are looked up one at a time on a worker. If the server or its proxy authenticates players,
+  the result is empty both for a name no account has and when the profile service cannot be reached, because
+  the server does not tell the two apart. `Bukkit.getOfflinePlayer(name)` returns a player with an offline UUID
+  in both cases. A later version may make the returned stage fail when the service cannot be reached, so handle
+  a failed stage too. Command parameters of type `OfflinePlayer` are unchanged.
+- As of 7.10.0, `GameMailService` has `sendMailTo` and `sendSystemMailTo`, which take the receiver's UUID and
+  return a `MailResult` with the reason if nothing was sent (#1885). Existing methods and existing mail services
+  keep working. For a mail service that implements only the name-based methods, the framework passes on the
+  receiver's name from the server's profile cache if that name also leads back to the UUID, and otherwise
+  returns `UNKNOWN_RECEIVER`. If the receiver was renamed and the server does not know it yet, the mail goes to
+  the old name, as with the name-based methods. A refusal by such a service is always reported as `REFUSED`. Mail
+  service authors should override both methods to store mail under the UUID and report the actual reason.
+
 ### Test kit (7.10)
+
+- As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs
+  `Invalid catalogue locale` or other filename warnings for unrelated files in its `messages/` folder.
+  Previously only a packaged JAR ignored them. Files with a recognized locale name are read as before,
+  and module catalogues are unchanged. No action is needed unless a test asserts that warning.
+- As of 7.10.0, `@UltiToolsTest` supplies test and lifecycle method parameters of type `CapturedLog`
+  (experimental). Previously only `ServerMock` was supplied, and a `CapturedLog` parameter did not exist.
+  Tests for modules and connected external plugins can use it instead of their own log handler.
+  No action is needed.
+- As of 7.10.0, `TestTime#advanceUntil` advances ticks and waits in turns until a stage completes.
+  `advanceTicksAndAwait` is unchanged: it still advances first and then waits without further ticks.
+- As of 7.10.0, the `Clock` that the framework provides follows the mock server's ticks in an in-process test: it
+  starts at the system time of the server start and moves 50 ms per tick, also through `TestTime`. Earlier versions
+  provided no `Clock`. A `Clock` declared by the module or external plugin itself is still used and is not moved.
+  A test field also receives the `Clock` that a listed module declares itself, even if other listed modules declare none.
+- As of 7.10.0, the experimental test kit has stand-ins for unit tests that do not start UltiTools:
+  `TestEconomy`, `TestDatabase` and `TestMessages` in `com.ultikits.ultitools.testkit.doubles`. Module
+  authors and external plugin developers can use them alike. Existing tests do not change. A test that
+  uses `TestEconomy` declares `com.github.MilkBowl:VaultAPI` itself, because the test kit does not
+  bring Vault's API.
+- As of 7.10.0, the experimental test kit has `TestScheduler` in
+  `com.ultikits.ultitools.testkit.doubles`: a `Scheduler` with a clock that the test advances, for
+  unit tests that start neither UltiTools nor a server. Module authors and external plugin developers
+  can use it alike. Existing tests do not change.
+- As of 7.10.0, module authors and external plugin developers can join a player in an `@UltiToolsServerTest` with
+  `RealServer.join(name)` (#1901). The returned `TestPlayer` runs commands, waits for a screen, clicks, disconnects and
+  reports whether its command tree offers a command. `clickAndDisconnect` has the server handle the click and remove
+  the player in the same tick, so work the click defers, even with `runTask`, finds the player gone. Separate `click`
+  and `disconnect` calls never share a tick. No dependency is added.
+- Test players are experimental and use Paper's internal classes. When the framework moves to another Paper version,
+  `join` may return one release later than the rest of the test kit. Until then it fails with `ULTI-TEST-SERVER-025`,
+  naming the Paper version and every missing server member. Server tests that do not call `join` are unaffected.
+- Paper 26.3 turns the server whitelist on by default. The test kit now starts every test server with
+  `white-list=false`, so test players can join, unless a seeded `server.properties` sets `white-list`. The server
+  still listens on the loopback address only.
+- Test players do not cover the real network, encryption, compression, account verification or client rendering. They do
+  not move, acknowledge teleports or answer resource pack requests, and messages sent to them are not captured.
+  Keep testing those with a real client.
 
 ## 7.9
 
@@ -2749,7 +3101,8 @@ default `watchdog.early-warning-delay` of 10000 milliseconds in `config/paper-gl
 framework's waiting call stack. This warning is not a crash: the server continues running after the
 wait. An unanswered UI store leaves the session with `OWNER_UNLOADED` and `UNKNOWN_KEPT_BY_STORE`.
 Investigate the unfinished command body or the store that did not answer, not the server itself.
-Command waiting and UI save waiting have independent allowances; if both use their full allowances,
+As of 7.10.0, a queue from `Scheduler.serial(name)` with unfinished work can cause the same wait and warning, within
+the command allowance. Command waiting and UI save waiting have independent allowances; if both use their full allowances,
 server shutdown or a live module unload can wait about **twenty seconds**, excluding other cleanup.
 Paper can repeat the warning during a live-unload wait (default `watchdog.early-warning-every`:
 5000 milliseconds). These early

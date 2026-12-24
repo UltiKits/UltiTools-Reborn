@@ -55,7 +55,7 @@ public interface UiBackend {
      * handler: the service only records the report there, and runs module code (grid actions, result
      * dependents) later in a task of the viewer's entity context. The first {@code completed} or {@code closed}
      * report chooses the outcome if none has been chosen; every report after the outcome is chosen is ignored.
-     * {@code clicked} is not terminal. {@code completed} on a {@link Grid} session is ignored.
+     * {@code clicked} and {@code shown} are not terminal. {@code completed} on a {@link Grid} session is ignored.
      * @param <R> answer type
      */
     @ApiStatus.NonExtendable
@@ -64,7 +64,22 @@ public interface UiBackend {
         void completed(R value);
         /** Reports an end without an answer. */
         void closed(CloseReason reason);
+        /**
+         * Reports an end with {@link CloseReason#INTERRUPTED} and what caused it.
+         * @since 7.10.0
+         */
+        default void interrupted(CloseCause cause) { closed(CloseReason.INTERRUPTED); }
+        /**
+         * Reports that the server has opened the screen for the viewer. Repeated reports are ignored.
+         * @since 7.10.0
+         */
+        default void shown() { /* A receiver that does not track it needs nothing. */ }
         /** For Grid: a click on {@code slot}. */
         void clicked(GridSlot slot, ClickKind kind);
+        /**
+         * For Grid: a click on {@code slot} that arrived at {@code arrivedAtNanos} on the {@link System#nanoTime()} clock.
+         * @since 7.10.0
+         */
+        default void clicked(GridSlot slot, ClickKind kind, long arrivedAtNanos) { clicked(slot, kind); }
     }
 }

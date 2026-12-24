@@ -67,7 +67,7 @@ final class PaperBody implements Flow.Subscriber<List<ByteBuffer>>, AutoCloseabl
     }
 
     static IOException idleTimeout(URI uri, Duration idle, HttpTimeoutException cause) {
-        return new IOException("Paper download made no progress for " + idle.toSeconds() + " s: " + uri, cause);
+        return new IOException("Download made no progress for " + idle.toSeconds() + " s: " + uri, cause);
     }
 
     @Override

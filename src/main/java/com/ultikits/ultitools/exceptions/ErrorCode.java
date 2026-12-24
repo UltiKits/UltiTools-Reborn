@@ -129,9 +129,9 @@ public enum ErrorCode {
 
     // ===== Configuration Errors (5000-5999) =====
     CONFIG_ERROR(5000, "Configuration error",
-            "Correct the named file, converter, or binding. For config-bound @Scheduled or @CmdCD, register "
-                    + "the configuration entity with the owning module or connected external plugin. Modules must "
-                    + "also declare the required API level."),
+            "Correct the named file, converter, or binding. For config-bound @Scheduled, @CmdCD or "
+                    + "@EnabledBy, register the configuration entity with the owning module or connected external "
+                    + "plugin. Modules must also declare the required API level."),
     CONFIG_LOAD_FAILED(5001, "Configuration load failed",
             "Restore the missing resource or file access, or fix the load step named in the message before retrying."),
     CONFIG_SAVE_FAILED(5002, "Configuration save failed",
@@ -220,14 +220,14 @@ public enum ErrorCode {
             "Bind the greedy placeholder to String or an array with a supported element type, or "
                     + "remove the ellipsis for a single value."),
     COMMAND_ARGUMENT_TYPE_UNMAPPED(4015, "Command parameter has no argument mapping",
-            "Use a supported command parameter type, or register a type parser for the custom type "
-                    + "before compiling the command."),
+            "Use a supported command parameter type, or add a TypeParser component for the custom type "
+                    + "to the module or plugin that declares the command."),
     COMMAND_MAPPING_NODE_CONFLICT(4016, "Command mappings define conflicting sibling nodes",
             "Use distinct literal prefixes or one consistent parameter name and type for competing "
                     + "parameters. If a placeholder and a sibling literal share a name, rename one of them."),
     COMMAND_LABEL_ALREADY_OWNED(4017, "Command label is already owned",
-            "Rename the conflicting command label or alias to a name not used by another UltiTools "
-                    + "owner."),
+            "Rename the conflicting command label or alias to a name that no other UltiTools command uses. "
+                    + "If two of your own classes share a root, move their @CmdMapping methods into one class."),
     COMMAND_TARGET_COMPOSITION_INVALID(4018, "Command sender declarations conflict",
             "Remove the conflicting method-level @CmdTarget, or make the executor's sender scope "
                     + "broad enough for every mapping and narrow individual methods as needed."),

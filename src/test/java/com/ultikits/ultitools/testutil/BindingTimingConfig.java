@@ -44,6 +44,14 @@ public class BindingTimingConfig extends AbstractConfigEntity {
     @ConfigEntry(path = "cooldown.wild")
     private int wildCooldown = 60;
 
+    /** An on/off setting. */
+    @ConfigEntry(path = "timer.enabled")
+    private boolean timerEnabled = true;
+
+    /** Not primitive: naming it as an on/off setting must be refused. */
+    @ConfigEntry(path = "timer.boxed-enabled")
+    private Boolean boxedEnabled = true;
+
     /** No {@code @ConfigEntry}: not a key, so binding to its name must be refused. */
     private int notAnEntry = 7;
 

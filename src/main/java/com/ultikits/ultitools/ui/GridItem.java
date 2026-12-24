@@ -28,6 +28,7 @@ public final class GridItem {
      * Modules and external plugins can use it for inputs such as keypad digits or quantity buttons.
      * A vanilla client double-click can trigger the action twice if it sends two left clicks;
      * the {@code DOUBLE_CLICK} event itself is still cancelled. Other icons are unaffected.
+     * Use a {@link ClickThrottle} for a limit of your own.
      * @return an immutable repeatable icon with the same description and action
      * @since 7.4.0
      */

@@ -140,6 +140,55 @@ class RealServerAssertionsTest {
         });
     }
 
+    private static String entry(String className) {
+        return "com/ultikits/ultitools/testkit/server/" + className + ".class";
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
+    void testPlayerWaitsForReadinessAndSendsItsActionsToTheProbe() throws Exception {
+        withServer("normal", List.of(), server -> {
+            TestPlayer player = server.join("Alex");
+            player.awaitScreen("Shop: page 1");
+            assertThat(player.offersCommand("/fixture")).isTrue();
+            assertThat(player.offersCommand("other")).isFalse();
+            player.command("/shop open now");
+            player.click(4);
+            player.clickAndDisconnect(5);
+            player.disconnect();
+            assertThat(server.consoleLog()).content().containsSubsequence("player-command Alex shop open now",
+                    "player-click Alex 4", "player-click-leave Alex 5", "player-leave Alex");
+        });
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
+    void testPlayerFailuresNameTheReason() throws Exception {
+        withServer("normal", List.of(), server -> {
+            assertThatThrownBy(() -> server.join("Denied")).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-025", "Denied did not join", "Refused by a fixture");
+            assertThatThrownBy(() -> server.join("Drifted")).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-025", "do not support Paper 99.1 yet");
+            for (String name : new String[]{null, "", "has space", "seventeen_letters", "two\nlines"}) {
+                assertThatThrownBy(() -> server.join(name)).hasMessageContaining("ULTI-TEST-SERVER-002");
+            }
+            TestPlayer player = server.join("Alex");
+            assertThatThrownBy(() -> player.click(-1)).hasMessageContaining("ULTI-TEST-SERVER-002");
+            assertThatThrownBy(() -> player.command("/")).hasMessageContaining("ULTI-TEST-SERVER-002");
+            assertThatThrownBy(() -> player.awaitScreen(null)).hasMessageContaining("ULTI-TEST-SERVER-002");
+        });
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
+    void aScreenThatWasOpenWhenThePlayerLeftDoesNotCount() throws Exception {
+        withServer("normal", List.of(), server -> {
+            TestPlayer player = server.join("Kicked");
+            assertThatThrownBy(() -> player.awaitScreen("Shop: page 1")).isInstanceOf(AssertionError.class)
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-026", "state: disconnected: Kicked by a fixture");
+        });
+    }
+
     private static void restore(String property, String previous) {
         if (previous == null) {
             System.clearProperty(property);
@@ -212,7 +261,8 @@ class RealServerAssertionsTest {
                 assertThat(yaml.getBoolean("dependencies.server.UltiTools.join-classpath")).isTrue();
                 assertThat(jar.stream().map(entry -> entry.getName())).containsExactlyInAnyOrder(
                         "paper-plugin.yml", yaml.getString("main").replace('.', '/') + ".class",
-                        ProbeProtocol.class.getName().replace('.', '/') + ".class");
+                        entry("ProbeProtocol"), entry("ProbeClient"), entry("PaperInternals"), entry("PaperReflection"),
+                        entry("PaperReflection$Call"), entry("PaperReflection$Invocation"));
             }
         });
     }
@@ -258,7 +308,7 @@ class RealServerAssertionsTest {
                 UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN, externalName, List.of());
         RealServer server = RealServer.start(run, artifacts,
                 ServerFixtures.paperJar(scenarioDirectory.resolve("fake-paper.jar")), TIMEOUT, allowedErrors,
-                ServerProperties.probeTimeoutSeconds());
+                ServerProperties.probeTimeoutSeconds(), ServerSeed.NONE);
         try {
             scenario.run(server);
         } finally {

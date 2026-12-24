@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -400,12 +401,156 @@ public abstract class AbstractConfigEntity {
      * @since 6.3.0
      */
     public final void saveOperatorMapEntry(EntryPresence required, String entryPath, String... mapKeys) throws IOException {
+        requirePresenceCondition(required, entryPath);
+        configWrites().writeOperatorMapEntry(required, entryPath, mapKeys);
+    }
+
+    /**
+     * Changes one setting and writes it, because the operator explicitly asked for that change: the setting takes
+     * {@code value} only after the file was written. After any exception the configuration holds the same objects as
+     * before the call, so the caller has nothing to put back:
+     * <pre>{@code
+     * try {
+     *     config.changeAndSave("spawn.location", player.getLocation());
+     * } catch (ConfigWriteRefusedException refused) {
+     *     player.sendMessage("Spawn was not changed: " + refused.getReason());
+     * }
+     * }</pre>
+     * As {@link #changeAndSave(Map)}, which documents the rules, for one setting.
+     *
+     * @param entryPath the {@link ConfigEntry#path()} of the setting (the field name for an entry declared without a path)
+     * @param value     the new value, of the type the field is declared with
+     * @throws IllegalArgumentException    as for {@link #changeAndSave(Map)}
+     * @throws ConfigurationException      as for {@link #changeAndSave(Map)}
+     * @throws IllegalStateException       as for {@link #changeAndSave(Map)}
+     * @throws ConfigWriteRefusedException as for {@link #changeAndSave(Map)}
+     * @throws IOException                 as for {@link #changeAndSave(Map)}
+     * @since 7.10.0
+     */
+    public void changeAndSave(String entryPath, Object value) throws IOException {
+        // Not Map.of: a setting may be changed to null.
+        configWrites().changeAndSave(Collections.singletonMap(entryPath, value));
+    }
+
+    /**
+     * Changes several settings together and writes them in one write, because the operator explicitly asked for that
+     * change. Either the file and this configuration both take all the values, or neither takes any.
+     * <p>
+     * The values are checked against the declared types and the {@code @Range}/{@code @NotEmpty}/{@code @Size}/
+     * {@code @Pattern} constraints, by this configuration's own {@link #check} against the other running values, and then
+     * written as {@link #saveOperatorChange(String...)} writes named settings: they replace what the file holds there, and
+     * nothing else in the file changes. A setting whose declared default stands in for an invalid value in the file, or
+     * that holds a record the file spells wrongly, is refused as there. When the class overrides {@link #check}, the change is also refused while the file differs from
+     * what was last read. The fields are set only after the write. As with a panel edit, change listeners are not called.
+     * <p>
+     * <b>Pass a new value, not the held one changed.</b> The objects passed become the configuration's values, so do not
+     * change them afterwards. To change a list or map, change a copy of it, including any element you change, and pass the
+     * copy. The object the configuration already holds is refused when it was changed in place, because its earlier
+     * content is lost. For one entry of a map, use {@link #putOperatorEntry(String, String, Object)}, which also keeps
+     * entries the operator added by hand.
+     * <p>
+     * <b>Overridden {@link #validateFields()}.</b> When it replaces the value of a setting named here, the replacement is
+     * written and taken over. What it assigns to other settings is put back.
+     * <p>
+     * <b>Other threads.</b> A list or map another thread is reading is never modified; it is replaced. Fields are not
+     * synchronized: another thread that reads a changed setting during the call can briefly see the new value while it is
+     * being checked, also when the change is then refused. The file is never read or written during that time.
+     *
+     * @param values the new value of each setting by {@link ConfigEntry#path()} (the field name for an entry declared
+     *               without a path), at least one
+     * @throws IllegalArgumentException     if no setting is given, a path is not a declared entry of this configuration,
+     *                                      a value does not fit the declared type, or a value is the held object changed
+     *                                      in place; nothing changed
+     * @throws ConfigurationException       if the values violate a validation constraint, or cannot be converted;
+     *                                      nothing changed
+     * @throws IllegalStateException        if called before {@code init}, or off the server thread while a server runs
+     * @throws ConfigWriteRefusedException  if the configuration write gate refused the write; nothing changed
+     * @throws IOException                  if publishing the verified file fails; this configuration is unchanged, and the
+     *                                      file is as {@link #saveOperatorChange(String...)} documents
+     * @since 7.10.0
+     */
+    public void changeAndSave(Map<String, ?> values) throws IOException {
+        configWrites().changeAndSave(values);
+    }
+
+    /**
+     * Adds or replaces one entry of a map setting and writes exactly that entry, because the operator explicitly asked
+     * for that change. The entry is in this configuration's map only after the file was written; after any exception the
+     * configuration holds the same map, with the same entries, as before the call.
+     * <p>
+     * The entry is written as {@link #saveOperatorMapEntry(String, String...)} writes it: other entries, also those the
+     * operator added by hand since the file was read, stay. The map itself is not modified but replaced by a copy with
+     * the entry, so a thread iterating over it is not disturbed. Read the map from the configuration each time instead of
+     * keeping a reference to it. The rules of {@link #changeAndSave(Map)} for values, checks and other threads apply. An
+     * entry of a map inside the map is written with {@link #saveOperatorMapEntry(String, String...)}.
+     *
+     * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
+     * @param mapKey    the entry's key, one whole key as the file spells it; for a map with another key type than
+     *                  {@code String}, the text that is read as that key
+     * @param value     the entry's new value, of the declared value type and not {@code null}
+     * @throws IllegalArgumentException     if {@code entryPath} is not a declared map setting, {@code mapKey} does not
+     *                                      read as the declared key type, {@code value} does not fit the declared value
+     *                                      type, or it is the held object changed in place; nothing changed
+     * @throws ConfigurationException       as for {@link #changeAndSave(Map)}
+     * @throws IllegalStateException        as for {@link #changeAndSave(Map)}
+     * @throws ConfigWriteRefusedException  as for {@link #changeAndSave(Map)}
+     * @throws IOException                  as for {@link #changeAndSave(Map)}
+     * @since 7.10.0
+     */
+    public void putOperatorEntry(String entryPath, String mapKey, Object value) throws IOException {
+        configWrites().putOperatorEntry(null, entryPath, mapKey, value);
+    }
+
+    /**
+     * As {@link #putOperatorEntry(String, String, Object)}, but only when the entry's presence in the file is what the
+     * operator's command assumes: {@link EntryPresence#MUST_BE_ABSENT} for a command that creates it,
+     * {@link EntryPresence#MUST_BE_PRESENT} for one that changes it. Presence is decided as
+     * {@link #saveOperatorMapEntry(EntryPresence, String, String...)} documents.
+     *
+     * @param entryPath as for {@link #putOperatorEntry(String, String, Object)}
+     * @param mapKey    as for {@link #putOperatorEntry(String, String, Object)}
+     * @param value     as for {@link #putOperatorEntry(String, String, Object)}
+     * @param required  whether the entry must already be in the file, or must not be
+     * @throws IllegalArgumentException     if {@code required} is {@code null}, or as for
+     *                                      {@link #putOperatorEntry(String, String, Object)}; nothing changed
+     * @throws ConfigurationException       as for {@link #changeAndSave(Map)}
+     * @throws IllegalStateException        as for {@link #changeAndSave(Map)}
+     * @throws ConfigEntryPresenceException if the entry's presence in the file is not {@code required}; nothing changed
+     * @throws ConfigWriteRefusedException  as for {@link #changeAndSave(Map)}
+     * @throws IOException                  as for {@link #changeAndSave(Map)}
+     * @since 7.10.0
+     */
+    public void putOperatorEntry(String entryPath, String mapKey, Object value, EntryPresence required) throws IOException {
+        requirePresenceCondition(required, entryPath);
+        configWrites().putOperatorEntry(required, entryPath, mapKey, value);
+    }
+
+    /**
+     * Removes one entry of a map setting from the file and then from this configuration, because the operator explicitly
+     * asked for that change. As {@link #putOperatorEntry(String, String, Object)} otherwise: nothing else in the file
+     * changes, the map is replaced by a copy without the entry, and after any exception nothing changed here. An entry
+     * that neither the file nor the configuration holds is not an error.
+     *
+     * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
+     * @param mapKey    as for {@link #putOperatorEntry(String, String, Object)}
+     * @throws IllegalArgumentException     if {@code entryPath} is not a declared map setting, or {@code mapKey} does not
+     *                                      read as the declared key type; nothing changed
+     * @throws ConfigurationException       as for {@link #changeAndSave(Map)}
+     * @throws IllegalStateException        as for {@link #changeAndSave(Map)}
+     * @throws ConfigWriteRefusedException  as for {@link #changeAndSave(Map)}
+     * @throws IOException                  as for {@link #changeAndSave(Map)}
+     * @since 7.10.0
+     */
+    public void removeOperatorEntry(String entryPath, String mapKey) throws IOException {
+        configWrites().removeOperatorEntry(entryPath, mapKey);
+    }
+
+    private void requirePresenceCondition(EntryPresence required, String entryPath) {
         if (required == null) {
             throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
                     "Map edit of key '" + entryPath + "' in file '" + configFilePath + "' lacks an entry presence "
                             + "precondition (EntryPresence.MUST_BE_PRESENT or EntryPresence.MUST_BE_ABSENT)"));
         }
-        configWrites().writeOperatorMapEntry(required, entryPath, mapKeys);
     }
 
     /**
@@ -449,15 +594,17 @@ public abstract class AbstractConfigEntity {
      * Reports presence in the last successfully loaded document, including explicit nulls and
      * undeclared keys. The path is read the way a declared setting path is (#612): split at its dots
      * as nested keys, or held as a flat dotted key such as {@code features.chat}, or any mix of the
-     * two; the key is present when the file holds it in any of these forms. Failed loads report no
-     * presence.
+     * two; the key is present when the file holds it in any of these forms. A file that could not be
+     * read or parsed reports no presence. Since 7.10.0, a file that was read but whose missing keys or
+     * comments could not be written at startup reports the keys it held when it was read.
      * @param path dotted configuration path
      * @return whether the last load contained the key
      * @since 6.3.0
      */
     public final boolean isPresentInFile(String path) {
         synchronized (this) {
-            if (lastLoadedPresence == null || lastLoadUnparseable) { return false; }
+            // A failed startup write protects the file too, but its content was read (#1907).
+            if (lastLoadedPresence == null || lastLoadUnparseable && !initializationWriteFailed) { return false; }
             return !ConfigDocument.readings(lastLoadedPresence, path).isEmpty();
         }
     }
@@ -510,9 +657,9 @@ public abstract class AbstractConfigEntity {
      * Whether the last {@link #init} failed before its field validation completed -- for example
      * because writing back a missing key threw an {@code IOException}, which {@code ConfigManager}
      * logs and continues past. The fields may then hold values that their validation annotations
-     * never checked. The config-bound {@code @Scheduled}/{@code @CmdCD} step (#531) does not apply
-     * values from such an entity: it refuses the module at load and keeps the running value on
-     * reload.
+     * never checked. The config-bound {@code @Scheduled}/{@code @CmdCD}/{@code @EnabledBy} step
+     * (#531) does not apply values from such an entity: it refuses the module at load and keeps the
+     * running value on reload.
      * <p>
      * Thread contract: the marker is set by {@code init} and read by the binding step on the main
      * server thread. An {@code init} or
@@ -997,13 +1144,14 @@ public abstract class AbstractConfigEntity {
      * Checks the settings against each other, for example that the default channel is one of the declared channels.
      * Override it in a module's or a connected external plugin's configuration class; the default accepts everything.
      * <p>
-     * The framework calls it after every load, reload and panel edit, once each value satisfies its own annotations and
-     * before the values take effect. {@link ConfigProblems#refuse(String)} has the outcome of a violated {@code @Range};
+     * The framework calls it after every load, reload and panel edit, and in {@link #changeAndSave(Map)},
+     * {@link #putOperatorEntry(String, String, Object)} and {@link #removeOperatorEntry(String, String)}, once each value
+     * satisfies its own annotations and before the values take effect. {@link ConfigProblems#refuse(String)} has the outcome of a violated {@code @Range};
      * {@link ConfigProblems#warn(String)} accepts the values and tells the operator. An exception thrown here also ends
      * the load, reload or edit. A panel edit may call it several times with candidate values that are then discarded, and
      * its warnings are logged only when the edit is applied. {@link #save()} and {@link #saveOperatorChange(String...)}
      * do not call it. An edit is checked against the running values, so a class that overrides this method refuses panel
-     * edits while its file differs from what was last read, until it is reloaded.
+     * edits and those three calls while its file differs from what was last read, until it is reloaded.
      * <p>
      * Only read this configuration's settings here. Do not change, save or reload them: a field changed here counts as a
      * module change that a later {@link #save()} may write over the operator's value. Do not depend on other
@@ -1016,7 +1164,7 @@ public abstract class AbstractConfigEntity {
         // Accepts every configuration unless a subclass checks more.
     }
 
-    private void warnEdited(List<String> warnings) {
+    void warnEdited(List<String> warnings) {
         for (String warning : warnings) { configValidation().warn(ErrorCode.CONFIG_VALIDATION_FAILED, warning); }
     }
 
@@ -1040,6 +1188,10 @@ public abstract class AbstractConfigEntity {
     /**
      * Adds a configuration change listener.
      * The listener will be notified when the configuration is reloaded.
+     * <p>
+     * Call this once per listener, for example from a {@code @PostConstruct} method. The configuration keeps every
+     * listener until it is removed, so a call from code that runs on each reload adds one more listener each time. A
+     * bean method marked {@link com.ultikits.ultitools.annotations.OnConfigChange} needs no registration.
      *
      * @param listener the listener to add
      */
@@ -1092,6 +1244,10 @@ public abstract class AbstractConfigEntity {
     /**
      * Reloads the configuration from file and notifies all listeners.
      * <p>
+     * As of 7.10.0 it then runs the {@link com.ultikits.ultitools.annotations.OnConfigChange} methods of the owning
+     * module's or plugin's beans; while the whole module or plugin is reloading, they run once all its configurations
+     * are reloaded.
+     * <p>
      * Since 6.3.0 a reload is all-or-nothing: if it fails for any reason (a validation
      * violation, a conversion or I/O failure), every field value and every piece of load
      * tracking is restored to what it was before the attempt, and the failure is rethrown
@@ -1135,5 +1291,6 @@ public abstract class AbstractConfigEntity {
             }
         }
         notifyChangeListeners();
+        com.ultikits.ultitools.manager.BeanReloadHooks.configReloaded(configOwner, this);
     }
 }

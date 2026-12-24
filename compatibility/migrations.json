@@ -248,7 +248,7 @@
       "oldQualifiedName": "com.ultikits.ultitools.annotations.command.OptionalParam",
       "oldSimpleName": "OptionalParam",
       "kind": "annotation",
-      "replacement": "Declare a separate @CmdMapping format for each accepted argument shape.",
+      "replacement": "As of 7.10.0, write an optional last parameter as [name] in the @CmdMapping format; it is null when omitted. Otherwise, declare a separate @CmdMapping format for each accepted argument shape.",
       "since": "6.3.0",
       "migrationAnchor": "migration/7.0.md#optional-param",
       "severity": "removed"

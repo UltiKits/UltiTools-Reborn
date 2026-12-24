@@ -385,9 +385,10 @@ final class ModuleUninstall {
             key = null;
         }
         var removed = identity.removedModule(key);
-        if (running != null) {
+        // Without a loaded module or a JAR the argument can only name a pending change, which queueRemoval resolves.
+        if (running != null || !files.isEmpty()) {
             PendingResult refusal = journal.refuseSharedWithInstall(name, module, normalizeIdentifyString(key), removed,
-                    identity.ownNames);
+                    identity.ownNames, running == null ? files : List.of());
             if (refusal != null) {
                 return refusal;
             }

@@ -14,6 +14,7 @@ public class FixtureModule extends UltiToolsPlugin {
 
     @Override
     public boolean registerSelf() {
+        getLogger().info("Fixture module registered");
         return true;
     }
     @Override

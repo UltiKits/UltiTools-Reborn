@@ -2,25 +2,35 @@ package com.ultikits.ultitools.command.engine;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.commands.tabcomplete.MethodInvocationCompleter;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import org.bukkit.command.CommandSender;
 
 /** Bridges the existing provider registry, method providers and executor hook to Brigadier. */
 final class SuggestionBridge {
+    private static final Logger LOGGER = Logger.getLogger(SuggestionBridge.class.getName());
     private final BaseCommandExecutor executor;
     SuggestionBridge(BaseCommandExecutor executor) { this.executor = executor; }
 
@@ -29,6 +39,9 @@ final class SuggestionBridge {
             if (key == null || key.isEmpty()) return false;
             return invocation == null || invocation.method() == null || invoked.add(invocation.method());
         }
+
+        /** Without a method, a plain name is a message shown to the player rather than a value. */
+        boolean suppliesValues() { return invocation == null || invocation.method() != null; }
     }
 
     SuggestionProvider<CommandSourceStack> provider(List<CommandAccess> methods, String parameter,
@@ -39,7 +52,7 @@ final class SuggestionBridge {
             for (var provider : providers) {
                 if (provider.access().suggestible(context.getSource())) allowed.add(provider);
             }
-            if (allowed.isEmpty()) return builder.buildFuture();
+            if (allowed.isEmpty() || !CommandRuntime.switchOf(executor).getAsBoolean()) return builder.buildFuture();
             var invoked = new HashSet<Method>();
             int start = builder.getStart() + mapping.completionOffset(builder.getRemaining(), context.getSource());
             Predicate<String> singleElement = value -> mapping.completionOffset(value, context.getSource()) == 0;
@@ -47,11 +60,11 @@ final class SuggestionBridge {
             for (var provider : allowed) {
                 if (!provider.shouldInvoke(invoked)) continue;
                 results.add(explicit(context, builder.createOffset(builder.getStart()), start,
-                        singleElement, provider, parameter));
+                        singleElement, provider, parameter, mapping.quotable()));
             }
             if (results.isEmpty()) {
                 var fallbackType = mapping.elementSyntax() instanceof OfflinePlayerArgumentType players ? players : nativeType;
-                return fallback(context, builder, start, singleElement, fallbackType);
+                return fallback(context, builder, start, singleElement, fallbackType, mapping.quotable(), mapping.parser());
             }
             if (results.size() == 1) return results.getFirst();
             return CompletableFuture.allOf(results.toArray(CompletableFuture[]::new)).thenApply(ignored ->
@@ -71,7 +84,8 @@ final class SuggestionBridge {
     }
 
     private CompletableFuture<Suggestions> explicit(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
-            int start, Predicate<String> singleElement, Provider provider, String parameter) {
+            int start, Predicate<String> singleElement, Provider provider, String parameter,
+            boolean quotable) {
         String suggest = provider.key();
         var input = CommandInput.from(context);
         String[] args = input.rawArgs();
@@ -79,6 +93,12 @@ final class SuggestionBridge {
                 .commandName(input.completionLabel()).args(args).currentArgIndex(Math.max(0, args.length - 1))
                 .matchedMethod(provider.access().method()).parameterName(parameter).executorInstance(executor);
         var manager = TabCompletionManager.getInstance();
+        if (quotable && provider.suppliesValues()) {
+            return completeQuotable(builder, args, (tokens, partial) -> {
+                var request = completion.args(tokens).currentArgIndex(Math.max(0, tokens.length - 1)).partialArg(partial).build();
+                return provider.invocation() == null ? manager.suggest(request, suggest) : provider.invocation().complete(request);
+            });
+        }
         // Preserve named providers that filter full replacements before returning candidates.
         var request = completion.partialArg(builder.getRemaining()).build();
         List<String> candidates = provider.invocation() == null
@@ -90,15 +110,79 @@ final class SuggestionBridge {
     }
 
     private CompletableFuture<Suggestions> fallback(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
-            int start, Predicate<String> singleElement, ArgumentType<?> nativeType) {
+            int start, Predicate<String> singleElement, ArgumentType<?> nativeType, boolean quotable, TypeParser<?> parser) {
         var input = CommandInput.from(context);
+        if (quotable) {
+            var answered = new AtomicBoolean();
+            var values = completeQuotable(builder, input.rawArgs(), (tokens, partial) -> {
+                List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), tokens);
+                if (custom != null) answered.set(true);
+                return custom;
+            });
+            // Without a parser this is a String, which has no suggestions of its own.
+            if (answered.get() || parser == null) return values;
+            offerValues(suggestions(parser, context.getSource().getSender()), builder);
+            return builder.buildFuture();
+        }
         List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), input.rawArgs());
         if (custom != null) return complete(custom, builder, start, singleElement);
+        if (parser != null) return complete(suggestions(parser, context.getSource().getSender()), builder, start, singleElement);
         return nativeType.listSuggestions(context, nativeType instanceof OfflinePlayerArgumentType
                 ? builder.createOffset(start) : builder);
     }
 
-    private static CompletableFuture<Suggestions> complete(List<String> suggestions, SuggestionsBuilder builder,
+    /**
+     * Offers values for an argument that accepts quotes. Inside an open quote the source first sees the
+     * value typed so far as one argument. If that offers nothing, it sees the tokens split at whitespace
+     * with the quote kept, for sources that filter values they quoted themselves.
+     */
+    private static CompletableFuture<Suggestions> completeQuotable(SuggestionsBuilder builder, String[] args,
+            BiFunction<String[], String, List<String>> source) {
+        String typed = builder.getRemaining();
+        String value = TokenArgumentType.unquotePartial(typed);
+        if (value != null) {
+            String[] tokens = Arrays.copyOf(args, args.length - typed.split("\\s+", -1).length + 1);
+            tokens[tokens.length - 1] = value;
+            if (offerValues(source.apply(tokens, value), builder)) return builder.buildFuture();
+        }
+        offerValues(source.apply(args, typed), builder);
+        return builder.buildFuture();
+    }
+
+    private static boolean offerValues(Collection<String> values, SuggestionsBuilder builder) {
+        if (values == null) return false;
+        String typed = builder.getRemaining().toLowerCase(Locale.ROOT);
+        boolean insideQuote = typed.startsWith("\"");
+        String quotedPrefix = insideQuote ? typed : TokenArgumentType.openQuote(typed);
+        boolean offered = false;
+        for (String value : values) {
+            if (value == null || value.isEmpty()) continue;
+            String quoted = quotedText(value, insideQuote);
+            boolean matches = quoted == null ? matches(value, typed) : matches(quoted, quotedPrefix);
+            if (!matches) continue;
+            builder.suggest(quoted == null ? TokenArgumentType.write(value) : quoted);
+            offered = true;
+        }
+        return offered;
+    }
+
+    /** The value in quotes if its author or the player already chose them, otherwise null. */
+    private static String quotedText(String value, boolean insideQuote) {
+        if (TokenArgumentType.unquote(value) != null) return value;
+        return insideQuote ? TokenArgumentType.quote(value) : null;
+    }
+
+    /** A failing parser must not break the client's completion request. */
+    private static Collection<String> suggestions(TypeParser<?> parser, CommandSender sender) {
+        try {
+            return parser.suggestions(sender);
+        } catch (RuntimeException failure) {
+            LOGGER.log(Level.WARNING, failure, () -> "Failed to get suggestions from " + parser.getClass().getName());
+            return List.of();
+        }
+    }
+
+    private static CompletableFuture<Suggestions> complete(Collection<String> suggestions, SuggestionsBuilder builder,
             int start, Predicate<String> singleElement) {
         if (suggestions == null) return builder.buildFuture();
         SuggestionsBuilder current = start == builder.getStart() ? builder : builder.createOffset(start);

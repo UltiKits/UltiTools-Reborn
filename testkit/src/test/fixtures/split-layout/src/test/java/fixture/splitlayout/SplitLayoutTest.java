@@ -16,6 +16,9 @@ import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,6 +61,12 @@ class SplitLayoutTest {
     @Test
     void discoversTheModuleService() {
         assertThat(module.getContext().getBean(SplitLayoutModule.GreetingService.class)).isNotNull();
+    }
+
+    @Test
+    void moduleKeepsItsOwnClock() {
+        assertThat(module.getContext().getBean(SplitLayoutModule.GreetingService.class).clock)
+                .isEqualTo(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     }
 
     @Test

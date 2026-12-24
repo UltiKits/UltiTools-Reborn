@@ -164,6 +164,55 @@ class ConfigChecksTest {
         assertThat(Files.readString(file)).isEqualTo("limits:\n  a: 1\n  b: 7\nnote: old\n");
     }
 
+    @Test
+    void aChangeThatIsWrittenBeforeItAppliesFollowsTheSameProtection() throws IOException {
+        String text = "volume: 300\nchannels: [a, b, c, d]\n";
+        ChannelSettings settings = load(text);
+
+        assertRefused(() -> settings.changeAndSave("channels", List.of("global")), "channels");
+        assertRefused(() -> settings.changeAndSave(Map.of("interest", 0.3, "volume", 0.7)), "volume");
+        assertThat(Files.readString(file)).startsWith(text);
+        assertThat(settings.channels).containsExactly("global", "staff");
+        assertThat(settings.interest).isEqualTo(0.1);
+
+        Files.writeString(file, "limits:\n  a: 1\n  b: 2\n  c: 3\n");
+        var limits = new Limits();
+        limits.init(plugin);
+        byte[] before = Files.readAllBytes(file);
+        assertRefused(() -> limits.putOperatorEntry("limits", "y", 3), "limits");
+        assertRefused(() -> limits.removeOperatorEntry("limits", "a"), "limits");
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+        assertThat(limits.limits).isEqualTo(Map.of("x", 1));
+    }
+
+    @Test
+    void aChangeThatIsWrittenBeforeItAppliesRunsTheClassesOwnCheck() throws IOException {
+        ChannelSettings settings = load("channels: [global, staff]\ndefault-channel: global\n");
+        String original = Files.readString(file);
+        assertThatThrownBy(() -> settings.changeAndSave("default-channel", "trade"))
+                .isInstanceOf(ConfigurationException.class).hasMessageContaining("default-channel 'trade' is not one of channels");
+        assertThat(settings.defaultChannel).isEqualTo("global");
+        assertThat(Files.readString(file)).isEqualTo(original);
+
+        String edited = original.replace("[global, staff]", "[global]");
+        Files.writeString(file, edited);
+        assertThatThrownBy(() -> settings.changeAndSave("default-channel", "staff"))
+                .isInstanceOf(ConfigWriteRefusedException.class).hasMessageContaining("reload it first");
+        assertThat(Files.readString(file)).isEqualTo(edited);
+        assertThat(log.messages()).isEmpty();
+
+        settings.reload();
+        settings.changeAndSave("quiet-channel", "staff");
+        assertThat(log.messages()).singleElement().asString().contains("quiet-channel 'staff' is not one of channels");
+
+        var unchecked = new Limits();
+        Files.writeString(file, "note: old\n");
+        unchecked.init(plugin);
+        Files.writeString(file, "note: edited\nlimits: {}\n");
+        unchecked.changeAndSave("note", "command");
+        assertThat(Files.readString(file)).as("without a check the change is written as before").contains("note: command");
+    }
+
     static class Limits extends AbstractConfigEntity {
         @ConfigEntry @Size(max = 2, onViolation = OnViolation.USE_DEFAULT)
         Map<String, Integer> limits = new LinkedHashMap<>(Map.of("x", 1));

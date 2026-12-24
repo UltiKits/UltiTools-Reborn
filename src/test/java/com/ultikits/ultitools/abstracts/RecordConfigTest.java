@@ -152,7 +152,7 @@ class RecordConfigTest {
             "{item: STONE, position: 2.5, click-actions: []} | buttons.shop.position | int: found Double 2.5 (reason: Number is not exactly representable as java.lang.Integer)",
             "{item: STONE, position: 99999999999, click-actions: []} | buttons.shop.position | int: found Long 99999999999 (reason: Number is not exactly",
             "{item: [STONE], position: 4, click-actions: []} | buttons.shop.item | String: found a list [STONE] (reason: Expected scalar text)",
-            "{item: STONE, position: 4, click-actions: [{kind: COMMAND, argument: a}, {kind: JUMP, argument: a}]} | buttons.shop.click-actions[1].kind | Kind: found text JUMP (reason: Unknown enum name JUMP)",
+            "{item: STONE, position: 4, click-actions: [{kind: COMMAND, argument: a}, {kind: JUMP, argument: a}]} | buttons.shop.click-actions[1].kind | Kind: found text JUMP (reason: Unknown enum name JUMP; accepted values: COMMAND, MESSAGE)",
             "{item: STONE, position: 4, click-actions: [{kind: COMMAND, argument: /spawn}]} | buttons.shop.click-actions[0] | Action: found a map {kind=COMMAND, argument=/spawn} (reason: write the command without the leading slash)",
             "{item: STONE, position: 4, click-actions: [], since: 2026-01-01} | buttons.shop.since | Object: found Date",
             "STONE | buttons.shop | Button: found text STONE (reason: Expected the keys of a Button)"})
@@ -396,7 +396,7 @@ class RecordConfigTest {
         assertThatThrownBy(() -> new Limits().init(plugin)).isInstanceOf(ConfigurationException.class).hasMessageContaining("key 'limits.2.max': value 70");
     }
 
-    /** Every way to write a setting: a save, the whole setting, one map entry and the panel. */
+    /** Every way to write a setting: a save, the whole setting, one map entry, a change that applies after the write and the panel. */
     @Test
     void noWriteDeletesARecordInsideAMapEntryThatCouldNotBeRead() throws IOException {
         Path pools = directory.resolve("pools.yml");
@@ -409,7 +409,10 @@ class RecordConfigTest {
         settings.groups = Map.of("g", Map.of("ok", new Reward("B", 3)));
 
         for (org.assertj.core.api.ThrowableAssert.ThrowingCallable write : List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
-                () -> settings.saveOperatorChange("pools"), () -> settings.saveOperatorMapEntry("pools", "daily"))) {
+                () -> settings.saveOperatorChange("pools"), () -> settings.saveOperatorMapEntry("pools", "daily"),
+                () -> settings.changeAndSave("pools", Map.of("daily", List.of(new Reward("D", 1)))),
+                () -> settings.putOperatorEntry("pools", "daily", List.of(new Reward("D", 1))),
+                () -> settings.removeOperatorEntry("pools", "daily"))) {
             assertThatThrownBy(write).isInstanceOf(ConfigWriteRefusedException.class)
                     .hasMessageContaining("'pools.daily.0' in the file is invalid, and writing the");
         }
@@ -454,6 +457,13 @@ class RecordConfigTest {
         assertThat(text()).isEqualTo(text);
         settings.saveOperatorMapEntry("buttons", "shop");
         assertThat(text()).isEqualTo(text.replace("position: 4", "position: 5"));
+        settings.putOperatorEntry("buttons", "shop", new Button("STONE", 6, null, List.of()));
+        assertThat(text()).isEqualTo(text.replace("position: 4", "position: 6"));
+        assertThatThrownBy(() -> settings.putOperatorEntry("buttons", "shop", new Button("STONE", 54, null, List.of())))
+                .hasMessageContaining("'buttons.shop.position': value 54 is out of range");
+        assertThat(settings.buttons.get("shop").position()).isEqualTo(6);
+        settings.removeOperatorEntry("buttons", "bad");
+        assertThat(text()).doesNotContain("bad").contains("position: 6");
 
         Files.writeString(file, REST + SHOP);
         settings.reload();

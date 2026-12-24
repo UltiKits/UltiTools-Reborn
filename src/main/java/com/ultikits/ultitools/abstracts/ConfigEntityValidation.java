@@ -635,41 +635,7 @@ final class ConfigEntityValidation {
         List<String> errors = new ArrayList<>();
         List<Field> entries = entity.configSettings().configEntryFields();
         for (Field field : ReflectionUtil.getFields(entity.getClass())) {
-            if (!entries.contains(field)) {
-                for (java.lang.annotation.Annotation constraint : constraintsOn(field)) {
-                    errors.add("field '" + field.getName() + "' carries @" + constraint.annotationType().getSimpleName()
-                            + " but is not a @ConfigEntry setting, so the framework cannot check it");
-                }
-                continue;
-            }
-            Class<?> raw = ConversionTypes.raw(entity.configSettings().declaredType(field));
-            String setting = "field '" + field.getName() + "' (key '" + entity.configSettings().fieldPath(field) + "')";
-            boolean checkable = true;
-            for (java.lang.annotation.Annotation constraint : constraintsOn(field)) {
-                String unsupported = unsupportedBy(constraint, raw);
-                if (unsupported != null) {
-                    checkable = false;
-                    errors.add(setting + ": @" + constraint.annotationType().getSimpleName() + " on " + raw.getSimpleName()
-                            + " - " + unsupported + ", so the framework cannot check it there");
-                }
-            }
-            for (Type record : recordTypes(field)) {
-                for (RecordConverter.Component component : RecordConverter.components(record)) {
-                    Class<?> held = ConversionTypes.raw(component.type());
-                    for (java.lang.annotation.Annotation constraint : constraintsOn(component.field())) {
-                        String unsupported = unsupportedBy(constraint, held);
-                        if (unsupported == null) { continue; }
-                        checkable = false;
-                        errors.add(setting + ", component '" + component.field().getName() + "' of " + ConversionTypes.raw(record).getSimpleName()
-                                + ": @" + constraint.annotationType().getSimpleName() + " on " + held.getSimpleName() + " - " + unsupported
-                                + ", so the framework cannot check it there");
-                    }
-                }
-            }
-            String kind = containerKind(field);
-            String defaultError = field.getAnnotation(NotEmpty.class) != null && kind != null ? defaultCannotStandIn(field, kind) : null;
-            if (defaultError == null && checkable && usesDefaultOnViolation(field)) { defaultError = defaultCannotReplace(field); }
-            if (defaultError != null) { errors.add(setting + ": " + defaultError); }
+            errors.addAll(entries.contains(field) ? declarationErrors(field) : strayConstraints(field));
         }
         if (!errors.isEmpty()) {
             throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, ownerLabel()
@@ -678,6 +644,48 @@ final class ConfigEntityValidation {
                     + " the framework cannot hold: " + String.join("; ", errors)
                     + ". The file was not read or modified - this is a defect in the "
                     + (entity.configOwner == null ? "module" : entity.configOwner.kindLabel()) + "'s declaration, not in the file.");
+        }
+    }
+
+    private static List<String> strayConstraints(Field field) {
+        List<String> errors = new ArrayList<>();
+        for (java.lang.annotation.Annotation constraint : constraintsOn(field)) {
+            errors.add("field '" + field.getName() + "' carries @" + constraint.annotationType().getSimpleName()
+                    + " but is not a @ConfigEntry setting, so the framework cannot check it");
+        }
+        return errors;
+    }
+
+    private List<String> declarationErrors(Field field) {
+        String setting = "field '" + field.getName() + "' (key '" + entity.configSettings().fieldPath(field) + "')";
+        List<String> errors = uncheckableConstraints(field, setting);
+        String kind = containerKind(field);
+        String defaultError = field.getAnnotation(NotEmpty.class) != null && kind != null ? defaultCannotStandIn(field, kind) : null;
+        if (defaultError == null && errors.isEmpty() && usesDefaultOnViolation(field)) { defaultError = defaultCannotReplace(field); }
+        if (defaultError != null) { errors.add(setting + ": " + defaultError); }
+        return errors;
+    }
+
+    /** The constraints on the setting, and on the components of its records, whose value type they cannot check. */
+    private List<String> uncheckableConstraints(Field field, String setting) {
+        List<String> errors = new ArrayList<>();
+        addUncheckable(errors, field, ConversionTypes.raw(entity.configSettings().declaredType(field)), setting);
+        for (Type record : recordTypes(field)) {
+            for (RecordConverter.Component component : RecordConverter.components(record)) {
+                addUncheckable(errors, component.field(), ConversionTypes.raw(component.type()), setting + ", component '"
+                        + component.field().getName() + "' of " + ConversionTypes.raw(record).getSimpleName());
+            }
+        }
+        return errors;
+    }
+
+    private static void addUncheckable(List<String> errors, Field constrained, Class<?> raw, String location) {
+        for (java.lang.annotation.Annotation constraint : constraintsOn(constrained)) {
+            String unsupported = unsupportedBy(constraint, raw);
+            if (unsupported != null) {
+                errors.add(location + ": @" + constraint.annotationType().getSimpleName() + " on " + raw.getSimpleName()
+                        + " - " + unsupported + ", so the framework cannot check it there");
+            }
         }
     }
 

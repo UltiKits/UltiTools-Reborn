@@ -6,6 +6,7 @@ import java.lang.reflect.Array;
 import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
 import java.util.regex.Pattern;
+import org.bukkit.World;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -13,7 +14,7 @@ import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.ultikits.ultitools.abstracts.command.parser.TypeParserRegistry;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -21,27 +22,42 @@ import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 
 /** One declared Java parameter and its node's parse/result representation. */
 record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, NativeArgumentTypes nativeTypes,
-        ArgumentType<?> elementSyntax) {
+        ArgumentType<?> elementSyntax, TypeParser<?> parser) {
     // Preserve token boundaries through parsing. Only an admitted invocation may look up profiles.
     record PlayerName(String name) { }
 
     private static final Pattern STRING_SEPARATOR = Pattern.compile("\\s+");
 
-    static ArgumentMapping of(Class<?> type, boolean greedy, boolean raw, NativeArgumentTypes nativeTypes) {
+    static ArgumentMapping of(Class<?> type, boolean greedy, boolean raw, NativeArgumentTypes nativeTypes,
+            CommandParsers parsers) {
         if (greedy) {
             if (!type.isArray() && !type.equals(String.class)) {
                 throw new CommandCompilationException(ErrorCode.COMMAND_GREEDY_TYPE_INVALID,
                         "Java type " + type.getName() + ": greedy parameter type must be String or an array");
             }
-            ArgumentType<?> syntax = type.isArray() ? single(type.getComponentType(), false, nativeTypes) : null;
+            ArgumentType<?> syntax = type.isArray() ? single(type.getComponentType(), false, nativeTypes, parsers) : null;
+            TypeParser<?> parser = parser(syntax);
             // Only read token boundaries. Custom conversions belong to execution.
             if (syntax instanceof TypeParserArgumentType<?> custom) syntax = custom.tokenType();
-            return new ArgumentMapping(type, true, StringArgumentType.greedyString(), nativeTypes, syntax);
+            return new ArgumentMapping(type, true, StringArgumentType.greedyString(), nativeTypes, syntax, parser);
         }
-        return new ArgumentMapping(type, false, single(type, raw, nativeTypes), nativeTypes, null);
+        ArgumentType<?> single = single(type, raw, nativeTypes, parsers);
+        return new ArgumentMapping(type, false, single, nativeTypes, null, parser(single));
     }
 
-    private static ArgumentType<?> single(Class<?> type, boolean raw, NativeArgumentTypes nativeTypes) {
+    /** A loaded world's name or key. Reported and diagnosed like any other parsed token. */
+    static ArgumentMapping worldByName(boolean raw, NativeArgumentTypes nativeTypes) {
+        var parser = new WorldNameParser(raw);
+        return new ArgumentMapping(World.class, false, new TypeParserArgumentType<>(parser, tokenType(raw)),
+                nativeTypes, null, parser);
+    }
+
+    private static TypeParser<?> parser(ArgumentType<?> type) {
+        return type instanceof TypeParserArgumentType<?> custom ? custom.parser() : null;
+    }
+
+    private static ArgumentType<?> single(Class<?> type, boolean raw, NativeArgumentTypes nativeTypes,
+            CommandParsers parsers) {
         if (type.equals(String.class)) return tokenType(raw);
         ArgumentType<?> numeric = numeric(type);
         if (numeric != null) return numeric;
@@ -49,7 +65,7 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         if (narrow != null) return narrow;
         try { return nativeTypes.type(type); }
         catch (CommandCompilationException absent) {
-            var parser = TypeParserRegistry.getInstance().getParser(type);
+            var parser = parsers.find(type);
             if (parser == null) throw absent;
             return new TypeParserArgumentType<>(parser, tokenType(raw));
         }
@@ -60,9 +76,15 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
     }
 
     ArgumentType<?> typeForNode(boolean terminal) {
-        if (!terminal || !raw()) return type;
-        return type instanceof TypeParserArgumentType<?> custom
-                ? custom.withTokenType(RawArgumentType.TERMINAL) : RawArgumentType.TERMINAL;
+        if (!terminal) return type;
+        // World keys contain ':', which the client's quotable string would mark red.
+        var token = raw() ? RawArgumentType.TERMINAL : worldByName() ? TokenArgumentType.TERMINAL : null;
+        if (token == null) return type;
+        return type instanceof TypeParserArgumentType<?> custom ? custom.withTokenType(token) : token;
+    }
+
+    boolean worldByName() {
+        return type instanceof TypeParserArgumentType<?> custom && custom.parser() instanceof WorldNameParser;
     }
 
     private static ArgumentType<?> numeric(Class<?> type) {
@@ -113,12 +135,13 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         if (javaType.equals(String.class)) return text;
         Class<?> element = javaType.getComponentType();
         if (element.equals(String.class)) return text.isBlank() ? new String[0] : STRING_SEPARATOR.split(text.trim());
+        ArgumentType<?> elementType = parser == null ? elementSyntax : new TypeParserArgumentType<>(parser, new TokenArgumentType());
         var values = new ArrayList<Object>();
         StringReader reader = new StringReader(text);
         reader.skipWhitespace();
         while (reader.canRead()) {
             int start = reader.getCursor();
-            Object parsed = single(element, false, nativeTypes).parse(reader, context.getSource());
+            Object parsed = elementType.parse(reader, context.getSource());
             if (reader.getCursor() == start) throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownArgument().createWithContext(reader);
             values.add(narrow(element, nativeTypes.resolve(element, parsed, context.getSource())));
             reader.skipWhitespace();
@@ -138,6 +161,12 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
     boolean raw() {
         return type instanceof RawArgumentType
                 || type instanceof TypeParserArgumentType<?> parser && parser.tokenType() instanceof RawArgumentType;
+    }
+
+    /** Whether the player can put quotes around this argument to include spaces. */
+    boolean quotable() {
+        return !greedy && (type instanceof TokenArgumentType
+                || type instanceof TypeParserArgumentType<?> parser && parser.tokenType() instanceof TokenArgumentType);
     }
 
     String signature() {

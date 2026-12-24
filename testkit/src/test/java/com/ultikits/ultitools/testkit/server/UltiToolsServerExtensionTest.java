@@ -207,7 +207,7 @@ class UltiToolsServerExtensionTest {
         ExerciseTests.extension = new UltiToolsServerExtension(() -> project,
                 () -> UltiToolsServerExtension.skipReason(null, null, "true"), (base, run, type, timeout, probeTimeout, cacheDirectory) -> {
                     starts.incrementAndGet();
-                    return RealServer.start(run, artifacts, paper, timeout, List.of(), probeTimeout);
+                    return RealServer.start(run, artifacts, paper, timeout, List.of(), probeTimeout, ServerSeed.NONE);
                 });
         var summary = execute(ExerciseTests.class);
         assertThat(starts.get()).isEqualTo(1);

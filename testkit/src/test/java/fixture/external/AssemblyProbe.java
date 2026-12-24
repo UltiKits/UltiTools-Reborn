@@ -13,6 +13,8 @@ import com.ultikits.ultitools.annotations.ExceptionCatch;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.websocket.CloudPlayerLinks;
+import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
 /** Observations made by components of an ordinary plugin, without access to its container. */
 @Service
@@ -20,6 +22,8 @@ public class AssemblyProbe {
     public final Plugin constructorOwner;
     public final Operations operations;
     @Autowired public Plugin fieldOwner;
+    @Autowired public CloudPlayerLinks playerLinks;
+    @Autowired public SensitiveCommandRegistry sensitiveCommands;
 
     public AssemblyProbe(Plugin owner, Operations operations, ExternalFixturePlugin main) {
         this.constructorOwner = owner;

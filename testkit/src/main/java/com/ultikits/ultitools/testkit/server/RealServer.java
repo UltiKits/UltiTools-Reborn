@@ -3,6 +3,7 @@ package com.ultikits.ultitools.testkit.server;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -36,14 +37,14 @@ public final class RealServer {
 
     // The extension calls this only after an explicit EULA opt-in.
     static RealServer start(Path directory, ServerArtifacts artifacts, Path paper, Duration timeout) {
-        return start(directory, artifacts, paper, timeout, List.of(), ServerProperties.probeTimeoutSeconds());
+        return start(directory, artifacts, paper, timeout, List.of(), ServerProperties.probeTimeoutSeconds(), ServerSeed.NONE);
     }
 
     static RealServer start(Path directory, ServerArtifacts artifacts, Path paper, Duration timeout,
-                            List<String> allowedErrors, int probeTimeoutSeconds) {
+                            List<String> allowedErrors, int probeTimeoutSeconds, ServerSeed seed) {
         List<String> rules = List.copyOf(allowedErrors);
         rules.forEach(RealServer::requireAllowedError);
-        stage(directory, artifacts);
+        stage(directory, artifacts, seed);
         Path log = directory.resolve("console.log");
         List<String> command = javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
                 "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
@@ -55,15 +56,22 @@ public final class RealServer {
         return new RealServer(directory, log, ServerProcess.start(builder, log, timeout, probeTimeoutSeconds), rules, artifacts);
     }
 
-    static void stage(Path directory, ServerArtifacts artifacts) {
+    static void stage(Path directory, ServerArtifacts artifacts, ServerSeed seed) {
         try {
+            seed.copyTo(directory);
             Path plugins = Files.createDirectories(directory.resolve("plugins"));
             Files.copy(artifacts.framework(), plugins.resolve(ServerArtifacts.FRAMEWORK_JAR_NAME));
             artifacts.stageProject(plugins);
             ProbeJar.write(plugins);
             artifacts.stageAdditional(plugins);
             // Only write a new file in the isolated test directory. Never change an existing configuration.
-            Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
+            // Later lines win: the seed can change the default, but not the address and port.
+            try (var properties = Files.newOutputStream(directory.resolve("server.properties"), CREATE_NEW, WRITE)) {
+                // Paper 26.3 turns the whitelist on by default, which would refuse every test player.
+                properties.write("white-list=false\n".getBytes(StandardCharsets.UTF_8));
+                seed.writeServerProperties(properties);
+                properties.write("server-ip=127.0.0.1\nserver-port=0\n".getBytes(StandardCharsets.UTF_8));
+            }
         } catch (IOException failure) {
             throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
         }
@@ -191,7 +199,31 @@ public final class RealServer {
         return decode(query("console", line, ServerDiagnostic.CONSOLE_COMMAND));
     }
 
-    private static String stripLeadingSlash(String text, String label) {
+    /**
+     * Joins a test player and returns once it is in the world and has received its command tree.
+     *
+     * <p>The player uses the server's in-memory connection: login events, commands, clicks and disconnects take the
+     * same path as a network client's, but encryption, compression, account verification and rendering are not
+     * covered. The server treats it as an offline-mode player, so its UUID is derived from the name, and its address
+     * is the loopback address. It does not move, acknowledge teleports or answer resource pack requests.
+     *
+     * <p>Test players use Paper's internal classes. After a framework release moves to another Paper version,
+     * {@code join} may return one release later than the rest of the real-server test kit; until then it fails with a
+     * list of the missing server members. Tests that do not call it are unaffected.
+     *
+     * @param name 1 to 16 letters, digits or underscores; must not be online yet
+     * @throws IllegalStateException if the player cannot join, for example because a login listener refuses it
+     * @since 7.10.0
+     */
+    public TestPlayer join(String name) {
+        return TestPlayer.join(this, name);
+    }
+
+    String playerOperation(String operation, String value) {
+        return decode(query("player-" + operation, value, ServerDiagnostic.PLAYER));
+    }
+
+    static String stripLeadingSlash(String text, String label) {
         return text.startsWith("/") ? requireText(text.substring(1), label) : text;
     }
 
@@ -225,7 +257,7 @@ public final class RealServer {
         return requireText(text, "Allowed error substring");
     }
 
-    private static String requireText(String text, String label) {
+    static String requireText(String text, String label) {
         if (text == null || text.isBlank() || text.indexOf('\r') >= 0 || text.indexOf('\n') >= 0) {
             throw ServerDiagnostic.CONFIGURATION.failure(label + " must not be blank or contain a line break.");
         }

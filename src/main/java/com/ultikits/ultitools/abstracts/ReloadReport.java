@@ -16,10 +16,10 @@ import java.util.List;
  * <p>
  * The framework records the parts of its own reload steps that did not take effect in the same
  * report, before the hook runs: a config-bound {@code @Scheduled} or {@code @CmdCD} value it refused
- * and kept, or a binding step that failed (#595). As of 7.10.0 it also records every configuration problem the
- * reload ran with: a value it could not read and skipped or replaced by the declared default, an empty
- * {@code @NotEmpty} list, set or map, a violated {@code onViolation = USE_DEFAULT} constraint, and a warning from
- * {@link AbstractConfigEntity#check} (#1855).
+ * and kept, an {@code @EnabledBy} or {@code enabledKey} setting it could not apply, or a binding step
+ * that failed (#595). As of 7.10.0 it also records every configuration problem the reload ran with: a value it
+ * could not read and skipped or replaced by the declared default, an empty {@code @NotEmpty} list, set or map, a
+ * violated {@code onViolation = USE_DEFAULT} constraint, and a warning from {@link AbstractConfigEntity#check} (#1855).
  * <p>
  * Record a part and carry on when the rest of the module still works. Throw instead when the reload
  * cannot continue at all: {@code reloadSelf()} then logs a failure line naming the module,

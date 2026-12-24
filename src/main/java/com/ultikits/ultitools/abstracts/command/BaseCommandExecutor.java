@@ -44,6 +44,7 @@ import com.ultikits.ultitools.abstracts.command.validation.validators.UsageLockV
 import com.ultikits.ultitools.abstracts.data.AuditableDataEntity;
 import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.annotations.command.AsyncCommand;
+import com.ultikits.ultitools.annotations.command.CmdConfirm;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
@@ -94,6 +95,7 @@ public abstract class BaseCommandExecutor {
     private record InvalidProcessingKey(Method method, String value) { }
 
     private final Set<InvalidProcessingKey> invalidProcessingKeys = ConcurrentHashMap.newKeySet();
+    private final CommandConfirmations confirmations = new CommandConfirmations();
     private final Object asyncCommandsMonitor = new Object();
     private int asyncCommands;
     private boolean asyncUnloading;
@@ -113,6 +115,9 @@ public abstract class BaseCommandExecutor {
      */
     volatile Map<String, Integer> configBoundCooldownSeconds = Collections.emptyMap();
     volatile Map<String, Supplier<Long>> configBoundCooldownSources = Collections.emptyMap();
+
+    /** Whether {@code @EnabledBy} currently has this command on; reached through {@link CommandRuntime}. */
+    volatile BooleanSupplier enabled = () -> true;
     
     @Getter
     private final CooldownValidator cooldownValidator;
@@ -468,13 +473,26 @@ public abstract class BaseCommandExecutor {
      */
     @ApiStatus.Internal
     public final boolean invokeTyped(CommandContext context) {
-        joinDispatchedExecutors();
-        return invokeValidated(context, validatorChain.validate(context));
+        return invokeTyped(context, CommandOrigin.UNKNOWN);
     }
 
-    final void invokeWithPlayerNames(CommandContext context, Map<String, Object> names, BooleanSupplier active) {
+    final boolean invokeTyped(CommandContext context, CommandOrigin origin) {
+        if (refuseWhileOff(context)) return true;
         joinDispatchedExecutors();
-        PendingPlayerLookup.start(this, context, names, active);
+        return invokeValidated(context, validatorChain.validate(context), origin);
+    }
+
+    /** Runs a call its player has just confirmed; every check is made again. */
+    final void invokeConfirmed(CommandContext context, CommandOrigin origin) {
+        if (refuseWhileOff(context)) return;
+        joinDispatchedExecutors();
+        invokeValidated(context, validatorChain.validate(context), origin, true);
+    }
+
+    final void invokeWithPlayerNames(CommandContext context, Map<String, Object> names, CommandOrigin origin) {
+        if (refuseWhileOff(context)) return;
+        joinDispatchedExecutors();
+        PendingPlayerLookup.start(this, context, names, origin);
     }
 
     final boolean trackLookup(PendingPlayerLookup lookup) {
@@ -485,10 +503,22 @@ public abstract class BaseCommandExecutor {
         }
     }
 
-    final boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult) {
+    final boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult,
+            CommandOrigin origin) {
+        return invokeValidated(context, validationResult, origin, false);
+    }
+
+    private boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult,
+            CommandOrigin origin, boolean confirmed) {
         if (!validationResult.isValid()) {
             notifyRefused(context, validationResult);
             sendValidationFailure(context.getSender(), validationResult.getErrorText(), validationResult.getErrorMessage());
+            return true;
+        }
+        if (!enabled.getAsBoolean()) {
+            // Turned off while a player lookup was pending; earlier dispatches stop at refuseWhileOff.
+            notifyRefused(context, validationResult);
+            CommandRuntime.messages().send(context.getSender(), Text.of(CommandKeys.FEATURE_OFF));
             return true;
         }
         Object[] methodParams;
@@ -500,6 +530,13 @@ public abstract class BaseCommandExecutor {
         }
         if (methodParams == null) {
             notifyRefused(context, validationResult);
+            return true;
+        }
+        CmdConfirm confirm = context.getMatchedMethod().getAnnotation(CmdConfirm.class);
+        if (confirm != null && !confirmed && !confirmations.confirmedByRepeating(context, confirm, origin)) {
+            // Hold no lock while the question is open; the confirmed call passes the whole chain again.
+            notifyRefused(context, validationResult);
+            confirmations.ask(this, context, confirm, origin);
             return true;
         }
         executeCommand(context, context.getMatchedMethod(), methodParams, validationResult);
@@ -752,6 +789,32 @@ public abstract class BaseCommandExecutor {
      */
     @ApiStatus.Internal
     public final boolean handleGatedHelp(CommandContext context) {
+        if (!refuseWhileOff(context) && passesGate(context)) {
+            handleHelp(context.getSender());
+        }
+        return true;
+    }
+
+    /**
+     * Answers for a command that {@code @EnabledBy} has turned off: the sender-type or permission refusal
+     * when one applies, otherwise the standard reply.
+     *
+     * @param context the command context, already built
+     * @return whether the command is off, in which case the sender has been answered
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    public final boolean refuseWhileOff(CommandContext context) {
+        if (enabled.getAsBoolean()) {
+            return false;
+        }
+        if (passesGate(context)) {
+            CommandRuntime.messages().send(context.getSender(), Text.of(CommandKeys.FEATURE_OFF));
+        }
+        return true;
+    }
+
+    private boolean passesGate(CommandContext context) {
         for (CommandValidator validator : validatorChain.getValidators()) {
             if (!(validator instanceof SenderTypeValidator) && !(validator instanceof PermissionValidator)) {
                 continue;
@@ -762,10 +825,9 @@ public abstract class BaseCommandExecutor {
             CommandValidator.ValidationResult result = validator.validate(context);
             if (!result.isValid()) {
                 sendValidationFailure(context.getSender(), result.getErrorText(), result.getErrorMessage());
-                return true;
+                return false;
             }
         }
-        handleHelp(context.getSender());
         return true;
     }
 
@@ -947,6 +1009,10 @@ public abstract class BaseCommandExecutor {
     /**
      * Optional completion fallback for parameters with no explicit suggestion source.
      * Literal suggestions are always supplied by Brigadier.
+     * As of 7.10.0, return plain values: the framework quotes them as described in {@link CmdParam#suggest()}.
+     * While the sender types inside an open quote, the last entry of {@code args} is the value typed so far
+     * without the quote. If that offers no match, the hook is called again with {@code args} split at
+     * whitespace and the quote kept, as before 7.10.0. Earlier quoted arguments are still split at whitespace.
      * @param sender the requesting sender
      * @param label the command label
      * @param args the current input including its partial token

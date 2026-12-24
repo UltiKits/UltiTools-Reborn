@@ -202,6 +202,53 @@ class CommandUnloadWaitTest {
     }
 
     @Test
+    void oneTeardownSharesItsAllowanceWithOrderedWork_andANestedTeardownGetsItsOwn() throws Exception {
+        var waits = new FakeWaits();
+        List<Runnable> bodies = captureBodies();
+        try (var timing = CommandRuntime.overrideWaitBudgets(waits::budget)) {
+            waits.action = (monitor, nanos) -> {
+                waits.now.addAndGet(seconds(4));
+                bodies.set(0, () -> { }).run();
+            };
+            CommandRuntime.withUnloadBudget(() -> {
+                CommandRuntime.awaitAsyncCommands(List.of(pending()));
+                waitOnce();
+                CommandRuntime.withUnloadBudget(CommandUnloadWaitTest::waitOnce);
+                return waitOnce();
+            });
+            assertThat(waits.allowances).containsExactly(seconds(10), seconds(6), seconds(10), seconds(2));
+        } finally {
+            bodies.forEach(Runnable::run);
+        }
+    }
+
+    @Test
+    void serverStopSharesOneAllowanceAcrossTeardownsAndOrderedWork() {
+        var waits = new FakeWaits();
+        waits.action = (monitor, nanos) -> waits.now.addAndGet(seconds(6));
+        try (var timing = CommandRuntime.overrideWaitBudgets(waits::budget)) {
+            CommandRuntime.beginShutdown();
+            assertThat(CommandRuntime.withUnloadBudget(CommandUnloadWaitTest::waitOnce)).isTrue();
+            assertThat(CommandRuntime.withUnloadBudget(CommandUnloadWaitTest::waitOnce)).isTrue();
+            assertThat(CommandRuntime.withUnloadBudget(CommandUnloadWaitTest::waitOnce)).isFalse();
+            assertThat(waits.allowances).containsExactly(seconds(10), seconds(4));
+        } catch (Exception failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    private static boolean waitOnce() {
+        Object monitor = new Object();
+        synchronized (monitor) {
+            try {
+                return CommandRuntime.unloadWait().await(monitor);
+            } catch (InterruptedException interrupted) {
+                throw new AssertionError(interrupted);
+            }
+        }
+    }
+
+    @Test
     void serviceCleanupTimeIsNotChargedToTheShutdownWait() throws Exception {
         var waits = new FakeWaits();
         List<Runnable> bodies = captureBodies();

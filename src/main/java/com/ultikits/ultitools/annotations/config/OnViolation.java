@@ -24,7 +24,8 @@ public enum OnViolation {
      * field that cannot be read at all is treated the same way.
      * <p>
      * The file is not changed. While the default stands in, {@code save()} does not write the setting, and
-     * {@code saveOperatorChange} and {@code saveOperatorMapEntry} throw
+     * {@code saveOperatorChange}, {@code saveOperatorMapEntry}, {@code changeAndSave}, {@code putOperatorEntry} and
+     * {@code removeOperatorEntry} throw
      * {@link com.ultikits.ultitools.config.ConfigWriteRefusedException}, because writing would lose what the operator
      * wrote. A command that changes the setting should show that reason: the operator corrects the file and reloads, or
      * sets the whole setting to a valid value in the panel.

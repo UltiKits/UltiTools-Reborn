@@ -8,12 +8,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 import org.bukkit.Bukkit;
+import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.commands.ReloadReplies;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.context.BeanRegistry;
 import com.ultikits.ultitools.events.EventBus;
@@ -229,6 +231,22 @@ public final class UltiToolsAPI {
     public static ReloadReport reload(JavaPlugin plugin) {
         var adapter = requireConnectedAdapter(plugin);
         return PluginManager.reloadHost(ConfigOwner.forExternal(adapter, null, null), adapter::reloadMessages, null);
+    }
+
+    /**
+     * Reloads a connected external plugin as {@link #reload(JavaPlugin)} does and tells {@code sender} the outcome
+     * with the messages of {@code /ul reload <name>}, in the sender's language. Use it for the plugin's own reload
+     * command. A failed reload is logged and replied, not thrown. The console gets no reply for a partial reload,
+     * because the log line above it already names the parts.
+     *
+     * @param plugin the connected external JavaPlugin
+     * @param sender receives the reply
+     * @throws IllegalStateException if the plugin is not connected, including during registration
+     * @since 7.10.0
+     */
+    public static void reloadAndReply(JavaPlugin plugin, CommandSender sender) {
+        requireConnectedAdapter(plugin);
+        ReloadReplies.reload(sender, plugin.getName(), plugin.getName(), () -> reload(plugin), true);
     }
 
     /**

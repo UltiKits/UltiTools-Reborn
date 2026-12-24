@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
@@ -20,7 +21,13 @@ import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.manager.TaskManager;
 import com.ultikits.ultitools.testkit.internal.InProcessDiagnostic;
 
-/** Experimental driver for the MockBukkit tick clock, not Paper's wall clock. */
+/**
+ * Experimental driver for the MockBukkit tick clock, not Paper's wall clock.
+ *
+ * <p>As of 7.10.0, the {@link java.time.Clock} that the framework provides for injection follows these ticks in an
+ * in-process test: it starts at the system time of the server start and moves 50 ms per tick. A {@code Clock} declared
+ * by a module or external plugin replaces it there and is not moved, and neither is {@code System.currentTimeMillis()}.
+ */
 @ApiStatus.Experimental
 public final class TestTime {
     private static final Duration TICK = Duration.ofMillis(50);
@@ -34,7 +41,7 @@ public final class TestTime {
 
     /**
      * Advances exactly {@code ticks} on the server thread. Synchronous tick callbacks finish before
-     * this method returns. This neither waits for async callbacks nor advances wall-clock time.
+     * this method returns. This neither waits for async callbacks nor advances the system clock.
      * This clock primitive does not validate a schedule; use {@link #advanceTicksFor(long, Scheduled)}
      * when asserting an annotated schedule.
      *
@@ -128,6 +135,59 @@ public final class TestTime {
         }
     }
 
+    /**
+     * Alternates between advancing one tick and giving other threads a moment, until {@code stage}
+     * completes. Use it for work that runs in the background and returns to the server thread, where
+     * a single advance would run too early. No tick is advanced once the stage is complete, so a stage
+     * that is already complete returns at once.
+     *
+     * <p>How many ticks pass depends on how long the background work takes. They pass faster than on
+     * a server, so other scheduled work, game timeouts included, may also run. To assert an exact tick
+     * use {@link #advanceTicks(long)}, and for async work due at a known tick
+     * {@link #advanceTicksAndAwait(long, CompletionStage, Duration)}. On timeout the assertion includes
+     * asynchronous {@code @Scheduled} failures the framework logged during this call.
+     *
+     * @param stage the work under test
+     * @param timeout positive wall-clock limit
+     * @param <T> the result type
+     * @return the stage's result
+     * @throws AssertionError if the stage fails, is cancelled or does not complete in time
+     * @since 7.10.0
+     */
+    public <T> T advanceUntil(CompletionStage<T> stage, Duration timeout) {
+        var future = Objects.requireNonNull(stage, "stage").toCompletableFuture();
+        Objects.requireNonNull(timeout, "timeout");
+        if (timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException("timeout must be positive");
+        }
+        long timeoutNanos = timeout.toNanos();
+        long ticks = 0;
+        long start = System.nanoTime();
+        try (var failures = new ScheduledFailures(server)) {
+            while (true) {
+                if (!future.isDone()) {
+                    advanceTicks(1);
+                    ticks++;
+                }
+                try {
+                    return future.get(1, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException pending) {
+                    if (System.nanoTime() - start >= timeoutNanos) {
+                        throw failures.timeout("Work did not complete within " + timeout + " while advancing " + ticks
+                                + " ticks", pending);
+                    }
+                }
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while advancing ticks until the work completed", interrupted);
+        } catch (CancellationException cancelled) {
+            throw new AssertionError("Work was cancelled after advancing " + ticks + " ticks", cancelled);
+        } catch (ExecutionException failed) {
+            throw new AssertionError("Work failed after advancing " + ticks + " ticks", failed.getCause());
+        }
+    }
+
     private static final class ScheduledFailures extends Handler implements AutoCloseable {
         private final ServerMock server;
         private final Logger logger;
@@ -173,8 +233,9 @@ public final class TestTime {
 
     private static void requireTickSchedule(Scheduled schedule) {
         Objects.requireNonNull(schedule, "schedule");
-        // For a registered task, ConfigBindings.isBound requires at least one timing key.
-        if (schedule.async() && schedule.delayKey().isEmpty() && schedule.periodKey().isEmpty()) {
+        // For a registered task, ConfigBindings.isBound requires at least one of these keys.
+        if (schedule.async() && schedule.delayKey().isEmpty() && schedule.periodKey().isEmpty()
+                && schedule.enabledKey().isEmpty()) {
             throw new IllegalArgumentException(InProcessDiagnostic.WALL_CLOCK_SCHEDULE.message(
                     "Literal async @Scheduled delays and periods use wall-clock time on Paper. No ticks were advanced."));
         }

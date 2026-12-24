@@ -262,6 +262,44 @@ class CrashSafeYamlFilesTest {
         assertThat(Files.isSymbolicLink(alias)).isTrue();
     }
 
+    @Test
+    void createdFileIsEditedFromTheReportedSnapshotWithoutReadingItAgain() throws Exception {
+        OperatorFiles.WriteReport created = CrashSafeYamlFiles.createAndReport(file.toFile(), Map.of("items", "old"));
+        OperatorFiles.Snapshot snapshot = created.getSnapshot().orElseThrow();
+
+        assertThat(created.getResult()).isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+        assertThat(snapshot.getFile()).isEqualTo(file.toFile().getAbsoluteFile());
+        assertThat(snapshot.getText()).isEqualTo(text());
+
+        OperatorFiles.WriteReport edited = CrashSafeYamlFiles.writeAndReport(snapshot, change("items", "new"));
+
+        assertThat(edited.getResult()).isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+        assertThat(edited.getSnapshot().orElseThrow().getText()).isEqualTo("items: new\n").isEqualTo(text());
+        assertThat(CrashSafeYamlFiles.writeAndReport(snapshot, Map.of()).getSnapshot()).containsSame(snapshot);
+        OperatorFiles.WriteReport exists = CrashSafeYamlFiles.createAndReport(file.toFile(), Map.of());
+        assertThat(exists.getResult()).isEqualTo(OperatorFiles.WriteResult.FILE_CHANGED);
+        assertThat(exists.getSnapshot()).isEmpty();
+        assertThat(exists.getRefusal()).isEmpty();
+    }
+
+    @Test
+    void refusalTellsAProtectedTargetFromContentThatCannotBeEdited() throws Exception {
+        OperatorFiles.Snapshot snapshot = snapshot("items: old\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("r--r-----"));
+        assertThat(CrashSafeYamlFiles.writeAndReport(snapshot, change("items", "new")).getRefusal())
+                .contains(OperatorFiles.Refusal.UNSUPPORTED_TARGET);
+
+        Path referent = directory.resolve("referent.yml");
+        Files.move(file, referent);
+        Files.createSymbolicLink(file, referent.getFileName());
+        assertThat(CrashSafeYamlFiles.writeAndReport(snapshot, change("items", "new")).getRefusal())
+                .contains(OperatorFiles.Refusal.UNSUPPORTED_TARGET);
+
+        Files.delete(file);
+        assertThat(CrashSafeYamlFiles.writeAndReport(snapshot("base: &a x\nitems: *a\n"), change("items", "new")).getRefusal())
+                .contains(OperatorFiles.Refusal.UNEDITABLE_CONTENT);
+    }
+
     private OperatorFiles.Snapshot snapshot(String before) throws Exception {
         Files.write(file, before.getBytes(StandardCharsets.UTF_8));
         return OperatorFiles.read(file.toFile());

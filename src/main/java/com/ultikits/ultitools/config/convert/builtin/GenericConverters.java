@@ -39,6 +39,8 @@ public final class GenericConverters implements ConfigConverter<Object> {
             Set.class, LinkedHashSet.class, SortedSet.class, TreeSet.class, EnumSet.class,
             Queue.class, Deque.class, ArrayDeque.class, Map.class, LinkedHashMap.class,
             ConcurrentMap.class, ConcurrentHashMap.class, EnumMap.class, SortedMap.class, TreeMap.class)));
+    /** Accepted enum names a refusal lists before it only counts the rest; {@code Material} has over a thousand. */
+    private static final int ENUM_NAMES_LISTED = 20;
     private static final GenericConverters INSTANCE = new GenericConverters();
     private GenericConverters() { }
 
@@ -263,11 +265,25 @@ public final class GenericConverters implements ConfigConverter<Object> {
         }
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    /**
+     * Reads a constant by its exact name, else by the one name that matches ignoring case, both without surrounding
+     * spaces. Text that fits several constants only by ignoring case is refused.
+     */
     private static Object readEnum(Object plain, Class<?> raw, Context ctx) throws ConversionException {
-        if (!(plain instanceof String) || !raw.isEnum()) { throw ctx.failure("Expected a named concrete enum", null); }
-        try { return Enum.valueOf((Class) raw, (String) plain); }
-        catch (IllegalArgumentException e) { throw ctx.failure("Unknown enum name " + plain, e); }
+        if (!(plain instanceof String text) || !raw.isEnum()) { throw ctx.failure("Expected a named concrete enum", null); }
+        String name = text.strip();
+        List<Object> ignoringCase = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Object constant : raw.getEnumConstants()) {
+            String constantName = ((Enum<?>) constant).name();
+            if (constantName.equals(name)) { return constant; }
+            if (constantName.equalsIgnoreCase(name)) { ignoringCase.add(constant); }
+            names.add(constantName);
+        }
+        if (ignoringCase.size() == 1) { return ignoringCase.getFirst(); }
+        int listed = Math.min(names.size(), ENUM_NAMES_LISTED);
+        throw ctx.failure("Unknown enum name " + text + "; accepted values: " + String.join(", ", names.subList(0, listed))
+                + (listed < names.size() ? " and " + (names.size() - listed) + " more" : ""), null);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes", "PMD.NPathComplexity"})

@@ -268,7 +268,12 @@ public class MethodInvocationCompleter implements TabCompleter {
         // Filter by current input
         String input = context.getCurrentInput().toLowerCase();
         if (!input.isEmpty()) {
-            suggestions.removeIf(s -> !s.toLowerCase().startsWith(input));
+            // Keep values the author quoted; the command engine decides whether the parameter accepts quotes.
+            String quoted = '"' + input.replace("\\", "\\\\").replace("\"", "\\\"");
+            suggestions.removeIf(s -> {
+                String value = s.toLowerCase();
+                return !value.startsWith(input) && !value.startsWith(quoted);
+            });
         }
 
         return suggestions;

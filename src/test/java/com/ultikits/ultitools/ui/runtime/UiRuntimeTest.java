@@ -221,7 +221,7 @@ class UiRuntimeTest {
         RuntimeGridSession first = (RuntimeGridSession) service.show(viewer, Grid.builder(TITLE, 1)
                 .set(slot, GridItem.of(icon, click -> { throw failure; })).build());
         settle();
-        first.clicked(slot, ClickKind.LEFT);
+        first.clicked(slot, ClickKind.LEFT, 0L);
         settle();
         assertThat(first.isOpen()).isTrue();
         UiSession<Boolean> later = runtime.service("OtherModule").show(viewer, Confirm.builder(TITLE).build());

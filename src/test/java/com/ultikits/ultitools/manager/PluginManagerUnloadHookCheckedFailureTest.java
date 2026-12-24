@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -290,6 +291,7 @@ class PluginManagerUnloadHookCheckedFailureTest {
         when(module.getPluginName()).thenReturn(MODULE_NAME);
         SimpleContainer context = mock(SimpleContainer.class);
         when(module.getContext()).thenReturn(context);
+        when(context.getBeanNamesForType(TypeParser.class)).thenReturn(new String[0]);
         HookModuleListener listener = new HookModuleListener();
         when(context.getBean(HookModuleListener.class)).thenReturn(listener);
         when(context.getBean(HookModuleCommand.class)).thenReturn(new HookModuleCommand());

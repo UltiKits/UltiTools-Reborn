@@ -193,7 +193,8 @@ final class FrameworkReplies {
     private int invocationFailure(CommandContext<CommandSourceStack> context, CommandSyntaxException failure)
             throws CommandSyntaxException {
         if (!(failure.getType() instanceof TypeParserArgumentType.ParserFailure)) return reply(context);
-        if (!new CommandInvocation(executor, original.getLiteral()).refused(context)) {
+        var invocation = new CommandInvocation(executor, original.getLiteral());
+        if (!invocation.refused(context) && !executor.refuseWhileOff(invocation.context(context))) {
             sendArgumentError(context.getSource().getSender(), failure.getRawMessage());
         }
         return Command.SINGLE_SUCCESS;
@@ -254,6 +255,8 @@ final class FrameworkReplies {
         if (walk.missingPermission() != null) {
             CommandRuntime.messages().send(sender, Text.of(CommandKeys.NO_PERMISSION,
                     Arg.string("permission", walk.missingPermission())));
+        } else if (executor.refuseWhileOff(new CommandInvocation(executor, original.getLiteral()).context(context))) {
+            return;
         } else if (walk.parseError() != null) {
             sendArgumentError(sender, walk.parseError());
         } else if (walk.depth() == 0) {
@@ -278,10 +281,16 @@ final class FrameworkReplies {
     }
 
     private static void sendArgumentError(CommandSender sender, Message message) {
+        if (message instanceof TextMessage reply) {
+            CommandRuntime.messages().send(sender, reply.text());
+            return;
+        }
         CommandRuntime.messages().send(sender, Text.of(CommandKeys.ARGUMENT_ERROR, argumentError(message)));
     }
 
     private static Arg argumentError(Message message) {
+        if (message instanceof TypeParserArgumentType.LocalizedMessage localized) return Arg.text("error", localized.text());
+        if (message instanceof DurationTypeParser.LocalizedMessage localized) return Arg.text("error", localized.text());
         try {
             return Arg.component("error", MessageComponentSerializer.message().deserialize(message));
         } catch (RuntimeException unavailable) {

@@ -106,6 +106,48 @@ class OperatorFilesTest {
     }
 
     @Test
+    void reportedSnapshotIsWhatWasWrittenSoAnEditInBetweenIsNotTakenForTheCallersOwn() throws Exception {
+        write(KIT);
+        OperatorFiles.Snapshot first = OperatorFiles.read(file.toFile());
+
+        OperatorFiles.WriteReport saved = OperatorFiles.writeAndReport(first, Map.of(List.of("items"), "second"));
+        OperatorFiles.Snapshot second = saved.getSnapshot().orElseThrow();
+
+        assertThat(saved.getResult()).isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+        assertThat(saved.getRefusal()).isEmpty();
+        assertThat(second.getFile()).isEqualTo(first.getFile());
+        assertThat(second.getText()).isEqualTo(KIT.replace("old-serialized", "second")).isEqualTo(Files.readString(file));
+        assertThat(second.getFingerprint()).isEqualTo(sha256(Files.readAllBytes(file)));
+        OperatorFiles.WriteReport again = OperatorFiles.writeAndReport(second, Map.of(List.of("items"), "third"));
+        assertThat(again.getResult()).as("no second read is needed").isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+
+        String operators = Files.readString(file).replace("keep me", "changed by hand");
+        write(operators);
+        OperatorFiles.WriteReport late = OperatorFiles.writeAndReport(again.getSnapshot().orElseThrow(),
+                Map.of(List.of("items"), "fourth"));
+        assertThat(late.getResult()).isEqualTo(OperatorFiles.WriteResult.FILE_CHANGED);
+        assertThat(late.getSnapshot()).isEmpty();
+        assertThat(late.getRefusal()).isEmpty();
+        assertThat(Files.readString(file)).isEqualTo(operators);
+    }
+
+    @Test
+    void unchangedReportKeepsTheSnapshotAndARefusalNamesItsKind() throws Exception {
+        write(KIT);
+        OperatorFiles.Snapshot snapshot = OperatorFiles.read(file.toFile());
+        OperatorFiles.WriteReport same = OperatorFiles.writeAndReport(snapshot, Map.of(List.of("items"), "old-serialized"));
+        assertThat(same.getResult()).isEqualTo(OperatorFiles.WriteResult.UNCHANGED);
+        assertThat(same.getSnapshot()).containsSame(snapshot);
+
+        write("base: &a x\nitems: *a\n");
+        OperatorFiles.WriteReport refused = OperatorFiles.writeAndReport(OperatorFiles.read(file.toFile()),
+                Map.of(List.of("items"), "new"));
+        assertThat(refused.getResult()).isEqualTo(OperatorFiles.WriteResult.REFUSED);
+        assertThat(refused.getRefusal()).contains(OperatorFiles.Refusal.UNEDITABLE_CONTENT);
+        assertThat(refused.getSnapshot()).isEmpty();
+    }
+
+    @Test
     void readReturnsTheTextAndItsFingerprint() throws Exception {
         long modified = write(KIT);
 

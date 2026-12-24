@@ -113,6 +113,7 @@ final class HostAssembly {
             });
             PluginManager.validateCommandExecutorContracts(context);
             host.validateConfig(context);
+            BeanReloadHooks.validate(host.ownerToken(), context.getSingletonValues());
             PlayerCacheManager caches = host.manager().getPlayerCacheManager();
             if (caches != null) {
                 context.getSingletonValues().forEach(caches::validateBean);
@@ -230,6 +231,13 @@ final class HostAssembly {
 
     /** Release registrations, then destroy beans while their data and messages are still available. */
     private void unwind(Throwable failure) {
+        CommandRuntime.withUnloadBudget(() -> {
+            unwindSteps(failure);
+            return null;
+        });
+    }
+
+    private void unwindSteps(Throwable failure) {
         // Module callbacks can publish commands as soon as the container is bound.
         if (host instanceof ModuleHost) {
             RegistrationLedger.attempt(failure, this::drainCommands);
@@ -248,8 +256,12 @@ final class HostAssembly {
     }
 
     /** Reports the failed steps and returns only the failure that callers may propagate. */
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     @Nullable Throwable detach(String logName) {
+        return CommandRuntime.withUnloadBudget(() -> detachSteps(logName));
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private @Nullable Throwable detachSteps(String logName) {
         Throwable summary = new IllegalStateException("Host teardown had failures");
         List<String> failedSteps = new ArrayList<>();
         if (RegistrationLedger.attempt(summary, this::drainCommands) != null) {

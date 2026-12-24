@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +31,7 @@ import com.ultikits.ultitools.config.convert.ConversionResult;
 import com.ultikits.ultitools.config.convert.ConversionFailure;
 import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.annotations.RemovedKey;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -193,6 +195,8 @@ final class ConfigEntityLoading {
         if (initialize && loaded.state() == ConfigLoadResult.State.LOADED) { warnUndeclaredKeys(loadedPresence); }
         warnUnknownRecordKeys(next);
         entity.document = next;
+        // Recorded before any startup write, which can fail and end this method (#1907).
+        entity.lastLoadedPresence = loadedPresence;
         // This load read the file as it is now; a write below that cannot be put back sets this again (#622).
         entity.fileNotRestored = false;
         Map<Field, Object> inserted = new LinkedHashMap<>();
@@ -215,7 +219,6 @@ final class ConfigEntityLoading {
             if (!inserted.isEmpty() || entity.configComments().tokenCommentsDiffer(next)) {
                 // The flush writes through the gate against the bytes read here, never over a later edit (#602).
                 entity.pendingInitialization = new AbstractConfigEntity.PendingInitialization(next, baseline, inserted, expectedBase(loaded));
-                entity.lastLoadedPresence = loadedPresence;
                 return;
             }
         } else if (entity.configComments().tokenCommentsDiffer(next)) {
@@ -224,7 +227,6 @@ final class ConfigEntityLoading {
             if (result != null && result.applied()) { entity.document = result.document(); bound = result.fingerprint(); }
             else { entity.commentWriteNotAppliedAtLoad = true; }
         }
-        entity.lastLoadedPresence = loadedPresence;
         entity.savedSnapshot = baseline;
         entity.configSettings().acknowledgeRaw(entity.document, entity.configSettings().configEntryFields());
         // The bytes this entity bound or the gate wrote, never a fresh read: a later edit stays a change on disk.
@@ -240,6 +242,8 @@ final class ConfigEntityLoading {
      * A complete declared value owns its subtree, including converter-defined and dynamic container keys.
      * Proper setting prefixes are structural even when the terminal setting is missing or unusable.
      * This diagnostic never mutates the input or calls a writer, converter or module reader.
+     * A key the class lists in {@link RemovedKey} is named itself, not through an undeclared parent section, and before
+     * the other keys, so the limit does not hide where it went.
      */
     private void warnUndeclaredKeys(Map<String, Object> read) {
         Set<List<String>> owned = new java.util.HashSet<>();
@@ -258,20 +262,48 @@ final class ConfigEntityLoading {
                 }
             }
         }
+        Map<String, String> removed = removedKeys();
+        for (String key : removed.keySet()) {
+            for (List<String> path : ConfigDocument.readings(read, key)) {
+                for (int depth = 1; depth < path.size(); depth++) { structural.add(List.copyOf(path.subList(0, depth))); }
+            }
+        }
         List<List<String>> unknown = new ArrayList<>();
         collectUndeclaredRoots(read, Collections.emptyList(), owned, structural, unknown);
+        unknown.sort(Comparator.comparing(path -> removalNotice(removed, path).isEmpty()));
         // #829: at most UNDECLARED_KEYS_LISTED lines name a key; one more line counts the rest.
         for (List<String> path : unknown.subList(0, Math.min(unknown.size(), UNDECLARED_KEYS_LISTED))) {
             // Dots are split conservatively for secret-key display only, never for ownership identity.
             logger.warning(ConfigEntityValidation.diagnosticLine(entity.configOwner.diagnosticLabel()) + ", file '"
                     + ConfigEntityValidation.diagnosticLine(entity.configFilePath) + "', key " + ConfigEntityValidation.diagnosticLine(entity.configPanel().describeUndeclared(String.join(".", path)))
-                    + ": no @ConfigEntry declaration for this key/subtree; left unchanged");
+                    + ": no @ConfigEntry declaration for this key/subtree" + removalNotice(removed, path) + "; left unchanged");
         }
         if (unknown.size() > UNDECLARED_KEYS_LISTED) {
             logger.warning(ConfigEntityValidation.diagnosticLine(entity.configOwner.diagnosticLabel()) + ", file '"
                     + ConfigEntityValidation.diagnosticLine(entity.configFilePath) + "': " + (unknown.size() - UNDECLARED_KEYS_LISTED)
                     + " more keys have no @ConfigEntry declaration (not listed); left unchanged");
         }
+    }
+
+    /** The removed keys the entity's class and its superclasses declare, each with where it went; a subclass wins. */
+    private Map<String, String> removedKeys() {
+        Map<String, String> removed = new LinkedHashMap<>();
+        for (Class<?> level = entity.getClass(); level != null; level = level.getSuperclass()) {
+            for (RemovedKey key : level.getDeclaredAnnotationsByType(RemovedKey.class)) { removed.putIfAbsent(key.path(), key.now()); }
+        }
+        return removed;
+    }
+
+    /** What the author says about an undeclared key, from the removed key at its path or at its nearest parent; else empty. */
+    private static String removalNotice(Map<String, String> removed, List<String> path) {
+        String key = String.join(".", path);
+        while (!removed.containsKey(key)) {
+            int dot = key.lastIndexOf('.');
+            if (dot < 0) { return ""; }
+            key = key.substring(0, dot);
+        }
+        String now = ConfigEntityValidation.diagnosticLine(removed.get(key)).strip();
+        return now.isEmpty() ? "; removed, no replacement" : "; removed, now: " + now;
     }
 
     /**

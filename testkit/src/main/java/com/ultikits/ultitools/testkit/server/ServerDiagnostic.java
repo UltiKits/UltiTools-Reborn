@@ -24,11 +24,20 @@ public enum ServerDiagnostic {
     CONSOLE_COMMAND("017", "Check the command label, arguments and sender requirements; inspect console.log for details."),
     EXTERNAL_DEPENDENCY("018", "Declare depend: [UltiTools] in plugin.yml, or a required dependencies.server.UltiTools entry in paper-plugin.yml."),
     EXTERNAL_NOT_CONNECTED("019", "Check console.log for enable or connection failures. Call UltiToolsAPI.connect(this) in onEnable()."),
-    ADDITIONAL_NOT_FOUND("020", "Declare a test or provided dependency and use groupId:artifactId, or point to an existing project-relative JAR."),
+    ADDITIONAL_NOT_FOUND("020", "Declare a test or provided dependency and use groupId:artifactId, point to an existing project-relative JAR,"
+            + " or append #sha256=<64 hex digits> to an HTTP(S) URL."),
     ADDITIONAL_AMBIGUOUS("021", "Keep exactly one matching JAR on the test classpath, or select the exact JAR with a path."),
     ADDITIONAL_DESCRIPTOR("022", "Use a built module or plugin JAR with a valid root plugin.yml or paper-plugin.yml."),
     ADDITIONAL_ALREADY_STAGED("023", "Remove the project or UltiTools-API JAR from alsoInstall; both are installed automatically."),
-    ADDITIONAL_DUPLICATE("024", "List each additional JAR only once, whether by coordinate or by path.");
+    ADDITIONAL_DUPLICATE("024", "List each additional JAR only once, whether by coordinate or by path."),
+    PLAYER("025", "Read the reason above. If server members are missing, this test kit's join does not support that Paper"
+            + " version yet; other server tests are unaffected."),
+    SCREEN_NOT_OPEN("026", "Compare the plain title and state above with the expected screen. Check console.log for errors"
+            + " in the code that opens it."),
+    ADDITIONAL_DOWNLOAD("027", "Check the URL and network access, then retry; a cached copy needs no network. If the SHA-256 differs,"
+            + " verify the file's origin before changing the expected value."),
+    SEED("028", "Point seed to an existing directory that holds only server data. Leave out .ultikits."
+            + " Install JARs with alsoInstall, not through the seed.");
 
     private final String code;
     private final String fix;

@@ -114,6 +114,20 @@ class ChestBackendClickTest extends ChestTestFixture {
         assertThat(player.getItemOnCursor().isEmpty()).isTrue();
     }
 
+    @Test void clicksCarryTheTimeTheyArrivedInsteadOfTheTimeTheActionRuns() {
+        List<Long> arrivals = new ArrayList<>();
+        ItemSpec icon = ItemSpec.builder(Material.DIAMOND).build();
+        open(Grid.builder(Text.plain("Arrival"), 1).set(0, 0, icon, event -> arrivals.add(event.arrivedAtNanos()))
+                .set(0, 1, icon, event -> arrivals.add(event.arrivedAtNanos())).build());
+        monotonic.set(1_000L);
+        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        monotonic.set(7_000L);
+        click(1, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        monotonic.set(900_000_000L);
+        tick();
+        assertThat(arrivals).containsExactly(1_000L, 7_000L);
+    }
+
     @Test void anIconDoubleClickSequenceOnlyReportsTheFirstLeftClick() {
         List<ClickKind> clicks = new ArrayList<>();
         open(Grid.builder(Text.plain("Double"), 1).set(0, 0, ItemSpec.builder(Material.DIAMOND).build(),

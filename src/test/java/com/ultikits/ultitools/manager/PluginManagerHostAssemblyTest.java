@@ -23,6 +23,9 @@ import static org.mockito.Mockito.when;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import com.ultikits.testfixtures.commandparser.Currency;
+import com.ultikits.testfixtures.commandparser.external.ShopPlugin;
+import com.ultikits.testfixtures.commandparser.module.BankModule;
 import com.ultikits.testfixtures.duplicatebean.external.DuplicateBeanPlugin;
 import com.ultikits.testfixtures.duplicatebean.module.DuplicateBeanModule;
 import com.ultikits.testfixtures.externalscan.ScanLifecyclePlugin;
@@ -30,9 +33,11 @@ import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
 import com.ultikits.testfixtures.hostassembly.external.AssemblyPlugin;
 import com.ultikits.testfixtures.hostassembly.external.CheckpointConfig;
 import com.ultikits.testfixtures.hostassembly.module.AssemblyModule;
+import com.ultikits.testfixtures.reloadhooks.MainHookModule;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.ModuleEventHandler;
@@ -1386,6 +1391,40 @@ class PluginManagerHostAssemblyTest {
         }
     }
 
+    @Test
+    @ExtendWith(CommandTestExtension.class)
+    void parserComponentsServeOnlyTheirOwnerAndFollowAReconnect() throws Exception {
+        var framework = UltiTools.getInstance();
+        var lifecycle = CommandTestSupport.lifecycle(framework);
+        when(framework.getCommandManager()).thenReturn(new CommandManager(new CommandEngine()));
+        var shop = MockBukkit.loadSimple(ShopPlugin.class);
+        var bank = new BankModule(folder);
+        var source = CommandTestSupport.source(mock(CommandSender.class));
+        assertThat(manager.register(bank)).isTrue();
+        UltiToolsAPI.connect(shop);
+        try {
+            var dispatcher = lifecycle.fire().getDispatcher();
+            dispatcher.execute("shop price gold", source);
+            dispatcher.execute("shop unit Seconds", source);
+            dispatcher.execute("bank open gold copper", source);
+            assertThat(shop.received).containsExactly(new Currency("shop", "gold"), TimeUnit.SECONDS);
+            assertThat(bank.received).containsExactly(new Currency("bank", "gold"), new Currency("bank", "copper"));
+
+            UltiToolsAPI.disconnect(shop);
+            shop.stocked = List.of("emerald");
+            shop.received.clear();
+            UltiToolsAPI.connect(shop);
+
+            // No new commands event: Paper still holds the nodes of the first connection.
+            assertThat(CommandTestSupport.clientSuggestions(dispatcher, "shop price ", source)).containsExactly("emerald");
+            dispatcher.execute("shop price emerald", source);
+            assertThat(shop.received).containsExactly(new Currency("shop", "emerald"));
+        } finally {
+            UltiToolsAPI.disconnect(shop);
+            manager.unregister(bank);
+        }
+    }
+
     @EventListener
     public static class ConnectionProbe implements Listener, BrigadierCommand {
         private final String label;
@@ -1513,6 +1552,16 @@ class PluginManagerHostAssemblyTest {
                 verify(listeners).unregisterExternalOwner(adapter);
             }
         }
+    }
+
+    @Test
+    void reloadHooksRunOnBeansAndNotOnTheMainClass() {
+        var module = new MainHookModule(folder);
+        assertThat(manager.register(module)).isTrue();
+
+        module.reloadSelf();
+
+        assertThat(module.calls).containsExactly("bean", "main");
     }
 
     private static ExternalPluginAdapter externalOwnerOf(JavaPlugin plugin) {

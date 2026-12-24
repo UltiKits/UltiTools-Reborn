@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -39,6 +40,10 @@ final class ProbeJar {
             jar.closeEntry();
             copyClass(jar, MAIN);
             copyClass(jar, ProbeProtocol.class.getName());
+            for (String testPlayerClass : List.of("ProbeClient", "PaperInternals", "PaperReflection",
+                    "PaperReflection$Call", "PaperReflection$Invocation")) {
+                copyClass(jar, PACKAGE + "." + testPlayerClass);
+            }
         }
     }
 

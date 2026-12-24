@@ -17,7 +17,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 
 import org.bukkit.Bukkit;
@@ -25,6 +28,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.aop.ProxyFactory;
@@ -33,7 +37,9 @@ import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import com.ultikits.ultitools.scheduling.Overlap;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.StopSignal;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.Ticks;
@@ -243,23 +249,7 @@ public class TaskManager {
                 continue;
             }
 
-            method.setAccessible(true);
-            final Method targetMethod = method;
-
-            Runnable runnable = () -> {
-                try {
-                    targetMethod.invoke(bean);
-                } catch (Exception e) {
-                    Bukkit.getLogger().log(Level.WARNING,
-                            String.format("[UltiTools-API] Error executing @Scheduled method '%s' of owner '%s'",
-                                    methodName, ownerName), e);
-                }
-            };
-            TaskContext context = scheduled.async() ? scheduler.async() : scheduler.global();
-            TaskHandle task = scheduled.period() <= 0
-                    ? context.runLater(Ticks.of(scheduled.delay()), runnable)
-                    : context.runRepeating(Ticks.of(scheduled.delay()), Ticks.of(scheduled.period()),
-                            ignored -> runnable.run());
+            TaskHandle task = scheduleLiteral(bean, method, scheduled, scheduler, methodName, ownerName);
 
             // Record in the owning bucket NOW, before touching anything else -- an exception
             // from a LATER @Scheduled method's own scheduling call must not be able to un-record
@@ -273,6 +263,56 @@ public class TaskManager {
                                     + "(delay=%d, period=%d, async=%s)",
                             methodName, ownerName, scheduled.delay(), scheduled.period(), scheduled.async()));
         }
+    }
+
+    /**
+     * Submits one method whose timing is literal. The caller records the returned task at once.
+     */
+    private TaskHandle scheduleLiteral(Object bean, Method method, Scheduled scheduled, Scheduler scheduler,
+                                       String methodName, String ownerName) {
+        method.setAccessible(true);
+        final Object[] arguments = arguments(method, () -> engine.isRetired(scheduler));
+
+        Runnable body = () -> {
+            try {
+                method.invoke(bean, arguments);
+            } catch (Exception e) {
+                Bukkit.getLogger().log(Level.WARNING,
+                        String.format("[UltiTools-API] Error executing @Scheduled method '%s' of owner '%s'",
+                                methodName, ownerName), e);
+            }
+        };
+        Runnable runnable = scheduled.async() && scheduled.period() > 0 && scheduled.overlap() == Overlap.SKIP
+                ? skippingOverlap(scheduler, body) : body;
+        TaskContext context = scheduled.async() ? scheduler.async() : scheduler.global();
+        return scheduled.period() <= 0
+                ? context.runLater(Ticks.of(scheduled.delay()), runnable)
+                : context.runRepeating(Ticks.of(scheduled.delay()), Ticks.of(scheduled.period()),
+                        ignored -> runnable.run());
+    }
+
+    /**
+     * The due run of a literal async task that must not overlap. The scheduler makes a due run of a
+     * repeating task wait for the previous one, so the repeating task only checks and hands over, and
+     * the body runs as separate one-shot work that a later due run can see is unfinished.
+     */
+    private static Runnable skippingOverlap(Scheduler scheduler, Runnable body) {
+        AtomicBoolean unfinished = new AtomicBoolean();
+        return () -> {
+            if (!unfinished.compareAndSet(false, true)) {
+                return;
+            }
+            try {
+                scheduler.async().run(body).completion().whenComplete((value, failure) -> unfinished.set(false));
+            } catch (RejectedExecutionException unloaded) {
+                // The owner was retired between this due run and its submission; nothing may start any more.
+                unfinished.set(false);
+            }
+        };
+    }
+
+    private static Object[] arguments(Method method, StopSignal signal) {
+        return method.getParameterCount() == 0 ? new Object[0] : new Object[] {signal};
     }
 
     private static List<Method> sortedMethods(Class<?> targetClass) {
@@ -317,7 +357,7 @@ public class TaskManager {
         }
         Scheduler scheduler = hostSchedulers.remove(ownerToken);
         if (scheduler != null) {
-            engine.retire(scheduler);
+            engine.retire(scheduler, CommandRuntime.unloadWait());
             scheduledTasks.remove(scheduler);
         }
         List<BoundTask> bound = boundTasks.remove(ownerToken);
@@ -338,14 +378,19 @@ public class TaskManager {
         BoundTask handle = BoundTask.resolveAtLoad(owner, bean, targetClass, method, scheduled);
         method.setAccessible(true);
         handle.scheduler = scheduler;
-        handle.armTick = Bukkit.getCurrentTick();
-        handle.task = arm(handle, handle.delayTicks);
+        if (handle.isEnabled()) {
+            handle.armTick = Bukkit.getCurrentTick();
+            handle.task = arm(handle, handle.delayTicks);
+        }
         boundTasks.computeIfAbsent(owner.key(), ignored -> new ArrayList<>()).add(handle);
 
         StringBuilder keys = new StringBuilder();
         if (handle.periodSource != null) {
             keys.append(", periodKey=").append(handle.periodSource.key).append('=')
                     .append(handle.periodTicks / ConfigBindings.TICKS_PER_SECOND).append('s');
+        }
+        if (handle.enabled != null) {
+            keys.append(", enabledKey=").append(handle.enabled.key()).append('=').append(handle.isEnabled());
         }
         if (handle.delaySource != null) {
             keys.append(", delayKey=").append(handle.delaySource.key).append('=')
@@ -368,10 +413,14 @@ public class TaskManager {
         Runnable runnable = () -> {
             handle.lastFireTick = Bukkit.getCurrentTick();
             handle.hasRun = true;
+            handle.hasRunSinceArmed = true;
+            // Captured per run: turning the task on again must not clear the signal of an older run.
+            AtomicBoolean turnedOff = handle.turnedOff;
+            StopSignal signal = () -> turnedOff.get() || engine.isRetired(handle.scheduler);
             if (handle.scheduled.async()) {
-                dispatchAsync(handle);
+                dispatchAsync(handle, signal);
             } else {
-                invokeBound(handle);
+                invokeBound(handle, signal);
             }
         };
         TaskContext context = handle.scheduler.global();
@@ -382,16 +431,19 @@ public class TaskManager {
     }
 
     /** Dispatches a due body without letting worker start/completion change the trigger's phase. */
-    private void dispatchAsync(BoundTask handle) {
-        TaskHandle worker = handle.scheduler.async().runLater(Ticks.TICK, () -> invokeBound(handle));
+    private void dispatchAsync(BoundTask handle, StopSignal signal) {
+        if (handle.scheduled.overlap() == Overlap.SKIP && !handle.asyncRuns.isEmpty()) {
+            return;
+        }
+        TaskHandle worker = handle.scheduler.async().runLater(Ticks.TICK, () -> invokeBound(handle, signal));
         handle.asyncRuns.add(worker);
         // Register after insertion: an already finished worker immediately removes itself as well.
         worker.completion().whenComplete((value, failure) -> handle.asyncRuns.remove(worker));
     }
 
-    private static void invokeBound(BoundTask handle) {
+    private static void invokeBound(BoundTask handle, StopSignal signal) {
         try {
-            handle.method.invoke(handle.bean);
+            handle.method.invoke(handle.bean, arguments(handle.method, signal));
         } catch (Exception e) {
             Bukkit.getLogger().log(Level.WARNING,
                     String.format("[UltiTools-API] Error executing @Scheduled method '%s'", handle.owner), e);
@@ -416,6 +468,10 @@ public class TaskManager {
      * task whose bound values did not change is left alone. A bound value that is now out of range
      * ({@code < 1} second, {@code null}, or too large) is not applied: the running value is kept
      * and one WARNING names the module, the key, the rejected value and the value kept.
+     * <p>
+     * A task whose {@code enabledKey} turned off loses its trigger and its queued workers, and running
+     * bodies are signalled. When it turns on, its delay is counted from the reload, but it never runs
+     * sooner than one period after its last run; a one-shot task that has run does not run again.
      * <p>
      * <b>Where "the last run" comes from.</b> Every bound task's trigger is sync, and its last fire
      * is observed at the moment the trigger starts -- the same thread this step runs on, so the
@@ -464,13 +520,32 @@ public class TaskManager {
         Set<String> warnedKeys = new TreeSet<>();
         long newPeriodTicks = reloadedTicks(owner, handle, handle.periodSource, handle.periodTicks, warnedKeys, report);
         long newDelayTicks = reloadedTicks(owner, handle, handle.delaySource, handle.delayTicks, warnedKeys, report);
-        if (newPeriodTicks == handle.periodTicks && newDelayTicks == handle.delayTicks) {
+        boolean switched = handle.enabled != null && handle.enabled.refresh(owner, report);
+        if (newPeriodTicks == handle.periodTicks && newDelayTicks == handle.delayTicks && !switched) {
             return;
         }
         handle.periodTicks = newPeriodTicks;
         handle.delayTicks = newDelayTicks;
+        if (!handle.isEnabled()) {
+            if (switched) {
+                handle.turnOff();
+            }
+            return;
+        }
 
-        int lastRun = handle.lastFireTick;
+        int now = Bukkit.getCurrentTick();
+        if (switched) {
+            handle.turnedOff = new AtomicBoolean();
+            handle.armTick = now;
+            handle.hasRunSinceArmed = false;
+        }
+        rearm(owner, handle, now);
+    }
+
+    /** Replaces the trigger of an enabled task whose timing or switch has just changed, at tick {@code now}. */
+    private void rearm(ConfigOwner owner, BoundTask handle, int now) {
+        long newPeriodTicks = handle.periodTicks;
+        long newDelayTicks = handle.delayTicks;
         boolean hasRun = handle.hasRun;
         if (hasRun && newPeriodTicks <= 0) {
             Bukkit.getLogger().log(Level.INFO, String.format(
@@ -478,16 +553,20 @@ public class TaskManager {
                             + "has nothing to reschedule", owner.name(), handle.owner, newDelayTicks));
             return;
         }
-        int now = Bukkit.getCurrentTick();
         // Elapsed ticks are measured with int subtraction, which stays correct across the signed
         // wraparound of Bukkit's tick counter (Codex round 7 on #536). It is exact because every
         // interval of a bound task -- bound or literal -- is at most ConfigBindings.MAX_TICKS, below
         // Integer.MAX_VALUE, and the elapsed time never exceeds the interval it is measured against
         // (checked at load: ConfigBindings.checkShape, Codex round 10).
-        long elapsed = hasRun ? now - lastRun : now - handle.armTick;
-        long firstDelay = Math.max(1L, (hasRun ? newPeriodTicks : newDelayTicks) - elapsed);
+        long firstDelay = hasRun ? newPeriodTicks - (now - handle.lastFireTick) : 1L;
+        if (!handle.hasRunSinceArmed) {
+            firstDelay = Math.max(firstDelay, newDelayTicks - (now - handle.armTick));
+        }
+        firstDelay = Math.max(1L, firstDelay);
 
-        handle.task.cancel();
+        if (handle.task != null) {
+            handle.task.cancel();
+        }
         handle.task = arm(handle, firstDelay);
         Bukkit.getLogger().log(Level.INFO, String.format(
                 "[UltiTools-API] %s: rescheduled config-bound @Scheduled task %s after reload "
@@ -520,21 +599,22 @@ public class TaskManager {
             }
             return currentTicks;
         }
-        Long seconds = source.readSeconds();
-        if (ConfigBindings.isValidTimerSeconds(seconds)) {
-            return seconds * ConfigBindings.TICKS_PER_SECOND;
+        TimeUnit unit = handle.scheduled.unit();
+        Long value = source.readSeconds();
+        if (ConfigBindings.isValidTimerValue(value, unit)) {
+            return unit.toSeconds(value) * ConfigBindings.TICKS_PER_SECOND;
         }
         if (warnedKeys.add(source.key)) {
-            Text rule = Text.of(CONFIG_BINDING_TIMER_RULE, Arg.number("max", ConfigBindings.MAX_TICK_SECONDS));
+            Text rule = ConfigBindings.timerRuleText(unit);
             Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + ConfigBindings.reloadReason(
                     CONFIG_BINDING_SCHEDULED_INVALID_WARNING,
                     Arg.string("module", String.valueOf(owner.name())), Arg.string("task", handle.owner),
                     Arg.string("config", source.configName()), Arg.string("config_key", source.key),
-                    Arg.string("value", String.valueOf(seconds)), Arg.text("rule", rule),
+                    Arg.string("value", String.valueOf(value)), Arg.text("rule", rule),
                     Arg.number("seconds", currentTicks / ConfigBindings.TICKS_PER_SECOND)));
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_SCHEDULED_KEPT,
                     Arg.string("task", handle.owner), Arg.string("config", source.configName()),
-                    Arg.string("config_key", source.key), Arg.string("value", String.valueOf(seconds)),
+                    Arg.string("config_key", source.key), Arg.string("value", String.valueOf(value)),
                     Arg.text("rule", rule), Arg.number("seconds", currentTicks / ConfigBindings.TICKS_PER_SECOND)));
         }
         return currentTicks;
@@ -568,10 +648,15 @@ public class TaskManager {
      * @since 6.3.0
      */
     static String firstBoundMethod(Object bean) {
+        return firstBoundMethod(bean, ConfigBindings::isBound);
+    }
+
+    /** {@link #firstBoundMethod(Object)} for the bound methods whose annotation matches {@code which}. */
+    static String firstBoundMethod(Object bean, Predicate<Scheduled> which) {
         Class<?> targetClass = ProxyFactory.unwrap(bean.getClass());
         for (Method method : sortedMethods(targetClass)) {
             Scheduled scheduled = method.getAnnotation(Scheduled.class);
-            if (scheduled != null && isSchedulableSignature(method) && ConfigBindings.isBound(scheduled)) {
+            if (scheduled != null && isSchedulableSignature(method) && which.test(scheduled)) {
                 return scheduledMethodName(targetClass, method);
             }
         }
@@ -582,12 +667,13 @@ public class TaskManager {
      * The two signature rules {@link #scanAndSchedule} skips a method for, each logging the same
      * WARNING it always has.
      *
-     * @return {@code true} if {@code method} takes no parameters and returns void
+     * @return {@code true} if {@code method} takes nothing or a {@link StopSignal}, and returns void
      */
     private static boolean checkSignatureOrWarn(String methodName, Method method, String ownerName) {
-        if (method.getParameterCount() != 0) {
+        if (!hasSchedulableParameters(method)) {
             Bukkit.getLogger().log(Level.WARNING,
-                    String.format("[UltiTools-API] @Scheduled method '%s' of owner '%s' must have no parameters. Skipping.",
+                    String.format("[UltiTools-API] @Scheduled method '%s' of owner '%s' must have no parameters, "
+                                    + "or only a StopSignal. Skipping.",
                             methodName, ownerName));
             return false;
         }
@@ -602,8 +688,13 @@ public class TaskManager {
 
     /** The two signature rules {@link #scanAndSchedule} skips a method for, without its logging. */
     private static boolean isSchedulableSignature(Method method) {
-        return method.getParameterCount() == 0
+        return hasSchedulableParameters(method)
                 && (method.getReturnType() == void.class || method.getReturnType() == Void.class);
+    }
+
+    private static boolean hasSchedulableParameters(Method method) {
+        Class<?>[] types = method.getParameterTypes();
+        return types.length == 0 || types.length == 1 && types[0] == StopSignal.class;
     }
 
     private static PluginModuleException bindingWithoutConfigOwner(String methodName, String ownerName) {
@@ -626,11 +717,13 @@ public class TaskManager {
         final String owner;
         final ConfigBindings.Source periodSource;
         final ConfigBindings.Source delaySource;
+        /** The {@code enabledKey} switch, or {@code null} for a task that is always on. */
+        final @Nullable ConfigSwitch enabled;
         /** Outstanding async bodies, removed on completion and cancelled on module unload. */
         final Set<TaskHandle> asyncRuns = ConcurrentHashMap.newKeySet();
         long periodTicks;
         long delayTicks;
-        /** Tick the task was first armed at load; the anchor for "arm tick + new delay". */
+        /** Tick the task was armed at load or last turned on; the anchor for "arm tick + new delay". */
         int armTick;
         /**
          * Whether the task has run at least once. Kept apart from {@link #lastFireTick} because
@@ -640,20 +733,39 @@ public class TaskManager {
         boolean hasRun;
         /** Observed start of the last run, stamped on the main thread; meaningful only when {@link #hasRun}. */
         int lastFireTick;
+        /** Whether it has run since {@link #armTick}; until then the delay still applies. */
+        boolean hasRunSinceArmed;
+        /** Set when the task is turned off; replaced, never reset, when it is turned on again. */
+        AtomicBoolean turnedOff = new AtomicBoolean();
+        /** The current trigger; {@code null} until the task is first on. */
         TaskHandle task;
         Scheduler scheduler;
 
         private BoundTask(Object bean, Method method, Scheduled scheduled, String owner,
                           ConfigBindings.Source periodSource, ConfigBindings.Source delaySource,
-                          long periodTicks, long delayTicks) {
+                          @Nullable ConfigSwitch enabled, long periodTicks, long delayTicks) {
             this.bean = bean;
             this.method = method;
             this.scheduled = scheduled;
             this.owner = owner;
             this.periodSource = periodSource;
             this.delaySource = delaySource;
+            this.enabled = enabled;
             this.periodTicks = periodTicks;
             this.delayTicks = delayTicks;
+        }
+
+        boolean isEnabled() {
+            return enabled == null || enabled.getAsBoolean();
+        }
+
+        /** Stops future runs, drops queued bodies and tells running ones to stop. */
+        void turnOff() {
+            turnedOff.set(true);
+            if (task != null) {
+                task.cancel();
+            }
+            asyncRuns.forEach(TaskHandle::cancel);
         }
 
         /**
@@ -667,18 +779,23 @@ public class TaskManager {
                     : ConfigBindings.resolve(configOwner, owner, scheduled.config(), scheduled.periodKey());
             ConfigBindings.Source delay = scheduled.delayKey().isEmpty() ? null
                     : ConfigBindings.resolve(configOwner, owner, scheduled.config(), scheduled.delayKey());
-            long periodTicks = period == null ? scheduled.period() : ticksAtLoad(configOwner, owner, period);
-            long delayTicks = delay == null ? scheduled.delay() : ticksAtLoad(configOwner, owner, delay);
-            return new BoundTask(bean, method, scheduled, owner, period, delay, periodTicks, delayTicks);
+            ConfigSwitch enabled = scheduled.enabledKey().isEmpty() ? null
+                    : ConfigSwitch.resolve(configOwner, owner, scheduled.config(), scheduled.enabledKey());
+            TimeUnit unit = scheduled.unit();
+            long periodTicks = period == null ? scheduled.period() : ticksAtLoad(configOwner, owner, period, unit);
+            long delayTicks = delay == null ? scheduled.delay() : ticksAtLoad(configOwner, owner, delay, unit);
+            return new BoundTask(bean, method, scheduled, owner, period, delay, enabled, periodTicks, delayTicks);
         }
 
-        private static long ticksAtLoad(ConfigOwner configOwner, String owner, ConfigBindings.Source source) {
-            Long seconds = source.readSeconds();
-            if (!ConfigBindings.isValidTimerSeconds(seconds)) {
-                throw ConfigBindings.invalidValueAtLoad(configOwner, owner, source, seconds, ConfigBindings.TIMER_RULE);
+        private static long ticksAtLoad(ConfigOwner configOwner, String owner, ConfigBindings.Source source,
+                                        TimeUnit unit) {
+            Long value = source.readSeconds();
+            String rule = ConfigBindings.timerRule(unit);
+            if (!ConfigBindings.isValidTimerValue(value, unit)) {
+                throw ConfigBindings.invalidValueAtLoad(configOwner, owner, source, value, rule);
             }
-            source.enforceOnPanelWrites(ConfigBindings.TIMER_RULE, ConfigBindings::isValidTimerSeconds);
-            return seconds * ConfigBindings.TICKS_PER_SECOND;
+            source.enforceOnPanelWrites(rule, candidate -> ConfigBindings.isValidTimerValue(candidate, unit));
+            return unit.toSeconds(value) * ConfigBindings.TICKS_PER_SECOND;
         }
     }
 

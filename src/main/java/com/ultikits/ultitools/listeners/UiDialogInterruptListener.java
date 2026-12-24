@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.listeners;
 
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import java.util.Objects;
 import org.bukkit.entity.Player;
@@ -21,13 +22,15 @@ public final class UiDialogInterruptListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onDeath(PlayerDeathEvent event) { dialogs.interrupt(event.getEntity()); }
+    public void onDeath(PlayerDeathEvent event) { dialogs.interrupt(event.getEntity(), CloseCause.DEATH); }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onChangedWorld(PlayerChangedWorldEvent event) { dialogs.interrupt(event.getPlayer()); }
+    public void onChangedWorld(PlayerChangedWorldEvent event) {
+        dialogs.interrupt(event.getPlayer(), CloseCause.WORLD_CHANGE);
+    }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onInventoryOpen(InventoryOpenEvent event) {
-        if (event.getPlayer() instanceof Player player) { dialogs.interrupt(player); }
+        if (event.getPlayer() instanceof Player player) { dialogs.interrupt(player, CloseCause.OTHER_SCREEN); }
     }
 }

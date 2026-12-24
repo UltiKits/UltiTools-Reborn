@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.testkit.internal;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
+import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.DynamicTestInvocationContext;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.InvocationInterceptor;
@@ -30,11 +32,12 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.log.CapturedLog;
 
 /** Jupiter adapter for {@link UltiToolsTest}; not a separate test-kit API. */
 @ApiStatus.Internal
-public final class InProcessExtension implements BeforeAllCallback, AfterAllCallback, AfterEachCallback, TestInstancePostProcessor,
-        ParameterResolver, TestExecutionExceptionHandler, LifecycleMethodExecutionExceptionHandler, TestWatcher,
+public final class InProcessExtension implements BeforeAllCallback, AfterAllCallback, BeforeEachCallback, AfterEachCallback,
+        TestInstancePostProcessor, ParameterResolver, TestExecutionExceptionHandler, LifecycleMethodExecutionExceptionHandler, TestWatcher,
         InvocationInterceptor {
     private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace.create(InProcessExtension.class);
     private static final String SESSION = "session";
@@ -70,10 +73,11 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             FrameworkBoot boot = FrameworkBoot.start(modules, List.of(annotation.get().config()), replacements,
                     List.of(annotation.get().additionalModuleCodeSources()));
             Session session = null;
+            var log = new LogCapture();
             try {
                 var registeredModules = boot.register(modules);
                 boot.enableExternalPlugins(externalPlugins);
-                session = new Session(boot, registeredModules);
+                session = new Session(boot, registeredModules, log);
                 // PER_CLASS instances were constructed and post-processed before this callback.
                 context.getTestInstance().ifPresent(session::inject);
                 context.getStore(NAMESPACE).put(SESSION, session);
@@ -81,6 +85,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
                 if (session != null) {
                     session.commandFailures.close();
                 }
+                log.close();
                 boot.closeAfter(failure);
                 throw failure;
             }
@@ -118,6 +123,14 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     }
 
     @Override
+    public void beforeEach(ExtensionContext context) {
+        var session = session(context);
+        if (session != null) {
+            session.log.beginTest();
+        }
+    }
+
+    @Override
     public void afterEach(ExtensionContext context) {
         var session = session(context);
         if (session != null) {
@@ -135,12 +148,14 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
 
     @Override
     public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {
-        return parameter.getParameter().getType() == ServerMock.class && session(context) != null;
+        var type = parameter.getParameter().getType();
+        return (type == ServerMock.class || type == CapturedLog.class) && session(context) != null;
     }
 
     @Override
-    public ServerMock resolveParameter(ParameterContext parameter, ExtensionContext context) {
-        return session(context).boot.server();
+    public Object resolveParameter(ParameterContext parameter, ExtensionContext context) {
+        var session = session(context);
+        return parameter.getParameter().getType() == CapturedLog.class ? session.log : session.boot.server();
     }
 
     @Override
@@ -296,14 +311,16 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     private static final class Session implements AutoCloseable {
         private final FrameworkBoot boot;
         private final List<UltiToolsPlugin> modules;
+        private final LogCapture log;
         private final CommandFailures commandFailures = new CommandFailures();
         private int outcomes;
         private int unsupported;
         private int loggedUnsupported;
 
-        private Session(FrameworkBoot boot, List<UltiToolsPlugin> modules) {
+        private Session(FrameworkBoot boot, List<UltiToolsPlugin> modules, LogCapture log) {
             this.boot = boot;
             this.modules = modules;
+            this.log = log;
         }
 
         private void checkCommandFailures() {
@@ -319,30 +336,8 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         private void inject(Object instance) {
             for (Class<?> type = instance.getClass(); type != Object.class; type = type.getSuperclass()) {
                 for (var field : type.getDeclaredFields()) {
-                    var autowired = field.getAnnotation(Autowired.class);
-                    if (autowired == null || Modifier.isStatic(field.getModifiers())) {
-                        continue;
-                    }
-                    Object bean = null;
-                    for (var module : modules) {
-                        Object candidate;
-                        try {
-                            candidate = module.getContext().getBean(field.getType());
-                        } catch (ContainerException failure) {
-                            throw InProcessDiagnostic.INJECTION.failure(
-                                    "Could not resolve " + field + " in module '" + module.getPluginName() + "'.", failure);
-                        }
-                        if (candidate != null) {
-                            if (bean != null && bean != candidate) {
-                                throw InProcessDiagnostic.INJECTION.failure("Multiple modules supplied a bean for " + field + ".", null);
-                            }
-                            bean = candidate;
-                        }
-                    }
+                    Object bean = beanFor(field);
                     if (bean == null) {
-                        if (autowired.required()) {
-                            throw InProcessDiagnostic.INJECTION.failure("No bean was found for " + field + ".", null);
-                        }
                         continue;
                     }
                     try {
@@ -355,9 +350,50 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             }
         }
 
+        /** Returns the bean for this field, or null when the field is to be left alone. */
+        private Object beanFor(Field field) {
+            var autowired = field.getAnnotation(Autowired.class);
+            if (autowired == null || Modifier.isStatic(field.getModifiers())) {
+                return null;
+            }
+            Object bean = null;
+            for (var module : modules) {
+                bean = chooseBean(field, module, bean);
+            }
+            if (bean == null && autowired.required()) {
+                throw InProcessDiagnostic.INJECTION.failure("No bean was found for " + field + ".", null);
+            }
+            return bean;
+        }
+
+        /** Returns the bean to use after also asking this module; {@code bean} is the choice so far, or null. */
+        // The question is whether two containers returned the same bean, not two equal ones.
+        @SuppressWarnings("PMD.CompareObjectsWithEquals")
+        private Object chooseBean(Field field, UltiToolsPlugin module, Object bean) {
+            Object candidate;
+            Object shared = null;
+            try {
+                candidate = module.getContext().getBean(field.getType());
+                if (bean != null && candidate != null && bean != candidate) {
+                    shared = boot.frameworkBean(field.getType());
+                }
+            } catch (ContainerException failure) {
+                throw InProcessDiagnostic.INJECTION.failure(
+                        "Could not resolve " + field + " in module '" + module.getPluginName() + "'.", failure);
+            }
+            // A module without its own bean answers with the framework's; another module's own bean wins.
+            if (candidate != null && (bean == null || candidate != shared)) {
+                if (bean != null && bean != candidate && bean != shared) {
+                    throw InProcessDiagnostic.INJECTION.failure("Multiple modules supplied a bean for " + field + ".", null);
+                }
+                return candidate;
+            }
+            return bean;
+        }
+
         @Override
         public void close() {
-            try (var handler = commandFailures) {
+            try (log; var handler = commandFailures) {
                 boot.close();
             }
         }

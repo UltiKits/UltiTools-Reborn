@@ -14,12 +14,14 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.services.EconomyProvider;
 import com.ultikits.ultitools.services.EmailService;
 import com.ultikits.ultitools.services.NotificationService;
+import com.ultikits.ultitools.services.PlayerLookup;
 import com.ultikits.ultitools.services.TeleportService;
 import com.ultikits.ultitools.services.GameMailService;
 import com.ultikits.ultitools.services.impl.DefaultEmailService;
 import com.ultikits.ultitools.services.impl.InMemeryTeleportService;
 import com.ultikits.ultitools.services.impl.InMemoryNotificationService;
 import com.ultikits.ultitools.services.impl.NoOpGameMailService;
+import com.ultikits.ultitools.services.impl.QueuedPlayerLookup;
 import com.ultikits.ultitools.services.impl.VaultEconomyProvider;
 import com.ultikits.ultitools.text.LocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
@@ -28,6 +30,8 @@ import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.EconomyUtils;
 import com.ultikits.ultitools.utils.VersionComparatorUtil;
+
+import java.time.Clock;
 
 import lombok.Getter;
 import org.bukkit.Bukkit;
@@ -88,6 +92,8 @@ public class DependenceManagers {
         context.registerSingleton("inMemeryTeleportService", teleportService);
         context.registerSingleton(TeleportService.class.getName(), teleportService);
 
+        context.registerTypeSupplier(PlayerLookup.class, () -> new QueuedPlayerLookup(context.getBean(Scheduler.class)));
+
         // Construct only when requested by its interface; no named bean or implementation binding.
         context.registerTypeSupplier(NotificationService.class,
                 () -> new InMemoryNotificationService(context.getBean(Messages.class), context.getBean(Scheduler.class)));
@@ -114,6 +120,9 @@ public class DependenceManagers {
         Messages messages = textEngine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE);
         context.registerSingleton("frameworkMessages", messages);
         context.registerSingleton(Messages.class.getName(), messages);
+
+        // By type only: a Clock in a module's or external plugin's own container is found first.
+        context.registerType(Clock.class, Clock.systemDefaultZone());
 
         // Register EmailService
         DefaultEmailService emailService = new DefaultEmailService();

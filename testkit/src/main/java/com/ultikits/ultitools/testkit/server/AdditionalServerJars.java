@@ -4,18 +4,23 @@ import org.yaml.snakeyaml.error.YAMLException;
 
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
 /** Resolves the explicitly listed dependencies without starting a server or loading their classes. */
 final class AdditionalServerJars {
     private static final Pattern COORDINATE = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*");
+
+    private static final Pattern WEB_URL = Pattern.compile("(?i)https?://.*");
+    private static final Pattern PINNED_URL = Pattern.compile("([^#]+)#sha256=([0-9a-fA-F]{64})");
 
     private static final String FRAMEWORK_COORDINATE = "com.ultikits:UltiTools-API";
     private static final String MODULE_BASE = "com/ultikits/ultitools/abstracts/UltiToolsPlugin";
@@ -51,22 +56,44 @@ final class AdditionalServerJars {
     }
 
     private static Path resolvePath(ClassLoader loader, Path directory, String value) throws IOException, URISyntaxException {
-        if (value.contains("/") || value.contains("\\") || value.endsWith(".jar")) {
-            if (value.contains("\\") && !directory.getFileSystem().getSeparator().equals("\\")) {
-                throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Use '/' as the path separator in alsoInstall on non-Windows systems: '"
-                        + value + "'.");
-            }
-            Path path;
-            try {
-                path = directory.resolve(value).toAbsolutePath().normalize();
-            } catch (IllegalArgumentException invalid) {
-                throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Invalid alsoInstall JAR path: '" + value + "'.", invalid);
-            }
-            if (!ServerArtifacts.isJar(path)) {
-                throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("No JAR at alsoInstall path " + path + ".");
-            }
-            return path;
+        if (WEB_URL.matcher(value).matches()) {
+            return resolveUrl(value);
         }
+        if (value.contains("/") || value.contains("\\") || value.endsWith(".jar")) {
+            return resolveFile(directory, value);
+        }
+        return resolveCoordinate(loader, value);
+    }
+
+    private static Path resolveUrl(String value) throws IOException {
+        var pinned = PINNED_URL.matcher(value);
+        if (!pinned.matches() || !PaperDownload.isWebUrl(pinned.group(1))) {
+            throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("An alsoInstall URL needs the form"
+                    + " https://host/plugin.jar#sha256=<64 hex digits>, without credentials: '"
+                    + value.replaceFirst("//.*@", "//***@") + "'.");
+        }
+        return PaperDownload.defaults(ServerProperties.paperCacheDirectory())
+                .resolveAdditional(URI.create(pinned.group(1)), pinned.group(2).toLowerCase(Locale.ROOT));
+    }
+
+    private static Path resolveFile(Path directory, String value) {
+        if (value.contains("\\") && !directory.getFileSystem().getSeparator().equals("\\")) {
+            throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Use '/' as the path separator in alsoInstall on non-Windows systems: '"
+                    + value + "'.");
+        }
+        Path path;
+        try {
+            path = directory.resolve(value).toAbsolutePath().normalize();
+        } catch (IllegalArgumentException invalid) {
+            throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Invalid alsoInstall JAR path: '" + value + "'.", invalid);
+        }
+        if (!ServerArtifacts.isJar(path)) {
+            throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("No JAR at alsoInstall path " + path + ".");
+        }
+        return path;
+    }
+
+    private static Path resolveCoordinate(ClassLoader loader, String value) throws IOException, URISyntaxException {
         if (!COORDINATE.matcher(value).matches()) {
             throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Unrecognised alsoInstall value '" + value + "'.");
         }

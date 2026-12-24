@@ -5,9 +5,12 @@ import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.hook;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.jar;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.mainClass;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -97,6 +100,8 @@ class BootstrapInstallRollbackTest {
             tools.when(UltiTools::getJavaPluginClassLoader).thenReturn(start.classLoader());
             manager.init(start.classLoader());
             assertThat(tasks.constructed()).hasSize(1);
+            verify(bukkitManager).registerEvents(
+                    argThat(listener -> "RecipeManager".equals(listener.getClass().getSimpleName())), same(framework));
         }
         return manager;
     }
