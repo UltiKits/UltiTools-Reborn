@@ -257,6 +257,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     }
 
     /** Refuses a table whose rows already break a unique key. Changes neither the rows nor their files. */
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Mapped @Column fields are usually private.
     private void refuseRepeatedValues() {
         if (uniqueKeys.isEmpty()) {
             return;

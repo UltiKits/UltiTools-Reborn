@@ -30,10 +30,14 @@ import com.ultikits.ultitools.exceptions.UniqueConstraintException;
  * happens if the database cannot create the index for any other reason.
  * <p>
  * <b>Which values are the same.</b> Rows with {@code null} in any of the columns are never
- * compared. SQLite and JSON compare exact characters. MySQL follows the collation of the column.
- * The default, {@code utf8mb4_unicode_520_ci}, treats {@code Bob}, {@code BOB}, {@code Böb} and
- * {@code "Bob "} as the same value. To get the same result everywhere, store UUIDs or text that
- * you have normalized yourself.
+ * compared. JSON compares exact characters. SQLite and MySQL follow the collation of the column.
+ * On SQLite the default compares exact characters too, and {@code COLLATE NOCASE} in
+ * {@link Column#type()} ignores the case of ASCII letters. On MySQL the default,
+ * {@code utf8mb4_unicode_520_ci}, treats {@code Bob}, {@code BOB}, {@code Böb} and {@code "Bob "}
+ * as the same value. To get the same result everywhere, store UUIDs or text that you have
+ * normalized yourself. A {@code double} in a column of the default type keeps 15 significant
+ * digits on SQLite, so nearly equal numbers can be the same there. Declare
+ * {@code type = "DOUBLE"} for it.
  * <p>
  * <b>Limits.</b> A MySQL index holds up to 3072 bytes, which is three columns of the default type
  * {@code VARCHAR(255)}. Declare a shorter {@link Column#type()} for more columns. {@code TEXT},

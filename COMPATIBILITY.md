@@ -930,8 +930,9 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     plugin, `UltiToolsAPI.connect(this)` throws. No row is changed. The error lists up to 20 of the rows by value
     and id, and how many there are. Back up the data, repair those rows and start the server again. The same
     happens if the database cannot create the unique index for another reason. Other modules still load.
-  - Rows with `null` in one of the columns are not compared. SQLite and JSON compare exact characters. MySQL
-    follows the column's collation, so by default `Bob` and `BOB` are the same value there.
+  - Rows with `null` in one of the columns are not compared. JSON compares exact characters. SQLite and MySQL
+    follow the column's collation. By default `Bob` and `BOB` are different on SQLite and the same on MySQL.
+    A `double` in a default SQLite column keeps 15 significant digits, so declare `type = "DOUBLE"` for it.
   - A MySQL index holds up to 3072 bytes: three default `VARCHAR(255)` columns, but not four. `TEXT`, `BLOB` and
     `JSON` columns cannot be used on MySQL.
   - `UNIQUE` in `@Column(type = ...)` still works for one column, but JSON ignores it, and it applies only when

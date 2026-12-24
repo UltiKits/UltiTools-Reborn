@@ -116,7 +116,9 @@ final class UniqueIndexes {
             order.add("g.v" + i);
         }
         String values = String.join(", ", order);
-        Map<List<String>, List<String>> listed = runner.query("SELECT r.id, " + values + " FROM " + name
+        // Rows that UltiTools-API 6.2.0 stored in SQLite can still have no id (#546).
+        String id = mysql ? "r.id" : "COALESCE(r.id, 'rowid ' || r._rowid_)";
+        Map<List<String>, List<String>> listed = runner.query("SELECT " + id + ", " + values + " FROM " + name
                 + " r JOIN (SELECT " + String.join(", ", shared) + groups + ") g ON " + String.join(" AND ", joins)
                 + " ORDER BY " + values + ", r.id LIMIT " + UniqueKey.LISTED_ROWS, rs -> readRows(rs, quoted.size()));
         return key.alreadyViolated(listed, totals[0], totals[1], "with a database tool", failure);

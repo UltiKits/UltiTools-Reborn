@@ -137,6 +137,7 @@ class UniqueConstraintTest {
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // refused(...) asserts
         void theExceptionNamesTheConstraintThatRefused() {
             Block first = new Block("a", "p1", "t1");
             first.setTicket(7L);
@@ -445,6 +446,7 @@ class UniqueConstraintTest {
 
         /** Two servers start together: the other one finishes the index first. */
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // refusedPair(...) asserts
         void anIndexThatAnotherServerJustBuiltIsAccepted() throws SQLException {
             execute("DROP TABLE " + TABLE);
             open(OldBlock.class);
@@ -559,6 +561,27 @@ class UniqueConstraintTest {
                     + "') WHERE \"unique\" = 1 ORDER BY name", new ColumnListHandler<>());
         }
 
+        /** UltiTools-API 6.2.0 stored rows without an id. The error must still tell them apart. */
+        @Test
+        void repeatedRowsWithoutAnIdAreListedByRowid() {
+            resetToOldTable();
+            execute("INSERT INTO unique_block (id, player_uuid, blocked_uuid) "
+                    + "VALUES (NULL, 'p1', 't1'), (NULL, 'p1', 't1'), ('c', 'p1', 't1')");
+            assertThatThrownBy(() -> open(Block.class)).isInstanceOf(DataAccessException.class)
+                    .hasMessageContaining("[p1, t1] in rows [rowid 1, rowid 2, c]");
+        }
+
+        @Test
+        void theColumnTypeDecidesWhichValuesAreTheSame() {
+            DataOperator<Measured> rows = open(Measured.class);
+            rows.insert(new Measured("a", "Bob", 0.3));
+            assertThatThrownBy(() -> rows.insert(new Measured("b", "BOB", 1)))
+                    .isInstanceOfSatisfying(UniqueConstraintException.class,
+                            e -> assertThat(e.columns()).containsExactly("name"));
+            rows.insert(new Measured("c", "Sam", 0.1 + 0.2));
+            assertThat(rows.getAll()).hasSize(2);
+        }
+
         @Test
         void aPartialUniqueIndexIsNotEnough() throws SQLException {
             open(PlainCode.class);
@@ -573,6 +596,26 @@ class UniqueConstraintTest {
             execute("CREATE INDEX code_key ON unique_other(id)");
             assertThatThrownBy(() -> open(DeclaredCode.class)).isInstanceOf(DataAccessException.class)
                     .hasMessageContaining("code_key").hasMessageContaining("already exists");
+        }
+    }
+
+    @Table("unique_measured")
+    @Unique("name")
+    @Unique("size")
+    public static class Measured extends BaseDataEntity<String> {
+        private static final long serialVersionUID = 1L;
+        @Column(value = "name", type = "VARCHAR(64) COLLATE NOCASE")
+        private String name;
+        @Column(value = "size", type = "DOUBLE")
+        private double size;
+
+        public Measured() {
+        }
+
+        Measured(String id, String name, double size) {
+            setId(id);
+            this.name = name;
+            this.size = size;
         }
     }
 
