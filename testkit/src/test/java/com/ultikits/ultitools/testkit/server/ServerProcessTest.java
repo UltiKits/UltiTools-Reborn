@@ -31,7 +31,7 @@ class ServerProcessTest {
             assertThat(server.directory().resolve("plugins/UltiTools-API.jar")).hasSameBinaryContentAs(fixture.artifacts().framework());
             assertThat(server.directory().resolve("plugins/UltiTools/plugins/example-module.jar"))
                     .hasSameBinaryContentAs(fixture.artifacts().project());
-            assertThat(server.directory().resolve("server.properties")).hasContent("server-ip=127.0.0.1\nserver-port=0");
+            assertThat(server.directory().resolve("server.properties")).hasContent("server-ip=127.0.0.1\nserver-port=0\nwhite-list=false");
             assertThat(server.directory().resolve("eula.txt")).doesNotExist();
         } finally {
             server.stop(NORMAL);

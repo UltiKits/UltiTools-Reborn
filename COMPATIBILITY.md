@@ -927,6 +927,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 - Test players are experimental and use Paper's internal classes. When the framework moves to another Paper version,
   `join` may return one release later than the rest of the test kit. Until then it fails with `ULTI-TEST-SERVER-025`,
   naming the Paper version and every missing server member. Server tests that do not call `join` are unaffected.
+- Paper 26.3 turns the server whitelist on by default. The test kit now starts every test server with
+  `white-list=false`, so test players can join. The server still listens on the loopback address only.
 - Test players do not cover the real network, encryption, compression, account verification or client rendering. They do
   not move, acknowledge teleports or answer resource pack requests, and messages sent to them are not captured.
   Keep testing those with a real client.

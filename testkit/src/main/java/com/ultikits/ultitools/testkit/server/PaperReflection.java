@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.testkit.server;
 
 import java.lang.reflect.AccessibleObject;
-import java.lang.reflect.InvocationTargetException;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -93,15 +92,11 @@ class PaperReflection {
         return (target, arguments) -> {
             try {
                 return invocation.run(target, arguments);
-            } catch (InvocationTargetException thrown) {
-                throw failed(label, thrown.getCause());
             } catch (ReflectiveOperationException | IllegalArgumentException failure) {
-                throw failed(label, failure);
+                // Reflection wraps what the member itself threw.
+                Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+                throw new IllegalStateException(label + " failed on Paper " + version + ": " + cause, cause);
             }
         };
-    }
-
-    private IllegalStateException failed(String label, Throwable cause) {
-        return new IllegalStateException(label + " failed on Paper " + version + ": " + cause, cause);
     }
 }

@@ -63,7 +63,9 @@ public final class RealServer {
             ProbeJar.write(plugins);
             artifacts.stageAdditional(plugins);
             // Only write a new file in the isolated test directory. Never change an existing configuration.
-            Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
+            // Paper 26.3 turns the whitelist on by default, which would refuse every test player.
+            Files.writeString(directory.resolve("server.properties"),
+                    "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\n", CREATE_NEW, WRITE);
         } catch (IOException failure) {
             throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
         }

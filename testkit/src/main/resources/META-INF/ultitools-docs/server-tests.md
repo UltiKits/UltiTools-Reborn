@@ -76,6 +76,9 @@ void refundsAPlayerWhoLeavesInTheTickOfTheClick(RealServer server) {
 `click` and `disconnect` are handled in different ticks. Use `clickAndDisconnect` to have the server handle the click
 and remove the player in the same tick. `offersCommand` reads the command tree the client received.
 
+The test server starts with its whitelist off, so players can join. Run `server.console("whitelist on")` to test a
+refusal.
+
 Test players are experimental. They join through Paper's in-memory connection, so they do not cover the real
 network, encryption, compression, account verification or anything the client draws. They do not move, acknowledge
 teleports or answer resource pack requests, and messages sent to them are not captured. Test those with a real client.
