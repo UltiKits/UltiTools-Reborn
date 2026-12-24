@@ -235,7 +235,7 @@ class ShutdownPanelMessageTracerTest {
             session.pass(1500L);
 
             assertThat(session.executions()).as("command executed").isZero();
-            assertThat(player.isOnline()).as("the player was not kicked").isTrue();
+            assertThat(player.isClosing()).as("the player was not kicked").isFalse();
             assertThat(responderCalls.get()).as("the module responder ran").isZero();
             assertThat(session.actions().subList(actionsBefore, session.actions().size()))
                     .as("no remote action recorded after the disable started").isEmpty();
@@ -298,7 +298,7 @@ class ShutdownPanelMessageTracerTest {
             assertThat(new String(Files.readAllBytes(properties), StandardCharsets.UTF_8)).as(update.toString())
                     .contains("motd=Welcome");
             assertThat(responderCalls.get()).isEqualTo(1);
-            assertThat(player.isOnline()).as("the player was kicked").isFalse();
+            assertThat(player.isClosing()).as("the player was kicked").isTrue();
             assertQuiet("control");
         }
 

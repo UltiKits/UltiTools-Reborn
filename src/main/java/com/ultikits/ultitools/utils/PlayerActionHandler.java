@@ -1,9 +1,12 @@
 package com.ultikits.ultitools.utils;
 
 import com.google.gson.JsonObject;
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudRequest;
 import com.ultikits.ultitools.websocket.CloudRequestHandler;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -20,6 +23,9 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerKickEvent;
 
 /**
  * Handles the structured {@code player.action} request — kick, game mode and teleport — as Bukkit
@@ -33,9 +39,9 @@ import org.bukkit.entity.Player;
  *
  * <p>None of the three Bukkit calls reports whether it took effect: a game mode change and a kick
  * are both cancellable by other plugins, and the platform discards that answer. Each action is
- * therefore answered {@code ok} only after its post-condition was observed — the game mode now
- * equals the requested one, or the player is no longer online — and as a cancelled action
- * otherwise. A throwing call is answered {@code internal_error} with one fixed message; the
+ * therefore answered {@code ok} only after its outcome was observed — the game mode now equals the
+ * requested one, or the {@code PlayerKickEvent} of the kick was not cancelled — and as a cancelled
+ * action otherwise. A throwing call is answered {@code internal_error} with one fixed message; the
  * exception class and stack stay in the local log, never on the wire.</p>
  *
  * <p>Teleports use {@link Player#teleportAsync(Location)} and are answered when the returned future
@@ -208,21 +214,23 @@ final class PlayerActionHandler implements CloudRequestHandler {
 
     /**
      * Kicks with the reason as one plain-text component, or with the server's own default message
-     * when the panel sent no reason. The kick is reported as done only when the player is no longer
-     * online: another plugin may cancel the {@code PlayerKickEvent}, and the platform returns no
-     * answer either way.
+     * when the panel sent no reason. Whether another plugin cancelled the kick is read from the
+     * {@code PlayerKickEvent} itself: the platform returns no answer, and the player stays online
+     * until a later tick has closed the connection, so {@code isOnline()} cannot tell. Without any
+     * event the connection had already closed before the kick.
      */
     private void runKick(CloudChannel channel, CloudRequest request, Action action, Player subject) {
+        List<PlayerKickEvent> events;
         boolean performed;
         try {
-            if (action.reason == null) {
-                subject.kick();
-            } else {
-                subject.kick(Component.text(action.reason));
-            }
-            performed = !subject.isOnline();
+            events = kick(subject, action.reason);
+            performed = events.stream().anyMatch(event -> !event.isCancelled());
         } catch (RuntimeException ex) {
             fail(channel, request, action, ex);
+            return;
+        }
+        if (events.isEmpty()) {
+            deny(channel, request, action, CODE_PLAYER_NOT_ONLINE, action.player + OFFLINE_SUFFIX);
             return;
         }
         if (!performed) {
@@ -230,6 +238,33 @@ final class PlayerActionHandler implements CloudRequestHandler {
             return;
         }
         succeed(channel, request, action);
+    }
+
+    /**
+     * Kicks the player and returns every kick event fired for them meanwhile; a listener may cancel
+     * the first and kick again with its own message. The events are read after {@code kick()} has
+     * returned, so every listener has had its say.
+     */
+    private static List<PlayerKickEvent> kick(Player subject, String reason) {
+        List<PlayerKickEvent> events = new ArrayList<>(1);
+        Listener observer = new Listener() { };
+        Bukkit.getPluginManager().registerEvent(PlayerKickEvent.class, observer, EventPriority.LOWEST,
+                (listener, raw) -> {
+                    PlayerKickEvent event = (PlayerKickEvent) raw;
+                    if (subject.equals(event.getPlayer())) {
+                        events.add(event);
+                    }
+                }, UltiTools.getInstance());
+        try {
+            if (reason == null) {
+                subject.kick();
+            } else {
+                subject.kick(Component.text(reason));
+            }
+        } finally {
+            PlayerKickEvent.getHandlerList().unregister(observer);
+        }
+        return events;
     }
 
     /**
