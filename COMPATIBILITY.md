@@ -902,6 +902,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.9)
 
+- As of 7.9.0, `DataOperator#unreadableIds()` (experimental) returns the ids of rows that exist in storage
+  but could not be read when the operator loaded them (#1813). Previously an unreadable JSON row looked the
+  same as a missing one: `getById` returned `null`, `getAll` skipped it, and only the server log named the file.
+  Those reads are unchanged. Before creating a row because none was found, module authors and external plugin
+  developers can check this set. It holds string ids, so compare with `id.toString()` if your id is another type,
+  such as a `UUID`. If you look rows up by a column other than the id, do not create a row while
+  the set is not empty, because any listed row may be the one you need.
+  The set changes only when the table is loaded again: repair or move the file while the server is stopped, then
+  restart. SQLite, MySQL and third-party operators that do not override the method always return an empty set,
+  which does not mean that every row was readable.
+
 ### Commands (7.9)
 
 ### User interfaces and shutdown messages (7.9)

@@ -24,6 +24,14 @@ class DataOperatorFindByIdTest {
         // asserting empty here would invent a contract the API does not claim.
     }
 
+    @Test
+    void unreadableIds_isEmptyWhenNotOverridden() {
+        @SuppressWarnings("unchecked")
+        DataOperator<Entity> operator = (DataOperator<Entity>) mock(DataOperator.class, CALLS_REAL_METHODS);
+
+        assertThat(operator.unreadableIds()).isEmpty();
+    }
+
     private static final class Entity extends BaseDataEntity<String> {
     }
 }
