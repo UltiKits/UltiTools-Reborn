@@ -36,6 +36,7 @@ import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.config.convert.ConversionResult;
 import com.ultikits.ultitools.config.convert.ConversionException;
+import com.ultikits.ultitools.config.convert.ConversionFailure;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.config.convert.builtin.RegistryConverter;
@@ -439,7 +440,7 @@ final class ConfigEntityWrites {
                 Field field = declaredEntry(entryPath);
                 if (!named.contains(field)) { named.add(field); }
             }
-            for (Field field : named) { refuseInvalidInFile(field); }
+            for (Field field : named) { refuseInvalidInFile(field); refuseLeftOutRecords(field, List.of()); }
             writeOperatorChanges(wholeSettings(named));
         }
     }
@@ -649,13 +650,14 @@ final class ConfigEntityWrites {
         }
         if (ConfigEntitySettings.splitDepth(entity.configSettings().declaredType(field), leaf) < leaf.size()) {
             // The entry is one value - a serializable or a list - and is written whole (17-65 review round 2 R2-01).
-            throw invalidMapEntry("The map keys " + entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), leaf)
+            throw invalidMapEntry("The map keys " + entity.configValidation().displayKeys(field, leaf)
                     + " of '" + entryPath + "' in file '" + entity.configFilePath
                     + "' reach inside an entry that is not a map; name the entry itself");
         }
         refuseInvalidInFile(field);
         Object mine = entity.configSettings().plainValue(field, true);
         leaf = spelledLeaf(field, leaf, mine);
+        refuseLeftOutRecords(field, leaf);
         List<String> path = new ArrayList<>(entity.configSettings().keys(field)); path.addAll(leaf);
         ModuleChange change = new ModuleChange(field, leaf, path, mine, entity.acknowledgedRaw.get(field));
         change.presence = required;
@@ -787,6 +789,31 @@ final class ConfigEntityWrites {
     /** The running default was never in the file, so an operator's command must not write it over what the file holds (#1855). */
     private void refuseInvalidInFile(Field field) throws ConfigWriteRefusedException {
         if (entity.invalidInFile.contains(field)) { throw refused(entity.configValidation().invalidInFileReason(field)); }
+    }
+
+    /**
+     * Writing the setting, or the map entry at {@code leaf}, would delete the records inside it that could not be read,
+     * which the operator still has to correct (#1852). An unreadable entry named itself may be written.
+     */
+    private void refuseLeftOutRecords(Field field, List<String> leaf) throws ConfigWriteRefusedException {
+        AbstractConfigEntity.RawEntry read = entity.acknowledgedRaw.get(field);
+        if (read == null || !read.present || !entity.configValidation().holdsRecords(field)) { return; }
+        List<ConversionFailure> failures;
+        try {
+            failures = entity.configSettings().registry().fromPlainResult(PlainData.copy(read.value), entity.configSettings().declaredType(field),
+                    entity.configFilePath, entity.configSettings().keys(field)).failures();
+        } catch (ConversionException unreadable) {
+            return; // The whole value: invalidInFile.
+        }
+        List<String> written = new ArrayList<>(entity.configSettings().keys(field));
+        written.addAll(leaf);
+        for (ConversionFailure failure : failures) {
+            List<String> omitted = failure.omitted();
+            if (omitted.size() > written.size() && omitted.subList(0, written.size()).equals(written)) {
+                throw refused(entity.configPanel().describeFailure(field, omitted) + " in the file is invalid, and writing the "
+                        + (leaf.isEmpty() ? "setting" : "entry") + " would delete it; correct the file and reload it first");
+            }
+        }
     }
 
     private void requireOperatorWriteThread(String operation) {

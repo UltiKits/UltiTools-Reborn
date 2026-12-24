@@ -26,6 +26,10 @@ import java.lang.annotation.Target;
  * <p>
  * As of 7.10.0, {@code onViolation = OnViolation.USE_DEFAULT} makes a load or reload replace a violating value in the file
  * with the declared default and warn, instead of refusing.
+ * <p>
+ * As of 7.10.0 it is also checked on a component of a record the framework reads itself (see {@code ConfigEntry}), at any
+ * depth of a setting's value. {@code USE_DEFAULT} then replaces the whole setting with its declared default. A
+ * component that is {@code null} because its key may be left out is not checked.
  *
  * @see com.ultikits.ultitools.annotations.ConfigEntry
  */

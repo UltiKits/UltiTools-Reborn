@@ -90,28 +90,27 @@ public final class GenericConverters implements ConfigConverter<Object> {
         if (Enum.class.isAssignableFrom(raw)) { return ((Enum<?>) value).name(); }
         if (raw.isArray()) {
             Type component = ConversionTypes.component(ctx.declaredType());
-            List<Object> values = new ArrayList<>();
-            for (int index = 0; index < Array.getLength(value); index++) {
-                Object nested = Array.get(value, index);
-                Context child = ctx.child(Integer.toString(index), component);
-                if (nested == null) { child.record(null, child.failure("Null reference-array element omitted", null)); }
-                else { values.add(child.writeTyped(nested, component)); }
-            }
-            return values;
+            List<Object> held = new ArrayList<>();
+            for (int index = 0; index < Array.getLength(value); index++) { held.add(Array.get(value, index)); }
+            return writeElements(held, component, ctx, "Null reference-array element omitted");
         }
         if (value instanceof Collection<?>) {
-            Type element = ConversionTypes.argument(ctx.declaredType(), Collection.class, 0);
-            List<Object> values = new ArrayList<>();
-            int index = 0;
-            for (Object nested : (Collection<?>) value) {
-                Context child = ctx.child(Integer.toString(index++), element);
-                if (nested == null) { child.record(null, child.failure("Null typed collection element omitted", null)); }
-                else { values.add(child.writeTyped(nested, element)); }
-            }
-            return values;
+            return writeElements(new ArrayList<>((Collection<?>) value), ConversionTypes.argument(ctx.declaredType(), Collection.class, 0),
+                    ctx, "Null typed collection element omitted");
         }
         if (value instanceof Map<?, ?>) { return writeMap((Map<?, ?>) value, ctx); }
         throw ctx.failure("Value does not match the declared container shape", null);
+    }
+
+    private static List<Object> writeElements(List<?> held, Type element, Context ctx, String omitted) throws ConversionException {
+        List<Context> contexts = ctx.elements(held, element);
+        List<Object> values = new ArrayList<>();
+        for (int index = 0; index < held.size(); index++) {
+            Context child = contexts.get(index);
+            if (held.get(index) == null) { child.record(null, child.failure(omitted, null)); }
+            else { values.add(child.writeTyped(held.get(index), element)); }
+        }
+        return values;
     }
 
     /**

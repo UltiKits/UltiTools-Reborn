@@ -232,13 +232,13 @@ final class ConfigEntityPanel {
      * segments, so everything below the first secret-shaped segment is redacted (#673).
      */
     String describeUndeclared(String path) {
-        return "'" + String.join(".", entity.configValidation().displayKeys(false, ConfigEntitySettings.dottedKeys(path))) + "'";
+        return "'" + String.join(".", entity.configValidation().displayKeys(null, ConfigEntitySettings.dottedKeys(path))) + "'";
     }
 
     /** Every reading of an ambiguous panel path, as the real keys of {@code owner}'s map displayed by {@link ConfigEntityValidation#displayKeys}. */
     private List<List<String>> describeReadings(Field owner, List<List<String>> readings) {
         List<List<String>> shown = new ArrayList<>(readings.size());
-        for (List<String> reading : readings) { shown.add(entity.configValidation().displayKeys(entity.configValidation().secretSetting(owner), reading)); }
+        for (List<String> reading : readings) { shown.add(entity.configValidation().displayKeys(owner, reading)); }
         return shown;
     }
 
@@ -251,7 +251,7 @@ final class ConfigEntityPanel {
         if (path.size() >= declared.size() && path.subList(0, declared.size()).equals(declared)) {
             return entity.configValidation().describeKey(field, path.subList(declared.size(), path.size()));
         }
-        return "'" + String.join(".", entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), path)) + "'";
+        return "'" + String.join(".", entity.configValidation().displayKeys(field, path)) + "'";
     }
 
     private static void matchMapPaths(Object node, String remaining, List<String> prefix, List<List<String>> matches) {
