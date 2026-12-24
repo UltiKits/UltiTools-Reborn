@@ -147,13 +147,7 @@ final class ModuleHost implements PluginHost {
         lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
         lifetime.pushForRollback(() -> manager.restoreSupersededRegistrations(plugin));
         manager.releaseSupersededRegistrations(plugin);
-        // Like the server, register the nodes before any of the module's activation code runs.
-        lifetime.push("unregister permission nodes", this::releasePermissions);
-        permissions.register(name(), declaredPermissions);
     }
-
-    /** Unregisters this module's permission nodes and returns the action that restores them. */
-    Runnable releasePermissions() { return permissions.release(name()); }
 
     @Override
     public void bindSelf(SimpleContainer context) {
@@ -261,6 +255,10 @@ final class ModuleHost implements PluginHost {
         manager.discardSupersededRegistrations(plugin);
         manager.unregisterSupersededVersions(plugin);
         manager.listModule(plugin);
+        // After registerSelf(), so a module that registers the same nodes in code keeps its own definitions,
+        // and after a superseded copy has withdrawn its nodes.
+        lifetime.push("unregister permission nodes", permissions::unregister);
+        permissions.register(name(), declaredPermissions);
     }
 
     @Override public void registerScheduled(TaskManager tasks, Object bean) { tasks.registerScheduledMethods(plugin, bean); }

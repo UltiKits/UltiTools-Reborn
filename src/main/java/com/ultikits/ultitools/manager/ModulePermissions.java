@@ -45,14 +45,10 @@ final class ModulePermissions {
         }
         String invalid = "[UltiTools-API] Permission node '%s' in plugin.yml of module '"
                 + module.replace("%", "%%") + "' is invalid";
-        add(module, Permission.loadPermissions(nodes, invalid, PermissionDefault.OP));
-    }
-
-    private void add(String module, List<Permission> nodes) {
         var server = Bukkit.getPluginManager();
         Map<String, Permission> accepted = new LinkedHashMap<>();
         List<String> taken = new ArrayList<>();
-        for (Permission node : nodes) {
+        for (Permission node : Permission.loadPermissions(nodes, invalid, PermissionDefault.OP)) {
             String key = node.getName().toLowerCase(Locale.ENGLISH);
             if (server.getPermission(key) != null || accepted.putIfAbsent(key, node) != null) {
                 taken.add(node.getName());
@@ -65,29 +61,24 @@ final class ModulePermissions {
         if (!taken.isEmpty()) {
             warn("Module '" + module + "' declares permission nodes that are already registered: "
                     + String.join(", ", taken) + ". The existing definitions stay in effect.",
-                    "If the nodes belong to this module, remove the other definition from permissions.yml, "
-                            + "the other plugin or the other module, then restart.");
+                    "If the nodes belong to this module, keep only one definition of each: remove it from "
+                            + "permissions.yml, the module's own code, the other plugin or the other module, then restart.");
         }
     }
 
-    /**
-     * Unregisters the nodes this module registered and withdraws what they granted.
-     *
-     * @param module the module name, for log messages
-     * @return an action that registers the same nodes again
-     */
+    /** Unregisters the nodes this module registered and withdraws what they granted. */
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // Only the exact node registered here belongs to the module.
-    Runnable release(String module) {
-        List<Permission> held = registered;
-        registered = List.of();
-        if (held.isEmpty()) {
-            return () -> { /* Nothing to restore. */ };
+    void unregister() {
+        if (registered.isEmpty()) {
+            return;
         }
         var server = Bukkit.getPluginManager();
         Set<Permissible> holders = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Permission node : held) {
-            if (server.getPermission(node.getName()) != node) {
-                continue;
+        for (Permission node : registered) {
+            // A module may have removed its node in code. The server clears defaults only under a registered name.
+            Permission current = server.getPermission(node.getName());
+            if (current == null) {
+                server.addPermission(node);
             }
             // Unsubscribed holders are recalculated once, below, instead of once per node.
             for (Permissible holder : node.getPermissibles()) {
@@ -95,13 +86,13 @@ final class ModulePermissions {
                 server.unsubscribeFromPermission(node.getName(), holder);
             }
             // removePermission() alone leaves the node among the server's default grants.
-            PermissionDefault original = node.getDefault();
             node.setDefault(PermissionDefault.FALSE);
-            server.removePermission(node);
-            node.setDefault(original);
+            if (current == null || current == node) {
+                server.removePermission(node);
+            }
         }
+        registered = List.of();
         holders.forEach(Permissible::recalculatePermissions);
-        return () -> add(module, held);
     }
 
     private static void warn(String message, String fix) {

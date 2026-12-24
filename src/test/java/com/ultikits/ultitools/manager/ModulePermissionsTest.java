@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ultikits.testfixtures.modulepermissions.PermissionModule;
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -162,14 +163,13 @@ class ModulePermissionsTest {
     }
 
     @Test
-    void declaredNodesAndDefaultsApplyFromBeforeActivation() throws Exception {
+    void declaredNodesAndDefaultsApplyOnceTheModuleIsLoaded() throws Exception {
         PlayerMock player = player(false);
         PlayerMock operator = player(true);
         UltiToolsPlugin module = module("1.0.0", NODES);
 
         assertThat(register(module)).isTrue();
 
-        assertThat(module).hasToString("nodeSeenAtStart=true");
         assertThat(node("fixture.use").getDescription()).isEqualTo("Everyone may use it.");
         assertThat(player.hasPermission("fixture.use")).isTrue();
         assertThat(player.hasPermission("fixture.use.child")).isTrue();
@@ -217,7 +217,7 @@ class ModulePermissionsTest {
         assertThat(warnings).singleElement().satisfies(record -> assertThat(record.getMessage())
                 .startsWith("[ULTI-6000] What happened: Module 'Fixture' declares permission nodes that are already "
                         + "registered: fixture.use. The existing definitions stay in effect.\n")
-                .contains("remove the other definition from permissions.yml, the other plugin or the other module"));
+                .contains("keep only one definition of each: remove it from permissions.yml, the module's own code,"));
 
         manager.unregister(module);
 
@@ -237,11 +237,28 @@ class ModulePermissionsTest {
         manager.unregister(module);
 
         assertThat(node("fixture.use")).isSameAs(foreign);
+        assertThat(foreign.getDefault()).isEqualTo(PermissionDefault.TRUE);
+        assertThat(Bukkit.getPluginManager().getDefaultPermissions(false))
+                .filteredOn(node -> node.getName().startsWith("fixture.")).containsExactly(foreign);
         assertThat(node("fixture.nobody")).isNull();
     }
 
     @Test
-    void aReplacementTakesOverTheNodesOfTheCopyItSupersedes() throws Exception {
+    void aNodeRemovedInCodeStillLosesItsDefaultGrantOnUnload() throws Exception {
+        PlayerMock player = player(false);
+        UltiToolsPlugin module = module("1.0.0", NODES);
+        assertThat(register(module)).isTrue();
+        Bukkit.getPluginManager().removePermission("fixture.use");
+
+        manager.unregister(module);
+
+        assertThat(node("fixture.use")).isNull();
+        assertThat(defaultGrants(false)).noneMatch(name -> name.startsWith("fixture."));
+        assertThat(player.hasPermission("fixture.use")).isFalse();
+    }
+
+    @Test
+    void aReplacementsDeclarationsReplaceThoseOfTheCopyItSupersedes() throws Exception {
         PlayerMock player = player(false);
         assertThat(register(module("1.0.0", NODES))).isTrue();
 
@@ -259,7 +276,7 @@ class ModulePermissionsTest {
     }
 
     @Test
-    void aFailedReplacementReturnsTheNodesToTheRunningCopy() throws Exception {
+    void aFailedReplacementLeavesTheRunningCopysNodesInPlace() throws Exception {
         PlayerMock player = player(false);
         UltiToolsPlugin running = module("1.0.0", NODES);
         assertThat(register(running)).isTrue();
@@ -279,6 +296,32 @@ class ModulePermissionsTest {
         assertThat(player.hasPermission("fixture.added")).isFalse();
 
         manager.unregister(running);
+        assertThat(node("fixture.use")).isNull();
+        assertThat(player.hasPermission("fixture.use")).isFalse();
+    }
+
+    @Test
+    void aNodeTheModuleRegistersInCodeKeepsThatDefinition() throws Exception {
+        assertThat(register(module("3.0.0", NODES))).isTrue();
+
+        assertThat(node("fixture.use").getDefault()).isEqualTo(PermissionDefault.FALSE);
+        assertThat(node("fixture.unspecified")).isNotNull();
+        assertThat(warnings).singleElement()
+                .satisfies(record -> assertThat(record.getMessage()).contains("already registered: fixture.use."));
+    }
+
+    @Test
+    void aFailureAfterActivationWithdrawsTheNodes() throws Exception {
+        PlayerMock player = player(false);
+        UltiToolsPlugin module = module("1.0.0", NODES);
+        ListenerManager listeners = UltiTools.getInstance().getListenerManager();
+        Mockito.doAnswer(call -> {
+            assertThat(player.hasPermission("fixture.use")).isTrue();
+            throw new IllegalStateException("listener registration failed");
+        }).when(listeners).registerAll(module);
+
+        assertThat(register(module)).isFalse();
+
         assertThat(node("fixture.use")).isNull();
         assertThat(player.hasPermission("fixture.use")).isFalse();
     }
