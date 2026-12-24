@@ -21,6 +21,10 @@ import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
  *     }
  * }
  * }</pre>
+ * <p>
+ * Register a listener once, not in a method that runs on every reload: the configuration keeps each registration
+ * until it is removed. As of 7.10.0 a bean method marked
+ * {@link com.ultikits.ultitools.annotations.OnConfigChange} does the same without a registration.
  *
  * @author wisdomme
  * @since 6.2.0

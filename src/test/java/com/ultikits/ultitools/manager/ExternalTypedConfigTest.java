@@ -29,11 +29,13 @@ import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.LateSettings
 import com.ultikits.testfixtures.externalconfig.ForeignConfig;
 import com.ultikits.testfixtures.externalconfig.ForeignConverter;
 import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
+import com.ultikits.testfixtures.externalconfig.InvalidReloadHookProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
+import com.ultikits.testfixtures.externalconfig.ReloadHookProbe;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
@@ -697,6 +699,35 @@ class ExternalTypedConfigTest {
 
         assertThat(seconds(settings)).isEqualTo(8);
         assertThat(order).containsExactly("module", "external");
+    }
+
+    @Test
+    void externalBeanHooksRunOnReload() throws Exception {
+        loadProbe(List.of(ReloadHookProbe.class));
+        UltiToolsAPI.connect(plugin);
+        var bean = probeBean(ReloadHookProbe.class);
+        var calls = (List<?>) bean.getClass().getField("calls").get(bean);
+        var settings = settings(connectedAdapter());
+        assertThat(calls).as("the first load is not a change").isEmpty();
+        writeSettings(folder, 8);
+
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        writeSettings(folder, 9);
+        var sender = mock(CommandSender.class);
+        new UltiToolsCommands().reloadPlugin(sender, NAME);
+        settings.reload();
+
+        assertThat(calls).asString().isEqualTo("[config 8, reload 8, config 9, reload 9, config 9]");
+        assertThat(commandReplies(sender)).singleElement().asString().contains("the probe did not restart");
+    }
+
+    @Test
+    void unsupportedReloadHookRefusesTheConnection() throws Exception {
+        loadProbe(List.of(InvalidReloadHookProbe.class));
+
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin))
+                .hasStackTraceContaining("@OnReload method 'restart' on " + InvalidReloadHookProbe.class.getName());
+        assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
     }
 
     @Test

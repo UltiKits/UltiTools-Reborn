@@ -52,6 +52,7 @@ reload:
   module_done: "Module '<module>' reloaded."
   module_failed: "Module '<module>' failed to reload: <error>"
   language_pending: "the language setting in config.yml changed from <from> to <to>; a full /ul reload applies it to every module"
+  hook_failed: "<hook> failed: <error>"
   summary:
     failed: "Failed to reload <failed:'0'> of <total:'0'> modules: <modules>. See the console for each failure."
     mixed_partial: "<partial:'0'> of the others reloaded only partially:"

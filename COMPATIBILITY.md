@@ -944,6 +944,12 @@ the old list back. The removed `BasePaginationPage` does not return. A `Declarat
 
 ### Configuration (7.10)
 
+- As of 7.10.0, singleton beans of modules and connected external plugins can declare `@OnReload` and
+  `@OnConfigChange` methods. Previously only a module's main class had a reload hook, and connected external plugins
+  had none. Existing code needs no change: a module's `onReload` still runs, after the bean methods, and a
+  `ConfigChangeListener` runs as before. Declare the 7.10.0 floor before you use the annotations. If you move work
+  from a listener or `onReload` to a bean method, remove the old call so that the work does not run twice.
+
 ### Scheduling (7.10)
 
 ### Events and panel (7.10)

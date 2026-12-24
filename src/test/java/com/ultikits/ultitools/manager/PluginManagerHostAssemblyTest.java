@@ -30,6 +30,7 @@ import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
 import com.ultikits.testfixtures.hostassembly.external.AssemblyPlugin;
 import com.ultikits.testfixtures.hostassembly.external.CheckpointConfig;
 import com.ultikits.testfixtures.hostassembly.module.AssemblyModule;
+import com.ultikits.testfixtures.reloadhooks.MainHookModule;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
@@ -1513,6 +1514,16 @@ class PluginManagerHostAssemblyTest {
                 verify(listeners).unregisterExternalOwner(adapter);
             }
         }
+    }
+
+    @Test
+    void reloadHooksRunOnBeansAndNotOnTheMainClass() {
+        var module = new MainHookModule(folder);
+        assertThat(manager.register(module)).isTrue();
+
+        module.reloadSelf();
+
+        assertThat(module.calls).containsExactly("bean", "main");
     }
 
     private static ExternalPluginAdapter externalOwnerOf(JavaPlugin plugin) {

@@ -21,6 +21,7 @@ public final class ManagerKeys {
     public static final MessageKey RELOAD_SUMMARY_MIXED_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.summary.mixed_partial");
     public static final MessageKey RELOAD_SUMMARY_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.summary.partial");
     public static final MessageKey RELOAD_SUMMARY_ALL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.summary.all");
+    static final MessageKey RELOAD_HOOK_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.hook_failed");
     static final MessageKey RELOAD_EXTERNAL_DONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.external.done");
     static final MessageKey RELOAD_EXTERNAL_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.external.failed");
     static final MessageKey RELOAD_EXTERNAL_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.external.partial");
