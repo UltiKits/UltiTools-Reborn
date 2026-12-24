@@ -10,7 +10,8 @@ import org.jetbrains.annotations.ApiStatus;
  * or disconnecting the external plugin cancels every task of that owner that has not started and
  * every repeating task; a one-shot task running at that moment
  * finishes and ends COMPLETED or FAILED. Every submission after the unload throws
- * RejectedExecutionException. Obtaining a context never throws because of unload; submitting to it does.
+ * RejectedExecutionException, except {@link TaskContext#runOrElse}, which reports it to its callback
+ * instead. Obtaining a context never throws because of unload.
  *
  * <p>On Paper, global, region and entity contexts map to Paper's corresponding schedulers and
  * execute on the main thread; {@link #async()} maps to Paper's async scheduler. Callers must

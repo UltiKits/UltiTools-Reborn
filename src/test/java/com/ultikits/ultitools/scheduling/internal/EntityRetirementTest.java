@@ -1,6 +1,10 @@
 package com.ultikits.ultitools.scheduling.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.scheduling.NotRunReason;
 import com.ultikits.ultitools.scheduling.PendingTasks;
@@ -10,10 +14,14 @@ import com.ultikits.ultitools.scheduling.TaskState;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.WhenUnavailable;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -153,20 +161,36 @@ class EntityRetirementTest {
         assertThat(scheduler.live).isEmpty();
     }
 
+    /**
+     * Paper calls the body callback, not the retired one, until the death animation ends. MockBukkit removes
+     * a player at once, so this drives the callbacks directly.
+     */
     @Test
-    void deferredTaskAlsoWaitsForThePartOfADeathInWhichPaperStillDelivers() {
-        PlayerMock player = server.addPlayer("dying-player");
+    void deferredTaskWaitsWhilePaperStillDeliversToADyingPlayer() {
+        PaperBackend delivering = mock(PaperBackend.class);
+        ScheduledTask paperTask = mock(ScheduledTask.class);
+        Deque<Consumer<ScheduledTask>> deliveries = new ArrayDeque<>();
+        when(delivering.entity(any(), any(), any(), anyLong())).thenAnswer(call -> {
+            deliveries.add(call.getArgument(1));
+            return paperTask;
+        });
+        Entity dying = mock(Entity.class);
+        when(dying.isDead()).thenReturn(true);
         AtomicInteger runs = new AtomicInteger();
-        TaskHandle task = scheduler.entity(player).runLater(Ticks.of(2), WhenUnavailable.DEFER, runs::incrementAndGet);
-        player.setHealth(0);
-        assertThat(player.isDead()).isTrue();
-        server.getScheduler().performTicks(10);
+        TaskHandle task = new PaperSchedulerEngine(MockBukkit.createMockPlugin("dying"), Logger.getAnonymousLogger(),
+                delivering).newOwner("dying").entity(dying)
+                .runLater(Ticks.of(2), WhenUnavailable.DEFER, runs::incrementAndGet);
+        for (int tick = 0; tick < 20; tick++) {
+            deliveries.remove().accept(paperTask);
+        }
         assertThat(runs).hasValue(0);
         assertThat(task.state()).isEqualTo(TaskState.SCHEDULED);
-        player.respawn();
-        assertThat(player.isDead()).isFalse();
-        server.getScheduler().performTicks(1);
+
+        when(dying.isDead()).thenReturn(false);
+        deliveries.remove().accept(paperTask);
         assertThat(runs).hasValue(1);
+        assertThat(task.state()).isEqualTo(TaskState.COMPLETED);
+        assertThat(deliveries).isEmpty();
     }
 
     @Test
