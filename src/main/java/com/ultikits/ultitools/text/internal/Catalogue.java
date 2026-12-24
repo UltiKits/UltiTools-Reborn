@@ -60,6 +60,9 @@ public final class Catalogue {
     /** Returns the module's last-resort source language. */
     public Locale sourceLocale() { return sourceLocale; }
 
+    /** Returns the immutable templates of each supplied language, without any fallback. */
+    public Map<Locale, Map<String, String>> entries() { return entries; }
+
     /** Returns the first exact candidate defining this path. */
     public Optional<String> lookup(String path, Iterable<Locale> candidates) {
         for (Locale candidate : candidates) {

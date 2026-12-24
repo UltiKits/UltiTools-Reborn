@@ -97,7 +97,8 @@ public interface EconomyProvider {
 
     /**
      * @param amount the amount to format
-     * @return the provider's own formatted string, or a plain two-decimal fallback when unavailable
+     * @return the provider's own formatted string, or a plain two-decimal fallback when the economy is
+     *         unavailable or the provider returns {@code null} or throws; never {@code null}
      */
     String format(double amount);
 

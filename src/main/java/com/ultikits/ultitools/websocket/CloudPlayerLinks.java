@@ -52,6 +52,9 @@ import java.util.concurrent.CompletableFuture;
  * owner cannot replace it. An external plugin must connect to UltiTools before registering the handler;
  * disconnecting it releases its handler.</p>
  *
+ * <p><b>Getting it.</b> Call {@code UltiTools#getCloudPlayerLinks()} or, as of 7.10.0, inject this type
+ * into a managed bean of a module or a connected external plugin. Both give the same object.</p>
+ *
  * @since 6.3.1
  */
 public final class CloudPlayerLinks {

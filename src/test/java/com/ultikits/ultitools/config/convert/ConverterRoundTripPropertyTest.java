@@ -38,6 +38,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
+import com.ultikits.ultitools.config.convert.builtin.RegistryConverter;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.PlainData;
 
@@ -170,7 +171,10 @@ class ConverterRoundTripPropertyTest {
     private static Object noncanonical(Class<?> type, Object canonical, Random random) {
         if (type == String.class) { return random.nextInt(); }
         if (type == boolean.class || type == Boolean.class) { return canonical.toString(); }
-        if (type == UUID.class) { return canonical.toString().toUpperCase(java.util.Locale.ROOT); }
+        if (type == UUID.class || RegistryConverter.all().containsKey(type)) {
+            return canonical.toString().toUpperCase(java.util.Locale.ROOT);
+        }
+        if (type == Enum.class) { return " " + canonical.toString().toLowerCase(java.util.Locale.ROOT); }
         if (Number.class.isAssignableFrom(type) || type.isPrimitive() && type != char.class) {
             return type == BigDecimal.class ? random.nextInt() : canonical.toString();
         }
@@ -293,6 +297,9 @@ class ConverterRoundTripPropertyTest {
         shape(result, SortedMap.class, "sortedMap", random -> new TreeMap<>(Collections.singletonMap("key", random.nextInt())));
         shape(result, TreeMap.class, "treeMap", random -> new TreeMap<>(Collections.singletonMap("key", random.nextInt())));
         result.put(Object[].class, new Sample(field("referenceArray"), random -> new String[]{"a" + random.nextInt(), "b"}));
+        for (Class<?> type : RegistryConverter.all().keySet()) {
+            result.put(type, new Sample(type, random -> registryValue(type, random)));
+        }
         result.put(org.bukkit.World.class, new Sample(org.bukkit.World.class, random -> org.bukkit.Bukkit.getWorld("world")));
         result.put(org.bukkit.configuration.serialization.ConfigurationSerializable.class,
                 new Sample(org.bukkit.inventory.ItemStack.class, ConverterRoundTripPropertyTest::randomItem));
@@ -302,6 +309,12 @@ class ConverterRoundTripPropertyTest {
             return section;
         }));
         return result;
+    }
+
+    @SuppressWarnings({"unchecked", "deprecation"}) // The lookup by class is independent of the key table under test.
+    private static <T extends org.bukkit.Keyed> T registryValue(Class<?> type, Random random) {
+        List<T> values = io.papermc.paper.registry.RegistryAccess.registryAccess().getRegistry((Class<T>) type).stream().toList();
+        return values.get(random.nextInt(values.size()));
     }
 
     private static org.bukkit.inventory.ItemStack randomItem(Random random) {

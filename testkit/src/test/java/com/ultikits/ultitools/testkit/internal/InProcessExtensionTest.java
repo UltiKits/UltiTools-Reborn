@@ -177,6 +177,7 @@ class InProcessExtensionTest {
             }
         }
         assertThat(MockBukkit.isMocked()).isFalse();
+        assertThat(Logger.getLogger("").getHandlers()).noneMatch(LogCapture.class::isInstance);
         assertThat(Bukkit.getServer()).isNull();
         assertThat(UltiTools.getInstance()).isNull();
         var observed = summary.getSummary();

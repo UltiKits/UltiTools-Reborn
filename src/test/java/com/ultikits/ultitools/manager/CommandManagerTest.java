@@ -62,12 +62,14 @@ class CommandManagerTest {
     @Test void automaticallyRegistersOnlyEligibleAnnotationBeans() {
         var automatic = new Fixture();
         container.registerSingleton("automatic", automatic);
-        container.registerSingleton("manual", new Manual());
+        var manual = new Manual();
+        container.registerSingleton("manual", manual);
         manager.registerAll(module);
         ArgumentCaptor<String> description = ArgumentCaptor.forClass(String.class);
         verify(engine).register(eq(module), eq("module"), same(automatic), description.capture(), eq("root.permission"),
                 eq(false), eq(List.of("test", "alias")));
         assertThat(description.getValue()).isEqualTo("运行探针");
+        verify(engine).expectManualRegistration(same(module), eq("module"), same(manual));
         verifyNoMoreInteractions(engine);
     }
     @Test void aliasesOfTheSameBeanAreRegisteredOnce() {

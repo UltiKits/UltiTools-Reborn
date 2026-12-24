@@ -44,6 +44,7 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -365,6 +366,7 @@ class UiManagerWiringTest {
             try {
                 plugins.init(getClass().getClassLoader());
 
+                assertThat(dependencies.getContext().getBean(Clock.class)).isEqualTo(Clock.systemDefaultZone());
                 assertThat(ReflectionUtil.getFieldValue(plugins, "uiManager")).isSameAs(dependencies.getUiManager());
                 assertThat(HandlerList.getRegisteredListeners(plugin))
                         .<Class<?>>extracting(listener -> listener.getListener().getClass())

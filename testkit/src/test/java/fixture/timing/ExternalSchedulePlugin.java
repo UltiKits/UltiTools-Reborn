@@ -1,5 +1,7 @@
 package fixture.timing;
 
+import java.time.Clock;
+
 import org.bukkit.plugin.java.JavaPlugin;
 
 import com.ultikits.ultitools.api.UltiToolsAPI;
@@ -8,6 +10,7 @@ import com.ultikits.ultitools.text.Messages;
 public class ExternalSchedulePlugin extends JavaPlugin {
     private int runs;
     private Messages messages;
+    private Clock clock;
 
     @Override
     public void onEnable() {
@@ -29,6 +32,14 @@ public class ExternalSchedulePlugin extends JavaPlugin {
 
     void receiveMessages(Messages messages) {
         this.messages = messages;
+    }
+
+    void receiveClock(Clock clock) {
+        this.clock = clock;
+    }
+
+    public Clock clock() {
+        return clock;
     }
 
     public Messages messages() {

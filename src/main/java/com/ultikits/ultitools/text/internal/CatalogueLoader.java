@@ -52,14 +52,18 @@ public final class CatalogueLoader {
         return load(namespace, sourceLocale, location, false);
     }
 
-    Loaded load(String namespace, Locale sourceLocale, @Nullable URL location, boolean external) {
+    /**
+     * Loads one code source. An external plugin may keep unrelated files under {@code messages/}, so
+     * its files without a recognized locale name are ignored instead of diagnosed.
+     */
+    public Loaded load(String namespace, Locale sourceLocale, @Nullable URL location, boolean external) {
         List<String> diagnostics = new ArrayList<>();
         Map<String, String> files = new LinkedHashMap<>();
         if (location != null) {
             Path source = CodeSourceLocations.toFile(location).toPath();
             try {
                 if (Files.isDirectory(source)) {
-                    readDirectory(source.resolve("messages"), files, diagnostics);
+                    readDirectory(source.resolve("messages"), files, diagnostics, external);
                 } else {
                     readJar(source, files, diagnostics, external);
                 }
@@ -149,7 +153,7 @@ public final class CatalogueLoader {
         List<String> diagnostics = new ArrayList<>(shipped.diagnostics());
         Map<String, String> files = new LinkedHashMap<>();
         try {
-            readDirectory(directory, files, diagnostics);
+            readDirectory(directory, files, diagnostics, false);
         } catch (IOException failure) {
             diagnostics.add(directory + ": " + failure.getMessage());
         }
@@ -241,15 +245,15 @@ public final class CatalogueLoader {
         return true;
     }
 
-    private static void readDirectory(Path directory, Map<String, String> files, List<String> diagnostics)
-            throws IOException {
+    private static void readDirectory(Path directory, Map<String, String> files, List<String> diagnostics,
+            boolean external) throws IOException {
         if (!Files.isDirectory(directory)) {
             return;
         }
         try (var paths = Files.list(directory)) {
             for (Path path : paths.filter(Files::isRegularFile).sorted().toList()) {
                 String name = path.getFileName().toString();
-                if (catalogueFile(name, path.toString(), diagnostics)) {
+                if ((!external || isRecognizedCatalogue(name)) && catalogueFile(name, path.toString(), diagnostics)) {
                     try {
                         files.put(name, Files.readString(path, StandardCharsets.UTF_8));
                     } catch (CharacterCodingException invalidEncoding) {

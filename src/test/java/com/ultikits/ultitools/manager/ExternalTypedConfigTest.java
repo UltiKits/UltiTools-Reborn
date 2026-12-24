@@ -29,11 +29,14 @@ import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.LateSettings
 import com.ultikits.testfixtures.externalconfig.ForeignConfig;
 import com.ultikits.testfixtures.externalconfig.ForeignConverter;
 import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
+import com.ultikits.testfixtures.externalconfig.InvalidReloadHookProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
+import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
+import com.ultikits.testfixtures.externalconfig.ReloadHookProbe;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
@@ -91,11 +94,14 @@ import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
+import org.bukkit.Sound;
+import org.bukkit.block.BlockFace;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffectType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -684,6 +690,34 @@ class ExternalTypedConfigTest {
     }
 
     @Test
+    void connectedPluginBindsRegistryValuesAndExplainsRemovedKeys() throws Exception {
+        startScheduler();
+        loadProbe(List.of(ProbeRegistrySettings.class));
+        String text = "sound:\n  open: BLOCK_ANVIL_LAND\neffects: [slowness]\nface: south\ncount: 1\nmessages:\n  prefix: x\n";
+        Path file = Files.writeString(Files.createDirectories(folder).resolve("registry.yml"), text);
+        Logger logger = Logger.getLogger(AbstractConfigEntity.class.getName());
+        Filter previous = logger.getFilter();
+        var warnings = new ArrayList<String>();
+        logger.setFilter(record -> {
+            warnings.add(record.getMessage());
+            return previous == null || previous.isLoggable(record);
+        });
+        try {
+            UltiToolsAPI.connect(plugin);
+        } finally {
+            logger.setFilter(previous);
+        }
+
+        var config = probeBean(ProbeRegistrySettings.class);
+        assertThat(config.getClass().getField("open").get(config)).isSameAs(Sound.BLOCK_ANVIL_LAND);
+        assertThat(config.getClass().getField("effects").get(config)).isEqualTo(List.of(PotionEffectType.SLOWNESS));
+        assertThat(config.getClass().getField("face").get(config)).isEqualTo(BlockFace.SOUTH);
+        assertThat(warnings).singleElement().asString().contains(NAME, "file 'registry.yml', key 'messages.prefix'",
+                "; removed, now: messages/<locale>.yml; left unchanged");
+        assertThat(Files.readString(file)).isEqualTo(text);
+    }
+
+    @Test
     void fullReloadUpdatesExternalConfigAndNotifiesListenerOnceAfterModules() throws Exception {
         loadProbe(List.of());
         UltiToolsAPI.connect(plugin);
@@ -697,6 +731,35 @@ class ExternalTypedConfigTest {
 
         assertThat(seconds(settings)).isEqualTo(8);
         assertThat(order).containsExactly("module", "external");
+    }
+
+    @Test
+    void externalBeanHooksRunOnReload() throws Exception {
+        loadProbe(List.of(ReloadHookProbe.class));
+        UltiToolsAPI.connect(plugin);
+        var bean = probeBean(ReloadHookProbe.class);
+        var calls = (List<?>) bean.getClass().getField("calls").get(bean);
+        var settings = settings(connectedAdapter());
+        assertThat(calls).as("the first load is not a change").isEmpty();
+        writeSettings(folder, 8);
+
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        writeSettings(folder, 9);
+        var sender = mock(CommandSender.class);
+        new UltiToolsCommands().reloadPlugin(sender, NAME);
+        settings.reload();
+
+        assertThat(calls).asString().isEqualTo("[config 8, reload 8, config 9, reload 9, config 9]");
+        assertThat(commandReplies(sender)).singleElement().asString().contains("the probe did not restart");
+    }
+
+    @Test
+    void unsupportedReloadHookRefusesTheConnection() throws Exception {
+        loadProbe(List.of(InvalidReloadHookProbe.class));
+
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin))
+                .hasStackTraceContaining("@OnReload method 'restart' on " + InvalidReloadHookProbe.class.getName());
+        assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
     }
 
     @Test

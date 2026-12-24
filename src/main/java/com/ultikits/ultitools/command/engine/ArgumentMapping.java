@@ -140,6 +140,12 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
                 || type instanceof TypeParserArgumentType<?> parser && parser.tokenType() instanceof RawArgumentType;
     }
 
+    /** Whether the player can put quotes around this argument to include spaces. */
+    boolean quotable() {
+        return !greedy && (type instanceof TokenArgumentType
+                || type instanceof TypeParserArgumentType<?> parser && parser.tokenType() instanceof TokenArgumentType);
+    }
+
     String signature() {
         return javaType.getName() + (greedy ? ":greedy" : ":" + type.getClass().getName()) + (raw() ? ":raw" : "");
     }

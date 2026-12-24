@@ -15,9 +15,9 @@
  *       as of 6.3.1 served by the UltiCloud protocol v2 {@code module.request});</li>
  *   <li>{@link SensitiveCommandRegistry} (as of 6.3.1): the table of commands whose arguments are
  *       redacted from everything sent to UltiCloud, reached through
- *       {@code UltiTools#getSensitiveCommandRegistry()};</li>
+ *       {@code UltiTools#getSensitiveCommandRegistry()} or, as of 7.10.0, injection;</li>
  *   <li>{@link CloudPlayerLinks} (as of 6.3.1): the player-link API, reached through
- *       {@code UltiTools#getCloudPlayerLinks()}.</li>
+ *       {@code UltiTools#getCloudPlayerLinks()} or, as of 7.10.0, injection.</li>
  * </ul>
  * The package carries {@code @ApiStatus.Internal} for everything else in it. The JetBrains
  * annotations cannot mark one class stable inside an internal package, so an IDE's unstable-API

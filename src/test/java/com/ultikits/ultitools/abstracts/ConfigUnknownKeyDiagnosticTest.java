@@ -7,6 +7,8 @@ import static org.mockito.Mockito.lenient;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.annotations.RemovedKey;
+import com.ultikits.ultitools.annotations.RemovedKeys;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.config.convert.ConfigConverter;
 import com.ultikits.ultitools.config.convert.ConversionContext;
@@ -264,6 +266,60 @@ class ConfigUnknownKeyDiagnosticTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"messages:\n  prefix: secret-text\n  join: hi\n", "messages.prefix: secret-text\nmessages.join: hi\n"})
+    void aRemovedKeySaysWhereItWentInTheSameWarning(String text) throws Exception {
+        write("known: true\n" + text + "old-mode: {deep: 1}\n");
+        byte[] before = Files.readAllBytes(file());
+        try (ConfigWarningCapture capture = ConfigWarningCapture.install()) {
+            new RemovedValues(PATH).init(plugin);
+            String start = "Module 'DiagnosticModule', file '" + PATH + "', key ";
+            String undeclared = ": no @ConfigEntry declaration for this key/subtree";
+            assertThat(capture.messages()).containsExactly(
+                    start + "'messages.prefix'" + undeclared + "; removed, now: messages/<locale>.yml; left unchanged",
+                    start + "'old-mode'" + undeclared + "; removed, no replacement; left unchanged",
+                    start + "'messages.join'" + undeclared + "; left unchanged");
+        }
+        assertThat(Files.readAllBytes(file())).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"messages: {join: hi}\n", "messages: {}\n", "messages: text\n"})
+    void anUndeclaredSectionWithoutTheRemovedKeyIsStillReportedOnce(String text) throws Exception {
+        write("known: true\n" + text);
+        try (ConfigWarningCapture capture = ConfigWarningCapture.install()) {
+            new RemovedValues(PATH).init(plugin);
+            assertThat(diagnostics(capture)).singleElement().asString()
+                    .contains("key 'messages'").endsWith("key/subtree; left unchanged");
+        }
+    }
+
+    @Test
+    void aRemovedSectionCoversItsUndeclaredKeysButNotDeclaredSettings() throws Exception {
+        write("section: {kept: 2, gone: 1, moved: 1}\n");
+        try (ConfigWarningCapture capture = ConfigWarningCapture.install()) {
+            RemovedSection entity = new RemovedSection(PATH);
+            entity.init(plugin);
+            assertThat(entity.kept).isEqualTo(2);
+            assertThat(diagnostics(capture)).satisfiesExactly(
+                    line -> assertThat(line).contains("key 'section.gone'", "; removed, now: other.yml; left unchanged"),
+                    line -> assertThat(line).contains("key 'section.moved'", "; removed, now: section.kept; left unchanged"));
+        }
+    }
+
+    @Test
+    void theListingLimitDoesNotHideARemovedKey() throws Exception {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 12; i++) { text.append("extra").append(i).append(": 1\n"); }
+        write(text + "old-mode: 1\n");
+        try (ConfigWarningCapture capture = ConfigWarningCapture.install()) {
+            new RemovedValues(PATH).init(plugin);
+            assertThat(diagnostics(capture)).hasSize(11);
+            assertThat(diagnostics(capture).get(0)).contains("key 'old-mode'", "removed, no replacement");
+            assertThat(diagnostics(capture).get(10)).contains("3 more keys");
+        }
+    }
+
     @Test
     void anEntityWithNoDeclarationsReportsItsTopLevelKeys() throws Exception {
         write("old: {child: preserved}\nother: null\n");
@@ -458,6 +514,23 @@ class ConfigUnknownKeyDiagnosticTest {
         @ConfigEntry(path = "child.value") boolean child;
         String unannotated = "module-data";
         public ChildValues(String path) { super(path); }
+    }
+
+    @RemovedKey(path = "messages.prefix", now = "messages/<locale>.yml")
+    static class RemovedValuesBase extends Values {
+        public RemovedValuesBase(String path) { super(path); }
+    }
+
+    @RemovedKey(path = "old-mode")
+    static class RemovedValues extends RemovedValuesBase {
+        public RemovedValues(String path) { super(path); }
+    }
+
+    @RemovedKeys({@RemovedKey(path = "section", now = "other.yml"), @RemovedKey(path = "section.moved", now = "section.kept"),
+            @RemovedKey(path = "section.kept", now = "never shown")})
+    static class RemovedSection extends AbstractConfigEntity {
+        @ConfigEntry(path = "section.kept") int kept = 1;
+        public RemovedSection(String path) { super(path); }
     }
 
     static class EmptyValues extends AbstractConfigEntity {

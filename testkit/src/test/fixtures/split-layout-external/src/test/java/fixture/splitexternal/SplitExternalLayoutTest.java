@@ -1,6 +1,9 @@
 package fixture.splitexternal;
 
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Locale;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -146,6 +149,11 @@ class SplitExternalLayoutTest {
         cache.add(other.getUniqueId());
         player.disconnect();
         assertThat(cache).doesNotContain(player.getUniqueId()).contains(other.getUniqueId());
+    }
+
+    @Test
+    void pluginKeepsItsOwnClock(ServerMock server) {
+        assertThat(activity(server).clock).isEqualTo(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     }
 
     @Test

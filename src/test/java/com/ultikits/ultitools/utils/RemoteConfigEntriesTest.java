@@ -13,6 +13,9 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.Range;
+import com.ultikits.ultitools.config.convert.ConfigConverter;
+import com.ultikits.ultitools.config.convert.ConversionContext;
+import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.contract.ContractFixtures;
@@ -27,6 +30,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 /**
@@ -86,6 +90,37 @@ class RemoteConfigEntriesTest {
         assertThat(entry("settings.mode").kind()).isEqualTo(RemoteConfigEntries.Kind.ENUM);
         // A map setting, a list of numbers and a polymorphic field are not editable through the panel.
         assertThat(keys()).doesNotContain("settings.mapping", "settings.numbers", "settings.any");
+    }
+
+    @Test
+    void anEnumNameInAnotherCaseIsShownAsTheConstantAndAnUnknownOneIsOmitted() throws Exception {
+        Files.writeString(file, "settings:\n  mode: ' SLOW '\n");
+        assertThat(RemoteConfigEntries.find(RemoteConfigEntries.describe(entity, ConfigDocument.load(file).document()),
+                "settings.mode").toWire().get("value").getAsString()).isEqualTo("slow");
+        Files.writeString(file, "settings:\n  mode: slwo\n");
+        assertThat(RemoteConfigEntries.find(RemoteConfigEntries.describe(entity, ConfigDocument.load(file).document()),
+                "settings.mode")).isNull();
+    }
+
+    @Test
+    void anEnumWhoseConverterStoresOtherTextIsNotOfferedByConstantName() throws Exception {
+        ConverterRegistry registry = new ConverterRegistry(ConverterRegistry.framework());
+        registry.register(Speed.class, new ConfigConverter<Speed>() {
+            @Override public Object toPlain(Speed value, ConversionContext context) {
+                return value == Speed.fast ? "quick" : "sluggish";
+            }
+            @Override public Speed fromPlain(Object plain, ConversionContext context) {
+                return "quick".equals(plain) ? Speed.fast : Speed.slow;
+            }
+        }, true);
+        Files.writeString(file, "settings:\n  mode: sluggish\n  count: 4\n");
+        ConfigDocument document = ConfigDocument.load(file).document();
+        try (MockedStatic<ConverterRegistry> registries = Mockito.mockStatic(ConverterRegistry.class, Mockito.CALLS_REAL_METHODS)) {
+            registries.when(() -> ConverterRegistry.forOwner(Mockito.any())).thenReturn(registry);
+            List<RemoteConfigEntries.Entry> described = RemoteConfigEntries.describe(entity, document);
+            assertThat(RemoteConfigEntries.find(described, "settings.mode")).isNull();
+            assertThat(RemoteConfigEntries.find(described, "settings.count")).isNotNull();
+        }
     }
 
     @Test
