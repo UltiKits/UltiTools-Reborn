@@ -920,6 +920,11 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Test kit (7.10)
 
+- As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs
+  `Invalid catalogue locale` or other filename warnings for unrelated files in its `messages/` folder.
+  Previously only a packaged JAR ignored them. Files with a recognized locale name are read as before,
+  and module catalogues are unchanged. No action is needed unless a test asserts that warning.
+
 ## 7.9
 
 If your module depends on 7.9.0 behavior, declare at least `api-version: 790`.
