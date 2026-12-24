@@ -48,6 +48,7 @@ import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
 /**
@@ -60,6 +61,8 @@ class WriteOutcomeTest {
     private static final String TABLE = "write_outcome_row";
     private static final String CONNECTION_LOST = "08S01";
     private static final int CALLERS = 8;
+    /** Extra work for {@link Row#onLoad()} on the thread that sets it. */
+    private static final ThreadLocal<Runnable> DURING_LOAD = new ThreadLocal<>();
 
     @Table(TABLE)
     public static class Row extends BaseDataEntity<String> {
@@ -85,6 +88,11 @@ class WriteOutcomeTest {
         @Override
         public void onLoad() {
             loads++;
+            Runnable work = DURING_LOAD.get();
+            if (work != null) {
+                DURING_LOAD.remove();
+                work.run();
+            }
         }
     }
 
@@ -289,6 +297,26 @@ class WriteOutcomeTest {
             InsertResult<Row> result = racing.insertIfAbsent(new Row("a", "arriving"));
             assertThat(result.created()).isTrue();
             assertThat(rows.getById("a").name).isEqualTo("arriving");
+        }
+
+        /** {@code onLoad()} may read the database, so the insert must have returned its connection by then. */
+        @Test
+        void onLoadOfAnExistingRowCanUseTheOnlyConnection() {
+            rows.insert(new Row("a", "first"));
+            HikariConfig config = new HikariConfig();
+            pool.copyStateTo(config);
+            config.setMinimumIdle(1);
+            config.setMaximumPoolSize(1);
+            config.setConnectionTimeout(1000);
+            List<String> seen = new ArrayList<>();
+            try (var single = new HikariDataSource(config)) {
+                var operator = managed(single);
+                DURING_LOAD.set(() -> seen.add(operator.getById("a").name));
+                assertThat(operator.insertIfAbsent(new Row("a", "second")).outcome()).isEqualTo(Outcome.EXISTED);
+            } finally {
+                DURING_LOAD.remove();
+            }
+            assertThat(seen).containsExactly("first");
         }
 
         @Test

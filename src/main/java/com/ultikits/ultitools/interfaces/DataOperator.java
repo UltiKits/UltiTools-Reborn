@@ -183,6 +183,9 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * that the transaction rolls back. {@code created()} becomes final only when the transaction
      * commits. If the commit itself fails, see {@link #transaction(Callable)}. On MySQL the call
      * reads the latest committed row, which earlier reads of the same transaction may not show.
+     * MySQL also locks an existing row until the transaction ends. If two transactions find the same
+     * row and then both write it, one of them fails with a deadlock and throws. Let that exception
+     * leave the transaction, and then run all of it again.
      *
      * @param entity the row to store, subject to the same key rules as {@link #insert}
      * @return whether the row was created or existed, and the stored row

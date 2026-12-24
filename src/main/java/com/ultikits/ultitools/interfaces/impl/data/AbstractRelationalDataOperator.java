@@ -1505,6 +1505,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             } catch (SQLException e) {
                 throw insertFailed(e);
             }
+            T stored;
             try {
                 // A trigger can skip the row without an error.
                 if (queryRunner.update(connection, insertSql, values) == 0) {
@@ -1520,13 +1521,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     throw insertFailed(e);
                 }
                 refusal = e;
-                T stored = readStored(connection, id);
-                if (stored != null) {
-                    stored.onLoad();
-                    return InsertResult.ofExisting(stored);
-                }
+                stored = readStored(connection, id);
             } finally {
                 DbUtils.closeQuietly(connection);
+            }
+            if (stored != null) {
+                // Runs after the connection is returned: onLoad() may need one itself.
+                stored.onLoad();
+                return InsertResult.ofExisting(stored);
             }
         }
         // No row has this id, so another constraint refused the values.
