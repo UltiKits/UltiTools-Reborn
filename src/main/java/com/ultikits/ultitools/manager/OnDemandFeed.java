@@ -44,8 +44,6 @@ final class OnDemandFeed {
     /** More than the envelope and {@code skipped} can take. */
     private static final int FRAME_RESERVE_BYTES = 512;
 
-    private record Watch(Set<String> data, boolean minute, long expiresAt) { }
-
     private final CloudChannel channel;
     private final AgentOutboundFeeds.TimedSender timed;
     private final LocalHistory history;
@@ -89,6 +87,21 @@ final class OnDemandFeed {
         this.fullBatchAt = refilledAt;
     }
 
+    /** One {@code start}: the kinds it named, its rate, and when it ends. */
+    private record Watch(Set<String> data, boolean minute, long expiresAt) {
+
+        static Watch read(String requestId, PayloadReader payload, long now) {
+            payload.keys(new String[]{"action", "data", "rate", "ttlSeconds", "snapshots"});
+            Set<String> data = new HashSet<>();
+            for (JsonElement kind : payload.array("data", 1, 3)) {
+                data.add(HistoryRequests.member(requestId, kind, STATUS, LOGS, PLAYER_EVENTS));
+            }
+            boolean minute = RATE_MINUTE.equals(payload.enumValue("rate", "live", RATE_MINUTE));
+            return new Watch(data, minute, now + TimeUnit.SECONDS.toNanos(
+                    payload.integer("ttlSeconds", MIN_TTL_SECONDS, MAX_TTL_SECONDS)));
+        }
+    }
+
     /** Applies one {@code watch.set}: a start replaces the whole previous watch. */
     void watch(CloudRequest request) {
         PayloadReader payload = new PayloadReader(request.id(), request.payload());
@@ -97,35 +110,36 @@ final class OnDemandFeed {
             watch = null;
             return;
         }
-        payload.keys(new String[]{"action", "data", "rate", "ttlSeconds", "snapshots"});
-        Set<String> data = new HashSet<>();
-        for (JsonElement kind : payload.array("data", 1, 3)) {
-            data.add(HistoryRequests.member(request.id(), kind, STATUS, LOGS, PLAYER_EVENTS));
-        }
-        boolean minute = RATE_MINUTE.equals(payload.enumValue("rate", "live", RATE_MINUTE));
         long now = nanos.getAsLong();
-        long expiresAt = now + TimeUnit.SECONDS.toNanos(payload.integer("ttlSeconds", MIN_TTL_SECONDS,
-                MAX_TTL_SECONDS));
+        Watch next = Watch.read(request.id(), payload, now);
         boolean snapshots = payload.bool("snapshots");
-
         Watch before = current();
-        // A kind that was not being sent starts with what is numbered from now on; the history has the rest.
-        if (data.contains(LOGS) && !sends(before, LOGS)) {
-            lineCursor = history.lastLineSeq();
-        }
-        if (data.contains(PLAYER_EVENTS) && !sends(before, PLAYER_EVENTS)) {
-            eventCursor = history.lastEventSeq();
-        }
-        if (minute && (before == null || !before.minute())) {
+        startKinds(before, next);
+        boolean wasMinute = before != null && before.minute();
+        if (next.minute() && !wasMinute) {
             nextMinuteAt = now + MINUTE_NANOS;
         }
-        watch = new Watch(data, minute, expiresAt);
-        if (telemetry != null && (snapshots || (data.contains(STATUS) && !sends(before, STATUS)))) {
+        watch = next;
+        if (telemetry != null && (snapshots || starts(before, next, STATUS))) {
             telemetry.onWelcome(channel);
         }
-        if (!minute && before != null && before.minute()) {
+        if (wasMinute && !next.minute()) {
             run(true);
         }
+    }
+
+    /** A kind that was not being sent starts with what is numbered from now on; the history has the rest. */
+    private void startKinds(Watch before, Watch next) {
+        if (starts(before, next, LOGS)) {
+            lineCursor = history.lastLineSeq();
+        }
+        if (starts(before, next, PLAYER_EVENTS)) {
+            eventCursor = history.lastEventSeq();
+        }
+    }
+
+    private static boolean starts(Watch before, Watch next, String kind) {
+        return sends(next, kind) && !sends(before, kind);
     }
 
     private static boolean sends(Watch watch, String kind) {
@@ -156,32 +170,42 @@ final class OnDemandFeed {
      */
     void run(boolean periodic) {
         Watch now = current();
-        if (now == null) {
+        if (now == null || (now.minute() && !(periodic && minuteIsOver()))) {
             return;
         }
-        if (now.minute()) {
-            long time = nanos.getAsLong();
-            if (!periodic || time - nextMinuteAt < 0) {
-                return;
-            }
-            nextMinuteAt += MINUTE_NANOS;
-            if (time - nextMinuteAt >= 0) {
-                nextMinuteAt = time + MINUTE_NANOS;
-            }
-        }
-        if (periodic && telemetry != null && sends(now, STATUS)) {
-            if (now.minute()) {
-                telemetry.sendStatusNow(channel);
-                snapshotsDue = true;
-            } else {
-                telemetry.tickStatus(channel);
-            }
+        if (periodic && sends(now, STATUS)) {
+            sendStatus(now);
         }
         if (sends(now, PLAYER_EVENTS)) {
             sendEvents();
         }
         if (sends(now, LOGS) && logsEnabled.getAsBoolean() && (periodic || completesBatch(history.lastLineSeq()))) {
             sendLines(now.minute() ? MINUTE_LINES : channel.limits().logBurst());
+        }
+    }
+
+    /** @return whether the minute being combined has ended; if so, the next one starts */
+    private boolean minuteIsOver() {
+        long time = nanos.getAsLong();
+        if (time - nextMinuteAt < 0) {
+            return false;
+        }
+        nextMinuteAt += MINUTE_NANOS;
+        if (time - nextMinuteAt >= 0) {
+            nextMinuteAt = time + MINUTE_NANOS;
+        }
+        return true;
+    }
+
+    private void sendStatus(Watch now) {
+        if (telemetry == null) {
+            return;
+        }
+        if (now.minute()) {
+            telemetry.sendStatusNow(channel);
+            snapshotsDue = true;
+        } else {
+            telemetry.tickStatus(channel);
         }
     }
 
