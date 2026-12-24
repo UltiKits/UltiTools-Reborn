@@ -352,6 +352,8 @@ final class PluginHostWiring {
             ledger.push("cancel scheduled tasks", () -> manager.taskManager.cancelAll(ownerToken));
             // Unwinds before the line above: changes already made are stored on the host's own tasks.
             ledger.push("finish storing player data", () -> manager.playerData.unload(ownerToken));
+            // Unwinds before the line above: an accepted ordered task can still change player data.
+            ledger.push("finish ordered tasks", () -> manager.taskManager.finishOrderedTasks(ownerToken));
         }
         if (manager.uiManager != null) {
             ledger.push("end UI sessions", () -> manager.uiManager.unload(ownerToken));

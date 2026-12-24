@@ -336,6 +336,14 @@ public class TaskManager {
         cancelAll((Object) plugin);
     }
 
+    /** Finishes the owner's ordered queues before {@link #cancelAll(Object)}, while its other services still work. */
+    void finishOrderedTasks(Object ownerToken) {
+        Scheduler scheduler = hostSchedulers.get(ownerToken);
+        if (scheduler != null) {
+            engine.finishQueues(scheduler, CommandRuntime.unloadWait());
+        }
+    }
+
     void cancelAll(Object ownerToken) {
         try {
             retire(ownerToken);

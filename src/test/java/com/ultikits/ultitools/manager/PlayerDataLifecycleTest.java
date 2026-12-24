@@ -20,6 +20,7 @@ import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
+import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
@@ -31,6 +32,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
@@ -113,7 +115,7 @@ class PlayerDataLifecycleTest {
     }
 
     /** One of the two kinds of consumer, seen through what it may use itself. */
-    private record Host(TradeSettingsService service, Runnable unload) { }
+    private record Host(TradeSettingsService service, Scheduler scheduler, Runnable unload) { }
 
     private Host attach(boolean module) {
         if (module) {
@@ -121,14 +123,16 @@ class PlayerDataLifecycleTest {
         }
         var plugin = MockBukkit.loadSimple(PlayerDataPlugin.class);
         UltiToolsAPI.connect(plugin);
-        return new Host(UltiToolsAPI.getBeanRegistry(plugin).getBean(TradeSettingsService.class),
+        var beans = UltiToolsAPI.getBeanRegistry(plugin);
+        return new Host(beans.getBean(TradeSettingsService.class), beans.getBean(Scheduler.class),
                 () -> UltiToolsAPI.disconnect(plugin));
     }
 
     private Host attachModule(String version) {
         var module = new PlayerDataModule(folder, version);
         assertThat(plugins.register(module)).isTrue();
-        return new Host(module.getContext().getBean(TradeSettingsService.class), () -> plugins.unregister(module));
+        return new Host(module.getContext().getBean(TradeSettingsService.class),
+                module.getContext().getBean(Scheduler.class), () -> plugins.unregister(module));
     }
 
     private static void awaitState(TradeSettingsService service, UUID player, String expected) throws InterruptedException {
@@ -180,6 +184,37 @@ class PlayerDataLifecycleTest {
             assertThat(second.service().describe(id)).isEqualTo("not loaded");
             server.getScheduler().performOneTick();
             awaitState(second.service(), id, "trades=20");
+        }
+    }
+
+    /** Work accepted by an ordered queue still runs during the unload, so what it changes must be stored. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aChangeMadeByAnOrderedTaskDuringTheUnloadIsStored(boolean module) throws Exception {
+        UUID id = server.addPlayer().getUniqueId();
+        var host = attach(module);
+        var last = host.scheduler().serial("trades").supply(() -> {
+            awaitRefusal(host.scheduler());
+            return host.service().countTrade(id);
+        });
+        host.unload().run();
+
+        assertThat(last).isCompleted();
+        assertThat(last.join()).isCompletedWithValue(ModifyResult.WRITTEN);
+        assertThat(host.service().refusedOnDestroy).isTrue();
+    }
+
+    /** Returns once the owner's queues take no more work, which is when its unload waits for them. */
+    private static void awaitRefusal(Scheduler scheduler) {
+        try {
+            while (true) {
+                scheduler.serial("probe").execute(() -> { });
+                TimeUnit.MILLISECONDS.sleep(5);
+            }
+        } catch (RejectedExecutionException closed) {
+            // The unload has reached the queues.
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

@@ -138,8 +138,11 @@ final class OwnedScheduler implements Scheduler {
         }
     }
 
-    /** Refuses new ordered work, then waits for what was accepted while the owner's other contexts still work. */
-    private void finishQueues(UnloadWait wait) {
+    /**
+     * Refuses new ordered work, then waits for what was accepted while the owner's other contexts still
+     * work. Does nothing the second time.
+     */
+    void finishQueues(UnloadWait wait) {
         List<SerialQueue> closing;
         synchronized (queues) {
             if (queuesClosed) {
