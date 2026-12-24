@@ -10,10 +10,12 @@ import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_REDELIVERE
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_RUNNING;
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_SUBMITTED;
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_UNCHANGED;
+import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_UNCONFIRMED;
 import static com.ultikits.ultitools.commands.CoreCommandKeys.UL_OWED_VOIDED;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException;
 import com.ultikits.ultitools.manager.OwedItemManager;
 import com.ultikits.ultitools.manager.OwedItemManager.Unfinished;
 import com.ultikits.ultitools.text.Arg;
@@ -87,7 +89,10 @@ final class OwedItemsAdmin {
 
     private static <T> void reply(CommandSender sender, CompletionStage<T> stage, Consumer<T> onSuccess) {
         stage.thenAccept(onSuccess).whenComplete((ignored, failure) -> {
-            if (failure != null) {
+            if (failure == null) { return; }
+            if (failure.getCause() instanceof CommitOutcomeUnknownException) { // Already logged with the decision.
+                send(sender, UL_OWED_UNCONFIRMED);
+            } else {
                 Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] /ul owed failed", failure);
                 send(sender, UL_OWED_FAILED);
             }

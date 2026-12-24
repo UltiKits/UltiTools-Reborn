@@ -23,6 +23,7 @@ public final class CoreCommandKeys {
     static final MessageKey UL_OWED_VOIDED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.voided");
     static final MessageKey UL_OWED_UNCHANGED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.unchanged");
     static final MessageKey UL_OWED_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.failed");
+    static final MessageKey UL_OWED_UNCONFIRMED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.unconfirmed");
     static final MessageKey UL_OWED_SUBMITTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.submitted");
     public static final MessageKey ULTICLOUD_LOGOUT_UNLINKING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.unlinking");
     public static final MessageKey ULTICLOUD_LOGOUT_REVOKED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.revoked");

@@ -87,6 +87,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -263,6 +264,26 @@ class OwedItemsTest {
             while (rows().getAll(WhereCondition.eq("state", state)).isEmpty() && System.nanoTime() < deadline) { pause(); }
             assertThat(row().getState()).isEqualTo(state);
         }
+
+        /**
+         * No commit succeeds from the {@code from}th on. Either SQLite never sees them, or it stores the first one
+         * and nothing answers after it. The framework reports both as an unknown outcome.
+         * With {@code from} zero and {@code stored}, no statement is answered at all.
+         */
+        void loseCommits(int from, boolean stored) {
+            AtomicInteger commits = new AtomicInteger();
+            ((SQLiteDataOperator<OwedItemRow>) rows()).intercept(new StatementInterceptor() {
+                @Override public <T> T around(Connection connection, String sql, Call<T> call) throws SQLException {
+                    boolean commit = COMMIT.equals(sql);
+                    int seen = commit ? commits.incrementAndGet() : commits.get();
+                    if (seen < from || !stored && !commit) { return call.run(); }
+                    if (stored && commit && seen == from) { call.run(); }
+                    throw new SQLException("connection lost", "08006");
+                }
+            });
+        }
+
+        void reconnect() { ((SQLiteDataOperator<OwedItemRow>) rows()).intercept(null); }
 
         List<String> logged(Level level) {
             synchronized (log) {
@@ -750,25 +771,6 @@ class OwedItemsTest {
             assertThat(diamonds(alice)).isEqualTo(5);
         }
 
-        /**
-         * No commit succeeds from the {@code from}th on. Either SQLite never sees them, or it stores the first one
-         * and nothing answers after it. The framework reports both as an unknown outcome.
-         */
-        private void loseCommits(int from, boolean stored) {
-            AtomicInteger commits = new AtomicInteger();
-            ((SQLiteDataOperator<OwedItemRow>) rows()).intercept(new StatementInterceptor() {
-                @Override public <T> T around(Connection connection, String sql, Call<T> call) throws SQLException {
-                    boolean commit = COMMIT.equals(sql);
-                    int seen = commit ? commits.incrementAndGet() : commits.get();
-                    if (seen < from || !stored && !commit) { return call.run(); }
-                    if (stored && commit && seen == from) { call.run(); }
-                    throw new SQLException("connection lost", "08006");
-                }
-            });
-        }
-
-        private void reconnect() { ((SQLiteDataOperator<OwedItemRow>) rows()).intercept(null); }
-
         private void assertReportedAsUnknownCommit(Level level) {
             synchronized (log) {
                 assertThat(log).filteredOn(entry -> entry.getLevel().equals(level)).singleElement()
@@ -830,11 +832,34 @@ class OwedItemsTest {
             loseCommits(1, stored);
             assertThat(await(given)).isEqualTo(Outcome.UNCLEAR);
             reconnect();
-            if (!stored) { assertReportedAsUnknownCommit(Level.SEVERE); }
+            assertReportedAsUnknownCommit(Level.SEVERE);
+            assertThat(logged(Level.SEVERE)).singleElement().asString().doesNotContain("stays DELIVERING")
+                    .contains(row().getId(), ALICE.toString(), "may still be DELIVERING or already be stored as DELIVERED",
+                            "Not given: nothing");
             assertThat(row().getState()).isEqualTo(stored ? OwedItemRow.DELIVERED : OwedItemRow.DELIVERING);
             assertThat(await(manager.unfinished())).hasSize(stored ? 0 : 1);
             assertThat(await(shop.deliver(alice))).isEqualTo(stored ? Outcome.DELIVERED : Outcome.UNCLEAR);
             assertThat(diamonds(alice)).isEqualTo(5);
+        }
+
+        /** Whoever gives the rest by hand without looking gives it twice, because the stored record is delivered. */
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void aPartialResultWithAnUnknownCommitSaysWhereToLookFirst(boolean stored) {
+            OwedItems shop = start().serviceFor(true, "Shop");
+            SavedPlayer alice = join();
+            fillAllButTheFirstSlot(alice);
+            CompletionStage<Outcome> given = shop.give(ALICE, diamonds(64, 30), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            loseCommits(1, stored);
+            assertThat(await(given)).isEqualTo(Outcome.UNCLEAR);
+            reconnect();
+            assertThat(logged(Level.SEVERE)).singleElement().asString().doesNotContain("stays DELIVERING")
+                    .contains("may still be DELIVERING or already be stored as WAITING", "Not given: 30x minecraft:diamond",
+                            "Look for that record in the table ultitools_owed_items before giving anything by hand");
+            alice.getInventory().setItem(1, null);
+            assertThat(await(shop.deliver(alice))).isEqualTo(stored ? Outcome.DELIVERED : Outcome.UNCLEAR);
+            assertThat(diamonds(alice)).isEqualTo(stored ? 94 : 64);
         }
 
         @Test
@@ -971,6 +996,33 @@ class OwedItemsTest {
             assertThat(await(managers.getLast().serviceFor(true, "Shop").deliver(alice))).isEqualTo(Outcome.DELIVERED);
             assertThat(diamonds(alice)).isZero();
             assertThat(ul(1, "owed", "redeliver", id, code)).singleElement().asString().startsWith("Nothing was changed.");
+        }
+
+        @ParameterizedTest
+        @CsvSource({"redeliver, WAITING, true", "redeliver, WAITING, false", "void, VOIDED, true", "void, VOIDED, false"})
+        void aDecisionWithAnUnknownCommitMayHaveTakenEffect(String decision, String state, boolean stored) {
+            String id = crashDuringDelivery();
+            String code = code();
+            synchronized (log) { log.clear(); }
+            loseCommits(1, stored);
+            assertThat(ul(1, "owed", decision, id, code)).singleElement().asString()
+                    .contains("may have taken effect", "/ul owed list").doesNotContain("could not be");
+            reconnect();
+            assertThat(row().getState()).isEqualTo(stored ? state : OwedItemRow.DELIVERING);
+            assertThat(logged(Level.WARNING)).singleElement().asString().contains(server.getConsoleSender().getName()
+                    + " may have set owed-item record " + id, ALICE.toString(), "from DELIVERING to " + state);
+            assertThat(ul(stored ? 1 : 2, "owed", "list").getFirst())
+                    .contains(stored ? "No delivery of owed items has an unknown result." : id);
+        }
+
+        @Test
+        void aDecisionThatWasNotStoredSaysSo() {
+            String id = crashDuringDelivery();
+            String code = code();
+            loseCommits(0, true);
+            assertThat(ul(1, "owed", "void", id, code)).singleElement().asString().contains("could not be read or changed");
+            reconnect();
+            assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
         }
 
         @Test

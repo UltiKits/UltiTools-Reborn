@@ -126,7 +126,8 @@ public final class OwedItemManager implements Listener {
      *
      * @param redeliver true to owe the items again, false to write them off
      * @param decidedBy who decided, for the log
-     * @return whether the record was changed. It is not if the attempt is over or still running here
+     * @return whether the record was changed. It is not if the attempt is over or still running here. Fails with
+     *         {@link CommitOutcomeUnknownException} if it may have been changed, which is then logged
      */
     public CompletionStage<Boolean> resolve(String id, String code, boolean redeliver, String decidedBy) {
         open();
@@ -141,13 +142,25 @@ public final class OwedItemManager implements Listener {
             row.setClaim(UUID.randomUUID().toString());
             row.setState(redeliver ? WAITING : VOIDED);
             if (!redeliver) { row.setFinished(System.currentTimeMillis()); }
-            if (!replace(row, DELIVERING, seen)) { return CompletableFuture.completedFuture(false); }
-            log(Level.INFO, decidedBy + " set owed-item record " + id + " of " + row.getPlayer() + " from " + DELIVERING
-                    + " to " + row.getState(), null);
+            if (!store(row, seen, decidedBy)) { return CompletableFuture.completedFuture(false); }
             Player player = Bukkit.getPlayer(UUID.fromString(row.getPlayer()));
             if (redeliver && player != null) { deliverAll(player); }
             return CompletableFuture.completedFuture(true);
         });
+    }
+
+    /** Writes a decision that replaces the claim {@code seen}, and logs who made it. */
+    private boolean store(OwedItemRow decided, String seen, String decidedBy) {
+        String decision = " set owed-item record " + decided.getId() + " of " + decided.getPlayer() + " from " + DELIVERING
+                + " to " + decided.getState();
+        try {
+            if (!replace(decided, DELIVERING, seen)) { return false; }
+        } catch (CommitOutcomeUnknownException unknown) {
+            log(Level.WARNING, decidedBy + " may have" + decision + ". The database did not confirm the commit", unknown);
+            throw unknown;
+        }
+        log(Level.INFO, decidedBy + decision, null);
+        return true;
     }
 
     private record Owned(OwedItemManager manager, String owner) implements OwedItems {
@@ -313,6 +326,11 @@ public final class OwedItemManager implements Listener {
             if (replace(row, DELIVERING, row.getClaim())) { return left.isEmpty() ? Outcome.DELIVERED : Outcome.WAITING; }
             log(Level.WARNING, "Owed-item record " + row.getId() + " was changed while its delivery to "
                     + row.getPlayer() + " was running", null);
+        } catch (CommitOutcomeUnknownException unknown) {
+            log(Level.SEVERE, "Owed-item record " + row.getId() + " may still be " + DELIVERING + " or already be stored as "
+                    + row.getState() + ", because the database did not confirm the commit. Its delivery to " + row.getPlayer()
+                    + " ended. Not given: " + (left.isEmpty() ? "nothing" : OwedItemRow.describe(left))
+                    + ". Look for that record in the table " + OwedItemRow.TABLE + " before giving anything by hand", unknown);
         } catch (RuntimeException failure) { // NOPMD - whatever failed, the record no longer says what the player has
             log(Level.SEVERE, "Owed-item record " + row.getId() + " stays " + DELIVERING + " although its delivery to "
                     + row.getPlayer() + " ended. Not given: "
