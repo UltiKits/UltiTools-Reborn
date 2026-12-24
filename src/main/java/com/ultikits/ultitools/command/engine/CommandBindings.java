@@ -6,13 +6,16 @@ import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -28,6 +31,9 @@ final class CommandBindings {
     private final Map<String, Binding> active = new ConcurrentHashMap<>();
     private final Map<String, String> delivered = new LinkedHashMap<>();
     private volatile Map<CommandNode<CommandSourceStack>, Registration> registeredNodes = Map.of();
+    /** Both are emptied by the first commands event. */
+    private final Map<Object, Manual> manual = new IdentityHashMap<>();
+    private final Set<Object> offered = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Logger logger;
     private final Runnable updatePlayers;
     private volatile RootCommandNode<CommandSourceStack> commandRoot;
@@ -43,17 +49,16 @@ final class CommandBindings {
     }
 
     synchronized boolean bind(Object owner, String ownerName, Object instance, CompiledCommand command, FrameworkReplies replies) {
-        for (String label : labels(command)) {
-            for (Binding previous : candidates.values()) {
-                if (!sameOwner(owner, previous.owner()) && labels(previous.command()).contains(label)) {
-                    logger.severe(new Diagnostic(ErrorCode.COMMAND_LABEL_ALREADY_OWNED,
-                            "Command /" + label + " from " + subject(ownerName, instance)
-                                    + " conflicts with " + subject(previous.ownerName(), previous.instance())
-                                    + "; rejected.").render());
-                    return false;
-                }
-            }
+        if (!initialComplete) offered.add(instance);
+        Binding holder = rootHolder(owner, instance, command);
+        if (holder != null) {
+            logger.severe(new Diagnostic(ErrorCode.COMMAND_LABEL_ALREADY_OWNED,
+                    "Command /" + command.label() + " from " + subject(ownerName, instance)
+                            + " conflicts with " + subject(holder.ownerName(), holder.instance())
+                            + "; rejected.").render());
+            return false;
         }
+        warnSiblingAliasesReplacedBy(command.label(), owner, ownerName, instance);
         // A container rescan can revisit a live bean while adding another command.
         // Keep its parser and callbacks together until the owner actually unregisters it.
         Binding current = active.get(command.label());
@@ -63,7 +68,8 @@ final class CommandBindings {
                 && HandWrittenCommands.hasCustomParser(command.tree())) {
             return true;
         }
-        Binding binding = new Binding(owner, ownerName, instance, command, replies);
+        Binding binding = new Binding(owner, ownerName, instance,
+                withoutTakenAliases(ownerName, instance, command), replies);
         candidates.put(command.label(), binding);
         if (command.signature().equals(delivered.get(command.label()))) {
             active.put(command.label(), binding);
@@ -73,6 +79,80 @@ final class CommandBindings {
             if (initialComplete) warnDeferred(binding);
         }
         return true;
+    }
+
+    /** Finds the command that keeps this one from using its root label, or null. */
+    private Binding rootHolder(Object owner, Object instance, CompiledCommand command) {
+        String root = command.label();
+        for (Binding previous : candidates.values()) {
+            boolean sibling = sameOwner(owner, previous.owner());
+            boolean sameRoot = previous.command().label().equals(root);
+            // Rescans register the same instance again, and Paper lets a root replace an alias.
+            if (sibling ? sameRoot && !Equivalence.identity().equivalent(instance, previous.instance())
+                    : labels(previous.command()).contains(root)) {
+                return previous;
+            }
+        }
+        return null;
+    }
+
+    private void warnSiblingAliasesReplacedBy(String root, Object owner, String ownerName, Object instance) {
+        for (Binding previous : candidates.values()) {
+            if (sameOwner(owner, previous.owner()) && previous.command().aliases().contains(root)) {
+                warnAliasDropped(root, previous.command(), subject(previous.ownerName(), previous.instance()),
+                        subject(ownerName, instance));
+            }
+        }
+    }
+
+    /** The signature stays unchanged, so a reloaded owner still matches the tree that Paper holds. */
+    private CompiledCommand withoutTakenAliases(String ownerName, Object instance, CompiledCommand command) {
+        List<String> free = new ArrayList<>(command.aliases());
+        for (Binding previous : candidates.values()) {
+            if (previous.command().label().equals(command.label())) continue;
+            for (String label : labels(previous.command())) {
+                if (free.removeIf(label::equals)) {
+                    warnAliasDropped(label, command, subject(ownerName, instance),
+                            subject(previous.ownerName(), previous.instance()));
+                }
+            }
+        }
+        return new CompiledCommand(command.label(), free, command.description(), command.tree(), command.signature());
+    }
+
+    private void warnAliasDropped(String alias, CompiledCommand command, String loser, String holder) {
+        logger.warning(new Diagnostic(ErrorCode.COMMAND_LABEL_ALREADY_OWNED,
+                "Alias /" + alias + " of /" + command.label() + " from " + loser + " is already used by " + holder
+                        + "; the alias was dropped and /" + command.label() + " still works.").render());
+    }
+
+    /** Remembers an executor that a scan skipped because its author registers it by hand. */
+    synchronized void expectManualRegistration(Object owner, String ownerName, Object instance) {
+        if (!initialComplete) manual.put(instance, new Manual(owner, subject(ownerName, instance)));
+    }
+
+    private void reportUnregisteredManualCommands() {
+        manual.keySet().removeAll(offered);
+        if (!manual.isEmpty()) {
+            logger.info("These command executors are marked manualRegister = true and were not registered during "
+                    + "start-up, so their commands do not exist: "
+                    + manual.values().stream().map(Manual::subject).sorted().collect(Collectors.joining(", "))
+                    + ". A module registers one with CommandManager#register; a connected plugin has to remove "
+                    + "manualRegister.");
+        }
+        manual.clear();
+        offered.clear();
+    }
+
+    private void reportReplacedVanillaCommands(Binding binding, Set<String> registered) {
+        if (commandRoot == null) return;
+        for (String label : labels(binding.command())) {
+            // Paper keeps every vanilla command under its namespaced label.
+            if (registered.contains(label) && commandRoot.getChild("minecraft:" + label) != null) {
+                logger.info("Command /" + label + " from " + subject(binding.ownerName(), binding.instance())
+                        + " replaces the vanilla command, which is still available as /minecraft:" + label + ".");
+            }
+        }
     }
 
     private static List<String> labels(CompiledCommand command) {
@@ -98,6 +178,7 @@ final class CommandBindings {
     }
 
     synchronized void unbind(Object owner) {
+        manual.values().removeIf(entry -> sameOwner(owner, entry.owner()));
         List<String> labels = candidates.entrySet().stream()
                 .filter(entry -> sameOwner(owner, entry.getValue().owner())).map(Map.Entry::getKey).toList();
         labels.forEach(candidates::remove);
@@ -110,6 +191,8 @@ final class CommandBindings {
         registeredNodes = Map.of();
         candidates.clear();
         active.clear();
+        manual.clear();
+        offered.clear();
         updatePlayers.run();
     }
 
@@ -232,20 +315,21 @@ final class CommandBindings {
                     indexLiterals(nodes, node, new Registration(command.label(), node, label));
                 }
             }
-            List<String> labels = new ArrayList<>(command.aliases());
-            labels.add(command.label());
-            for (String label : labels) {
+            for (String label : labels(command)) {
                 if (!registered.contains(label)) {
                     logger.warning(new Diagnostic(ErrorCode.COMMAND_LABEL_OCCUPIED_IN_PAPER,
                             "Command label /" + label + " from " + subject(binding.ownerName(), binding.instance())
                                     + " was not registered by Paper (label occupied).").render());
                 }
             }
+            reportReplacedVanillaCommands(binding, registered);
             delivered.put(command.label(), command.signature());
         }
         registeredNodes = nodes;
+        if (!initialComplete) reportUnregisteredManualCommands();
         initialComplete = true;
     }
+    private record Manual(Object owner, String subject) { }
     record Binding(Object owner, String ownerName, Object instance, CompiledCommand command, FrameworkReplies replies) { }
 
 }

@@ -77,24 +77,123 @@ class CommandBindingsTest {
                 "/probe", "first", "second", Object.class.getName(), "rejected"));
     }
 
-    @Test void ownershipConflictsCoverPrimaryAgainstAliasAliasAgainstPrimaryAndAliasAgainstAlias() {
+    @Test void aRootThatAnotherOwnerUsesAsRootOrAliasIsRefused() {
         for (String spelling : List.of("probe", "alias")) {
             Logger logger = Logger.getAnonymousLogger();
             List<String> messages = capture(logger);
             var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
             Object owner = new Object();
             Object intruder = new Object();
-            CompiledCommand first = command("probe", "same", 1);
-            assertThat(bindings.bind(owner, "first", owner, new CompiledCommand("probe", List.of("alias"),
-                    first.description(), first.tree(), first.signature()))).isTrue();
+            assertThat(bindings.bind(owner, "first", owner, command("probe", List.of("alias"), 1))).isTrue();
             assertThat(bindings.bind(intruder, "second", intruder, command(spelling, "same", 2))).isFalse();
-            CompiledCommand other = command("other", "same", 3);
-            assertThat(bindings.bind(intruder, "second", intruder, new CompiledCommand("other", List.of(spelling),
-                    other.description(), other.tree(), other.signature()))).isFalse();
             assertThat(bindings.ownerByLabel(spelling)).isSameAs(owner);
-            assertThat(bindings.ownerByLabel("other")).isNull();
-            assertThat(messages).hasSize(2).allMatch(message -> message.contains("first") && message.contains("second"));
+            assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message,
+                    COMMAND_LABEL_ALREADY_OWNED, "/" + spelling, "first", "second", "rejected"));
         }
+    }
+
+    @Test void aTakenAliasIsDroppedAndTheRestOfTheCommandWorks() throws Exception {
+        for (String spelling : List.of("probe", "alias")) {
+            Logger logger = Logger.getAnonymousLogger();
+            List<String> messages = capture(logger);
+            var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
+            Object owner = new Object();
+            Object other = new Object();
+            bindings.bind(owner, "first", owner, command("probe", List.of("alias"), 1));
+            assertThat(bindings.bind(other, "second", other, command("other", List.of(spelling, "free"), 3))).isTrue();
+            assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message,
+                    COMMAND_LABEL_ALREADY_OWNED, "/" + spelling, "/other", "first", "second", "alias was dropped"));
+            assertThat(bindings.ownerByLabel(spelling)).isSameAs(owner);
+            assertThat(bindings.ownerByLabel("free")).isSameAs(other);
+            RecordingCommands commands = new RecordingCommands();
+            bindings.onCommands(commands);
+            var source = mock(CommandSourceStack.class);
+            assertThat(commands.getDispatcher().execute(spelling + " ping", source)).isEqualTo(1);
+            assertThat(commands.getDispatcher().execute("other ping", source)).isEqualTo(3);
+            assertThat(commands.getDispatcher().execute("free ping", source)).isEqualTo(3);
+        }
+    }
+
+    @Test void aSecondCommandOfTheSameOwnerCannotReplaceTheFirst() throws Exception {
+        Logger logger = Logger.getAnonymousLogger();
+        var messages = capture(logger);
+        var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
+        Object owner = new Object();
+        var first = new StringBuilder();
+        var second = new ArrayList<String>();
+        assertThat(bindings.bind(owner, "module", first, command("probe", "one", 1))).isTrue();
+        assertThat(bindings.bind(owner, "module", second, command("probe", "two", 2))).isFalse();
+        assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message,
+                COMMAND_LABEL_ALREADY_OWNED, "/probe", StringBuilder.class.getName(), ArrayList.class.getName(), "rejected"));
+        // Registering the same instance again is a rescan, not a conflict.
+        assertThat(bindings.bind(owner, "module", first, command("probe", "one", 1))).isTrue();
+        assertThat(messages).hasSize(1);
+        RecordingCommands commands = new RecordingCommands();
+        bindings.onCommands(commands);
+        assertThat(commands.getDispatcher().execute("probe ping", mock(CommandSourceStack.class))).isEqualTo(1);
+    }
+
+    @Test void aRootOfTheSameOwnerTakesASiblingsAliasInEitherOrder() {
+        for (boolean rootFirst : List.of(true, false)) {
+            Logger logger = Logger.getAnonymousLogger();
+            var messages = capture(logger);
+            var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
+            Object owner = new Object();
+            CompiledCommand root = command("short", "same", 1);
+            CompiledCommand aliased = command("probe", List.of("short"), 2);
+            assertThat(bindings.bind(owner, "module", new Object(), rootFirst ? root : aliased)).isTrue();
+            assertThat(bindings.bind(owner, "module", new Object(), rootFirst ? aliased : root)).isTrue();
+            assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message,
+                    COMMAND_LABEL_ALREADY_OWNED, "Alias /short of /probe", "alias was dropped"));
+        }
+    }
+
+    @Test void aDroppedAliasDoesNotChangeTheSignatureThatAReloadedOwnerReuses() throws Exception {
+        var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> { /* No client synchronization. */ });
+        Object owner = new Object();
+        Object other = new Object();
+        bindings.bind(owner, "first", owner, command("probe", List.of("alias"), 1));
+        bindings.bind(other, "second", other, command("other", List.of("alias"), 2));
+        RecordingCommands commands = new RecordingCommands();
+        bindings.onCommands(commands);
+        bindings.unbind(owner);
+        bindings.unbind(other);
+        bindings.bind(other, "second", other, command("other", List.of("alias"), 4));
+        assertThat(commands.getDispatcher().execute("other ping", mock(CommandSourceStack.class))).isEqualTo(4);
+    }
+
+    @Test void replacingAVanillaCommandIsLoggedOncePerLabel() {
+        Logger logger = Logger.getAnonymousLogger();
+        var messages = capture(logger);
+        var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
+        Object owner = new Object();
+        bindings.bind(owner, "module", owner, command("clear", List.of("wipe", "msg"), 1));
+        RecordingCommands commands = new RecordingCommands("ultitools");
+        for (String vanilla : List.of("minecraft:clear", "minecraft:msg", "minecraft:give")) {
+            commands.getDispatcher().register(LiteralArgumentBuilder.literal(vanilla));
+        }
+        bindings.onCommands(commands);
+        assertThat(messages).hasSize(2)
+                .anySatisfy(message -> assertThat(message).contains("/clear", "module", Object.class.getName(), "/minecraft:clear"))
+                .anySatisfy(message -> assertThat(message).contains("/msg", "module", Object.class.getName(), "/minecraft:msg"));
+    }
+
+    @Test void aLabelThatPaperDidNotRegisterHidesNoVanillaCommand() {
+        Logger logger = Logger.getAnonymousLogger();
+        var messages = capture(logger);
+        var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
+        Object owner = new Object();
+        bindings.bind(owner, "module", owner, command("clear", "same", 1));
+        var vanilla = new RecordingCommands();
+        vanilla.getDispatcher().register(LiteralArgumentBuilder.literal("minecraft:clear"));
+        var registrar = mock(io.papermc.paper.command.brigadier.Commands.class);
+        org.mockito.Mockito.when(registrar.getDispatcher()).thenReturn(vanilla.getDispatcher());
+        org.mockito.Mockito.when(registrar.register(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyCollection()))
+                .thenReturn(java.util.Set.of());
+        bindings.onCommands(registrar);
+        assertThat(messages).singleElement().satisfies(message ->
+                assertSingleLineDiagnostic(message, COMMAND_LABEL_OCCUPIED_IN_PAPER, "/clear"));
     }
 
     @Test void freshRootsAfterStartWaitForAnEventAndCloseReleasesAllOwners() {
@@ -136,6 +235,10 @@ class CommandBindingsTest {
     static CompiledCommand command(String name, String signature, int result) {
         return new CompiledCommand(name, List.of(), "test", LiteralArgumentBuilder.<CommandSourceStack>literal(name)
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("ping").executes(context -> result)).build(), signature);
+    }
+    private static CompiledCommand command(String name, List<String> aliases, int result) {
+        CompiledCommand plain = command(name, "same", result);
+        return new CompiledCommand(name, aliases, plain.description(), plain.tree(), plain.signature());
     }
     private static List<String> capture(Logger logger) {
         List<String> result = new ArrayList<>();
