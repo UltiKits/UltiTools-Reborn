@@ -17,13 +17,28 @@ import org.jetbrains.annotations.ApiStatus;
 public interface ContainerRuntime {
     /** Creates a container for this module copy and its host. Server thread, after the service's own checks. */
     SlotContainer create(UiOwner owner, ContainerSpec spec, ContainerHost host);
-    /** The live container of this module copy for {@code key}, loading it if needed. Same thread rule as create. */
-    CompletionStage<SlotContainer> open(UiOwner owner, String key, Supplier<? extends CompletionStage<ContainerSpec>> loader,
-            ContainerHost host);
-    /** The live container of this module copy for {@code key}. Server thread. */
-    Optional<SlotContainer> find(UiOwner owner, String key);
-    /** Whether the container's spec asks for returns inside the quit event. */
-    boolean returnsDuringQuit(SlotContainer container);
+    /**
+     * The live container of this module copy for {@code key}, loading it if needed. Same thread rule as create.
+     *
+     * @throws UnsupportedOperationException by default, if this runtime keeps no keys
+     * @since 7.10.0
+     */
+    default CompletionStage<SlotContainer> open(UiOwner owner, String key,
+            Supplier<? extends CompletionStage<ContainerSpec>> loader, ContainerHost host) {
+        throw new UnsupportedOperationException("Keyed containers are not supported by this runtime");
+    }
+    /**
+     * The live container of this module copy for {@code key}; empty by default. Server thread.
+     *
+     * @since 7.10.0
+     */
+    default Optional<SlotContainer> find(UiOwner owner, String key) { return Optional.empty(); }
+    /**
+     * Whether the container's spec asks for returns inside the quit event; false by default.
+     *
+     * @since 7.10.0
+     */
+    default boolean returnsDuringQuit(SlotContainer container) { return false; }
     /** {@code session} now shows {@code container}. Idempotent for a session/container pair. Server thread. */
     void attach(SlotContainer container, UiSession<?> session);
     /**

@@ -143,7 +143,13 @@ final class RuntimeUiService implements UiService, ContainerHost {
         }
     }
 
-    @Override public CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items, boolean duringQuit) {
+    @Override public CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items) {
+        return returnTo(contributor, items, false);
+    }
+    @Override public CompletionStage<Delivery> returnDuringQuit(UUID contributor, List<ItemStack> items) {
+        return returnTo(contributor, items, true);
+    }
+    private CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items, boolean duringQuit) {
         Objects.requireNonNull(contributor, "contributor");
         Player player = Bukkit.getPlayer(contributor);
         if (player == null || !player.isOnline()) {

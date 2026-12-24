@@ -45,7 +45,10 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
     private void checkThread() {
         if (!onContainerThread.getAsBoolean()) { throw new IllegalStateException("Container runtime called off its thread"); }
     }
-    @Override public FrameworkSlotContainer create(UiOwner owner, ContainerSpec spec, ContainerHost host) {
+    @Override public SlotContainer create(UiOwner owner, ContainerSpec spec, ContainerHost host) {
+        return register(owner, spec, host);
+    }
+    private FrameworkSlotContainer register(UiOwner owner, ContainerSpec spec, ContainerHost host) {
         checkThread();
         Objects.requireNonNull(owner, "owner");
         Objects.requireNonNull(spec, "spec");
@@ -63,7 +66,7 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
     @Override public CompletionStage<SlotContainer> open(UiOwner owner, String key,
             Supplier<? extends CompletionStage<ContainerSpec>> loader, ContainerHost host) {
         checkThread();
-        return openGroup(owner).keyed.open(key, loader, spec -> create(owner, spec, host), action -> {
+        return openGroup(owner).keyed.open(key, loader, spec -> register(owner, spec, host), action -> {
             if (onContainerThread.getAsBoolean()) { action.run(); } else { host.scheduler().global().run(action); }
         });
     }

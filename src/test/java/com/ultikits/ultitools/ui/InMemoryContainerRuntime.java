@@ -11,8 +11,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CompletionStage;
-import java.util.function.Supplier;
 
 /** Adapts the unchanged reference containers to the production session runtime. */
 final class InMemoryContainerRuntime implements ContainerRuntime {
@@ -25,16 +23,10 @@ final class InMemoryContainerRuntime implements ContainerRuntime {
 
     @Override public SlotContainer create(UiOwner owner, ContainerSpec spec, ContainerHost host) {
         InMemorySlotContainer container = new InMemorySlotContainer(owner.name(), spec,
-                (RecordingScheduler) host.scheduler(), (contributor, items) -> host.returnTo(contributor, items, false), host::warn, host::changed);
+                (RecordingScheduler) host.scheduler(), host::returnTo, host::warn, host::changed);
         containers.put(container, owner);
         return container;
     }
-    @Override public CompletionStage<SlotContainer> open(UiOwner owner, String key,
-            Supplier<? extends CompletionStage<ContainerSpec>> loader, ContainerHost host) {
-        throw new UnsupportedOperationException("Keyed containers are tested against the framework runtime");
-    }
-    @Override public Optional<SlotContainer> find(UiOwner owner, String key) { return Optional.empty(); }
-    @Override public boolean returnsDuringQuit(SlotContainer container) { return false; }
     @Override public void attach(SlotContainer container, UiSession<?> session) {
         ((InMemorySlotContainer) container).attach(session);
     }

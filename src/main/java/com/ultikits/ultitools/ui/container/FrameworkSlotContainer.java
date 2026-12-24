@@ -397,7 +397,10 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private CompletableFuture<Void> returnBatch(UUID player, List<ItemStack> items) {
         CompletableFuture<Void> settled = new CompletableFuture<>();
         try {
-            host.returnTo(player, ContainerHost.deliveryStacks(items), returnsDuringQuit()).whenComplete((delivery, failure) -> onThread(() -> {
+            List<ItemStack> stacks = ContainerHost.deliveryStacks(items);
+            CompletionStage<Delivery> returned = returnsDuringQuit()
+                    ? host.returnDuringQuit(player, stacks) : host.returnTo(player, stacks);
+            returned.whenComplete((delivery, failure) -> onThread(() -> {
                 finishReturn(player, items, delivery, failure);
                 settled.complete(null);
             }));

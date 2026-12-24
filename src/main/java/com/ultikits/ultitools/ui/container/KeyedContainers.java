@@ -69,9 +69,11 @@ final class KeyedContainers {
         CompletionStage<ContainerSpec> loading;
         try {
             loading = Objects.requireNonNull(opening.loader.get(), "loader stage");
+        } catch (VirtualMachineError fatal) {
+            finish(opening, null, fatal);
+            throw fatal;
         } catch (Throwable failure) {
             finish(opening, null, failure);
-            if (failure instanceof VirtualMachineError fatal) { throw fatal; }
             return;
         }
         loading.whenComplete((spec, failure) -> {

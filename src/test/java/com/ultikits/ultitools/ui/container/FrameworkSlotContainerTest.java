@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -230,11 +229,11 @@ class FrameworkSlotContainerTest extends FrameworkContainerTestSupport {
         when(token.name()).thenReturn("delivery-failure");
         List<LogRecord> warnings = new ArrayList<>();
         ContainerHost throwsHost = directHost(warnings);
-        doThrow(new IllegalStateException("delivery")).when(throwsHost).returnTo(any(), any(), anyBoolean());
+        doThrow(new IllegalStateException("delivery")).when(throwsHost).returnTo(any(), any());
         SlotContainer first = containers.create(token, returning(1).initial(viewer.getUniqueId(), List.of(stone(3))).build(), throwsHost);
         assertThat(completed(first.end())).isEqualTo(EndOutcome.RETURNED);
         ContainerHost failedHost = directHost(warnings);
-        doReturn(CompletableFuture.failedFuture(new IllegalStateException("delivery"))).when(failedHost).returnTo(any(), any(), anyBoolean());
+        doReturn(CompletableFuture.failedFuture(new IllegalStateException("delivery"))).when(failedHost).returnTo(any(), any());
         SlotContainer second = containers.create(token, returning(1).initial(viewer.getUniqueId(), List.of(stone(5))).build(), failedHost);
         assertThat(completed(second.end())).isEqualTo(EndOutcome.RETURNED);
         assertThat(undelivered.get(viewer.getUniqueId())).containsExactly(stone(3), stone(5));
@@ -260,7 +259,7 @@ class FrameworkSlotContainerTest extends FrameworkContainerTestSupport {
         ContainerHost host = mock(ContainerHost.class);
         when(host.scheduler()).thenReturn(fixture.scheduler());
         doAnswer(call -> { warnings.add(call.getArgument(0)); return null; }).when(host).warn(any());
-        when(host.returnTo(any(), any(), anyBoolean())).thenAnswer(call -> CompletableFuture.completedFuture(
+        when(host.returnTo(any(), any())).thenAnswer(call -> CompletableFuture.completedFuture(
                 new Delivery(List.of(), List.of(), call.getArgument(1))));
         return host;
     }
