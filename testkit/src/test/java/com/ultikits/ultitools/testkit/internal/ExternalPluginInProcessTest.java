@@ -75,6 +75,29 @@ class ExternalPluginInProcessTest {
     }
 
     @Test
+    void readsAndWritesUnderOneWriteLock(ServerMock server) throws Exception {
+        var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
+        var entries = UltiToolsAPI.getDataOperator(plugin, ExternalEntry.class);
+        var row = new ExternalEntry();
+        row.setId("write-tx-1");
+        row.setLabel("one");
+        entries.insert(row);
+
+        String before = entries.writeTransaction(() -> {
+            var read = entries.getById("write-tx-1");
+            String label = read.getLabel();
+            read.setLabel(label + ", two");
+            entries.update(read);
+            return label;
+        });
+
+        assertThat(before).isEqualTo("one");
+        assertThat(entries.getById("write-tx-1").getLabel()).isEqualTo("one, two");
+        entries.transaction(() -> assertThatThrownBy(() -> entries.writeTransaction(() -> null))
+                .isInstanceOf(IllegalStateException.class));
+    }
+
+    @Test
     void reportsSiblingOutsideDiscoveryAndAcceptsItWhenDeclared(ServerMock server) {
         var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
         assertThatThrownBy(() -> UltiToolsAPI.getDataOperator(plugin, SiblingEntry.class))

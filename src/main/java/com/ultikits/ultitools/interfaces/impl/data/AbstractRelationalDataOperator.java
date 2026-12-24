@@ -1724,15 +1724,35 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return transactionManager == null ? action.call() : inTransaction(transactionManager, action);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws UnsupportedOperationException if this operator has no transaction manager, or one the
+     *         framework did not create
+     */
+    @Override
+    public <R> R writeTransaction(Callable<R> action) throws Exception {
+        if (!(transactionManager instanceof DataSourceTransactionManager manager)) {
+            throw new UnsupportedOperationException(
+                    "writeTransaction(...) needs an operator obtained from the framework's data store.");
+        }
+        manager.beginWrite();
+        return complete(manager, action);
+    }
+
     TransactionManager queryManager() {
         return transactionManager == null ? standaloneDeletes : transactionManager;
+    }
+
+    static <R> R inTransaction(TransactionManager manager, Callable<R> action) throws Exception {
+        manager.begin();
+        return complete(manager, action);
     }
 
     // PMD.AvoidCatchingThrowable: an Error must roll the transaction back too (#634); it is
     // rethrown unchanged, never swallowed.
     @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.AvoidCatchingGenericException"})
-    static <R> R inTransaction(TransactionManager manager, Callable<R> action) throws Exception {
-        manager.begin();
+    private static <R> R complete(TransactionManager manager, Callable<R> action) throws Exception {
         R result;
         try {
             result = action.call();

@@ -180,6 +180,34 @@ public class JsonTransactionManager implements TransactionManager {
     }
 
     /**
+     * Begins a transaction for {@code DataOperator#writeTransaction}, which locks each table at its
+     * first read or write. Joins an active transaction only if this method began it.
+     *
+     * @throws IllegalStateException if the active transaction was begun another way
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    public void beginWrite() {
+        Context existing = contextHolder.get();
+        if (existing != null && !existing.write) {
+            throw writeInsideOrdinaryTransaction();
+        }
+        begin();
+        if (existing == null) {
+            Context ctx = contextHolder.get();
+            ctx.write = true;
+            ctx.transaction.setLockAtFirstRead(true);
+        }
+    }
+
+    /** The refusal both built-in managers use, so every backend behaves the same. */
+    static IllegalStateException writeInsideOrdinaryTransaction() {
+        return new IllegalStateException("writeTransaction(...) was called inside a transaction that was not begun by "
+                + "writeTransaction(...), so its lock can no longer be taken at the start. "
+                + "Begin the outermost transaction with writeTransaction(...).");
+    }
+
+    /**
      * {@inheritDoc}
      * <p>
      * At depth 1, writes the transaction's journal record and forces it to disk (the commit point),
@@ -493,6 +521,9 @@ public class JsonTransactionManager implements TransactionManager {
      */
     private static final class Context {
         int depth;
+
+        /** Begun by {@link #beginWrite()}. */
+        boolean write;
 
         /**
          * D-08: set by an inner {@link #rollback()} at depth &gt; 1 instead of tearing the

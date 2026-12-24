@@ -344,6 +344,10 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * {@link com.ultikits.ultitools.exceptions.UnexpectedRollbackException} from the commit means
      * the transaction was rolled back, none of its writes stored, on every backend.
      * <p>
+     * On SQLite, an action that reads first and writes later can fail at its first write, without
+     * waiting, because another connection wrote in between. Use {@link #writeTransaction(Callable)}
+     * for such an action.
+     * <p>
      * This default implementation, used only by a third-party operator that does not override
      * it, runs the action directly without a transaction.
      *
@@ -369,6 +373,91 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      */
     default void transaction(Runnable action) {
         action.run();
+    }
+
+    /**
+     * Runs an action that reads and then writes in a transaction that, on SQLite, takes the write
+     * lock before the action starts. Use it instead of {@link #transaction(Callable)} when a write
+     * depends on something the action has read.
+     * <pre>{@code
+     * boolean paid = accounts.writeTransaction(() -> {
+     *     Account from = accounts.getById(payer);
+     *     Account to = accounts.getById(payee);
+     *     if (from == null || to == null || from.getCash() < amount) {
+     *         return false;
+     *     }
+     *     from.setCash(from.getCash() - amount);
+     *     to.setCash(to.getCash() + amount);
+     *     accounts.update(from);
+     *     accounts.update(to);
+     *     return true;
+     * });
+     * }</pre>
+     * Commit, rollback and exceptions work as in {@link #transaction(Callable)}. What the lock covers
+     * depends on the backend:
+     * <ul>
+     *   <li><b>SQLite:</b> one write transaction at a time per database file, so nothing the action
+     *       reads can change before it commits, and none of its writes fails because another
+     *       connection wrote first. If another writer holds the lock, this method waits within the
+     *       connection's busy timeout (3 seconds by default). After that it throws a
+     *       {@link DataAccessException} ({@link ErrorCode#TRANSACTION_FAILED}) and the action has not
+     *       run. Until this transaction ends, every other write to the file waits the same way, also
+     *       writes to other tables. In write-ahead logging (WAL) mode, reads do not wait.</li>
+     *   <li><b>MySQL:</b> the same as {@link #transaction(Callable)}. <b>Nothing is locked at the
+     *       start</b>, and ordinary reads lock nothing, so another thread or server can change a row
+     *       between the action's read and its write, and the later write then replaces that change.
+     *       Code that can run on MySQL must also make the write conditional with
+     *       {@link #updateIf}.</li>
+     *   <li><b>JSON:</b> the same as {@link #transaction(Callable)}: each table is locked at its first
+     *       read or write.</li>
+     * </ul>
+     * <b>Keep the action short.</b> Do not wait in it for another thread, a player or the network:
+     * other writers wait or fail meanwhile. This method can itself wait for the lock, so call it from
+     * a worker thread.
+     * <p>
+     * Inside an active {@code writeTransaction} this method joins it, and so does an ordinary
+     * {@code transaction} or {@code @Transactional} method called in the action. Inside any other
+     * active transaction it throws {@link IllegalStateException} on every backend, because
+     * SQLite can no longer take the lock at the start there. Begin the outermost transaction with
+     * this method instead.
+     *
+     * @param action the operations to execute
+     * @param <R> the return type
+     * @return the result of the action
+     * @throws IllegalStateException if a transaction that this method did not begin is active on the
+     *         calling thread; the action has not run
+     * @throws UnsupportedOperationException if this implementation does not provide this method, which
+     *         is the default for third-party operators
+     * @throws Exception if the action fails
+     * @since 7.10.0
+     */
+    default <R> R writeTransaction(Callable<R> action) throws Exception {
+        throw new UnsupportedOperationException(getClass().getName()
+                + " does not implement DataOperator#writeTransaction, so it cannot take a write lock at the start.");
+    }
+
+    /**
+     * Runs an action without a result, with the same guarantees and limits as
+     * {@link #writeTransaction(Callable)}.
+     *
+     * @param action the operations to execute
+     * @throws IllegalStateException if a transaction that {@code writeTransaction} did not begin is
+     *         active on the calling thread; the action has not run
+     * @throws UnsupportedOperationException if this implementation does not provide
+     *         {@link #writeTransaction(Callable)}
+     * @since 7.10.0
+     */
+    default void writeTransaction(Runnable action) {
+        try {
+            writeTransaction(() -> {
+                action.run();
+                return null;
+            });
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "Transaction failed", e);
+        }
     }
 
     /**
