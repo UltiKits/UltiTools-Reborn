@@ -238,7 +238,8 @@ class UiDialogInterruptTest {
 
     @Test
     void closeUnregistersAllUiListenersTogether() {
-        assertThat(quitListeners()).hasSize(1);
+        assertThat(quitListeners()).extracting(org.bukkit.plugin.RegisteredListener::getPriority)
+                .containsExactly(org.bukkit.event.EventPriority.LOWEST, org.bukkit.event.EventPriority.MONITOR);
         assertThat(Arrays.stream(InventoryOpenEvent.getHandlerList().getRegisteredListeners())
                 .filter(listener -> listener.getListener().getClass().getSimpleName().equals("UiDialogInterruptListener")))
                 .hasSize(1);

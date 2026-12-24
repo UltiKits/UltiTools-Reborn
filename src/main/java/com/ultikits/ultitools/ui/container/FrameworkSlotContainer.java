@@ -55,6 +55,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private List<ItemStack> contents;
     private List<ItemStack> baseline;
     private ContainerState state = ContainerState.EDITABLE;
+    private boolean shown;
     private boolean unloading;
     private long unloadDeadline;
     private long sequence;
@@ -121,11 +122,17 @@ public final class FrameworkSlotContainer implements SlotContainer {
         return copy;
     }
 
+    /** Counts an accepted session before its screen opens, so that another viewer's close cannot end the container. */
+    void expect(UiSession<?> session) {
+        checkThread();
+        if (!unloading && state != ContainerState.ENDED) { viewers.add(session); }
+    }
     void attach(UiSession<?> session) {
         checkThread();
         if (state == ContainerState.ENDED) { return; }
         if (unloading) { throw new IllegalStateException("Container cannot be viewed: " + owner()); }
         viewers.add(session);
+        shown = true;
     }
     void detach(UiSession<?> session) {
         checkThread();
@@ -133,7 +140,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
         if (!viewers.isEmpty() || state == ContainerState.ENDED) { return; }
         if (unloading) {
             unload();
-        } else if (removed && spec.endWhenUnviewed()) {
+        } else if (removed && shown && spec.endWhenUnviewed()) {
             end();
         }
     }
@@ -344,11 +351,12 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private void clearAndEnd() {
         contents = new ArrayList<>(StackMath.empty(size()));
         baseline = Collections.emptyList();
+        CompletableFuture<?> unanswered = pending == null || pending.answer.isDone() ? null : pending.answer;
         pending = null;
         ledger.clear();
         viewers.clear();
         state = ContainerState.ENDED;
-        runtime.ended(owner, this);
+        runtime.ended(owner, this, unanswered);
         redraw();
     }
 

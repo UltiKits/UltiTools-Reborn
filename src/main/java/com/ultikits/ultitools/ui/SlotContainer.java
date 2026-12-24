@@ -67,7 +67,11 @@ public interface SlotContainer {
     ItemStack get(int index);
     /** Copies of every index, length {@link #size()}. */
     List<ItemStack> contents();
-    /** Whether a session shows this container: the snapshot its backend was last given binds it, and that session has not been closed yet. */
+    /**
+     * Whether a session shows this container: the snapshot its backend was last given binds it, and that session has
+     * not been closed yet. As of 7.10.0, a session accepted by {@code show} or updated on the server thread also
+     * counts before its screen opens or redraws.
+     */
     boolean isViewed();
     /**
      * Puts the container into or out of {@link ContainerState#READ_ONLY} (for example while both traders have

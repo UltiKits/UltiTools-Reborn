@@ -2,11 +2,17 @@ package com.ultikits.ultitools.ui.container;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.CommitPendingException;
 import com.ultikits.ultitools.ui.ContainerSpec;
 import com.ultikits.ultitools.ui.ContainerState;
+import com.ultikits.ultitools.ui.EndOutcome;
 import com.ultikits.ultitools.ui.Gesture;
 import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.StoreAnswer;
 import com.ultikits.ultitools.ui.AbstractUiServiceContractTest.ProbeBackend;
@@ -21,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 /** A stored page opened by key: author code is the fake store below plus the public UI service. */
 class KeyedContainersTest extends FrameworkContainerTestSupport {
@@ -178,6 +185,102 @@ class KeyedContainersTest extends FrameworkContainerTestSupport {
         });
         fixture.advanceTicks(2);
         assertThat(service.findContainer(KEY)).isEmpty();
+    }
+
+    /** The pattern of the UiService Javadoc: a viewer who left must not end what the other one is about to see. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aViewerWhoLeftDuringTheLoadDoesNotEndTheOtherViewersContainer(boolean leaverAskedFirst) {
+        fixture.register(new ProbeBackend("container", 0, Grid.class));
+        PlayerMock other = server.addPlayer("Other");
+        CompletableFuture<ContainerSpec> load = new CompletableFuture<>();
+        List<SlotContainer> opened = new ArrayList<>();
+        for (PlayerMock player : leaverAskedFirst ? List.of(viewer, other) : List.of(other, viewer)) {
+            service.container(KEY, () -> load).thenAccept(bag -> {
+                opened.add(bag);
+                service.show(player, grid(bag)).result().thenRun(() -> {
+                    if (!bag.isViewed()) { bag.end(); }
+                });
+            });
+        }
+        viewer.disconnect();
+        load.complete(spec());
+        fixture.advanceTicks(3);
+        assertThat(opened).hasSize(2);
+        assertThat(opened.getFirst().state()).isEqualTo(ContainerState.EDITABLE);
+        assertThat(opened.getFirst().isViewed()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aViewerAcceptedInTheTickTheLastOneClosesKeepsTheContainer(boolean byUpdate) {
+        fixture.register(new ProbeBackend("container", 0, Grid.class));
+        PlayerMock other = server.addPlayer("Other");
+        SlotContainer box = opened();
+        GridSession first = service.show(viewer, grid(box));
+        GridSession second = byUpdate ? service.show(other, Grid.builder(Text.plain("Menu"), 1).build()) : null;
+        fixture.advanceTicks(1);
+        first.close();
+        if (byUpdate) { second.update(grid(box)); } else { second = service.show(other, grid(box)); }
+        fixture.advanceTicks(3);
+        assertThat(box.state()).isEqualTo(ContainerState.EDITABLE);
+        assertThat(second.isOpen()).isTrue();
+        second.close();
+        fixture.advanceTicks(2);
+        assertThat(box.state()).as("the real last close still ends it").isEqualTo(ContainerState.ENDED);
+    }
+
+    @Test void aSessionThatNeverOpenedStopsCountingButDoesNotEndTheContainer() {
+        SlotContainer box = opened();
+        GridSession unsupported = service.show(viewer, grid(box));
+        assertThat(box.isViewed()).isTrue();
+        fixture.advanceTicks(2);
+        assertThat(unsupported.isOpen()).isFalse();
+        assertThat(box.isViewed()).isFalse();
+        assertThat(box.state()).isEqualTo(ContainerState.EDITABLE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aTimedOutSaveBlocksTheKeyUntilTheStoreAnswers(boolean failedBeforeItEnded) {
+        SlotContainer box = edited();
+        if (failedBeforeItEnded) { box.commit(); } else { box.end(); }
+        CompletableFuture<SlotContainer> waiting = failedBeforeItEnded ? null
+                : service.container(KEY, this::load).toCompletableFuture();
+        fixture.advanceTicks(601);
+        if (failedBeforeItEnded) {
+            assertThat(box.state()).isEqualTo(ContainerState.FAILED);
+            box.end();
+        } else {
+            assertThatThrownBy(waiting::join).hasCauseInstanceOf(CommitPendingException.class);
+        }
+        assertThat(service.findContainer(KEY)).isEmpty();
+        assertThatThrownBy(() -> service.container(KEY, this::load).toCompletableFuture().join())
+                .hasCauseInstanceOf(CommitPendingException.class).hasMessageContaining(KEY);
+        assertThat(service.container("other", this::load).toCompletableFuture()).isCompleted();
+        assertThat(loads).as("the first open and the other key").isEqualTo(2);
+
+        stored = written.getFirst();
+        writes.getFirst().complete(StoreAnswer.written());
+        assertThat(opened().contents()).isEqualTo(stored);
+    }
+
+    @Test void aStoreThatAnswersUnknownDoesNotBlockTheKey() {
+        SlotContainer box = edited();
+        box.end();
+        writes.getFirst().complete(StoreAnswer.unknown(null));
+        assertThat(completed(box.end())).isEqualTo(EndOutcome.UNKNOWN_KEPT_BY_STORE);
+        assertThat(opened()).isNotSameAs(box);
+    }
+
+    @Test void aContainerWhoseEndFailedHalfwayIsNeverLoadedASecondTime() {
+        KeyedContainers keyed = new KeyedContainers();
+        FrameworkSlotContainer stuck = mock(FrameworkSlotContainer.class);
+        assertThat(keyed.open(KEY, this::load, spec -> stuck, Runnable::run).toCompletableFuture()).isCompletedWithValue(stuck);
+        when(stuck.ending()).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("half ended")));
+        assertThatThrownBy(() -> keyed.open(KEY, this::load, spec -> stuck, Runnable::run).toCompletableFuture().join())
+                .hasCauseInstanceOf(IllegalStateException.class).hasRootCauseMessage("half ended");
+        assertThat(loads).isEqualTo(1);
     }
 
     @Test void callsOffTheServerThreadAreRefused() {

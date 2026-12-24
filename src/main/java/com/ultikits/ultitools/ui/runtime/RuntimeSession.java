@@ -137,6 +137,8 @@ class RuntimeSession<R> implements UiSession<R> {
         }
     }
 
+    /** Registers with the containers of an accepted grid before its screen opens. Server thread. */
+    void expectBindings() { /* Non-grid intents have no bindings. */ }
     void takeBindings() { /* Non-grid intents have no bindings. */ }
     /** Whether a shown container wants the quitting viewer's items back before the server saves. */
     boolean returnsDuringQuit() { return false; }

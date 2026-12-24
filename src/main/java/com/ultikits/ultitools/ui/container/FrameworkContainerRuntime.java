@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -85,6 +86,10 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
     private boolean ownsContainer(SlotContainer container) {
         return container instanceof FrameworkSlotContainer framework && framework.belongsTo(this);
     }
+    @Override public void expect(SlotContainer container, UiSession<?> session) {
+        checkThread();
+        if (ownsContainer(container)) { own(container).expect(Objects.requireNonNull(session, "session")); }
+    }
     @Override public void attach(SlotContainer container, UiSession<?> session) {
         own(container).attach(Objects.requireNonNull(session, "session"));
     }
@@ -126,12 +131,12 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
             if (group.containers.isEmpty()) { owners.remove(owner); }
         }
     }
-    void ended(UiOwner owner, FrameworkSlotContainer container) {
+    void ended(UiOwner owner, FrameworkSlotContainer container, @Nullable CompletableFuture<?> unanswered) {
         checkThread();
         OwnerContainers group = owners.get(owner);
         if (group != null) {
             group.containers.remove(container);
-            group.keyed.ended(container);
+            group.keyed.ended(container, unanswered);
         }
     }
     private static void forEachContainer(OwnerContainers group, String step, Consumer<FrameworkSlotContainer> action) {

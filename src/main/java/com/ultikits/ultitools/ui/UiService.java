@@ -70,9 +70,11 @@ public interface UiService {
      * spec it was created from. It may be {@link ContainerState#COMMITTING}, which refuses gestures until the answer
      * arrives, or {@link ContainerState#FAILED}: check {@link SlotContainer#state()}.</li>
      * <li>While the key's container is ending, for example saving after its last viewer left, the stage waits until
-     * it has ended and only then calls {@code loader}, so the load sees the finished save. After
-     * {@link EndOutcome#UNKNOWN_KEPT_BY_STORE} the store is still responsible for the write, and the loader must take
-     * it into account.</li>
+     * it has ended and only then calls {@code loader}, so the load sees the finished save.</li>
+     * <li>If that save timed out and the store has still not answered it, the stage fails with
+     * {@link CommitPendingException} and {@code loader} is not called; the key opens again once the store answers.
+     * A store that answers {@link StoreAnswer.Unknown}, late or not, does not block the key: the loader must then
+     * find out itself what was written.</li>
      * <li>Callers that ask while a load is running share its result; their own {@code loader} is not called.</li>
      * </ul>
      *
@@ -90,6 +92,10 @@ public interface UiService {
      *             if (!bag.isViewed()) { bag.end(); }
      *         }));
      * }</pre>
+     *
+     * <p>Known limitation: if a store never completes the stage of a timed-out write, its key cannot be opened again
+     * until the owner unloads. Give the write its own limit, so that it always completes. A new copy of the module or
+     * a reconnected plugin does not know about writes the previous one left unanswered.
      *
      * <p>Keys are compared exactly and are private to this owner: two modules, two copies of a module, or a module
      * and an external plugin never share one. Containers made by {@link #container(ContainerSpec)} have no key. The

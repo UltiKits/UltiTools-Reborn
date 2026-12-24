@@ -65,6 +65,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
         } else if (!viewer.isOnline()) {
             session.requestClose(CloseReason.DISCONNECTED);
         } else {
+            if (runtime.isServerThread()) { session.expectBindings(); }
             session.dispatch(() -> session.openTask(options));
         }
         return session;

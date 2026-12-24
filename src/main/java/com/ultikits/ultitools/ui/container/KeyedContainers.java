@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.container;
 
+import com.ultikits.ultitools.ui.CommitPendingException;
 import com.ultikits.ultitools.ui.ContainerSpec;
 import com.ultikits.ultitools.ui.EndOutcome;
 import com.ultikits.ultitools.ui.SlotContainer;
@@ -24,6 +25,8 @@ import org.jetbrains.annotations.Nullable;
 final class KeyedContainers {
     private final Map<String, FrameworkSlotContainer> live = new HashMap<>();
     private final Map<String, Opening> openings = new HashMap<>();
+    /** Writes that timed out and that the store has not answered yet. Answered ones are dropped on the next use. */
+    private final Map<String, CompletableFuture<?>> unanswered = new HashMap<>();
 
     Optional<SlotContainer> find(String key) { return Optional.ofNullable(live.get(key)); }
 
@@ -47,7 +50,12 @@ final class KeyedContainers {
         if (opening.result.isDone()) { return; }
         FrameworkSlotContainer container = live.get(opening.key);
         if (container == null) {
-            load(opening);
+            unanswered.values().removeIf(CompletableFuture::isDone);
+            if (unanswered.containsKey(opening.key)) {
+                finish(opening, null, new CommitPendingException("The previous save has no result yet: " + opening.key));
+            } else {
+                load(opening);
+            }
             return;
         }
         CompletionStage<EndOutcome> ending = container.ending();
@@ -104,7 +112,14 @@ final class KeyedContainers {
         else { opening.result.completeExceptionally(failure); }
     }
 
-    void ended(FrameworkSlotContainer container) { live.values().remove(container); }
+    /** @param write the container's last write if the store has not answered it yet */
+    void ended(FrameworkSlotContainer container, @Nullable CompletableFuture<?> write) {
+        live.entrySet().removeIf(entry -> {
+            if (!entry.getValue().equals(container)) { return false; }
+            if (write != null) { unanswered.put(entry.getKey(), write); }
+            return true;
+        });
+    }
 
     /** Fails every request that has no container yet; the owner is unloading. */
     void close(String owner) {

@@ -39,6 +39,14 @@ public interface ContainerRuntime {
      * @since 7.10.0
      */
     default boolean returnsDuringQuit(SlotContainer container) { return false; }
+    /**
+     * {@code session} was accepted and will show {@code container} once it opens or draws its next snapshot. It
+     * counts as a viewer until {@link #detach}. Never throws for a container that cannot be viewed; ignored by
+     * default. Server thread.
+     *
+     * @since 7.10.0
+     */
+    default void expect(SlotContainer container, UiSession<?> session) { /* This runtime counts open screens only. */ }
     /** {@code session} now shows {@code container}. Idempotent for a session/container pair. Server thread. */
     void attach(SlotContainer container, UiSession<?> session);
     /**

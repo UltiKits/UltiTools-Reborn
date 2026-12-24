@@ -103,8 +103,10 @@ class QuitReturnTest {
 
     @Test void withoutTheOptionTheHandlerStillReceivesTheItemsAfterTheEvent() {
         SlotContainer box = ui.container(spec(alice, 40).build());
-        show(alice, box);
+        GridSession session = show(alice, box);
         quit(alice);
+        assertThat(session.result().toCompletableFuture()).as("the result still waits for the next tick").isNotDone();
+        assertThat(box.isViewed()).isTrue();
         assertThat(stones(alice)).isZero();
         assertThat(undelivered).isEmpty();
         server.getPlayerList().disconnectPlayer(alice); // Paper takes the player off the list after the save.
