@@ -840,6 +840,23 @@ class PluginInstallCommandsTest {
     }
 
     @Test
+    @DisplayName("#1906: a refused uninstall names the module on disk, the pending install and a command for each")
+    void uninstallOnDiskSharedWithPendingInstall_replyOffersBothCommands() {
+        var sender = player;
+        mockedUtils.when(() -> PluginInstallUtils.requestUninstall("Twin", sender)).thenReturn(PendingCommandTestSupport.reply(false,
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.on_disk_and_pending"),
+                Arg.string("module", "Twin"), Arg.string("on_disk", "Twin / blue"), Arg.string("files", "blue-1.0.jar"),
+                Arg.string("matches", "Amber / twin / twin-1.jar"), Arg.string("revoke_commands", "/upm revoke twin"),
+                Arg.string("uninstall_command", "/upm uninstall Twin")));
+        executor.uninstallPlugin(sender, "Twin");
+        assertThat(player.nextMessage()).isEqualTo("§cCannot uninstall Twin: it matches the module Twin / blue, which is in the"
+                + " modules folder but not loaded (blue-1.0.jar), and modules waiting to be installed (Amber / twin / twin-1.jar)."
+                + " Nothing changed. To cancel a pending install, run /upm revoke twin. To uninstall the module in the modules"
+                + " folder, cancel the pending installs first, then run /upm uninstall Twin.");
+        assertThat(player.nextMessage()).isNull();
+    }
+
+    @Test
     @DisplayName("an uninstall lists every JAR scheduled for deletion, without unloading immediately")
     void queuedUninstall_replyNamesEveryJar() {
         var sender = player;

@@ -980,6 +980,16 @@ not find a value returned as `"my shop"`.
   module authors must declare `api-version: 71000`, and external plugin developers must refuse to register such
   commands on an older UltiTools.
 
+As of 7.10.0, `/upm uninstall <name>` also refuses when the name selects a module whose JAR is in the
+modules folder but which is not loaded, and matches another module that is waiting to be installed or
+still downloading. For example, `blue-1.0.jar` declares the name `Twin` and is not loaded, and an install
+with the identifier `twin` is pending. Previously, the command queued the JAR for removal without
+mentioning the install. If the JAR declared no `identify-string`, it cancelled an install of the same name
+instead. Now it changes nothing, lists the module, its JARs and the installs, and gives the commands:
+revoke the listed installs with `/upm revoke`, then repeat the uninstall. The module's own pending install,
+one with the same identifier, is still cancelled as before. Code does not need to change. This concerns
+module JARs only, so connected external plugins are not affected.
+
 ### User interfaces (7.10)
 
 As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next
@@ -1057,6 +1067,13 @@ the next write instead of reading the file again. The kinds are `UNSUPPORTED_FIL
 `UNSUPPORTED_TARGET` and `UNEDITABLE_CONTENT`; later versions may add more, so treat an unknown kind
 as "do not write". Fall back from `CrashSafeYamlFiles` to `OperatorFiles` only for
 `UNSUPPORTED_FILE_SYSTEM`. `write` and `create` behave as before.
+
+As of 7.10.0, `AbstractConfigEntity#isPresentInFile` returns `true` for the keys a file contains even if
+UltiTools could not write missing keys or comments to that file at startup, for example because the file
+and its folder are read-only. Previously it returned `false` for every key until a successful reload, so
+code that uses it to tell an operator's setting from a missing one treated every setting as missing. This
+applies to modules and connected external plugins without a code change. A file that cannot be read or
+parsed still reports `false` for every key, and the file stays protected from writes until it is reloaded.
 
 ### Scheduling (7.10)
 

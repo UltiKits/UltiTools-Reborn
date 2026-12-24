@@ -561,15 +561,17 @@ public abstract class AbstractConfigEntity {
      * Reports presence in the last successfully loaded document, including explicit nulls and
      * undeclared keys. The path is read the way a declared setting path is (#612): split at its dots
      * as nested keys, or held as a flat dotted key such as {@code features.chat}, or any mix of the
-     * two; the key is present when the file holds it in any of these forms. Failed loads report no
-     * presence.
+     * two; the key is present when the file holds it in any of these forms. A file that could not be
+     * read or parsed reports no presence. Since 7.10.0, a file that was read but whose missing keys or
+     * comments could not be written at startup reports the keys it held when it was read.
      * @param path dotted configuration path
      * @return whether the last load contained the key
      * @since 6.3.0
      */
     public final boolean isPresentInFile(String path) {
         synchronized (this) {
-            if (lastLoadedPresence == null || lastLoadUnparseable) { return false; }
+            // A failed startup write protects the file too, but its content was read (#1907).
+            if (lastLoadedPresence == null || lastLoadUnparseable && !initializationWriteFailed) { return false; }
             return !ConfigDocument.readings(lastLoadedPresence, path).isEmpty();
         }
     }
