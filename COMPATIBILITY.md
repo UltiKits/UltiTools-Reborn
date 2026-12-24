@@ -908,6 +908,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces (7.10)
 
+As of 7.10.0, a `TextInput` accepts a `maxLength` of up to 8192; previously the limit was 256. Existing forms
+keep their limits and their appearance. `TextInput.MAX_LENGTH` changes with it and is a compile-time constant:
+code that passes it to `maxLength` keeps 256 until it is recompiled and then allows 8192. If your storage holds
+less, pass your own number. When a form has an input above 256, `Form.Builder#build()` throws an
+`IllegalArgumentException` if its text inputs together allow more than 8192, because the server disconnects a
+player who submits an oversized form. This applies to module authors and external plugin developers.
+
+As of 7.10.0, `UiService` has the methods `canDeliver` and `owns`. Your own implementation of `UiService`, for
+example a test double, still compiles and loads; there both methods throw `UnsupportedOperationException` until
+you implement them.
+
 ### Configuration (7.10)
 
 ### Scheduling (7.10)
