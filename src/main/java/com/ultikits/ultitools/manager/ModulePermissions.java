@@ -61,8 +61,10 @@ final class ModulePermissions {
         if (!taken.isEmpty()) {
             warn("Module '" + module + "' declares permission nodes that are already registered: "
                     + String.join(", ", taken) + ". The existing definitions stay in effect.",
-                    "If the nodes belong to this module, keep only one definition of each: remove it from "
-                            + "permissions.yml, the module's own code, the other plugin or the other module, then restart.");
+                    "Definitions in the server's permissions.yml are intended overrides and need no action. If the "
+                            + "module's own code registers a node too, its author should keep the code or the "
+                            + "plugin.yml entry; if another plugin or module uses the same name, one author should "
+                            + "rename the node.");
         }
     }
 

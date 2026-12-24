@@ -921,7 +921,8 @@ module's `registerSelf()` returns `true`, its nodes are registered with the serv
 as a server plugin's: description, children and `default` (`true`, `false`, `op` or `not op`). A node
 without `default` is granted to operators only. The top-level `default-permission` key is not read.
 Previously the section was ignored, and every node it named was unregistered: granted to operators
-only, without children.
+only, without children. Give every node a value, at least `{}`: a node with nothing after its colon is
+ignored without a warning and stays unregistered.
 
 Module authors: check a section you already ship before running on 7.10.0, because the framework
 version decides this, not the module's `api-version`. `default: true` now grants the node to every
@@ -935,6 +936,13 @@ nodes, and the module still loads. A module that also registers a declared node 
 one of the two. Code that calls `PluginManager.addPermission` for a declared node after
 `registerSelf()` has returned now gets Bukkit's `IllegalArgumentException`, because the node exists.
 Check `getPermission(name) == null` first or remove the call.
+
+While code replaces a running module through `PluginManager.register`, the running copy's declared
+nodes stay registered until the new copy's `registerSelf()` has returned. If the new copy adds one of
+those nodes in `registerSelf()`, Bukkit's `IllegalArgumentException` now refuses the new copy and the
+running one continues. If it checks `getPermission(name) == null` first, it skips the node, which is
+then removed together with the old copy. Declare the node in the new copy's `plugin.yml` instead of
+adding it in code, or restart the server with only the new copy installed.
 
 When a module is unloaded or replaced, only the nodes it registered are removed, and players lose
 the access those nodes granted without reconnecting. If another owner's declaration was skipped

@@ -217,7 +217,8 @@ class ModulePermissionsTest {
         assertThat(warnings).singleElement().satisfies(record -> assertThat(record.getMessage())
                 .startsWith("[ULTI-6000] What happened: Module 'Fixture' declares permission nodes that are already "
                         + "registered: fixture.use. The existing definitions stay in effect.\n")
-                .contains("keep only one definition of each: remove it from permissions.yml, the module's own code,"));
+                .contains("How to fix: Definitions in the server's permissions.yml are intended overrides and need "
+                        + "no action. "));
 
         manager.unregister(module);
 
