@@ -106,6 +106,7 @@ class CapturedLogTest {
         assertThat(log.entries()).contains(new CapturedLog.Entry(Level.FINE, "fixture.background", "Saved 3 rows", null));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // CapturedLog throws the AssertionError itself.
     @Test
     void capturesAConnectedExternalPlugin(CapturedLog log) {
         var description = new PluginDescriptionFile("ExternalSchedule", "1.0", ExternalSchedulePlugin.class.getName());

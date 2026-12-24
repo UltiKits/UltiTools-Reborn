@@ -143,7 +143,7 @@ like `ServerMock`. It works for modules and connected external plugins.
 
 `assertWarning` and `assertError` look for a WARNING or SEVERE line that is the
 message rendered without styles in the server's language, which is what
-`messages.render(key, Audience.empty(), args)` gives as plain text. The `[name] `
+`messages.render(key, Audience.empty(), args)` gives as plain text. The `[name]`
 prefix of a module logger is ignored; any other extra text is a mismatch. A key
 without a translation fails with
 [ULTI-TEST-INPROC-014](../errors/ULTI-TEST-INPROC-014.md). For an external plugin,
