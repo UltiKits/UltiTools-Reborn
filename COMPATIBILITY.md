@@ -943,6 +943,14 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     written something.
   - Inside a transaction begun by `transaction(...)` or `@Transactional` the call throws
     `IllegalStateException` on every backend. Begin the outermost transaction with `writeTransaction(...)`.
+- As of 7.10.0, a failed SQLite or MySQL commit throws `CommitOutcomeUnknownException` (#1847). Previously it
+  threw a plain `DataAccessException`, like other transaction failures. The new class extends it and keeps
+  the error code `TRANSACTION_FAILED` and the message, so existing `catch` blocks work unchanged. Only code
+  that compares the exact class needs a change. The writes may be stored: read the data again, or repeat
+  the work under an id that `insertIfAbsent` stores in the same transaction.
+  - Any other exception does not mean "not written". A single write outside a transaction that loses its
+    connection still throws a plain `DataAccessException`, although the database may have stored the row.
+  - A failed JSON commit is unchanged: it throws a plain `DataAccessException` and stores nothing.
 
 As of 7.10.0, `DataOperator#forEachBatch(size, action)` goes through a whole table in batches ordered by
 primary key (#1849). Previously `page` had no fixed order and could miss or repeat rows while the table

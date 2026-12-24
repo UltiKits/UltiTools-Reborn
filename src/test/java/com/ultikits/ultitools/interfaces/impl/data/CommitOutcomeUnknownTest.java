@@ -38,13 +38,24 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.sqlite.SQLiteConfig;
+import org.sqlite.SQLiteDataSource;
 
+import com.ultikits.testfixtures.commitunknown.DepositService;
+import com.ultikits.testfixtures.commitunknown.DepositService.Account;
+import com.ultikits.testfixtures.commitunknown.DepositService.Payment;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.annotations.Propagation;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.annotations.Transactional;
+import com.ultikits.ultitools.aop.MethodInvocation;
+import com.ultikits.ultitools.aop.TransactionInterceptor;
+import com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
@@ -53,12 +64,12 @@ import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * Characterizes what a failed SQLite or MySQL commit means for the data (UltiTools-Reborn#675,
- * expected behaviour 3; a documentation correction, no runtime change).
+ * expected behaviour 3) and that the caller recognises it by its type (#1847).
  * <p>
  * A commit can fail in two places that look the same to the caller: before the database applied it,
  * or after (the database committed, and the acknowledgement was lost on the way back, for example a
  * MySQL connection dropped after {@code COMMIT} executed). {@code DataOperator#transaction} raises
- * the same {@link DataAccessException} ({@link ErrorCode#TRANSACTION_FAILED}) for both, the
+ * the same {@link CommitOutcomeUnknownException} ({@link ErrorCode#TRANSACTION_FAILED}) for both, the
  * framework issues no second commit and never switches auto-commit on, and discarding or evicting
  * the connection cannot undo a commit the database already applied. The outcome of a failed
  * relational commit is therefore unknown to the caller; a rollback that succeeded is the confirmed
@@ -66,10 +77,11 @@ import com.zaxxer.hikari.HikariDataSource;
  * <p>
  * Faults are injected below the operator by a {@link DataSource} wrapper, as in
  * {@link TransactionFailurePathsTest}: its connections either refuse a commit without reaching the
- * database, or delegate the commit to the database and then throw. Rows are counted on a raw H2
- * connection that bypasses the wrapper. The SQLite operator runs over an H2 database file in MySQL
- * mode and the MySQL operator over an in-memory H2 database in MySQL mode; the outcome depends on
- * where the failure happens, not on the engine.
+ * database, or delegate the commit to the database and then throw. Rows are counted on a raw
+ * connection that bypasses the wrapper. The SQLite operator runs over a real SQLite file and over an
+ * H2 database file in MySQL mode, the MySQL operator over an in-memory H2 database in MySQL mode; the
+ * outcome depends on where the failure happens, not on the engine. {@code MysqlOutageTest} breaks the
+ * connection to a real MySQL server during the commit.
  * <br>
  * 提交失败时结果未知：数据库可能已经应用了提交、只是确认丢失；框架不重试，也不会再次提交。
  */
@@ -254,17 +266,15 @@ class CommitOutcomeUnknownTest {
     /** One backend: the raw database, the fault wrapper over it, the manager and the operator under test. */
     final class Backend {
         final String label;
-        final JdbcDataSource raw;
+        final DataSource raw;
         final CommitFaultDataSource faulty;
         final HikariDataSource pool;
         final DataSourceTransactionManager manager;
         final AbstractRelationalDataOperator<Row> operator;
 
-        Backend(String label, String url, boolean pooled, Function<DataSource, AbstractRelationalDataOperator<Row>> factory) {
+        Backend(String label, DataSource raw, boolean pooled, Function<DataSource, AbstractRelationalDataOperator<Row>> factory) {
             this.label = label;
-            raw = new JdbcDataSource();
-            raw.setURL(url);
-            raw.setUser("sa");
+            this.raw = raw;
             faulty = new CommitFaultDataSource(raw);
             DataSource operatorSource;
             if (pooled) {
@@ -341,18 +351,35 @@ class CommitOutcomeUnknownTest {
     private Backend sqlite(boolean pooled) {
         String url = "jdbc:h2:file:" + tempDir.resolve("sqlite-standin-" + UUID.randomUUID()).toAbsolutePath()
                 + ";MODE=MySQL";
-        return new Backend("sqlite" + (pooled ? "+pool1" : ""), url, pooled,
+        return new Backend("sqlite-operator-on-h2" + (pooled ? "+pool1" : ""), h2(url), pooled,
                 source -> new SQLiteDataOperator<>(source, Row.class));
     }
 
     private Backend mysql(boolean pooled) {
         String url = "jdbc:h2:mem:cou-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1;MODE=MySQL";
-        return new Backend("mysql" + (pooled ? "+pool1" : ""), url, pooled,
+        return new Backend("mysql-operator-on-h2" + (pooled ? "+pool1" : ""), h2(url), pooled,
                 source -> new MysqlDataOperator<>(source, Row.class));
+    }
+
+    private Backend realSqlite(boolean pooled) {
+        SQLiteConfig config = new SQLiteConfig();
+        config.enforceForeignKeys(true);
+        SQLiteDataSource raw = new SQLiteDataSource(config);
+        raw.setUrl("jdbc:sqlite:" + tempDir.resolve("real-" + UUID.randomUUID() + ".db").toAbsolutePath());
+        return new Backend("real-sqlite" + (pooled ? "+pool1" : ""), raw, pooled,
+                source -> new SQLiteDataOperator<>(source, Row.class));
+    }
+
+    private static DataSource h2(String url) {
+        JdbcDataSource source = new JdbcDataSource();
+        source.setURL(url);
+        source.setUser("sa");
+        return source;
     }
 
     private List<Backend> backends(boolean pooled) {
         List<Backend> backends = new ArrayList<>();
+        backends.add(realSqlite(pooled));
         backends.add(sqlite(pooled));
         backends.add(mysql(pooled));
         return backends;
@@ -364,7 +391,7 @@ class CommitOutcomeUnknownTest {
         for (Backend backend : backends(false)) {
             Throwable thrown = backend.insertWithFailingCommit(CommitMode.APPLY_THEN_LOSE_ACKNOWLEDGEMENT);
 
-            assertThat(thrown).as(backend.label).isInstanceOf(DataAccessException.class)
+            assertThat(thrown).as(backend.label).isExactlyInstanceOf(CommitOutcomeUnknownException.class)
                     .hasMessageContaining("Failed to commit transaction")
                     .hasCauseInstanceOf(SQLException.class);
             assertThat(((DataAccessException) thrown).getErrorCode()).as(backend.label)
@@ -380,7 +407,7 @@ class CommitOutcomeUnknownTest {
         for (Backend backend : backends(true)) {
             Throwable thrown = backend.insertWithFailingCommit(CommitMode.APPLY_THEN_LOSE_ACKNOWLEDGEMENT);
 
-            assertThat(thrown).as(backend.label).isInstanceOf(DataAccessException.class)
+            assertThat(thrown).as(backend.label).isExactlyInstanceOf(CommitOutcomeUnknownException.class)
                     .hasCauseInstanceOf(SQLException.class);
             assertThat(((DataAccessException) thrown).getErrorCode()).as(backend.label)
                     .isEqualTo(ErrorCode.TRANSACTION_FAILED);
@@ -402,7 +429,7 @@ class CommitOutcomeUnknownTest {
         for (Backend backend : backends(false)) {
             Throwable thrown = backend.insertWithFailingCommit(CommitMode.REFUSE_BEFORE_DATABASE);
 
-            assertThat(thrown).as(backend.label).isInstanceOf(DataAccessException.class)
+            assertThat(thrown).as(backend.label).isExactlyInstanceOf(CommitOutcomeUnknownException.class)
                     .hasMessageContaining("Failed to commit transaction")
                     .hasCauseInstanceOf(SQLException.class);
             assertThat(((DataAccessException) thrown).getErrorCode()).as(backend.label)
@@ -423,8 +450,8 @@ class CommitOutcomeUnknownTest {
             Throwable afterApply = appliedBackend.insertWithFailingCommit(CommitMode.APPLY_THEN_LOSE_ACKNOWLEDGEMENT);
             Throwable afterRefusal = refusedBackend.insertWithFailingCommit(CommitMode.REFUSE_BEFORE_DATABASE);
 
-            assertThat(afterApply).as(appliedBackend.label).isInstanceOf(DataAccessException.class);
-            assertThat(afterRefusal).as(refusedBackend.label).isInstanceOf(DataAccessException.class);
+            assertThat(afterApply).as(appliedBackend.label).isExactlyInstanceOf(CommitOutcomeUnknownException.class);
+            assertThat(afterRefusal).as(refusedBackend.label).isExactlyInstanceOf(CommitOutcomeUnknownException.class);
             assertThat(afterApply.getClass()).as(appliedBackend.label).isEqualTo(afterRefusal.getClass());
             assertThat(((DataAccessException) afterApply).getErrorCode()).as(appliedBackend.label)
                     .isEqualTo(((DataAccessException) afterRefusal).getErrorCode());
@@ -474,6 +501,199 @@ class CommitOutcomeUnknownTest {
             assertThat(backend.faulty.events).as(backend.label).anyMatch(e -> e.endsWith(":rollback"));
             assertThat(backend.faulty.commitCalls()).as("%s: commit calls", backend.label).isZero();
             assertThat(backend.manager.hasActiveTransaction()).as(backend.label).isFalse();
+        }
+    }
+
+    // ===== The type reaches the caller through every way to commit, and only through those (#1847) =====
+
+    /** Work of a transaction. Its failures, checked ones included, reach the caller. */
+    @FunctionalInterface
+    interface Work {
+        Object run() throws Throwable;
+    }
+
+    /** The declarations that {@link #annotated} runs work under. */
+    public static class Declarations {
+        @Transactional
+        public void required() {
+            // Only its annotation is used.
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void requiresNew() {
+            // Only its annotation is used.
+        }
+
+        @Transactional(noRollbackFor = IllegalStateException.class)
+        public void commitsDespiteFailure() {
+            // Only its annotation is used.
+        }
+    }
+
+    /** Runs {@code work} the way the framework runs a {@code @Transactional} method. */
+    private static Object annotated(Backend backend, String declaration, Work work) throws Throwable {
+        MethodInvocation invocation = mock(MethodInvocation.class);
+        when(invocation.getMethod()).thenReturn(Declarations.class.getMethod(declaration));
+        when(invocation.proceed()).thenAnswer(call -> work.run());
+        return new TransactionInterceptor(backend.manager).invoke(invocation);
+    }
+
+    private static Work insert(Backend backend, String id) {
+        return () -> {
+            backend.operator.insert(new Row(id, "written"));
+            return null;
+        };
+    }
+
+    private void assertUnknownCommit(String way, Function<Backend, Work> call) throws Exception {
+        for (Backend backend : backends(false)) {
+            String label = backend.label + ", " + way;
+            Row stored = new Row("stored", "before");
+            backend.operator.insert(stored);
+            Work work = call.apply(backend);
+            backend.faulty.nextCommit.set(CommitMode.APPLY_THEN_LOSE_ACKNOWLEDGEMENT);
+
+            Throwable thrown = catchThrowable(work::run);
+
+            assertThat(thrown).as(label).isExactlyInstanceOf(CommitOutcomeUnknownException.class)
+                    .hasCauseInstanceOf(SQLException.class);
+            assertThat(backend.manager.hasActiveTransaction()).as(label).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("#1847 every operator call that commits throws the type unchanged")
+    void everyOperatorCallThatCommitsKeepsTheType() throws Exception {
+        assertUnknownCommit("transaction(Runnable)", backend -> () -> {
+            backend.operator.transaction((Runnable) () -> backend.operator.insert(new Row(ROW_ID, "written")));
+            return null;
+        });
+        assertUnknownCommit("nested transaction(...)", backend -> () -> backend.operator.transaction(
+                (Callable<Object>) () -> backend.operator.transaction((Callable<Object>) () -> {
+                    backend.operator.insert(new Row(ROW_ID, "written"));
+                    return null;
+                })));
+        assertUnknownCommit("insertAll", backend -> () -> {
+            backend.operator.insertAll(List.of(new Row("a", "x"), new Row("b", "y")));
+            return null;
+        });
+        assertUnknownCommit("updateAll", backend -> () -> {
+            backend.operator.updateAll(List.of(new Row("stored", "after")));
+            return null;
+        });
+        assertUnknownCommit("Query#delete()", backend -> () -> backend.operator.query().where("name").eq("before").delete());
+    }
+
+    @Test
+    @DisplayName("#1847 @Transactional throws the type unchanged, also through a joined, outer or failing method")
+    void transactionalMethodsKeepTheType() throws Exception {
+        assertUnknownCommit("REQUIRED", backend -> () -> annotated(backend, "required", insert(backend, ROW_ID)));
+        assertUnknownCommit("REQUIRED joined by REQUIRED", backend -> () -> annotated(backend, "required",
+                () -> annotated(backend, "required", insert(backend, ROW_ID))));
+        assertUnknownCommit("REQUIRED joined by transaction(...)", backend -> () -> annotated(backend, "required",
+                () -> backend.operator.transaction((Callable<Object>) () -> {
+                    backend.operator.insert(new Row(ROW_ID, "written"));
+                    return null;
+                })));
+    }
+
+    @Test
+    @DisplayName("#1847 a body exception that still commits is attached to the failed commit")
+    void commitDespiteABodyExceptionKeepsTheType() {
+        for (Backend backend : backends(false)) {
+            IllegalStateException body = new IllegalStateException("the body fails, its rules commit");
+            backend.faulty.nextCommit.set(CommitMode.REFUSE_BEFORE_DATABASE);
+
+            Throwable thrown = catchThrowable(() -> annotated(backend, "commitsDespiteFailure", () -> {
+                backend.operator.insert(new Row(ROW_ID, "written"));
+                throw body;
+            }));
+
+            assertThat(thrown).as(backend.label).isExactlyInstanceOf(CommitOutcomeUnknownException.class)
+                    .hasSuppressedException(body);
+        }
+    }
+
+    @Test
+    @DisplayName("#1847 a failed REQUIRES_NEW commit leaves the outer transaction, which is rolled back")
+    void innerTransactionsUnknownCommitLeavesTheOuterMethodUnchanged() throws Exception {
+        // H2 only: SQLite allows no second writer while the outer transaction has written.
+        Backend backend = mysql(false);
+
+        Throwable thrown = catchThrowable(() -> annotated(backend, "required", () -> {
+            backend.operator.insert(new Row("outer", "outer"));
+            backend.faulty.nextCommit.set(CommitMode.APPLY_THEN_LOSE_ACKNOWLEDGEMENT);
+            return annotated(backend, "requiresNew", insert(backend, "inner"));
+        }));
+
+        assertThat(thrown).isExactlyInstanceOf(CommitOutcomeUnknownException.class);
+        assertThat(backend.stored("inner")).isTrue();
+        assertThat(backend.stored("outer")).isFalse();
+        assertThat(backend.manager.hasActiveTransaction()).isFalse();
+    }
+
+    @Test
+    @DisplayName("#1847 failures with a known outcome do not have the type")
+    void otherTransactionFailuresAreNotUnknownCommits() throws Exception {
+        for (Backend backend : backends(false)) {
+            backend.operator.insert(new Row(ROW_ID, "before"));
+
+            Throwable duplicate = catchThrowable(() -> backend.operator.transaction(
+                    (Runnable) () -> backend.operator.insert(new Row(ROW_ID, "duplicate"))));
+            assertThat(duplicate).as("%s: a failed statement", backend.label)
+                    .isInstanceOf(DataAccessException.class).isNotInstanceOf(CommitOutcomeUnknownException.class);
+
+            Throwable markedRollbackOnly = catchThrowable(() -> backend.operator.transaction((Runnable) () ->
+                    catchThrowable(() -> backend.operator.transaction((Runnable) () -> {
+                        throw new IllegalStateException("the nested scope fails");
+                    }))));
+            assertThat(markedRollbackOnly).as("%s: a rollback-only transaction", backend.label)
+                    .isExactlyInstanceOf(UnexpectedRollbackException.class);
+
+            DataSource unreachable = mock(DataSource.class);
+            when(unreachable.getConnection()).thenThrow(new SQLException("offline", "08001"));
+            Throwable notBegun = catchThrowable(() -> new DataSourceTransactionManager(unreachable).begin());
+            assertThat(notBegun).as("a transaction that never began").isExactlyInstanceOf(DataAccessException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("#1847 a commit that real SQLite refuses also has the type, and stored nothing")
+    void commitRefusedByRealSqliteHasTheType() throws Exception {
+        Backend backend = realSqlite(false);
+        try (Connection connection = backend.raw.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE parent (id TEXT PRIMARY KEY)");
+            statement.execute("CREATE TABLE child (parent TEXT REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)");
+        }
+
+        Throwable thrown = catchThrowable(() -> backend.operator.transaction((Callable<Object>) () -> {
+            backend.operator.insert(new Row(ROW_ID, "written"));
+            try (var statement = backend.manager.getConnection().createStatement()) {
+                return statement.executeUpdate("INSERT INTO child VALUES ('missing')");
+            }
+        }));
+
+        assertThat(thrown).isExactlyInstanceOf(CommitOutcomeUnknownException.class);
+        assertThat(backend.stored(ROW_ID)).isFalse();
+    }
+
+    @Test
+    @DisplayName("#1847 third-party code that repeats a payment under one id pays once, whatever the failed commit did")
+    void aRepeatedPaymentIsStoredOnce() {
+        for (CommitMode mode : CommitMode.values()) {
+            Backend backend = realSqlite(false);
+            var accounts = new SQLiteDataOperator<>(backend.faulty, Account.class);
+            accounts.setTransactionManager(backend.manager);
+            var payments = new SQLiteDataOperator<>(backend.faulty, Payment.class);
+            payments.setTransactionManager(backend.manager);
+            accounts.insert(new Account("alex", 100));
+            backend.faulty.nextCommit.set(mode);
+
+            boolean repeated = new DepositService(accounts, payments).deposit("payment-1", "alex", 50);
+
+            assertThat(repeated).as("%s: a second attempt", mode).isEqualTo(mode != CommitMode.NORMAL);
+            assertThat(accounts.getById("alex").getCash()).as("%s: cash", mode).isEqualTo(150);
+            assertThat(payments.getAll()).as("%s: payments", mode).hasSize(1);
         }
     }
 }

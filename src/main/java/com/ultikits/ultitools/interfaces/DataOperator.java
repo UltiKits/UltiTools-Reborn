@@ -558,9 +558,9 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * back. A call that joins an active transaction keeps that transaction's isolation: inside a
      * {@code @Transactional} method at the default isolation, JSON reads take no table lock.
      * <p>
-     * When the commit itself fails: on SQLite and MySQL, the exception does not tell whether the
-     * database stored the transaction (the outcome is unknown; see
-     * {@link TransactionManager#commit()}), and nothing is retried, so code that must not apply a
+     * When the commit itself fails: on SQLite and MySQL, this method throws
+     * {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException} as of 7.10.0. Whether
+     * the database stored the transaction is then unknown, and nothing is retried, so code that must not apply a
      * write twice re-reads the data, or uses {@link #updateIf}, before trying again. On JSON a
      * failed commit commits nothing. An
      * {@link com.ultikits.ultitools.exceptions.UnexpectedRollbackException} from the commit means

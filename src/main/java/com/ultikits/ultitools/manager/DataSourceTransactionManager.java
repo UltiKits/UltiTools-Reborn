@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import com.google.common.collect.MapMaker;
+import com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
@@ -51,9 +52,9 @@ import org.sqlite.SQLiteConnectionConfig;
  *       that rollback fails, the connection is discarded and the framework issues no commit.</li>
  *   <li>After a failed rollback, the connection is discarded and the framework issues no
  *       commit.</li>
- *   <li>After a commit that fails at {@link Connection#commit()} ({@code DataAccessException},
- *       {@code TRANSACTION_FAILED}), the outcome is unknown. The database may have applied the
- *       commit before the failure reached the framework (for example, a MySQL connection lost
+ *   <li>After a commit that fails at {@link Connection#commit()}
+ *       ({@link CommitOutcomeUnknownException}), the outcome is unknown. The database may have
+ *       applied the commit before the failure reached the framework (for example, a MySQL connection lost
  *       after {@code COMMIT} executed and before its acknowledgement arrived), and discarding or
  *       evicting the connection cannot undo an applied commit. A caller that must not apply a
  *       write twice re-reads the data, or makes the write conditional, before trying again.</li>
@@ -199,11 +200,11 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
      * {@inheritDoc}
      * <p>
      * An {@link UnexpectedRollbackException} means the transaction had been marked rollback-only
-     * and was rolled back: none of its writes is stored. A {@link DataAccessException}
-     * ({@code TRANSACTION_FAILED}) raised because {@link Connection#commit()} failed means the
-     * outcome is unknown: the database may have applied the commit before the failure reached the
-     * framework, and discarding the connection cannot undo that. Either way the transaction has
-     * ended, its connection is never switched to auto-commit, and the commit is not retried.
+     * and was rolled back: none of its writes is stored. A {@link CommitOutcomeUnknownException},
+     * raised because {@link Connection#commit()} failed, means the outcome is unknown: the database
+     * may have applied the commit before the failure reached the framework, and discarding the
+     * connection cannot undo that. Either way the transaction has ended, its connection is never
+     * switched to auto-commit, and the commit is not retried.
      */
     @Override
     public void commit() {
@@ -247,7 +248,7 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             ctx.undo.clear();
             LOGGER.fine("Transaction committed");
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "Failed to commit transaction", e);
+            throw new CommitOutcomeUnknownException("Failed to commit transaction", e);
         } finally {
             // #634: a failed commit discards the connection -- the cleanup's auto-commit switch would
             // otherwise commit a transaction whose commit has just reported failure.
