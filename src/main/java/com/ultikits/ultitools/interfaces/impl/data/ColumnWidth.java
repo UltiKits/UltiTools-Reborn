@@ -18,12 +18,16 @@ record ColumnWidth(Kind kind, long first, long second) {
             "\\s*([A-Z]+)(?:\\s*\\(\\s*(\\d{1,9})\\s*(?:,\\s*(\\d{1,9})\\s*)?\\))?((?:\\s+(?:SIGNED|UNSIGNED|ZEROFILL)\\b)*).*",
             Pattern.DOTALL);
 
-    /** Whether some value fits {@code declared} but not {@code stored}. False if either type is not understood. */
+    /**
+     * Whether {@code declared} holds everything {@code stored} can, and more, so that widening the
+     * column loses nothing. False if each type has values the other lacks, such as {@code INT} and
+     * {@code INT UNSIGNED}, or if either type is not understood.
+     */
     static boolean isNarrower(String stored, String declared) {
         ColumnWidth actual = parse(stored);
         ColumnWidth wanted = parse(declared);
         return actual != null && wanted != null && actual.kind == wanted.kind
-                && (actual.first < wanted.first || actual.second < wanted.second);
+                && actual.first <= wanted.first && actual.second <= wanted.second && !actual.equals(wanted);
     }
 
     private static ColumnWidth parse(String definition) {

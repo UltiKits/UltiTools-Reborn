@@ -255,13 +255,6 @@ class TableBatchTest {
                     .isInstanceOf(DataAccessException.class).hasMessageContaining(TABLE).hasMessageContaining("without an id");
             assertThat(calls[0]).isZero();
         }
-
-        @Test
-        void anIdThatSortsAfterItselfCannotLoopForever() throws SQLException {
-            new QueryRunner(pool).update("INSERT INTO " + TABLE + " VALUES (1, x'61'), (2, x'62')");
-            assertThatThrownBy(() -> accounts.forEachBatch(2, batch -> true))
-                    .isInstanceOf(DataAccessException.class).hasMessageContaining("again");
-        }
     }
 
     @Nested

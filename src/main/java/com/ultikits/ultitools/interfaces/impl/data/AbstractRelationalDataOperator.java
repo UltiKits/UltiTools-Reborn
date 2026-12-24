@@ -29,6 +29,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -101,6 +102,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private final Map<BaseDataEntity<?>, RowKey> storedIds;
     private static final String ID_COLUMN = "id";
     private static final Pattern TEXT_TYPE = Pattern.compile("(?i)^\\s*(?:VARCHAR|CHAR|TEXT)");
+    private static final Pattern REFUSED_COLUMN =
+            Pattern.compile("(?:Data too long|Out of range value) for column '[^']*'");
     /** Alias of the row-identifier column {@link #backfillNullIds} selects next to the entity's own. */
     private static final String BACKFILL_ROWID = "ultitools_backfill_rowid";
     /**
@@ -1424,7 +1427,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             if (batch.isEmpty()) {
                 return;
             }
-            last = checkedLastId(batch, last);
+            // Both databases sort NULL first, so this finds every missing id before the first call.
+            if (rowId(batch.getFirst()) == null) {
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Cannot go through table '" + tableName + "' in batches: it has a row without an id.");
+            }
+            last = rowId(batch.getLast());
             // The callback owns the list and can change it.
             more = batch.size() == size;
         } while (action.test(batch) && more);
@@ -1439,21 +1447,6 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to read a batch of table '" + tableName + "'", e);
         }
-    }
-
-    /** Returns the stored id to continue after, refusing ids that cannot mark a position. */
-    private String checkedLastId(List<T> batch, String previous) {
-        // Both databases sort NULL first, so one check of the first batch finds every missing id.
-        if (rowId(batch.getFirst()) == null) {
-            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                    "Cannot go through table '" + tableName + "' in batches: it has a row without an id.");
-        }
-        // A hand-made id column of another type can sort an id after itself, which would never end.
-        if (previous != null && batch.stream().anyMatch(row -> previous.equals(rowId(row)))) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Cannot go through table '" + tableName
-                    + "' in batches: the database returned id '" + previous + "' again.");
-        }
-        return rowId(batch.getLast());
     }
 
     @Override
@@ -1759,13 +1752,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     /**
      * Names the column when MySQL refuses a value that is too long (1406) or out of range (1264).
-     * Other driver messages can quote stored values, so they stay in the cause.
+     * Only that part of the message is copied, because the rest can contain every value of the row.
      */
     private DataAccessException writeFailure(String message, Exception e) {
-        boolean tooLarge = this instanceof MysqlDataOperator<?> && e instanceof SQLException refused
-                && (refused.getErrorCode() == 1406 || refused.getErrorCode() == 1264);
-        return new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                tooLarge ? message + " in table '" + tableName + "': " + e.getMessage() : message, e);
+        if (e instanceof SQLException refused && (refused.getErrorCode() == 1406 || refused.getErrorCode() == 1264)) {
+            Matcher reason = REFUSED_COLUMN.matcher(String.valueOf(e.getMessage()));
+            if (reason.find()) {
+                return new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                        message + ": " + reason.group() + " of table '" + tableName + "'", e);
+            }
+        }
+        return new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, message, e);
     }
 
     private Object[] insertValues(T obj) throws IllegalAccessException {

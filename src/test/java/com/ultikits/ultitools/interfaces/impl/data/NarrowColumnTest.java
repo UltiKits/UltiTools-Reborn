@@ -35,7 +35,7 @@ class NarrowColumnTest {
 
         @Column(value = "payload", type = "LONGTEXT")
         private String payload;
-        @Column(value = "amount", type = "BIGINT NOT NULL DEFAULT 0 COMMENT 'unsigned cents'")
+        @Column(value = "amount", type = "BIGINT NOT NULL DEFAULT 0")
         private long amount;
         @Column("note")
         private String note;
@@ -45,12 +45,12 @@ class NarrowColumnTest {
     @CsvSource(delimiter = '|', value = {
         "text | LONGTEXT", "tinytext | TEXT", "mediumtext | longtext not null", "varchar(64) | VARCHAR(255)",
         "char(16) | VARCHAR ( 36 ) DEFAULT 'x'", "varchar(255) | TEXT", "tinytext | VARCHAR(255)",
-        "varchar(100) | TINYTEXT", "varbinary(16) | BINARY(32)", "blob | MEDIUMBLOB", "varbinary(255) | BLOB",
+        "varbinary(16) | BINARY(32)", "blob | MEDIUMBLOB", "varbinary(255) | BLOB",
         "int | BIGINT", "int(11) | BIGINT(20)", "tinyint(1) | INTEGER", "int unsigned | BIGINT",
-        "int unsigned | INT", "int | INT UNSIGNED", "bigint(20) | BIGINT UNSIGNED",
-        "decimal(10,2) | DECIMAL(20,2)", "decimal(20,2) | DECIMAL(20,4)", "decimal(8,0) | DECIMAL",
+        "smallint unsigned | INT", "tinyint unsigned | SMALLINT UNSIGNED",
+        "decimal(10,2) | DECIMAL(20,2)", "decimal(20,2) | DECIMAL(22,4)", "decimal(8,0) | DECIMAL",
         "float | DOUBLE", "float | DOUBLE PRECISION"})
-    void reportsTypesThatCannotHoldEveryDeclaredValue(String stored, String declared) {
+    void reportsColumnsTheDeclaredTypeWouldOnlyWiden(String stored, String declared) {
         assertThat(ColumnWidth.isNarrower(stored, declared)).isTrue();
     }
 
@@ -61,11 +61,13 @@ class NarrowColumnTest {
         "bigint | INT", "bigint | INT UNSIGNED", "int(10) unsigned zerofill | INT ZEROFILL",
         "bigint | BIGINT COMMENT 'unsigned'", "decimal(20,4) | DECIMAL(16,2)", "decimal(10,0) | DECIMAL",
         "double | FLOAT",
+        // Each type holds values the other lacks, so running the statement could lose stored data.
+        "varchar(100) | TINYTEXT", "int unsigned | INT", "int | INT UNSIGNED", "decimal(20,2) | DECIMAL(20,4)",
         // Another kind, a type MySQL picks by length, or a type without a width: nothing is claimed.
         "varchar(255) | BIGINT", "int | VARCHAR(255)", "text | LONGBLOB", "tinytext | TEXT(100)",
         "tinyint(1) | BOOLEAN", "json | LONGTEXT", "text | JSON", "datetime | TIMESTAMP(6)", "'' | TEXT",
         "enum('a','b') | VARCHAR(255)", "float(7,2) | DOUBLE(10,2)"})
-    void staysSilentWhenNothingIsLostOrTheTypesCannotBeCompared(String stored, String declared) {
+    void staysSilentUnlessTheDeclaredTypeOnlyAddsRoom(String stored, String declared) {
         assertThat(ColumnWidth.isNarrower(stored, declared)).isFalse();
     }
 
