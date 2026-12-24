@@ -143,6 +143,7 @@ public class PluginManager {
     @Getter
     TaskManager taskManager;
     UiManager uiManager;
+    final PlayerDataManager playerData = new PlayerDataManager();
     @Getter
     PlayerCacheManager playerCacheManager;
 

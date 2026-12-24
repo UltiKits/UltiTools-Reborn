@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.manager;
 
+import com.ultikits.ultitools.playerdata.PlayerDataService;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.ui.UiService;
 
@@ -301,7 +302,9 @@ final class PluginHostWiring {
     static void bindHostServices(PluginManager manager, Object ownerToken, String name, SimpleContainer context, RegistrationLedger ledger) {
         manager.recordHostServices(ownerToken, ledger);
         if (manager.taskManager != null) {
-            context.registerType(Scheduler.class, manager.taskManager.schedulerFor(ownerToken, name));
+            Scheduler scheduler = manager.taskManager.schedulerFor(ownerToken, name);
+            context.registerType(Scheduler.class, scheduler);
+            context.registerType(PlayerDataService.class, manager.playerData.serviceFor(ownerToken, scheduler));
         }
         if (manager.uiManager != null) {
             context.registerType(UiService.class, manager.uiManager.serviceFor(ownerToken, name));
@@ -311,6 +314,8 @@ final class PluginHostWiring {
     static void recordHostServices(PluginManager manager, Object ownerToken, RegistrationLedger ledger) {
         if (manager.taskManager != null) {
             ledger.push("cancel scheduled tasks", () -> manager.taskManager.cancelAll(ownerToken));
+            // Unwinds before the line above: changes already made are stored on the host's own tasks.
+            ledger.push("finish storing player data", () -> manager.playerData.unload(ownerToken));
         }
         if (manager.uiManager != null) {
             ledger.push("end UI sessions", () -> manager.uiManager.unload(ownerToken));
