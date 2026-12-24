@@ -1001,7 +1001,9 @@ code and cause are unchanged. Code that compares the whole message must accept t
   - Changes are stored when they are made. `change` throws `RejectedExecutionException` from `@PreDestroy` and
     `unregisterSelf()`, so do not save there. `@PreDestroy` starts after waiting up to 10 seconds for changes
     that were called before. A server stop waits up to 10 seconds for each module or plugin, one after another.
-    A task that a `Scheduler.serial(name)` queue accepted before the unload can still call `change`.
+    A task that a `Scheduler.serial(name)` queue accepted before the unload can still call `change`. The queues
+    are closed by then, so work that is submitted to one when such a change completes is refused. Do that work
+    in the queued task itself, which can wait for its change.
   - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
   - The copy does not see writes by another server until the row is loaded again. `change` starts from the
     stored row, so it does not write such an old copy back.
