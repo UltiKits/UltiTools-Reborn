@@ -85,6 +85,16 @@ public final class CommandEngine {
     }
 
     /**
+     * Notes a scanned executor that its author has to register, so that a forgotten one is reported.
+     * @param owner the ownership token
+     * @param ownerName the diagnostic name
+     * @param executor the skipped executor
+     */
+    public void expectManualRegistration(Object owner, String ownerName, BaseCommandExecutor executor) {
+        bindings.expectManualRegistration(owner, ownerName, executor);
+    }
+
+    /**
      * Releases only the specified owner's commands.
      * @param owner the ownership token
      */
