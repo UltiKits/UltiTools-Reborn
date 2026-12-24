@@ -16,6 +16,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.externalconfig.BoundCooldownProbe;
@@ -813,6 +814,27 @@ class ExternalTypedConfigTest {
         assertThat(commandReplies(sender)).singleElement().asString().contains(
                 "External plugin " + NAME + " failed to reload:", "settings.yml", "seconds", "out of range");
         assertThat(seconds(settings)).isEqualTo(5);
+    }
+
+    @Test
+    void reloadAndReplyAnswersThePluginsOwnReloadCommand() throws Exception {
+        loadProbe(List.of());
+        var sender = mock(CommandSender.class);
+        assertThatThrownBy(() -> UltiToolsAPI.reloadAndReply(plugin, sender)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not connected");
+        verifyNoInteractions(sender);
+        UltiToolsAPI.connect(plugin);
+        var settings = settings(connectedAdapter());
+
+        writeSettings(folder, 9);
+        UltiToolsAPI.reloadAndReply(plugin, sender);
+        writeSettings(folder, 0);
+        UltiToolsAPI.reloadAndReply(plugin, sender);
+
+        assertThat(seconds(settings)).isEqualTo(9);
+        assertThat(commandReplies(sender)).satisfiesExactly(
+                done -> assertThat(done).isEqualTo("External plugin " + NAME + " has been reloaded"),
+                failed -> assertThat(failed).contains("External plugin " + NAME + " failed to reload:", "out of range"));
     }
 
     @Test

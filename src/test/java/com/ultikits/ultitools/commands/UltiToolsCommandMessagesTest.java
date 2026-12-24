@@ -99,6 +99,35 @@ class UltiToolsCommandMessagesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
+    void moduleReloadAndReplyUsesTheMessagesOfTheNamedReload(String language) {
+        try (var fixture = new CoreCommandMessageTestSupport(language)) {
+            var module = mock(UltiToolsPlugin.class);
+            when(module.getPluginName()).thenReturn("Module");
+            CommandSender sender = mock(CommandSender.class);
+            doCallRealMethod().when(module).reloadAndReply(sender);
+
+            when(module.reloadWithReport()).thenReturn(new ReloadReport());
+            module.reloadAndReply(sender);
+            assertLines(sender, "zh".equals(language) ? "模块 Module 已重载" : "Module Module has been reloaded");
+
+            clearInvocations(sender);
+            ReloadReport partial = new ReloadReport();
+            partial.partial("one");
+            doReturn(partial).when(module).reloadWithReport();
+            module.reloadAndReply(sender);
+            assertLines(sender, "zh".equals(language) ? "模块 Module 只重载了一部分；未重载：one"
+                    : "Module Module reloaded partially; not reloaded: one");
+
+            clearInvocations(sender);
+            doThrow(new IllegalStateException("boom")).when(module).reloadWithReport();
+            module.reloadAndReply(sender);
+            assertLines(sender, "zh".equals(language) ? "模块 Module 重载失败：boom。详情见控制台。"
+                    : "Module Module failed to reload: boom. See the console for details.");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
     void partialReloadDoesNotRepeatNativeConsoleLog(String language) {
         try (var fixture = new CoreCommandMessageTestSupport(language); var bukkit = mockStatic(Bukkit.class)) {
             var manager = mock(PluginManager.class);

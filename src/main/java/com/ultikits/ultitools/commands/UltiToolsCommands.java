@@ -5,21 +5,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.function.Supplier;
 
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import com.ultikits.ultitools.UltiTools;
-import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.api.UltiToolsAPI;
-import com.ultikits.ultitools.manager.ManagerKeys;
 import com.ultikits.ultitools.text.Arg;
 
 import static com.ultikits.ultitools.commands.CoreCommandKeys.*;
@@ -73,7 +69,7 @@ public class UltiToolsCommands extends BaseCommandExecutor {
         // Only the real console already received the module details through logging (#665); its reply
         // keeps the headlines without a colon that would introduce nothing (#824). A capturing sender
         // may have console permissions but owns a separate feedback channel, so it gets every line.
-        List<String> reply = isNativeConsole(sender) ? PluginManager.nativeConsoleReloadReply(summary) : summary;
+        List<String> reply = ReloadReplies.isNativeConsole(sender) ? PluginManager.nativeConsoleReloadReply(summary) : summary;
         for (String line : reply) {
             sender.sendMessage(line);
         }
@@ -85,56 +81,17 @@ public class UltiToolsCommands extends BaseCommandExecutor {
         PluginManager manager = UltiTools.getInstance().getPluginManager();
         for (UltiToolsPlugin plugin : manager.getPluginList()) {
             if (plugin.getPluginName().equalsIgnoreCase(name)) {
-                reloadNamed(sender, name, plugin.getPluginName(), plugin::reloadWithReport, false);
+                ReloadReplies.reload(sender, name, plugin.getPluginName(), plugin::reloadWithReport, false);
                 return;
             }
         }
         for (JavaPlugin plugin : connectedExternalPlugins()) {
             if (plugin.getName().equalsIgnoreCase(name)) {
-                reloadNamed(sender, plugin.getName(), plugin.getName(), () -> UltiToolsAPI.reload(plugin), true);
+                ReloadReplies.reload(sender, plugin.getName(), plugin.getName(), () -> UltiToolsAPI.reload(plugin), true);
                 return;
             }
         }
         CommandRuntime.messages().send(sender, UL_RELOAD_NOT_FOUND, Arg.string("module", String.valueOf(name)));
-    }
-
-    private static void reloadNamed(CommandSender sender, String displayName, String canonicalName,
-            Supplier<ReloadReport> action, boolean external) {
-        String label = external ? "plugin" : "module";
-        Arg target = Arg.string(label, canonicalName);
-        ReloadReport report;
-        try {
-            report = action.get();
-        } catch (Exception | Error failure) {
-            CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_FAILED : UL_RELOAD_FAILED,
-                    target, Arg.string("error", describeFailure(failure)));
-            return;
-        }
-        if (report.isPartial()) {
-            if (!isNativeConsole(sender)) {
-                CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_PARTIAL : ManagerKeys.RELOAD_PARTIAL,
-                        target, Arg.string("reasons", String.join("; ", report.getPartialReasons())));
-            }
-            return;
-        }
-        CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_DONE : UL_RELOAD_DONE,
-                Arg.string(label, displayName));
-    }
-
-    /** Only a console sender can be the native console; ordinary feedback needs no server lookup. */
-    private static boolean isNativeConsole(CommandSender sender) {
-        return sender instanceof ConsoleCommandSender && sender == Bukkit.getConsoleSender();
-    }
-
-    /**
-     * A failure's message for a one-line reply, or its class name when it carries none.
-     *
-     * @param failure the failure to describe
-     * @return a non-null description
-     */
-    private static String describeFailure(Throwable failure) {
-        String message = failure.getMessage();
-        return message != null ? message : failure.getClass().getName();
     }
 
     public List<String> suggestModuleNames() {

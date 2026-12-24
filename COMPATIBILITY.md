@@ -938,6 +938,19 @@ Modules and external plugins that listen for `PlayerKickEvent`, or cancel it, ne
 
 ### Services and helpers (7.10)
 
+As of 7.10.0, these small helpers are available to module authors and to external plugin developers. Nothing
+existing changes, and code that already does the same can stay.
+
+- `UltiToolsPlugin.reloadAndReply(sender)` and `UltiToolsAPI.reloadAndReply(plugin, sender)` reload a module or a
+  connected external plugin from its own command and answer with the messages of `/ul reload <name>`. A failure is
+  logged and answered, not thrown. `reloadWithReport()` and `UltiToolsAPI.reload(plugin)` still leave the reply to you.
+- `PermissionLimits.highest(player, "home.max")` returns the highest granted number `n` in `home.max.n`. Being an
+  operator, or having `home.max.*`, grants no number.
+- `ChatPage` selects one page of a list for chat and draws clickable arrows to the pages before and after.
+- `Players.visibleTo(viewer)` (experimental) selects the online players that the viewer can see.
+- `ItemStackUtils.toSlots(items, size)` turns an item array into the slot list that a `ContainerSpec` needs. It throws
+  instead of losing an item that lies beyond `size`.
+
 ### Test kit (7.10)
 
 ## 7.9
