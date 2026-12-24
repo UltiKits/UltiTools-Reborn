@@ -121,6 +121,12 @@ class ConditionValueParityTest {
         @Column("note")
         private String message;
 
+        @Column("grade")
+        private Character grade;
+
+        @Column("initial")
+        private char initial;
+
         public String getLabel() {
             return note;
         }
@@ -160,6 +166,35 @@ class ConditionValueParityTest {
 
     static WhereCondition condition(String column, Comparison comparison, Object value) {
         return WhereCondition.builder().column(column).comparison(comparison).value(value).build();
+    }
+
+    @Table("char_column_row")
+    static class CharColumnRow extends BaseDataEntity<String> {
+        @Column(value = "initial", type = "CHAR(1)") char initial;
+        @Column(value = "grade", type = "CHAR(1)") Character grade;
+        @Column(value = "label", type = "CHAR(1)") String label;
+    }
+
+    /** MySQL returns a space stored in a CHAR column as empty text. */
+    static void assertSpaceSurvivesCharColumn(HikariDataSource pool) throws SQLException {
+        RelationalTestEngines.dropTableIfExists(pool, "char_column_row");
+        try {
+            var rows = new MysqlDataOperator<>(pool, CharColumnRow.class);
+            CharColumnRow row = new CharColumnRow();
+            row.initial = ' ';
+            row.grade = ' ';
+            row.label = "";
+            rows.insert(row);
+            assertThat(rows.getAll(WhereCondition.eq("initial", ' '))).singleElement().satisfies(loaded -> {
+                assertThat(loaded.initial).isEqualTo(' ');
+                assertThat(loaded.grade).isEqualTo(' ');
+                assertThat(loaded.label).isEmpty();
+            });
+            rows.update("grade", null, row.getId());
+            assertThat(rows.getById(row.getId()).grade).isNull();
+        } finally {
+            RelationalTestEngines.dropTableIfExists(pool, "char_column_row");
+        }
     }
 
     /** The contract every lane runs. */
@@ -249,6 +284,95 @@ class ConditionValueParityTest {
                         .isEqualTo(expected.isEmpty() ? null : expected.getFirst().getId());
                 assertThat(query.count()).isEqualTo(Math.min(1, expected.size()));
             }
+        }
+
+        /** Characters that SQL text, LIKE patterns, JSON detection or driver escaping could change. */
+        static final List<Character> CHARACTERS = List.of(
+                'x', ' ', '"', '\'', '\\', '7', '[', '{', '%', '_', '!', '\t', '\0', '\u96ea');
+
+        ValueRow characterRow(char value) {
+            ValueRow row = new ValueRow();
+            row.grade = value;
+            row.initial = value;
+            return row;
+        }
+
+        void assertCharacter(String id, char expected) {
+            ValueRow loaded = operator().getById(id);
+            assertThat(loaded.grade).isEqualTo(expected);
+            assertThat(loaded.initial).isEqualTo(expected);
+        }
+
+        @Test
+        void charactersRoundTripThroughInserts() {
+            List<ValueRow> batch = new ArrayList<>();
+            for (char value : CHARACTERS) {
+                ValueRow single = characterRow(value);
+                operator().insert(single);
+                assertCharacter(single.getId(), value);
+                batch.add(characterRow(value));
+            }
+            operator().insertAll(batch);
+            for (int i = 0; i < batch.size(); i++) {
+                assertCharacter(batch.get(i).getId(), CHARACTERS.get(i));
+            }
+            ValueRow empty = new ValueRow();
+            operator().insert(empty);
+            assertThat(operator().getById(empty.getId()).grade).isNull();
+            assertThat(operator().getById(empty.getId()).initial).isEqualTo('\0');
+        }
+
+        @Test
+        void charactersRoundTripThroughUpdates() throws IllegalAccessException {
+            ValueRow row = characterRow('a');
+            operator().insert(row);
+            String id = row.getId();
+            for (char value : CHARACTERS) {
+                row.grade = value;
+                row.initial = value;
+                operator().update(row);
+                assertCharacter(id, value);
+
+                operator().update("grade", 'b', id);
+                operator().update("initial", 'b', id);
+                assertCharacter(id, 'b');
+
+                operator().updateAll(List.of(row));
+                assertCharacter(id, value);
+
+                row.grade = 'c';
+                row.initial = 'c';
+                assertThat(operator().updateIf(row, WhereCondition.eq("grade", 'q'))).isFalse();
+                assertCharacter(id, value);
+                assertThat(operator().updateIf(row, WhereCondition.eq("grade", value),
+                        WhereCondition.eq("initial", value))).isTrue();
+                assertCharacter(id, 'c');
+            }
+        }
+
+        @Test
+        void characterConditionsMatchStoredText() {
+            for (char value : List.of('a', 'm', 'x')) {
+                ValueRow row = characterRow(value);
+                row.setLabel(String.valueOf(value));
+                operator().insert(row);
+            }
+            for (String column : List.of("grade", "initial", "label")) {
+                assertThat(operator().getAll(WhereCondition.eq(column, 'm')))
+                        .extracting(ValueRow::getLabel).containsExactly("m");
+                assertThat(operator().getAll(WhereCondition.gt(column, 'm')))
+                        .extracting(ValueRow::getLabel).containsExactly("x");
+                assertThat(operator().getAll(WhereCondition.lt(column, 'm')))
+                        .extracting(ValueRow::getLabel).containsExactly("a");
+                assertThat(operator().getAll(condition(column, Comparison.INCLUDE, 'm')))
+                        .extracting(ValueRow::getLabel).containsExactly("m");
+                assertThat(operator().exist(WhereCondition.eq(column, 'm'))).isTrue();
+                assertThat(operator().exist(WhereCondition.eq(column, 'q'))).isFalse();
+                assertThat(operator().page(1, 5, WhereCondition.eq(column, 'x'))).hasSize(1);
+                assertThat(operator().query().where(column).eq('m').count()).isOne();
+            }
+            operator().del(WhereCondition.eq("grade", 'm'));
+            assertThat(labels()).containsExactly("a", "x");
         }
 
         void seedNumericLabels() {
@@ -705,6 +829,15 @@ class ConditionValueParityTest {
             assertThat(operator().getById(row.getId()).owner).isEqualTo(owner);
         }
 
+        @Test
+        void characterWritesStoreText() throws SQLException {
+            ValueRow row = characterRow('x');
+            operator().insert(row);
+            assertStoredScalar("grade", 'x', "x");
+            operator().update("label", 'y', row.getId());
+            assertStoredScalar("label", 'y', "y");
+        }
+
         private void assertStoredScalar(String column, Object value, String expected) throws SQLException {
             // The compatibility reader also accepts quoted values, so inspect the stored text directly.
             try (var connection = pool.getConnection();
@@ -777,6 +910,18 @@ class ConditionValueParityTest {
         }
 
         @Test
+        void sqliteStoresCharactersAsText() throws SQLException {
+            operator().insert(characterRow('7'));
+            try (var connection = pool.getConnection();
+                 var statement = connection.createStatement();
+                 var rows = statement.executeQuery("SELECT typeof(grade), hex(grade), typeof(initial) FROM " + TABLE)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(List.of(rows.getString(1), rows.getString(2), rows.getString(3)))
+                        .containsExactly("text", "37", "text");
+            }
+        }
+
+        @Test
         void sqliteKeepsByteArrayAsBlob() throws SQLException {
             String id = insert("before", 1.0, null).getId();
             byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
@@ -835,6 +980,11 @@ class ConditionValueParityTest {
     @DisplayName("MysqlDataOperator over H2 in MySQL mode")
     class H2MysqlOperator extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
+
+        @Test
+        void spaceSurvivesCharColumn() throws SQLException {
+            assertSpaceSurvivesCharColumn(pool);
+        }
 
         @BeforeEach
         void open() {
@@ -1020,11 +1170,9 @@ class ConditionValueParityTest {
         @Test
         void mysqlStillRejectsSerializedObjectsInTextColumns() {
             String id = insert("before", 1.0, null).getId();
-            for (Object value : List.of(new ArrayList<>(List.of("a", "b")), 'x')) {
-                assertThatThrownBy(() -> operator().update("label", value, id))
-                        .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class);
-                assertThat(operator().getById(id).getLabel()).isEqualTo("before");
-            }
+            assertThatThrownBy(() -> operator().update("label", new ArrayList<>(List.of("a", "b")), id))
+                    .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class);
+            assertThat(operator().getById(id).getLabel()).isEqualTo("before");
         }
 
         @BeforeEach
@@ -1132,6 +1280,44 @@ class ConditionValueParityTest {
             assertThat(RelationalSchemaUpgradeTest.upgradeAndReadLegacyValue(pool,
                     () -> new MysqlDataOperator<>(pool, RelationalSchemaUpgradeTest.Row.class)))
                     .isEqualTo("keep");
+        }
+
+        @Test
+        void spaceSurvivesCharColumn() throws SQLException {
+            assertSpaceSurvivesCharColumn(pool);
+        }
+
+        @Test
+        void concurrentColumnAddition() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
+            RelationalSchemaUpgradeTest.openAfterRivalAddsColumns(pool,
+                    source -> new MysqlDataOperator<>(source, RelationalSchemaUpgradeTest.Row.class));
+        }
+
+        @Test
+        void concurrentColumnAdditionUsesTheStoredType() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
+            RelationalSchemaUpgradeTest.openAfterRivalAddsNumericColumn(pool);
+        }
+
+        @Test
+        void twoServersUpgradeTheSameTable() throws Exception {
+            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
+            RelationalSchemaUpgradeTest.oldTable(pool);
+            // Both operators have read the old columns before either one alters the table.
+            var bothMissing = new CyclicBarrier(2);
+            try (var servers = Executors.newFixedThreadPool(2)) {
+                List<java.util.concurrent.Future<String>> opened = new ArrayList<>();
+                for (int server = 0; server < 2; server++) {
+                    var source = RelationalSchemaUpgradeTest.beforeFirstAlter(pool,
+                            () -> bothMissing.await(20, TimeUnit.SECONDS));
+                    opened.add(servers.submit(() -> new MysqlDataOperator<>(source,
+                            RelationalSchemaUpgradeTest.Row.class).getById("old").region));
+                }
+                for (var region : opened) {
+                    assertThat(region.get(60, TimeUnit.SECONDS)).isEqualTo("spawn");
+                }
+            }
         }
 
         @Test

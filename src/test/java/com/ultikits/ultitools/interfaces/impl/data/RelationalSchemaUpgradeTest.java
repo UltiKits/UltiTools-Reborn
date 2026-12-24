@@ -6,9 +6,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
@@ -81,7 +89,7 @@ class RelationalSchemaUpgradeTest {
         }
     }
 
-    private static QueryRunner oldTable(DataSource pool) throws SQLException {
+    static QueryRunner oldTable(DataSource pool) throws SQLException {
         QueryRunner sql = new QueryRunner(pool);
         sql.update("CREATE TABLE upgrade_row (id VARCHAR(255) PRIMARY KEY, name TEXT, legacy TEXT)");
         sql.update("INSERT INTO upgrade_row VALUES ('old', 'first', 'keep')");
@@ -127,6 +135,105 @@ class RelationalSchemaUpgradeTest {
             assertThatThrownBy(() -> new SQLiteDataOperator<>(pool, Row.class))
                     .isInstanceOf(DataAccessException.class).hasMessageContaining("upgrade_row")
                     .hasMessageContaining("world").hasCauseInstanceOf(SQLException.class);
+        }
+    }
+
+    /** Wraps a pool so {@code action} runs once, after the columns were read and before the first addition. */
+    static DataSource beforeFirstAlter(DataSource pool, Callable<?> action) {
+        return intercept(DataSource.class, pool, action, new AtomicBoolean(true));
+    }
+
+    private static <I> I intercept(Class<I> type, I target, Callable<?> action, AtomicBoolean pending) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
+            if (args != null && args[0] instanceof String sql && sql.startsWith("ALTER TABLE")
+                    && pending.getAndSet(false)) {
+                action.call();
+            }
+            try {
+                Object result = method.invoke(target, args);
+                if (result instanceof Connection connection && type == DataSource.class) {
+                    return intercept(Connection.class, connection, action, pending);
+                }
+                return method.getReturnType() == Statement.class
+                        ? intercept(Statement.class, (Statement) result, action, pending) : result;
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }));
+    }
+
+    static void openAfterRivalAddsColumns(DataSource pool,
+                                          Function<DataSource, AbstractRelationalDataOperator<Row>> open)
+            throws SQLException {
+        QueryRunner sql = oldTable(pool);
+        AtomicInteger races = new AtomicInteger();
+        var operator = open.apply(beforeFirstAlter(pool, () -> {
+            races.incrementAndGet();
+            sql.update("ALTER TABLE upgrade_row ADD COLUMN world VARCHAR(255)");
+            return sql.update("ALTER TABLE upgrade_row ADD COLUMN region VARCHAR(32) DEFAULT 'rival'");
+        }));
+        assertThat(races).hasValue(1);
+        Row old = operator.getById("old");
+        assertThat(old.name).isEqualTo("first");
+        assertThat(old.region).isEqualTo("rival");
+        old.location = "nether";
+        assertThat(operator.updateCounted(old)).isOne();
+        assertThat(operator.getById("old").location).isEqualTo("nether");
+    }
+
+    @Test
+    void sqliteOpensWhenAnotherServerAddsTheColumnFirst(@TempDir File directory) throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
+            openAfterRivalAddsColumns(pool, source -> new SQLiteDataOperator<>(source, Row.class));
+        }
+    }
+
+    @Test
+    void mysqlOpensWhenAnotherServerAddsTheColumnFirst() throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
+            openAfterRivalAddsColumns(pool, source -> new MysqlDataOperator<>(source, Row.class));
+        }
+    }
+
+    @Table("upgrade_row")
+    @Index(value = "points", name = "upgrade_points")
+    public static class NumericRow extends BaseDataEntity<String> {
+        @Column("points") int points;
+    }
+
+    /** The entity declares text, but the other server created an INT column. Only the latter is indexed. */
+    static void openAfterRivalAddsNumericColumn(DataSource pool) throws SQLException {
+        QueryRunner sql = oldTable(pool);
+        try (var warnings = new DeclaredIndexTest.Warnings()) {
+            new MysqlDataOperator<>(beforeFirstAlter(pool,
+                    () -> sql.update("ALTER TABLE upgrade_row ADD COLUMN points INT")), NumericRow.class);
+            assertThat(warnings.messages).isEmpty();
+            sql.update("ALTER TABLE upgrade_row DROP COLUMN points");
+            // Control: the same entity does warn when its own text column is the one added.
+            new MysqlDataOperator<>(pool, NumericRow.class);
+            assertThat(warnings.messages).singleElement().asString().contains("numeric fields stored as text");
+        }
+    }
+
+    @Test
+    void indexCheckUsesTheColumnTypeAnotherServerCreated() throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
+            openAfterRivalAddsNumericColumn(pool);
+        }
+    }
+
+    @Test
+    void failedAlterSurvivesAFailedSecondInspection(@TempDir File directory) throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
+            oldTable(pool);
+            DataSource source = beforeFirstAlter(pool, () -> {
+                pool.close();
+                throw new SQLException("connection lost");
+            });
+            assertThatThrownBy(() -> new SQLiteDataOperator<>(source, Row.class))
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("upgrade_row.world")
+                    .cause().hasMessageStartingWith("connection lost")
+                    .satisfies(failure -> assertThat(failure.getSuppressed()).hasSize(1));
         }
     }
 
