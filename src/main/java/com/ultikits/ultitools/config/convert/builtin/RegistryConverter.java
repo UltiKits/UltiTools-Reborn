@@ -114,8 +114,9 @@ public final class RegistryConverter<T extends Keyed> implements ConfigConverter
     private Registry<T> registry() { return RegistryAccess.registryAccess().getRegistry(registryKey); }
 
     /**
-     * Files written for a text setting often hold the Bukkit constant name, such as {@code BLOCK_ANVIL_LAND}, which is
-     * the Minecraft key with its dots replaced. A name that fits several keys is not guessed.
+     * Files written for a text setting often hold the Bukkit constant name, such as {@code BLOCK_ANVIL_LAND}. It is
+     * accepted when it is the current Minecraft key with dots replaced; a renamed constant such as {@code SLOW} is
+     * unknown, and a name that fits several keys is not guessed.
      */
     private static <T extends Keyed> T byConstantName(Registry<T> registry, String name) {
         List<NamespacedKey> keys = registry.keyStream()
