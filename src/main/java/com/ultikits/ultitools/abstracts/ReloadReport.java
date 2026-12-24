@@ -16,7 +16,8 @@ import java.util.List;
  * <p>
  * The framework records the parts of its own reload steps that did not take effect in the same
  * report, before the hook runs: a config-bound {@code @Scheduled} or {@code @CmdCD} value it refused
- * and kept, or a binding step that failed (#595).
+ * and kept, an {@code @EnabledBy} or {@code enabledKey} setting it could not apply, or a binding step
+ * that failed (#595).
  * <p>
  * Record a part and carry on when the rest of the module still works. Throw instead when the reload
  * cannot continue at all: {@code reloadSelf()} then logs a failure line naming the module,

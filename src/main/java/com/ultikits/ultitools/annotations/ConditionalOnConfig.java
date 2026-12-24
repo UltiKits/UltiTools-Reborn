@@ -33,8 +33,9 @@ import java.lang.annotation.Target;
  * com.ultikits.ultitools.context.ConditionalRegistrationEvaluator} for the reporting mechanism
  * and why re-registering on reload was rejected.
  *
- * <p>For a feature that must change without restarting, check the current config value in the
- * component instead of using this annotation to control registration.
+ * <p>For a command or listener that must change without restarting, use {@link EnabledBy}; for a
+ * scheduled method, {@link Scheduled#enabledKey()}. In any other component, check the current config
+ * value instead of using this annotation to control registration.
  *
  * @since 6.2.0
  */

@@ -149,7 +149,7 @@ class ConfigBindingMessagesTest {
         try (var support = new CommandMessageTestSupport(code);
              var scope = FrameworkMessages.overrideForTests(support.messages(), Locale.forLanguageTag(code))) {
             assertThat(ConfigBindings.reloadReason(ManagerKeys.CONFIG_BINDING_OFF_THREAD))
-                    .isEqualTo(code.equals("en") ? "config-bound @Scheduled and @CmdCD values were not applied: the reload ran off the main thread" : "绑定配置的 @Scheduled 和 @CmdCD 值未生效：重载不是在主线程上执行的");
+                    .isEqualTo(code.equals("en") ? "config-bound @Scheduled, @CmdCD and @EnabledBy values were not applied: the reload ran off the main thread" : "绑定配置的 @Scheduled、@CmdCD 和 @EnabledBy 值未生效：重载不是在主线程上执行的");
         }
     }
 

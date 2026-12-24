@@ -38,6 +38,7 @@ import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.testfixtures.externalconfig.ReloadHookProbe;
+import com.ultikits.testfixtures.externalconfig.SwitchedProbe;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
@@ -99,8 +100,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.Sound;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.Block;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.event.block.BlockExpEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -182,6 +185,49 @@ class ExternalTypedConfigTest {
         assertThat(runs(task)).isEqualTo(3);
         server.getScheduler().performOneTick();
         assertThat(runs(task)).isEqualTo(3);
+    }
+
+    @Test
+    void apiReloadSwitchesAnExternalCommandListenerAndTaskTogether() throws Exception {
+        var server = startScheduler();
+        var framework = UltiTools.getInstance();
+        when(framework.isEnabled()).thenReturn(true);
+        var frameworkLoader = MockBukkit.createMockPlugin().getPluginLoader();
+        when(framework.getPluginLoader()).thenReturn(frameworkLoader);
+        when(framework.getServer()).thenReturn(server);
+        when(framework.getListenerManager()).thenReturn(new ListenerManager());
+        commandScheduler = manager.getTaskManager().schedulerFor(this, "framework command test");
+        FrameworkScheduling.install(commandScheduler);
+        loadProbe(List.of(SwitchedProbe.class, SwitchedProbe.Events.class, SwitchedProbe.Task.class));
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("settings.yml"), "enabled: false\n");
+        UltiToolsAPI.connect(plugin);
+        var executor = (BaseCommandExecutor) probeBean(SwitchedProbe.class);
+        var beans = List.of(executor, probeBean(SwitchedProbe.Events.class), probeBean(SwitchedProbe.Task.class));
+
+        useSwitchedFeature(server, executor);
+        for (Object bean : beans) { assertThat(runs(bean)).as(bean.getClass().getName()).isZero(); }
+
+        Files.writeString(folder.resolve("settings.yml"), "enabled: true\n");
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        useSwitchedFeature(server, executor);
+        for (Object bean : beans) { assertThat(runs(bean)).as(bean.getClass().getName()).isOne(); }
+
+        Files.writeString(folder.resolve("settings.yml"), "enabled: false\n");
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        useSwitchedFeature(server, executor);
+        for (Object bean : beans) { assertThat(runs(bean)).as(bean.getClass().getName()).isOne(); }
+
+        UltiToolsAPI.disconnect(plugin);
+        assertThat((Map<?, ?>) ReflectionUtil.getFieldValue(framework.getListenerManager(), "switches")).isEmpty();
+    }
+
+    /** Runs the command, fires the event and lets the task's one-tick delay pass, once each. */
+    private static void useSwitchedFeature(ServerMock server, BaseCommandExecutor executor) throws Exception {
+        CommandTestSupport.dispatch(executor, server.addPlayer(), null, "switchedprobe", new String[]{"go"});
+        var event = new BlockExpEvent(mock(Block.class), 1);
+        for (var entry : event.getHandlers().getRegisteredListeners()) { entry.callEvent(event); }
+        server.getScheduler().performTicks(2);
     }
 
     @Test

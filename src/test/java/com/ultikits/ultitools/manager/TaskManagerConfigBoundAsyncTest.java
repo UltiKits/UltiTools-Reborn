@@ -12,11 +12,14 @@ import static org.mockito.Mockito.when;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
+import com.ultikits.ultitools.scheduling.Overlap;
+import com.ultikits.ultitools.scheduling.StopSignal;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -42,6 +45,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.testutil.BindingTimingConfig;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -96,6 +100,50 @@ class TaskManagerConfigBoundAsyncTest {
         @Scheduled(config = BindingTimingConfig.class, delayKey = "timer.delay", async = true)
         public void tick() {
             super.tick();
+        }
+    }
+
+    /** Records each run's signal; a run blocks while {@link #gate} is closed. */
+    public static class SignalBean {
+        final List<StopSignal> signals = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch gate = new CountDownLatch(1);
+
+        void body(StopSignal stop) {
+            signals.add(stop);
+            try {
+                assertThat(gate.await(5, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    public static class BoundOverlappingBean extends SignalBean {
+        @Scheduled(config = BindingTimingConfig.class, periodKey = "timer.period", async = true)
+        public void tick(StopSignal stop) {
+            body(stop);
+        }
+    }
+
+    public static class BoundSkippingBean extends SignalBean {
+        @Scheduled(config = BindingTimingConfig.class, periodKey = "timer.period", async = true, overlap = Overlap.SKIP)
+        public void tick(StopSignal stop) {
+            body(stop);
+        }
+    }
+
+    public static class LiteralSkippingBean extends SignalBean {
+        @Scheduled(period = 20, async = true, overlap = Overlap.SKIP)
+        public void tick(StopSignal stop) {
+            body(stop);
+        }
+    }
+
+    public static class SwitchedBean extends SignalBean {
+        @Scheduled(config = BindingTimingConfig.class, enabledKey = "timer.enabled", delay = 10, period = 100,
+                async = true)
+        public void tick(StopSignal stop) {
+            body(stop);
         }
     }
 
@@ -372,6 +420,156 @@ class TaskManagerConfigBoundAsyncTest {
         }
     }
 
+    @Test
+    void aDueRunOverlapsASlowBodyByDefault() throws Exception {
+        assertThat(workersDispatchedDuringASlowRun(new BoundOverlappingBean())).isEqualTo(3);
+    }
+
+    @Test
+    void skipDropsDueRunsUntilTheSlowBodyEndsAndKeepsThePhase() throws Exception {
+        assertThat(workersDispatchedDuringASlowRun(new BoundSkippingBean())).isEqualTo(1);
+    }
+
+    /** Runs the first body until tick 45 with a 20-tick period, then checks the run due at tick 60. */
+    private int workersDispatchedDuringASlowRun(SignalBean bean) throws Exception {
+        config.setPeriodSeconds(1);
+        try (SchedulerProbe probe = new SchedulerProbe()) {
+            manager.registerScheduledMethods(module, bean);
+            probe.beginTick(0);
+            probe.runTriggers();
+            Work first = probe.liveWorkers().get(0);
+            Future<?> running = probe.start(first);
+            probe.triggersOnlyTo(45);
+            int dispatched = probe.workers().size();
+            bean.gate.countDown();
+            running.get(5, TimeUnit.SECONDS);
+            first.complete = true;
+            probe.advanceTo(59);
+            int before = probe.workers().size();
+            probe.advanceTo(60);
+            assertThat(probe.workers()).hasSize(before + 1);
+            return dispatched;
+        }
+    }
+
+    @Test
+    void literalSkipDropsDueRunsInsteadOfStartingALateOneWhenTheBodyEnds() throws Exception {
+        LiteralSkippingBean bean = new LiteralSkippingBean();
+        try (SchedulerProbe probe = new SchedulerProbe()) {
+            manager.registerScheduledMethods(module, bean);
+            probe.beginTick(0);
+            probe.runWorkers(); // The due run at 0 hands the body over; the next due run is at 20.
+            Work first = probe.liveWorkers().stream().filter(work -> work.due == 0).findFirst().orElseThrow();
+            Future<?> running = probe.start(first);
+            first.complete = true;
+            probe.advanceTo(45);
+            assertThat(bean.signals).hasSize(1);
+            bean.gate.countDown();
+            running.get(5, TimeUnit.SECONDS);
+            probe.advanceTo(59);
+            assertThat(bean.signals).as("the runs due at 20 and 40 were dropped, not queued").hasSize(1);
+            probe.advanceTo(61);
+            assertThat(bean.signals).hasSize(2);
+        }
+    }
+
+    @Test
+    void unloadSetsTheSignalOfRunningLiteralAndBoundBodies() throws Exception {
+        for (SignalBean bean : List.of(new LiteralSkippingBean(), new BoundOverlappingBean())) {
+            try (SchedulerProbe probe = new SchedulerProbe()) {
+                bean.gate.countDown();
+                manager.registerScheduledMethods(module, bean);
+                probe.advanceTo(2);
+                assertThat(bean.signals).hasSize(1);
+                assertThat(bean.signals.get(0).isCancelled()).isFalse();
+
+                manager.cancelAll(module);
+
+                assertThat(bean.signals.get(0).isCancelled()).as(bean.getClass().getSimpleName()).isTrue();
+            }
+        }
+    }
+
+    @Test
+    void turningOffStopsTheTaskAndSignalsOnlyRunsStartedBefore() throws Exception {
+        SwitchedBean bean = new SwitchedBean();
+        bean.gate.countDown();
+        try (SchedulerProbe probe = new SchedulerProbe()) {
+            manager.registerScheduledMethods(module, bean);
+            probe.advanceTo(109);
+            assertThat(bean.signals).hasSize(1);
+            assertThat(probe.liveWorkers()).as("the run due at 109 is queued").hasSize(1);
+
+            config.setTimerEnabled(false);
+            assertThat(bean.signals.get(0).isCancelled()).as("only a reload applies the setting").isFalse();
+            manager.rescheduleBound(module);
+
+            assertThat(bean.signals.get(0).isCancelled()).isTrue();
+            assertThat(probe.liveTriggers()).isEmpty();
+            assertThat(probe.liveWorkers()).isEmpty();
+            probe.advanceTo(400);
+            assertThat(bean.signals).hasSize(1);
+
+            config.setTimerEnabled(true);
+            manager.rescheduleBound(module);
+            assertThat(probe.liveTriggers()).singleElement().satisfies(work ->
+                    assertThat(work.due).as("the literal delay, counted from the reload").isEqualTo(410));
+            probe.advanceTo(411);
+            assertThat(bean.signals).hasSize(2);
+            assertThat(bean.signals.get(0).isCancelled()).isTrue();
+            assertThat(bean.signals.get(1).isCancelled()).isFalse();
+        }
+    }
+
+    @Test
+    void switchingOffAndOnNeverRunsTheTaskEarly() throws Exception {
+        SwitchedBean bean = new SwitchedBean();
+        bean.gate.countDown();
+        try (SchedulerProbe probe = new SchedulerProbe()) {
+            manager.registerScheduledMethods(module, bean);
+            probe.advanceTo(30);
+            config.setTimerEnabled(false);
+            manager.rescheduleBound(module);
+            config.setTimerEnabled(true);
+            manager.rescheduleBound(module);
+
+            assertThat(probe.liveTriggers()).singleElement().satisfies(work ->
+                    assertThat(work.due).as("last run at 9 plus the period").isEqualTo(109));
+        }
+    }
+
+    @Test
+    void aTaskThatIsOffAtLoadStartsWhenAReloadTurnsItOn() throws Exception {
+        config.setTimerEnabled(false);
+        SwitchedBean bean = new SwitchedBean();
+        bean.gate.countDown();
+        try (SchedulerProbe probe = new SchedulerProbe()) {
+            manager.registerScheduledMethods(module, bean);
+            assertThat(manager.getTaskCount(module)).isEqualTo(1);
+            probe.advanceTo(200);
+            assertThat(probe.queue).isEmpty();
+
+            config.setTimerEnabled(true);
+            manager.rescheduleBound(module);
+            probe.advanceTo(211);
+            assertThat(bean.signals).hasSize(1);
+        }
+    }
+
+    @Test
+    void anUnvalidatedReloadKeepsTheRunningStateAndReportsIt() throws Exception {
+        try (SchedulerProbe probe = new SchedulerProbe()) {
+            manager.registerScheduledMethods(module, new SwitchedBean());
+            config.setTimerEnabled(false);
+            ReflectionUtil.setFieldValue(config, "lastInitIncomplete", true);
+            ReloadReport report = new ReloadReport();
+            manager.rescheduleBound(module, report);
+
+            assertThat(probe.liveTriggers()).hasSize(1);
+            assertThat(report.getPartialReasons()).singleElement().asString().contains("switch_kept");
+        }
+    }
+
     private static final class Work {
         final Runnable runnable;
         final boolean sync;
@@ -420,6 +618,23 @@ class TaskManagerConfigBoundAsyncTest {
             queue.add(work);
             doAnswer(call -> { work.cancelled = true; return null; }).when(paper).cancel();
             return paper;
+        }
+
+        /** Starts a body that will block, off the probe's own worker thread. */
+        Future<?> start(Work work) {
+            return CompletableFuture.runAsync(work.runnable);
+        }
+
+        /** Every async delivery so far, finished or not. */
+        List<Work> workers() {
+            return queue.stream().filter(work -> !work.sync).toList();
+        }
+
+        void triggersOnlyTo(int tick) {
+            while (schedulerTick < tick) {
+                beginTick(schedulerTick + 1);
+                runTriggers();
+            }
         }
 
         void beginTick(int tick) {

@@ -944,8 +944,9 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * is evaluated once, at component-scan time during startup, so a reload can only log that a
      * watched key has changed direction since then -- it never registers, unregisters, or
      * rebuilds anything (issue #392, D-01). Right after the configuration reload, and only if it
-     * succeeded, the module's config-bound {@code @Scheduled} tasks and {@code @CmdCD} cooldowns
-     * pick up their reloaded values (#531; see {@code PluginManager#applyReloadedConfigBindings});
+     * succeeded, the module's config-bound {@code @Scheduled} tasks, {@code @CmdCD} cooldowns and
+     * {@code @EnabledBy} settings pick up their reloaded values (#531; see
+     * {@code PluginManager#applyReloadedConfigBindings});
      * a value that step refuses and keeps, or a part of it that fails, is recorded in the
      * {@link ReloadReport} as a part that did not reload (#595).
      * {@code final} and always runs its own steps, then calls {@link #onReload()} -- a module can

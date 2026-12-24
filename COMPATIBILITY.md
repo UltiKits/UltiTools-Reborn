@@ -1098,6 +1098,22 @@ number of dropped tasks. Submit final writes before the unload begins. `onUnregi
 plugin's `onDisable()` are too late, so write directly there. A queued task must not wait for `global()`, `region(...)`
 or `entity(...)` work, because the server thread cannot run it during the wait.
 
+As of 7.10.0, an async `@Scheduled` method can set `overlap = Overlap.SKIP` to drop a due run while its
+previous run is unfinished, and a scheduled method can take one
+`com.ultikits.ultitools.scheduling.StopSignal`. The default is still `Overlap.ALLOW`: existing tasks run as
+before. Earlier releases ignore `overlap`; a class that uses `StopSignal` does not load on them. See
+[Scheduled Tasks](https://dev.ultikits.com/guide/advanced/scheduled-tasks).
+
+As of 7.10.0, a `void` method annotated `@Scheduled` whose only parameter is a `StopSignal` is scheduled.
+For any other parameter list, the method is still skipped, and the warning now ends with
+`must have no parameters, or only a StopSignal. Skipping.` instead of `must have no parameters. Skipping.`
+Update tests or log filters that match the whole line.
+
+As of 7.10.0, `@Scheduled` has `enabledKey`, a boolean configuration key that starts and stops the task at
+each reload, and `unit`, the unit of `periodKey` and `delayKey`. A module that uses either must declare at
+least `api-version: 71000`; otherwise it is refused with `ULTI-5000`, because earlier releases ignore
+both and would run a task whose setting is off. An external plugin must require UltiTools 7.10.0 itself.
+
 ### Events and panel (7.10)
 
 As of 7.10.0, a kick from the UltiCloud panel is answered with the outcome of its `PlayerKickEvent`.
@@ -1111,6 +1127,18 @@ stop; the answer is then `player_not_online`, although a stopping server still d
 Modules and external plugins that listen for `PlayerKickEvent`, or cancel it, need no change.
 
 ### Module loading and components (7.10)
+
+As of 7.10.0, `@EnabledBy(config, key)` on a `BaseCommandExecutor` or a listener registered by the framework
+turns it on and off at each `/ul reload` or `UltiToolsAPI.reload(this)`. While the setting is `false`, every
+use of the command gets the reply `command.error.feature_off`, or the usual refusal when the sender lacks a
+required permission or sender type, and the listener receives no events. The same
+`api-version: 71000` rule applies to modules, and external plugins must require UltiTools 7.10.0 themselves.
+Components without the annotation behave as before. Unlike `@ConditionalOnConfig`, which is read only at
+load, the component is always created. See
+[Conditional Registration](https://dev.ultikits.com/guide/advanced/conditional-registration).
+
+As of 7.10.0, the partial-reload reason for a reload that ran off the main thread names `@EnabledBy` beside
+`@Scheduled` and `@CmdCD`.
 
 ### Services and helpers (7.10)
 

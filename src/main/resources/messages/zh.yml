@@ -7,6 +7,7 @@ command:
     console_only: "只可以在后台执行这个指令！"
     sender_locked: "<red>请先等待上一条命令执行完毕！"
     server_locked: "<red>请先等待其他玩家发送的命令执行完毕！"
+    feature_off: "<red>该功能已关闭。"
     cooldown: "<red>操作频繁，请 <seconds:'0'> 秒后再试"
     player_lookup_busy: "<red>玩家查询繁忙，请稍后重试。"
     player_lookup_failed: "<red>玩家查询出错，请稍后重试。"
@@ -78,6 +79,8 @@ reload:
 config:
   binding:
     timer_rule: "绑定的 @Scheduled 周期或延迟必须是 1 到 <max:'0'> 范围内的整数秒（0 不表示关闭）"
+    timer_rule_unit: "unit = <unit> 时，绑定的 @Scheduled 周期或延迟必须是 1 到 <max:'0'> 范围内的整数（0 不表示关闭）"
+    switch_kept: "<target>：<file> 的重载没有完成，因此 <config> 的开关键 '<config_key>' 未生效；保持 <state>"
     cooldown_rule: "绑定的 @CmdCD 冷却必须是 0（无冷却）到 <max:'0'> 范围内的整数秒"
     cooldown_invalid: "重载后的值为 <value>；<rule>"
     reload_incomplete: "<file> 的重载未完成（例如写回时抛出了 IOException），因此其值尚未通过校验"
@@ -88,7 +91,7 @@ config:
     scheduled_not_validated_warning: "<module>：<task> 绑定到 <config> 的键 '<config_key>'，但 <file> 的重载未完成（例如写回时抛出了 IOException），因此其值尚未通过校验；继续使用 <seconds:'0'> 秒"
     cooldown_not_updated_warning: "<module>：绑定到 <binding> 的 @CmdCD 未更新：<reason>；继续使用 <seconds:'0'> 秒"
     step_failed: "应用重载后的绑定配置 <what> 值失败：<cause>；失败前已应用的更新继续生效，其余更新未完成"
-    off_thread: "绑定配置的 @Scheduled 和 @CmdCD 值未生效：重载不是在主线程上执行的"
+    off_thread: "绑定配置的 @Scheduled、@CmdCD 和 @EnabledBy 值未生效：重载不是在主线程上执行的"
 datastore:
   reason:
     mysql_disabled: "mysql.enable 为 false，MySQL 数据源从未初始化"

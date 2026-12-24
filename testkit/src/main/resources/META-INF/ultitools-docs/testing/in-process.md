@@ -224,6 +224,8 @@ schedule. To await a tick-triggered async annotated body, use
 `advanceTicksAndAwait(ticks, annotation, completion, timeout)`. Both schedule-aware
 helpers reject literal async `@Scheduled` before advancing, with
 [ULTI-TEST-INPROC-013](../errors/ULTI-TEST-INPROC-013.md).
+As of v7.10.0, a task with only `enabledKey` is config-bound too, so its literal
+delay and period count server ticks.
 
 The overload `advanceTicksAndAwait(ticks, completion, timeout)`, `advanceTicks`
 and `advance` do not take an annotation and cannot validate the target schedule.

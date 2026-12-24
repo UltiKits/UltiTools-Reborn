@@ -50,6 +50,11 @@ public final class PaperSchedulerEngine {
         owned(owner).retire(Objects.requireNonNull(wait, "wait"));
     }
 
+    /** Whether {@link #retire} has begun for this owner; readable from any thread. */
+    public boolean isRetired(Scheduler owner) {
+        return owned(owner).isRetired();
+    }
+
     private OwnedScheduler owned(Scheduler owner) {
         if (!(owner instanceof OwnedScheduler)) {
             throw new IllegalArgumentException("Owner was not created by this engine");

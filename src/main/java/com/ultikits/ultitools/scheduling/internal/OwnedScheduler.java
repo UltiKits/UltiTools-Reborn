@@ -84,6 +84,10 @@ final class OwnedScheduler implements Scheduler {
         }
     }
 
+    boolean isRetired() {
+        return retired;
+    }
+
     void checkActive() {
         if (retired) {
             throw new RejectedExecutionException("Owner unloaded: " + name);

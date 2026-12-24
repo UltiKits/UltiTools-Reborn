@@ -23,6 +23,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.ConfigBoundCooldownState;
 import com.ultikits.ultitools.abstracts.command.validation.validators.CooldownValidator;
 import com.ultikits.ultitools.annotations.command.CmdCD;
@@ -36,6 +37,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import org.jetbrains.annotations.Nullable;
+import org.bukkit.event.Listener;
 
 final class HostConfigBindings {
     private final BooleanSupplier wrongThread;
@@ -56,14 +58,30 @@ final class HostConfigBindings {
     void applyReloadedConfigBindings(PluginManager manager, ConfigOwner owner, ReloadReport report) {
         if (wrongThread.getAsBoolean()) {
             logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
-                    String.format("%s: reload was called off the main thread (%s); config-bound @Scheduled and "
-                                    + "@CmdCD values were not applied. Run /ul reload from the console or in game.",
+                    String.format("%s: reload was called off the main thread (%s); config-bound @Scheduled, "
+                                    + "@CmdCD and @EnabledBy values were not applied. Run /ul reload from the console or in game.",
                             owner.name(), threadName.get())).render());
             report.partial(reloadReason.render(CONFIG_BINDING_OFF_THREAD));
             return;
         }
         runReloadHalf(owner, "@Scheduled", report, () -> rescheduleBoundTasks(manager, owner, report));
         runReloadHalf(owner, "@CmdCD", report, () -> refreshCooldownBindings(owner, report));
+        runReloadHalf(owner, "@EnabledBy", report, () -> refreshSwitches(owner, report));
+    }
+
+    private static void refreshSwitches(ConfigOwner owner, ReloadReport report) {
+        SimpleContainer context = contextOf(owner);
+        if (context != null) {
+            for (BaseCommandExecutor executor : baseCommandExecutors(context)) {
+                if (CommandRuntime.switchOf(executor) instanceof ConfigSwitch enabled) {
+                    enabled.refresh(owner, report);
+                }
+            }
+        }
+        ListenerManager listeners = UltiTools.getInstance().getListenerManager();
+        if (listeners != null) {
+            listeners.refreshSwitches(owner, report);
+        }
     }
 
     private static void rescheduleBoundTasks(PluginManager manager, ConfigOwner owner, ReloadReport report) {
@@ -182,8 +200,8 @@ final class HostConfigBindings {
     }
 
     /**
-     * Load-time check of a module's config-bound {@code @Scheduled} and {@code @CmdCD}
-     * declarations (#531), run right after {@link PluginHostWiring#validateCommandExecutorContracts} and before
+     * Load-time check of a module's config-bound {@code @Scheduled}, {@code @CmdCD} and
+     * {@code @EnabledBy} declarations (#531), run right after {@link PluginHostWiring#validateCommandExecutorContracts} and before
      * any Bukkit side effect, so a refusal is module-granular in exactly the same way.
      * <p>
      * Refuses the module when it uses any binding while declaring a {@code plugin.yml}
@@ -209,6 +227,7 @@ final class HostConfigBindings {
 
     static void validateConfigBindings(ConfigOwner owner, SimpleContainer pluginContext) {
         List<BaseCommandExecutor> executors = baseCommandExecutors(pluginContext);
+        validateSwitches(owner, pluginContext);
         String firstBinding = firstBinding(pluginContext.getSingletonValues(), executors);
         if (firstBinding == null) {
             return;
@@ -234,6 +253,35 @@ final class HostConfigBindings {
         for (BaseCommandExecutor executor : executors) {
             ConfigBoundCooldownState.setSeconds(executor, resolvedByExecutor.get(executor));
             ConfigBoundCooldownState.setSources(executor, sourcesByExecutor.get(executor));
+        }
+    }
+
+    /**
+     * Load-time check of every {@code @EnabledBy}, which also installs each executor's switch. A listener's
+     * switch is only checked here: {@link ListenerManager} resolves it again with the registration it
+     * belongs to, so a host refused later leaves nothing behind.
+     */
+    private static void validateSwitches(ConfigOwner owner, SimpleContainer pluginContext) {
+        for (Object bean : pluginContext.getSingletonValues()) {
+            String firstUse = TaskManager.firstBoundMethod(bean, ConfigBindings::needsSwitchApi);
+            boolean switched = ConfigSwitch.declaredOn(bean) != null && !pluginContext.isTestStandIn(bean);
+            if (switched) {
+                firstUse = ProxyFactory.unwrap(bean.getClass()).getSimpleName();
+            }
+            if (firstUse != null && owner.key() instanceof UltiToolsPlugin module) {
+                ConfigBindings.checkSwitchApiVersionFloor(module, firstUse);
+            }
+            if (!switched) {
+                continue;
+            }
+            if (!(bean instanceof BaseCommandExecutor) && !(bean instanceof Listener)) {
+                throw new PluginModuleException(ErrorCode.CONFIG_ERROR, "@EnabledBy on " + firstUse
+                        + " switches nothing: the class is neither a BaseCommandExecutor nor a Listener");
+            }
+            ConfigSwitch enabled = ConfigSwitch.of(owner, bean);
+            if (bean instanceof BaseCommandExecutor executor) {
+                CommandRuntime.bindSwitch(executor, enabled);
+            }
         }
     }
 

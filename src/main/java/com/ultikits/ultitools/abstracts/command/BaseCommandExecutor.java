@@ -115,6 +115,9 @@ public abstract class BaseCommandExecutor {
      */
     volatile Map<String, Integer> configBoundCooldownSeconds = Collections.emptyMap();
     volatile Map<String, Supplier<Long>> configBoundCooldownSources = Collections.emptyMap();
+
+    /** Whether {@code @EnabledBy} currently has this command on; reached through {@link CommandRuntime}. */
+    volatile BooleanSupplier enabled = () -> true;
     
     @Getter
     private final CooldownValidator cooldownValidator;
@@ -474,6 +477,7 @@ public abstract class BaseCommandExecutor {
     }
 
     final boolean invokeTyped(CommandContext context, CommandOrigin origin) {
+        if (refuseWhileOff(context)) return true;
         joinDispatchedExecutors();
         return invokeValidated(context, validatorChain.validate(context), origin);
     }
@@ -485,6 +489,7 @@ public abstract class BaseCommandExecutor {
     }
 
     final void invokeWithPlayerNames(CommandContext context, Map<String, Object> names, CommandOrigin origin) {
+        if (refuseWhileOff(context)) return;
         joinDispatchedExecutors();
         PendingPlayerLookup.start(this, context, names, origin);
     }
@@ -507,6 +512,12 @@ public abstract class BaseCommandExecutor {
         if (!validationResult.isValid()) {
             notifyRefused(context, validationResult);
             sendValidationFailure(context.getSender(), validationResult.getErrorText(), validationResult.getErrorMessage());
+            return true;
+        }
+        if (!enabled.getAsBoolean()) {
+            // Turned off while a player lookup was pending; earlier dispatches stop at refuseWhileOff.
+            notifyRefused(context, validationResult);
+            CommandRuntime.messages().send(context.getSender(), Text.of(CommandKeys.FEATURE_OFF));
             return true;
         }
         Object[] methodParams;
@@ -777,6 +788,32 @@ public abstract class BaseCommandExecutor {
      */
     @ApiStatus.Internal
     public final boolean handleGatedHelp(CommandContext context) {
+        if (!refuseWhileOff(context) && passesGate(context)) {
+            handleHelp(context.getSender());
+        }
+        return true;
+    }
+
+    /**
+     * Answers for a command that {@code @EnabledBy} has turned off: the sender-type or permission refusal
+     * when one applies, otherwise the standard reply.
+     *
+     * @param context the command context, already built
+     * @return whether the command is off, in which case the sender has been answered
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    public final boolean refuseWhileOff(CommandContext context) {
+        if (enabled.getAsBoolean()) {
+            return false;
+        }
+        if (passesGate(context)) {
+            CommandRuntime.messages().send(context.getSender(), Text.of(CommandKeys.FEATURE_OFF));
+        }
+        return true;
+    }
+
+    private boolean passesGate(CommandContext context) {
         for (CommandValidator validator : validatorChain.getValidators()) {
             if (!(validator instanceof SenderTypeValidator) && !(validator instanceof PermissionValidator)) {
                 continue;
@@ -787,10 +824,9 @@ public abstract class BaseCommandExecutor {
             CommandValidator.ValidationResult result = validator.validate(context);
             if (!result.isValid()) {
                 sendValidationFailure(context.getSender(), result.getErrorText(), result.getErrorMessage());
-                return true;
+                return false;
             }
         }
-        handleHelp(context.getSender());
         return true;
     }
 

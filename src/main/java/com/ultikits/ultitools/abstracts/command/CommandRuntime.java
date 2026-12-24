@@ -120,6 +120,24 @@ public final class CommandRuntime {
     }
 
     /**
+     * Installs the {@code @EnabledBy} setting that switches an executor. The executor keeps it for life.
+     * @param executor the executor
+     * @param enabled answers whether the command is on
+     */
+    public static void bindSwitch(BaseCommandExecutor executor, BooleanSupplier enabled) {
+        executor.enabled = enabled;
+    }
+
+    /**
+     * Returns the setting installed by {@link #bindSwitch}.
+     * @param executor the executor
+     * @return its switch; one that is always on without {@code @EnabledBy}
+     */
+    public static BooleanSupplier switchOf(BaseCommandExecutor executor) {
+        return executor.enabled;
+    }
+
+    /**
      * Refuses unfinished profile arguments before the quit sweep frees the player's locks.
      * @param player the departing session
      */
