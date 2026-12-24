@@ -258,11 +258,16 @@ class OwedItemsTest {
             assertThat(rows().getById(id)).matches(expected);
         }
 
-        /** Waits without running a tick, so a claimed row stays claimed. */
+        /**
+         * Waits without running a tick, so a claimed row stays claimed. The row is claimed before its delivery is
+         * scheduled, so this also waits until the storage threads are done. Otherwise a delivery from before a
+         * {@link #crash} could still reach the scheduler of the next start.
+         */
         void awaitState(String state) {
             long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
             while (rows().getAll(WhereCondition.eq("state", state)).isEmpty() && System.nanoTime() < deadline) { pause(); }
             assertThat(row().getState()).isEqualTo(state);
+            managers.forEach(manager -> manager.unfinished().toCompletableFuture().join());
         }
 
         /**
