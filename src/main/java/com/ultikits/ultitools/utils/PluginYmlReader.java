@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,6 +24,7 @@ import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
@@ -249,6 +251,8 @@ public final class PluginYmlReader {
 
     private static PluginYmlInfo parse(InputStream inputStream, String moduleJar, boolean reportWarning) {
         YamlConfiguration config = new YamlConfiguration();
+        // Permission nodes contain dots, the default separator, and must stay whole keys.
+        config.options().pathSeparator('\0');
         try (Reader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
             // Deliberately the instance method, not the static YamlConfiguration.loadConfiguration
             // factory - that swallows IOException/InvalidConfigurationException internally via
@@ -277,6 +281,16 @@ public final class PluginYmlReader {
         String apiVersion = config.getString("api-version");
         return new PluginYmlInfo(name, main, loadAfter, softDepend, depend, version, apiVersion,
                 config.getString("bootstrapper"), config);
+    }
+
+    /** Copies configuration sections into the plain maps the server's permission parser reads. */
+    private static @Nullable Object plainValue(@Nullable Object value) {
+        if (!(value instanceof ConfigurationSection section)) {
+            return value;
+        }
+        Map<String, Object> plain = new LinkedHashMap<>();
+        section.getValues(false).forEach((key, child) -> plain.put(key, plainValue(child)));
+        return Collections.unmodifiableMap(plain);
     }
 
     private static void logDescriptorWarning(String action, String moduleJar, Exception failure) {
@@ -326,6 +340,7 @@ public final class PluginYmlReader {
         private final List<String> authors;
         private final String identifyString;
         private final String sourceLanguage;
+        private final Object permissions;
 
         PluginYmlInfo(String name, String main, List<String> loadAfter, List<String> softDepend,
                 List<String> depend) {
@@ -347,6 +362,7 @@ public final class PluginYmlReader {
             this.authors = config == null ? List.of() : List.copyOf(config.getStringList("authors"));
             this.identifyString = config == null ? null : config.getString("identify-string");
             this.sourceLanguage = config == null ? null : config.getString("source-language");
+            this.permissions = config == null ? null : plainValue(config.get("permissions"));
             this.bootstrapper = bootstrapper;
             this.name = name;
             this.main = main;
@@ -441,6 +457,18 @@ public final class PluginYmlReader {
          */
         public String getBootstrapper() {
             return bootstrapper;
+        }
+
+        /**
+         * The declared {@code permissions:} value as written: a map from node name to definition when
+         * well formed.
+         *
+         * @return the declared value, or {@code null} when absent
+         * @since 7.10.0
+         */
+        @ApiStatus.Internal
+        public @Nullable Object getPermissions() {
+            return permissions;
         }
     }
 }

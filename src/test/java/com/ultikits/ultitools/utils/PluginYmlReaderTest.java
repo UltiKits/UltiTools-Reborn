@@ -3,9 +3,11 @@ package com.ultikits.ultitools.utils;
 import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.withSettings;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -159,7 +161,8 @@ class PluginYmlReaderTest {
     @Test
     void malformedDescriptorWithNoExceptionMessageNamesTheException() throws Exception {
         File jar = writePluginYmlJar("name: Example\n");
-        try (var ignored = mockConstruction(YamlConfiguration.class, (configuration, context) ->
+        try (var ignored = mockConstruction(YamlConfiguration.class,
+                withSettings().defaultAnswer(RETURNS_DEEP_STUBS), (configuration, context) ->
                 doThrow(new InvalidConfigurationException()).when(configuration).load(any(Reader.class)))) {
             LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
             assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,

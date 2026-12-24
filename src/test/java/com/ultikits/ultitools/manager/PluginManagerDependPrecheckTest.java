@@ -255,7 +255,7 @@ class PluginManagerDependPrecheckTest {
             manager.scanPluginEntities(MODULE_NAME, type);
             return true;
         }).when(manager).registerModule(Mockito.any(), Mockito.eq(type), Mockito.eq(moduleLoader),
-                Mockito.eq(true), Mockito.eq(700));
+                Mockito.eq(true), Mockito.any(PluginYmlReader.PluginYmlInfo.class));
         try (var descriptors = Mockito.mockStatic(PluginYmlReader.class, Mockito.CALLS_REAL_METHODS);
              var yaml = Mockito.mockStatic(YamlConfiguration.class, Mockito.CALLS_REAL_METHODS)) {
             manager.moduleJarAdmission.inspect(file);
