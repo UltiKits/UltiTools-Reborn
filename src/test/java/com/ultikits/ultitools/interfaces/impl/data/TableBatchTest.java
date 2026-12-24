@@ -171,11 +171,12 @@ class TableBatchTest {
         @Test
         void seesTheWritesOfTheSurroundingTransaction() throws Exception {
             seed(3);
-            accounts.transaction(() -> {
+            List<List<String>> seen = accounts.transaction(() -> {
                 accounts.delById("p001");
                 seed("p009");
-                assertThat(batches(2)).containsExactly(List.of("p000", "p002"), List.of("p009"));
+                return batches(2);
             });
+            assertThat(seen).containsExactly(List.of("p000", "p002"), List.of("p009"));
         }
 
         @Test
