@@ -1,0 +1,24 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "history.request.result",
+  "ts": 1761274800000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "kind": "logs",
+      "lines": [],
+      "counts": {
+        "DEBUG": 0,
+        "INFO": 0,
+        "WARN": 0,
+        "ERROR": 0,
+        "CMD": 0
+      },
+      "earliestSeq": 0,
+      "latestSeq": 0,
+      "hasMore": false
+    }
+  }
+}

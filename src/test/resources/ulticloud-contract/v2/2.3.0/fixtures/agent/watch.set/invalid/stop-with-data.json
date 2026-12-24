@@ -1,0 +1,16 @@
+{
+  "expect": "invalid_message",
+  "why": "stop 不带其他字段",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "watch.set",
+    "ts": 1761274800000,
+    "payload": {
+      "action": "stop",
+      "data": [
+        "logs"
+      ]
+    }
+  }
+}

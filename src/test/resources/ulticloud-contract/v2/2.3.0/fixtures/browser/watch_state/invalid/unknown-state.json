@@ -1,0 +1,8 @@
+{
+  "expect": "invalid_message",
+  "why": "未知状态",
+  "frame": {
+    "type": "watch_state",
+    "state": "paused"
+  }
+}
