@@ -1217,8 +1217,8 @@ class PluginManagerHostAssemblyTest {
         };
 
         assertThatThrownBy(() -> UltiToolsAPI.connect(plugin, ENTITY))
-                .hasMessageContaining(ErrorCode.DUPLICATE_BEAN.getFormattedCode())
-                .hasMessageContaining("'shared'")
+                .hasMessageStartingWith("Failed to connect plugin DuplicateBeanPlugin to UltiTools: [ULTI-2004]")
+                .hasMessageEndingWith("both use bean name 'shared'.")
                 .hasMessageContaining(DuplicateBeanPlugin.Config.class.getName() + "#first()")
                 .hasMessageContaining(DuplicateBeanPlugin.Config.class.getName() + "#second()");
 
