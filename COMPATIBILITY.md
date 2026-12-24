@@ -914,6 +914,16 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.10)
 
+As of 7.10.0, a kick from the UltiCloud panel is answered with the outcome of its `PlayerKickEvent`.
+Trigger: the panel kicks an online player while `ultipanel.capabilities.player-actions` is on. Before,
+the framework checked whether the player was still online right after the kick; Paper 26.3 removes the
+player only later, so a kick that worked was shown as `kick was cancelled` and recorded as `DENIED` in
+the remote action log. Now it is answered as done and recorded as `ALLOWED`. A kick that another
+plugin cancels is still answered with `kick was cancelled`. Paper fires no
+`PlayerKickEvent` when the player's connection had already closed, or when the server has begun to
+stop; the answer is then `player_not_online`, although a stopping server still disconnects the player.
+Modules and external plugins that listen for `PlayerKickEvent`, or cancel it, need no change.
+
 As of 7.10.0, the server's own `<player> issued server command: ...` line no longer shows what follows a
 command registered with `UltiTools#getSensitiveCommandRegistry()`. With `login` registered, the console,
 `logs/latest.log` and every other Log4j appender receive `Steve issued server command: /login ***`. Earlier
