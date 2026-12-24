@@ -13,6 +13,7 @@ import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.Pattern;
 import com.ultikits.ultitools.annotations.config.Range;
+import com.ultikits.ultitools.config.ConfigProblems;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.entities.Capability;
@@ -514,6 +515,43 @@ class RemoteConfigUpdateTest {
                 .isNotEmpty().doesNotContain("ABC").doesNotContain("refused to load").doesNotContain("restart");
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
         assertThat(entity.code).isEqualTo("abc");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"key\":\"low\",\"value\":6},{\"key\":\"high\",\"value\":9}",
+            "{\"key\":\"low\",\"value\":4},{\"key\":\"high\",\"value\":2}"})
+    void settingsThatDependOnEachOtherAreJudgedAsOneEdit(String changes) throws Exception {
+        file = folder.resolve("bounds.yml");
+        Files.writeString(file, "low: 1\nhigh: 5\n");
+        var bounds = new Bounds();
+        configs.register(module, bounds);
+        boolean valid = changes.contains("9");
+
+        dispatchUpdateOn(PATH.replace("config.yml", "bounds.yml"), version(), "[" + changes + "]");
+
+        JsonObject payload = payload("config.update.result");
+        assertThat(payload.get("status").getAsString()).isEqualTo(valid ? "ok" : "partial");
+        assertThat(payload.getAsJsonObject("data").getAsJsonArray("keys")).hasSize(2).allSatisfy(key ->
+                assertThat(key.getAsJsonObject().get("ok").getAsBoolean()).isEqualTo(valid));
+        assertThat(read()).isEqualTo(valid ? "low: 6\nhigh: 9\n" : "low: 1\nhigh: 5\n");
+        assertThat(bounds.low).isEqualTo(valid ? 6 : 1);
+    }
+
+    @ConfigEntity("bounds.yml")
+    public static final class Bounds extends AbstractConfigEntity {
+        @ConfigEntry public int low = 1;
+        @ConfigEntry public int high = 5;
+
+        public Bounds() {
+            super("bounds.yml");
+        }
+
+        @Override
+        protected void check(ConfigProblems problems) {
+            if (low > high) {
+                problems.refuse("low is above high");
+            }
+        }
     }
 
     @Test

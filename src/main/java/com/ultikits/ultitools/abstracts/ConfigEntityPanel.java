@@ -147,6 +147,7 @@ final class ConfigEntityPanel {
         try {
             entity.validateFields();
             validateBindingRanges(touchedFieldsOut);
+            entity.editWarnings = entity.configValidation().check();
         } finally {
             entity.validatingEdit = previousEdit;
         }
