@@ -446,8 +446,8 @@ Additional 6.x migration differences:
 Framework command feedback now uses `Messages.send(sender, Text)` rather than sentence-key
 `i18n` strings. With `language: auto`, each player receives their current client language;
 console, command blocks and panel feedback use `fallback-language`. The wording and colours
-of the bundled replies are retained. Module help and custom parser exception details remain
-module-owned; the parser helpers' fixed English details are not translated.
+of the bundled replies are retained. Help from an overridden `handleHelp` and custom parser exception details remain
+module-owned (as of 7.10.0 the framework [generates help](#commands-710) otherwise); the parser helpers' fixed English details are not translated.
 
 All sixteen framework keys use the `ultitools:` namespace:
 
@@ -916,6 +916,80 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   Third-party `DataOperator` implementations keep working. They inherit defaults that check separately whether
   the row exists, so concurrent writes can be miscounted. Override both methods to report the backend's own count, and implement
   `insertIfAbsent`, whose default throws `UnsupportedOperationException`.
+- As of 7.10.0, `DataOperator#modify(id, change)` reads a row, lets `change` edit it, and writes it only
+  if no other writer changed a mapped column in between (#1844). Previously module authors and external
+  plugin developers wrote that loop with `updateIf` and listed every column as a condition. Existing
+  methods are unchanged. The function can run more than once, so do not send messages or move items in it.
+  A third-party `DataOperator` that does not override the method throws `UnsupportedOperationException`.
+  - A table with a mapped MySQL `FLOAT` column is refused with a `DataAccessException`, because a stored
+    `FLOAT` does not reliably equal the value read from it. Change the column to `DOUBLE` or `DECIMAL`.
+  - Inside a transaction there is one attempt. `CONTENDED` is a result, not an exception, so a transaction
+    that then returns normally still commits what it wrote before. To start over, throw an exception so that
+    the transaction rolls back, and then run all of it again. On SQLite that result can also come from another
+    connection that has written a different row since the transaction's first read, or is writing one now.
+    `writeTransaction(...)` prevents this, because it holds the write lock from the start.
+- As of 7.10.0, `DataOperator#writeTransaction(...)` runs an action that reads first and writes later, for
+  module authors and external plugin developers (#1848). On SQLite it takes the write lock before the action
+  starts. In an ordinary `transaction(...)` the first write after a read fails at once if another connection
+  wrote in between or holds the write lock. `transaction(...)` and `@Transactional` are unchanged. A
+  third-party `DataOperator` that does not override the method throws `UnsupportedOperationException`.
+  - On SQLite, writes outside a transaction and other `writeTransaction(...)` calls on the same database file
+    wait until the action ends, 3 seconds by default, and then fail. An ordinary `transaction(...)` or
+    `@Transactional` method that has already read something does not wait. Its first write fails at once, so
+    use `writeTransaction(...)` there too. Keep the action short, and call the method from a worker thread.
+  - On MySQL nothing is locked at the start. Another thread or server can change a row between the action's
+    read and its write. Make that write conditional with `updateIf` or `modify`. If the result is `false` or
+    `CONTENDED`, leave the action and run all of it again in a new transaction. Throw if it has already
+    written something.
+  - Inside a transaction begun by `transaction(...)` or `@Transactional` the call throws
+    `IllegalStateException` on every backend. Begin the outermost transaction with `writeTransaction(...)`.
+- As of 7.10.0, a failed SQLite or MySQL commit throws `CommitOutcomeUnknownException` (#1847). Previously it
+  threw a plain `DataAccessException`, like other transaction failures. The new class extends it and keeps
+  the error code `TRANSACTION_FAILED` and the message, so existing `catch` blocks work unchanged. Only code
+  that compares the exact class needs a change. The writes may be stored: read the data again, or repeat
+  the work under an id that `insertIfAbsent` stores in the same transaction.
+  - Any other exception does not mean "not written". A single write outside a transaction that loses its
+    connection still throws a plain `DataAccessException`, although the database may have stored the row.
+  - A failed JSON commit is unchanged: it throws a plain `DataAccessException` and stores nothing.
+- As of 7.10.0, `@Unique({"player_uuid", "blocked_uuid"})` on a `@Table` class allows one row for each combination
+  of those columns on SQLite, MySQL and JSON (#1846). It is experimental. Entities without it are unchanged.
+  - If stored rows already repeat a combination, the module that declares it does not load. For an external
+    plugin, `UltiToolsAPI.connect(this)` throws. No row is changed. The error lists up to 20 of the rows by value
+    and id, and how many there are. Back up the data, repair those rows and start the server again. The same
+    happens if the database cannot create the unique index for another reason. Other modules still load.
+  - Rows with `null` in one of the columns are not compared. JSON compares exact characters. SQLite and MySQL
+    follow the column's collation. By default `Bob` and `BOB` are different on SQLite and the same on MySQL.
+    A `double` in a default SQLite column keeps 15 significant digits, so declare `type = "DOUBLE"` for it.
+  - A MySQL index holds up to 3072 bytes: three default `VARCHAR(255)` columns, but not four. `TEXT`, `BLOB` and
+    `JSON` columns cannot be used on MySQL.
+  - `UNIQUE` in `@Column(type = ...)` still works for one column, but JSON ignores it, and it applies only when
+    the table is created or MySQL adds the column.
+  - Removing the annotation leaves the index in the database. Drop it yourself if the rule no longer applies.
+- As of 7.10.0, a write that repeats a unique value on SQLite or MySQL throws `UniqueConstraintException` (#1846).
+  This includes `insert` with an id that is already stored, and columns declared `UNIQUE` in their type. It extends
+  `DataAccessException` and keeps the error code, so existing `catch` blocks still work. The start of the message
+  is unchanged, and it now also says which columns are repeated. On JSON only `@Unique` columns throw it.
+
+As of 7.10.0, `DataOperator#forEachBatch(size, action)` goes through a whole table in batches ordered by
+primary key (#1849). Previously `page` had no fixed order and could miss or repeat rows while the table
+changed, and `getAll` loaded everything at once. Both are unchanged. The walk is not a consistent snapshot:
+a row that exists for the whole call is visited exactly once, and a row inserted or deleted meanwhile may or
+may not be visited. On SQLite the call throws `DataAccessException` before the first batch if a row has no
+id. Module authors and connected external plugins can use it on their own operators. Third-party operators
+that do not override it load the table once with `getAll()`.
+
+As of 7.10.0, opening a MySQL operator logs one warning for each existing column that is narrower than its
+`@Column` type, for example `TEXT` where the entity declares `LONGTEXT` (#1850). Previously the difference
+appeared only when a large value was refused. The warning contains the exact `ALTER TABLE` statement, which
+UltiTools never runs: it can lock a large table for a long time and cannot be undone. Stop the server and back up
+the table. The statement replaces the character set, collation, default and nullability of the existing column, so
+compare them with `SHOW CREATE TABLE` and add what you want to keep. `UNIQUE` is left out, because the existing
+index stays. Only a declared type that holds everything the column can hold, and more, is reported. Changes such
+as `INT` to `VARCHAR` or `VARBINARY` to `BINARY` are not. SQLite and JSON do not enforce declared lengths and never warn.
+
+As of 7.10.0, when MySQL refuses a value as too long (1406) or out of range (1264), the message of the
+`DataAccessException` from an insert, update or `modify` names the column and the table. The exception type, error
+code and cause are unchanged. Code that compares the whole message must accept the longer text.
 
 ### Commands (7.10)
 
@@ -999,6 +1073,18 @@ Previously such a parameter was refused at registration unless a `TypeParser<Dur
 A parser for `Duration`, either registered or a component of the owner, still takes precedence and no
 change is needed. The parser registry is shared, so a parser that one module registers for `Duration` also
 applies to other modules' commands registered after it. A parser component serves only its owner's commands.
+
+- As of 7.10.0, the help text of `/ul` has one more line, for `/ul owed list` (#1877). Update exact-match checks of
+  the message `ul.help`, and add the line to a message override if you want to keep the help complete.
+
+As of 7.10.0, `BaseCommandExecutor#handleHelp` has a default body, so module authors and external plugin
+developers can leave it out (#1836). It lists each `@CmdMapping` the sender may use, ordered by format, with the
+text of the new optional `@CmdMapping(description = "<namespace>:<path>")` message key. Previously the method was
+abstract and every executor wrote its own help. An executor that overrides `handleHelp` is unchanged. To switch,
+delete the override and add descriptions; keep it if you need grouping or pages. UltiTools 7.9 and earlier ignore
+`description` and throw `AbstractMethodError` when help is requested from an executor without `handleHelp`, so
+module authors who remove it must declare `api-version: 71000`, and external plugin developers must require
+UltiTools 7.10.0. A class that implements the `CmdMapping` interface directly must add `description()` to recompile.
 
 ### User interfaces (7.10)
 
@@ -1142,6 +1228,30 @@ plugin cancels is still answered with `kick was cancelled`. Paper fires no
 stop; the answer is then `player_not_online`, although a stopping server still disconnects the player.
 Modules and external plugins that listen for `PlayerKickEvent`, or cancel it, need no change.
 
+As of 7.10.0, the server's own `<player> issued server command: ...` line no longer shows what follows a
+command registered with `UltiTools#getSensitiveCommandRegistry()`. With `login` registered, the console,
+`logs/latest.log` and every other Log4j appender receive `Steve issued server command: /login ***`. Earlier
+versions redacted this line only on its way to UltiCloud and kept the typed text locally. The line keeps its
+level, time and logger. Commands that are not registered, and all other lines, are logged as before.
+This includes a command whose arguments only mention a registered one: `/msg Alex type /login to get in` stays
+whole locally. The panel's log stream still treats the line as free text and shows `/msg Alex type /login ***`,
+so the two can differ for such a line. A registered command run through `/execute ... run` is redacted in both.
+
+- **Module authors and external plugin developers:** a registration you already make is enough. Register every
+  secret-carrying command and alias while your module or plugin enables, because a line logged earlier keeps its text.
+  If your plugin reads arguments of such a command from the server log, read them in the command itself instead.
+- **Operators:** to log these commands as typed, set `logging.redact-sensitive-commands: false` in
+  `plugins/UltiTools/config.yml` and run `/ul reload`. An existing `config.yml` without the key redacts. Text sent
+  to UltiCloud stays redacted either way. UltiTools does not write the server's Log4j configuration file.
+
+Only this line is covered. The server still writes the whole command when it throws (`Command exception: /...`)
+or when the server refuses it as unsigned, and other plugins can log what they see in command events. A filter that
+another plugin adds to the whole Log4j configuration also sees the original text, but no appender does. When the
+server's Log4j configuration is replaced while it runs, a command logged in that instant can keep its text. If
+the whole Log4j logger context is asynchronous, which is not Paper's default, nothing is redacted locally and one
+warning says so. To keep a secret out of commands altogether, ask for it in a dialog. Paper
+logs what a dialog submits only at level `DEBUG`, which is off by default.
+
 ### Module loading and components (7.10)
 
 As of 7.10.0, `@EnabledBy(config, key)` on a `BaseCommandExecutor` or a listener registered by the framework
@@ -1230,6 +1340,30 @@ existing changes, and code that already does the same can stay.
   the old name, as with the name-based methods. A refusal by such a service is always reported as `REFUSED`. Mail
   service authors should override both methods to store mail under the UUID and report the actual reason.
 
+- As of 7.10.0, modules and connected external plugins can inject `OwedItems` (#1877). It stores items owed to a
+  player and hands them over now, on the next join or after a respawn. `UiService#deliver` and existing
+  undelivered handlers are unchanged. Pass `owed.handler(reason)` to `ContainerSpec` to keep what a container
+  could not return.
+  - The first module or plugin that injects it, or the first `/ul owed` command, creates one framework table,
+    `ultitools_owed_items`: on MySQL in
+    the shared database, on SQLite in `sqliteDB/UltiTools.db`, on JSON in `data/UltiTools`. Later 7.x and 8.x
+    versions keep reading its rows. Finished records are deleted after 30 days, when a server starts.
+  - A delivery that a crash cut off is never repeated automatically, because the player may already have the
+    items. Its record stays `DELIVERING` until an administrator runs `/ul owed redeliver` or `/ul owed void`.
+    `/ul owed list` shows these records.
+  - Servers that share one MySQL database share the records. The next server that the player joins hands over the
+    items, which is not necessarily the server that owes them. Do not share the database between servers whose
+    inventories are separate.
+
+As of 7.10.0, `TeleportService#teleportNow` and `TeleportService#startWarmup` report whether a teleport
+moved the player: `MOVED`, `REFUSED`, `CANCELLED` or `PLAYER_LEFT`. Previously a caller of `teleport` or
+`delayTeleport` could not tell, and could report success or start a cooldown after another plugin had
+cancelled the teleport. `startWarmup` returns a handle that can cancel the countdown, and accepts a
+movement tolerance and your own countdown titles. `teleport` and `delayTeleport` keep their signatures
+and behavior. To use the result, call the new methods and act on `MOVED` only. This applies equally to
+module authors and connected external plugins. A custom `TeleportService` implementation keeps working,
+but the new methods throw `UnsupportedOperationException` on it until it overrides them.
+
 ### Test kit (7.10)
 
 - As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs
@@ -1269,6 +1403,11 @@ existing changes, and code that already does the same can stay.
 - Test players do not cover the real network, encryption, compression, account verification or client rendering. They do
   not move, acknowledge teleports or answer resource pack requests, and messages sent to them are not captured.
   Keep testing those with a real client.
+- As of 7.10.0, `@UltiToolsTest` supplies test and lifecycle method parameters of type `StorageFaults`
+  (experimental). A test can make the next insert, update, delete or commit on one entity's SQLite table fail,
+  or succeed and still report failure (#1897). Previously such a parameter was not supplied, and tests replaced
+  the `DataOperator` themselves. Both module tests and tests of connected external plugins can use it.
+  No action is needed.
 
 ## 7.9
 
@@ -1455,8 +1594,9 @@ keep registering the name and every alias. A longer name remains a different com
 that is not registered is not redacted. Free text is redacted more readily: a line that contains a
 registered command after a slash can lose its remaining text where it was forwarded unchanged before.
 `SensitiveCommandRegistry.normalize` and `commandName` follow the same rule, so they can return a
-shorter name than before for such a spelling. The server's own console and `logs/latest.log` still
-keep each player's command as typed. If those files may hold secrets, restrict who can read them.
+shorter name than before for such a spelling. The server's own console and `logs/latest.log`
+keep each player's command as typed until 7.10.0 (see [Events and panel (7.10)](#events-and-panel-710)). If those
+files may hold secrets, restrict who can read them.
 A line that the server or another plugin prints without the command's leading slash, such as the
 server's reply to an unknown console command, is not recognized as a command and is not redacted.
 
@@ -5341,7 +5481,7 @@ one commit or rollback.
 
 Servers with long-held SQLite write locks should use MySQL; keep SQLite transactions short and do not share or externally modify a live SQLite file.
 
-A read-before-write transaction can still fail immediately when upgrading its read lock would deadlock with another transaction. A busy handler does not remove that SQLite behavior: do not assume every SQLITE_BUSY waits for the full timeout, or retry an entire transaction blindly. The framework does not switch transactions to IMMEDIATE to hide it. Direct changes to SQLite-owned busy handlers or PRAGMA busy_timeout by module code are outside the framework-managed wait policy.
+A read-before-write transaction can still fail immediately when upgrading its read lock would deadlock with another transaction. A busy handler does not remove that SQLite behavior: do not assume every SQLITE_BUSY waits for the full timeout, or retry an entire transaction blindly. The framework does not switch these transactions to IMMEDIATE to hide it. As of 7.10.0, `DataOperator#writeTransaction(...)` takes the write lock at the start instead (see [Data and storage (7.10)](#data-and-storage-710)). Direct changes to SQLite-owned busy handlers or PRAGMA busy_timeout by module code are outside the framework-managed wait policy.
 
 The elapsed-time busy handler is built for the SQLite JDBC driver Paper ships (#823). If another plugin or a fork places a different `org.sqlite` driver where UltiTools' classes resolve it, the wait budget can behave differently without a warning. Do not replace or shadow the shipped SQLite driver.
 
@@ -5365,7 +5505,8 @@ The elapsed-time busy handler is built for the SQLite JDBC driver Paper ships (#
   The 4401/401 warning names both ways back (see [Connection outcomes an operator sees](#connection-outcomes-an-operator-sees)).
 - The framework's sensitive-command registry holds `ulticloud`: a line such as `Steve issued server command:
   /ulticloud login <code>` (a player typing the console-only command by mistake) reaches UltiCloud's console
-  stream as `/ulticloud ***`. The local console and log files are unchanged.
+  stream as `/ulticloud ***`. As of 7.10.0 the local console and log files show the same
+  (see [Events and panel (7.10)](#events-and-panel-710)).
 
 ## UltiCloud v2 on 7.0
 
@@ -5402,7 +5543,7 @@ The framework connects to `wss://api.ultikits.com/v1/agent` with a per-server cr
 
 | API | Purpose |
 |---|---|
-| `websocket.SensitiveCommandRegistry`, `UltiTools#getSensitiveCommandRegistry()` | A module or external plugin registers its secret-carrying commands and aliases (`register("login", "l", "register", "reg")`) from its enable hook. Every line, chat message and error report sent to UltiCloud keeps such a command's name and replaces its arguments with `***`; the local console and log files are unchanged, except the framework's own records of a remote-console command (see [Sensitive commands in the remote console's local records](#sensitive-commands-in-the-remote-consoles-local-records-as-of-640)). The framework's own registry holds `ulticloud`, whose `login <code>` form carries a re-pair code; matching ignores a leading `/`, a `namespace:` prefix and case, and there is no unregister. A `player.command` event carries only the normalised command name, registered or not. |
+| `websocket.SensitiveCommandRegistry`, `UltiTools#getSensitiveCommandRegistry()` | A module or external plugin registers its secret-carrying commands and aliases (`register("login", "l", "register", "reg")`) from its enable hook. Every line, chat message and error report sent to UltiCloud keeps such a command's name and replaces its arguments with `***`. In the local console and log files this applies to the framework's own records of a remote-console command (see [Sensitive commands in the remote console's local records](#sensitive-commands-in-the-remote-consoles-local-records-as-of-640)) and, as of 7.10.0, to the server's `issued server command` line (see [Events and panel (7.10)](#events-and-panel-710)). The framework's own registry holds `ulticloud`, whose `login <code>` form carries a re-pair code; matching ignores a leading `/`, a `namespace:` prefix and case, and there is no unregister. A `player.command` event carries only the normalised command name, registered or not. |
 | `websocket.CloudPlayerLinks`, `UltiTools#getCloudPlayerLinks()` | The player-link API that replaces the magic-link calls: `create(...)` returns a one-time link valid for 600 seconds; one module-owned `LinkEventHandler` receives completions and expiries on a framework worker thread; the framework persists each result before it answers the gateway, so a completion redelivered after a restart is answered without calling the module again. `getCloudPlayerLinks()` returns `null` only before the framework has enabled. |
 | `PanelResponderRegistry#ownerModuleOf(String)`, `#ownerModules()` | Read-only views of responder ownership. |
 | `websocket.CloudChannel`, `CloudRequest`, `CloudRequestHandler`, `CloudLimits` | The framework's `@ApiStatus.Internal` request and reply seam. Public only because handlers live in two packages; not for module use, and they may change without notice. |
@@ -5576,8 +5717,9 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
   it throws (see [Security and logging (7.9)](#security-and-logging-79)): what the
   command prints is the module's own output, and redacting it is the module's decision.
 - A command that is not registered is logged and recorded exactly as received.
-- Out of scope: a player's own `issued server command` line in the local log files (written by Paper, unchanged
-  locally and redacted on the way to UltiCloud), and lines other plugins write.
+- Out of scope: lines other plugins write. A player's own `issued server command` line, written by Paper, is
+  redacted on the way to UltiCloud and, as of 7.10.0, locally too
+  (see [Events and panel (7.10)](#events-and-panel-710)).
 
 ### Shutdown window
 

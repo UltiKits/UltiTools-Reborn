@@ -36,8 +36,9 @@ public interface TransactionManager {
      * <ul>
      *   <li>For the JDBC implementation used by SQLite and MySQL
      *       ({@code DataSourceTransactionManager}), a
-     *       {@link com.ultikits.ultitools.exceptions.DataAccessException} ({@code TRANSACTION_FAILED})
-     *       raised because {@link Connection#commit()} failed leaves the outcome unknown: the
+     *       {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException}
+     *       ({@code TRANSACTION_FAILED}; a plain {@code DataAccessException} before 7.10.0),
+     *       raised because {@link Connection#commit()} failed, leaves the outcome unknown: the
      *       database may have applied the commit before the failure reached the framework.</li>
      *   <li>For the JSON implementation ({@code JsonTransactionManager}), a failed commit commits
      *       nothing, as its {@code commit()} javadoc states.</li>
@@ -50,9 +51,9 @@ public interface TransactionManager {
      * the data, or makes the write conditional ({@code DataOperator#updateIf}), before trying again
      * after an unknown outcome.
      *
-     * @throws com.ultikits.ultitools.exceptions.DataAccessException if commit fails; on SQLite and
-     *         MySQL, when {@link Connection#commit()} failed, whether the database stored the
-     *         transaction is unknown
+     * @throws com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException if the commit failed
+     *         on SQLite or MySQL; whether the database stored the transaction is unknown
+     * @throws com.ultikits.ultitools.exceptions.DataAccessException if the commit fails otherwise
      * @throws com.ultikits.ultitools.exceptions.UnexpectedRollbackException if the transaction had
      *         been marked rollback-only; it was rolled back instead of committed
      */

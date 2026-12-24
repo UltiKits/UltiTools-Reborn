@@ -118,7 +118,7 @@ class PanelDispatchHardeningTest {
                 .containsExactly("=== UltiTools 命令列表 ===",
                         "/ul reload 重载全部模块和已连接的外部插件",
                         "/ul reload <名称> 重载指定模块或已连接的外部插件",
-                        "/ul list 查看已加载的模块列表", "================");
+                        "/ul list 查看已加载的模块列表", "/ul owed list 查看结果不明的欠物品发放", "================");
     }
 
     @ParameterizedTest

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import com.google.common.collect.MapMaker;
+import com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
@@ -18,7 +19,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
+import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteConnection;
+import org.sqlite.SQLiteConnectionConfig;
 
 /**
  * DataSource-based implementation of {@link TransactionManager}, and its JDBC-specific
@@ -49,9 +52,9 @@ import org.sqlite.SQLiteConnection;
  *       that rollback fails, the connection is discarded and the framework issues no commit.</li>
  *   <li>After a failed rollback, the connection is discarded and the framework issues no
  *       commit.</li>
- *   <li>After a commit that fails at {@link Connection#commit()} ({@code DataAccessException},
- *       {@code TRANSACTION_FAILED}), the outcome is unknown. The database may have applied the
- *       commit before the failure reached the framework (for example, a MySQL connection lost
+ *   <li>After a commit that fails at {@link Connection#commit()}
+ *       ({@link CommitOutcomeUnknownException}), the outcome is unknown. The database may have
+ *       applied the commit before the failure reached the framework (for example, a MySQL connection lost
  *       after {@code COMMIT} executed and before its acknowledgement arrived), and discarding or
  *       evicting the connection cannot undo an applied commit. A caller that must not apply a
  *       write twice re-reads the data, or makes the write conditional, before trying again.</li>
@@ -129,15 +132,44 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             LOGGER.fine("Nested transaction started, depth: " + existing.depth);
             return;
         }
+        open(false);
+    }
 
+    /**
+     * Begins a transaction for {@code DataOperator#writeTransaction}. SQLite takes the database's
+     * write lock here, waiting for another writer within the busy timeout. Other databases begin an
+     * ordinary transaction. Joins an active transaction only if this method began it.
+     *
+     * @throws IllegalStateException if the active transaction was begun another way
+     * @throws DataAccessException if the transaction cannot begin
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    public void beginWrite() {
+        TransactionContext existing = contextHolder.get();
+        if (existing == null || !existing.active) {
+            open(true);
+        } else if (existing.write) {
+            begin();
+        } else {
+            throw JsonTransactionManager.writeInsideOrdinaryTransaction();
+        }
+    }
+
+    private void open(boolean write) {
         Connection conn = null;
         try {
             conn = dataSource.getConnection();
-            conn.setAutoCommit(false);
+            if (write && isSQLite(conn)) {
+                beginImmediate(conn);
+            } else {
+                conn.setAutoCommit(false);
+            }
 
             TransactionContext ctx = new TransactionContext();
             ctx.connection = conn;
             ctx.active = true;
+            ctx.write = write;
             ctx.depth = 1;
             TRANSACTIONS.put(conn, ctx);
             contextHolder.set(ctx);
@@ -150,15 +182,29 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
         LOGGER.fine("Transaction started");
     }
 
+    // The driver sends BEGIN when auto-commit is switched off, and again right after each commit.
+    // Restore the mode at once: that second BEGIN must not wait for the lock another writer has
+    // just taken, because its failure would be reported as a failed commit.
+    private static void beginImmediate(Connection connection) throws SQLException {
+        SQLiteConnectionConfig config = connection.unwrap(SQLiteConnection.class).getConnectionConfig();
+        SQLiteConfig.TransactionMode previous = config.getTransactionMode();
+        config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
+        try {
+            connection.setAutoCommit(false);
+        } finally {
+            config.setTransactionMode(previous);
+        }
+    }
+
     /**
      * {@inheritDoc}
      * <p>
      * An {@link UnexpectedRollbackException} means the transaction had been marked rollback-only
-     * and was rolled back: none of its writes is stored. A {@link DataAccessException}
-     * ({@code TRANSACTION_FAILED}) raised because {@link Connection#commit()} failed means the
-     * outcome is unknown: the database may have applied the commit before the failure reached the
-     * framework, and discarding the connection cannot undo that. Either way the transaction has
-     * ended, its connection is never switched to auto-commit, and the commit is not retried.
+     * and was rolled back: none of its writes is stored. A {@link CommitOutcomeUnknownException},
+     * raised because {@link Connection#commit()} failed, means the outcome is unknown: the database
+     * may have applied the commit before the failure reached the framework, and discarding the
+     * connection cannot undo that. Either way the transaction has ended, its connection is never
+     * switched to auto-commit, and the commit is not retried.
      */
     @Override
     public void commit() {
@@ -202,7 +248,7 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             ctx.undo.clear();
             LOGGER.fine("Transaction committed");
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "Failed to commit transaction", e);
+            throw new CommitOutcomeUnknownException("Failed to commit transaction", e);
         } finally {
             // #634: a failed commit discards the connection -- the cleanup's auto-commit switch would
             // otherwise commit a transaction whose commit has just reported failure.
@@ -530,6 +576,8 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
         final Deque<Runnable> undo = new ArrayDeque<>();
         Connection connection;
         boolean active;
+        /** Begun by {@link #beginWrite()}. */
+        boolean write;
         int depth;
         int originalIsolation = -1;
         boolean originalAutoCommit = true;

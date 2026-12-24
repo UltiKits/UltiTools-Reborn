@@ -203,8 +203,7 @@ public final class ConsoleMirror {
     }
 
     private static boolean usesAsyncLoggers(LoggerContext ctx, Configuration configuration) {
-        // Compared by name: loading the async classes needs the LMAX Disruptor, which Paper does
-        // not ship.
+        // Compared by name, so that this check loads neither the async classes nor the LMAX Disruptor.
         if (ctx.getClass().getName().startsWith("org.apache.logging.log4j.core.async.")) {
             return true;
         }

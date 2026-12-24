@@ -37,6 +37,8 @@ import com.ultikits.ultitools.manager.PluginManager;
 @CmdExecutor(description = "UltiToolsCommands", alias = {"ul", "ultitools", "ulti"}, requireOp = true)
 @CmdTarget(CmdTarget.CmdTargetType.BOTH)
 public class UltiToolsCommands extends BaseCommandExecutor {
+    private final OwedItemsAdmin owedItems = new OwedItemsAdmin();
+
     /**
      * Reloads the framework, modules and connected external plugins. {@code /ul reload} is handled by {@link
      * #reloadAll(CommandSender)} since 6.3.0, which also replies the reload summary to the sender
@@ -114,6 +116,34 @@ public class UltiToolsCommands extends BaseCommandExecutor {
                 .sorted(Comparator.comparing(JavaPlugin::getName))
                 .toList();
     }
+
+    @CmdMapping(format = "owed list")
+    public void listOwedItems(@CmdSender CommandSender sender) { owedItems.list(sender); }
+
+    @CmdMapping(format = "owed redeliver <id>")
+    public void askRedeliver(@CmdSender CommandSender sender, @CmdParam(value = "id", suggest = "suggestOwedItems") String id) {
+        owedItems.ask(sender, id, true);
+    }
+
+    @CmdMapping(format = "owed redeliver <id> <code>")
+    public void redeliver(@CmdSender CommandSender sender, @CmdParam(value = "id", suggest = "suggestOwedItems") String id,
+                          @CmdParam("code") String code) {
+        owedItems.decide(sender, id, code, true);
+    }
+
+    @CmdMapping(format = "owed void <id>")
+    public void askVoid(@CmdSender CommandSender sender, @CmdParam(value = "id", suggest = "suggestOwedItems") String id) {
+        owedItems.ask(sender, id, false);
+    }
+
+    @CmdMapping(format = "owed void <id> <code>")
+    public void voidOwedItems(@CmdSender CommandSender sender, @CmdParam(value = "id", suggest = "suggestOwedItems") String id,
+                              @CmdParam("code") String code) {
+        owedItems.decide(sender, id, code, false);
+    }
+
+    /** The records that {@code /ul owed list} showed last. */
+    public List<String> suggestOwedItems() { return owedItems.listed(); }
 
     @CmdMapping(format = "help")
     public void help(@CmdSender CommandSender sender) {

@@ -53,6 +53,8 @@
     "errors/ULTI-TEST-INPROC-020.md",
     "errors/ULTI-TEST-INPROC-021.md",
     "errors/ULTI-TEST-INPROC-022.md",
+    "errors/ULTI-TEST-INPROC-023.md",
+    "errors/ULTI-TEST-INPROC-024.md",
     "testing/in-process.md",
     "index.json"
   ]

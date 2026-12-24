@@ -313,7 +313,8 @@ class JsonJournalFileFailureTest {
             Throwable commitFailure = catchThrowable(() -> operator.transaction(
                     () -> operator.insert(journalEntity("lost", 1))));
 
-            assertThat(commitFailure).isInstanceOf(DataAccessException.class);
+            // Never CommitOutcomeUnknownException: a JSON commit that cannot write its record stored nothing.
+            assertThat(commitFailure).isExactlyInstanceOf(DataAccessException.class);
             assertThat(((DataAccessException) commitFailure).getErrorCode()).isEqualTo(ErrorCode.TRANSACTION_FAILED);
             assertThat(manager.hasActiveTransaction()).as("rolled back").isFalse();
             assertThat(operator.getById("lost")).as("nothing committed").isNull();

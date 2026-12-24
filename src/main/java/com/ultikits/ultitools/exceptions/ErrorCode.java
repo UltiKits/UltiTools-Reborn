@@ -72,23 +72,25 @@ public enum ErrorCode {
             "Use a serializable value of the mapped column type for JSON queries; for a backend query "
                     + "failure, correct the query using the underlying cause."),
     DATA_INTEGRITY_VIOLATION(3004, "Data integrity violation",
-            "Stop the server, back up the affected store and journal, then restore a consistent backup or "
-                    + "follow the recovery message to quarantine the named record before restarting."),
+            "Stop the server and back up the affected data. For repeated @Unique values, delete or change the "
+                    + "listed rows. For a damaged journal record, restore a consistent backup or follow the "
+                    + "recovery message to quarantine the named record. Then restart the server."),
     CONNECTION_FAILED(3005, "Database connection failed",
             "Correct the configured database endpoint, credentials, or file access named in the message, and "
                     + "make sure the backend can supply a connection."),
     TRANSACTION_FAILED(3006, "Transaction failed",
             "Use a writable transaction for writes, and fix the reported database, lock, deadline, or JSON "
-                    + "journal failure. If a SQLite or MySQL commit fails, the outcome is unknown. The database "
-                    + "may have applied the commit. To avoid duplicate writes, re-read the affected data or switch "
-                    + "to a conditional write before retrying. If a retry is safe and still needed, "
+                    + "journal failure. If a SQLite or MySQL commit fails (CommitOutcomeUnknownException), the outcome "
+                    + "is unknown. The database may have applied the commit. To avoid duplicate writes, re-read "
+                    + "the affected data or switch to a conditional write before retrying. If a retry is safe and still needed, "
                     + "retry the whole unit of work in a new transaction."),
     DATA_ENTITY_INVALID(3007, "Data entity invalid",
             "Correct the reported entity mapping, identifier, or condition; use mapped columns, valid IDs, "
                     + "and an explicit condition for deletes."),
     DATA_OPERATION_FAILED(3008, "Data operation failed",
             "Use the underlying exception to fix the entity copy, table schema, or failed store operation; "
-                    + "check batch outcomes before retrying a write."),
+                    + "check batch outcomes before retrying a write. After a lost connection, the write may be stored, "
+                    + "so re-read the data first."),
     TRANSACTION_ROLLBACK_ONLY(3009, "Transaction was marked rollback-only by a nested scope",
             "Fix or propagate the nested failure; if the work should commit independently, put it in an "
                     + "intentional REQUIRES_NEW transaction boundary."),

@@ -102,7 +102,9 @@ final class CommandTreeCompiler {
         methods.sort(Comparator.comparing(Method::toGenericString));
         for (Method method : methods) {
             CmdMapping mapping = method.getAnnotation(CmdMapping.class);
-            if (mapping != null) add(root, executor.getClass(), CommandAccess.compile(classTarget, method, mapping), mapping.format(), warn);
+            if (mapping == null) continue;
+            add(root, executor.getClass(), CommandAccess.compile(classTarget, method, mapping), mapping.format(), warn);
+            warnMalformedDescription(method, mapping, warn);
         }
         boolean confirmRoot = requireOp || executor.getValidatorChain().getValidators().stream()
                 .anyMatch(PermissionValidator::declaresOperatorRequirement);
@@ -125,6 +127,13 @@ final class CommandTreeCompiler {
                 LiteralArgumentBuilder.<CommandSourceStack>literal(helpLiteral).executes(help)
                         .requires(new Requirement(confirmRoot, source -> CommandAccess.target(classTarget, source.getSender()))).build());
         return new CompiledCommand(labels.getFirst(), labels.subList(1, labels.size()), description, tree, signature.toString());
+    }
+
+    private static void warnMalformedDescription(Method method, CmdMapping mapping, Consumer<String> warn) {
+        if (mapping.description().isEmpty() || GeneratedHelp.description(mapping) != null) return;
+        warn.accept(method.getDeclaringClass().getName() + "#" + method.getName() + " [" + mapping.format()
+                + "] has the @CmdMapping description '" + mapping.description() + "', which is not a"
+                + " <namespace>:<path> message key. Generated help lists the command without a description.");
     }
 
     private static void rejectDuplicateFormats(BaseCommandExecutor executor) {

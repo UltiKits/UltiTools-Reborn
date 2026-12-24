@@ -32,6 +32,11 @@ command:
     unknown: "<red>未知指令，请使用/<label> <help>获取帮助"
     usage: "<yellow>正确用法: <gray>/<label> <format>"
     argument_error: "<red><error>"
+  help:
+    title: "<gold>/<label> 的命令："
+    empty: "<gray>/<label> 没有你能用的命令。"
+    entry: "<yellow><usage>"
+    entry_described: "<yellow><usage> <gray>- <description>"
 ui:
   ok: "确定"
   "yes": "是"
@@ -182,7 +187,20 @@ ul:
     not_found: "<red><module> 不是已加载的 UltiTools 模块或已连接的外部插件，请使用 /ul list 查看已加载的模块"
     external_failed: "<red>外部插件 <plugin> 重载失败：<error>。详情见控制台。"
     external_done: "<green>外部插件 <plugin> 已重载"
-  help: "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload \\<名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n================"
+  owed:
+    none: "<green>没有结果不明的欠物品发放。"
+    entry: "<white><id><gray> - <player> - <items> - 来自 <owner>，<reason> - 于 <started> 在 <server> 开始发放"
+    running: "<yellow>本服务器仍在发放这些物品，请等它结束。"
+    next: "<gray>要重新发放其中一条，请使用 /ul owed redeliver \\<id>；要作废，请使用 /ul owed void \\<id>。"
+    confirm_redeliver: "<yellow>玩家可能已经拿到这些物品，<server> 也可能仍在发放。请先确认这两点。要重新发放，请执行：/ul owed redeliver <id> <code>"
+    confirm_void: "<yellow>玩家可能没有拿到这些物品，<server> 也可能仍在发放。请先确认这两点。要作废这些物品，请执行：/ul owed void <id> <code>"
+    redelivered: "<green><id> 的物品已重新记为待发放。玩家会立即或在下次进服时收到。"
+    voided: "<green><id> 的物品已作废。"
+    unchanged: "<red>没有做任何改动。<id> 没有与此代码对应的未完成发放，或者仍在发放中。请使用 /ul owed list 查看。"
+    failed: "<red>无法读取或修改欠物品的记录，详情请查看控制台。"
+    unconfirmed: "<yellow>数据库没有确认这次更改，它可能已经生效。重试前请先使用 /ul owed list 查看：记录已不在列表中，就说明更改已生效。详情见控制台。"
+    submitted: "<aqua>请求已提交，结果请查看服务器控制台。"
+  help: "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload \\<名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n/ul owed list 查看结果不明的欠物品发放\n================"
 ulticloud:
   logout:
     unlinking: "<aqua>正在解除此服务器与 UltiCloud 的绑定……"

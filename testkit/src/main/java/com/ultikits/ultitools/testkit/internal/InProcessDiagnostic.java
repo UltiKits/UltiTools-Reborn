@@ -28,7 +28,10 @@ public enum InProcessDiagnostic {
     BEAN_TARGET("019", "Select one matching component or @Bean declaration in the target module; narrow the type if multiple candidates match."),
     BEAN_DUPLICATE("020", "Keep only one replacement for each module class and dependency type."),
     BEAN_INSTANCE("021", "Supply a non-null stand-in that is an instance of the requested dependency type."),
-    BEAN_MODULE("022", "Select a module main class listed in @UltiToolsTest; external plugins are not module replacement targets.");
+    BEAN_MODULE("022", "Select a module main class listed in @UltiToolsTest; external plugins are not module replacement targets."),
+    STORAGE_FAULT_TARGET("023", "Name an entity that a listed module or connected external plugin owns and stores in SQLite."),
+    STORAGE_FAULT_UNUSED("024", "Check that the code under test reaches that write before the test method ends. In a transaction, "
+            + "only commit() supports applyThenFailWith; insertAll, updateAll and Query.delete run in one.");
 
     private final String code;
     private final String fix;

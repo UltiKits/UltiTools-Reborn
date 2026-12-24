@@ -50,6 +50,7 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.annotations.command.RunAsync;
+import com.ultikits.ultitools.command.engine.GeneratedHelp;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
@@ -73,7 +74,8 @@ import lombok.Getter;
  * whether it returns normally or throws, but not when dispatch is refused before invocation), and
  * usage locking (acquired and released around the call in a try-finally). Brigadier matches
  * and parses the command; the typed invocation then runs this executor's validator chain and
- * its existing synchronous or asynchronous body. Subclasses implement {@link #handleHelp}.
+ * its existing synchronous or asynchronous body. {@link #handleHelp} lists the mappings unless a
+ * subclass overrides it.
  * <p>
  * <b>Validator release at unload (case 48, @since 6.3.0).</b> {@code CooldownValidator} and
  * {@code UsageLockValidator} register themselves with {@link PlayerCacheManager} at their first
@@ -96,6 +98,10 @@ public abstract class BaseCommandExecutor {
 
     private final Set<InvalidProcessingKey> invalidProcessingKeys = ConcurrentHashMap.newKeySet();
     private final CommandConfirmations confirmations = new CommandConfirmations();
+    /** The root label this executor was last registered with; null until then. Help outside a command uses it. */
+    volatile String registeredLabel;
+    /** The root label of the command this thread is running; one executor can have several roots. */
+    private final ThreadLocal<String> runningLabel = new ThreadLocal<>();
     private final Object asyncCommandsMonitor = new Object();
     private int asyncCommands;
     private boolean asyncUnloading;
@@ -450,10 +456,29 @@ public abstract class BaseCommandExecutor {
     
     /**
      * Handles the help command. Override to provide custom help.
+     * <p>
+     * As of 7.10.0 this method has a default body, and a subclass may leave it out. It prints a title and
+     * one line for each {@code @CmdMapping} the sender may use, with {@link
+     * com.ultikits.ultitools.annotations.command.CmdMapping#description() its description} if it has one.
+     * A mapping is left out when the sender lacks its permission or operator status, or is excluded by
+     * {@code @CmdTarget}. Custom validators, cooldowns and usage limits are not consulted. Lines are
+     * ordered by format and are not split into pages; override this method for grouping or paging.
+     * It works the same in modules and in external plugins connected with {@code UltiToolsAPI.connect(this)}.
      *
      * @param sender the command sender
      */
-    protected abstract void handleHelp(CommandSender sender);
+    protected void handleHelp(CommandSender sender) {
+        String running = runningLabel.get();
+        GeneratedHelp.send(this, running == null ? registeredLabel : running, sender);
+    }
+
+    /** Enters {@code label}, or leaves with the returned previous value; null clears this thread's entry. */
+    private String swapRunningLabel(String label) {
+        String previous = runningLabel.get();
+        if (label == null) runningLabel.remove();
+        else runningLabel.set(label);
+        return previous;
+    }
 
     /**
      * Gets the help command string.
@@ -513,12 +538,6 @@ public abstract class BaseCommandExecutor {
         if (!validationResult.isValid()) {
             notifyRefused(context, validationResult);
             sendValidationFailure(context.getSender(), validationResult.getErrorText(), validationResult.getErrorMessage());
-            return true;
-        }
-        if (!enabled.getAsBoolean()) {
-            // Turned off while a player lookup was pending; earlier dispatches stop at refuseWhileOff.
-            notifyRefused(context, validationResult);
-            CommandRuntime.messages().send(context.getSender(), Text.of(CommandKeys.FEATURE_OFF));
             return true;
         }
         Object[] methodParams;
@@ -715,6 +734,7 @@ public abstract class BaseCommandExecutor {
 
     private boolean invokeMappedMethod(CommandContext context, Method method, Object[] params,
                                        TriggerContext triggerCtx) {
+        String previousLabel = swapRunningLabel(context.getCommandName());
         try {
             method.setAccessible(true);
             method.invoke(this, params);
@@ -723,6 +743,8 @@ public abstract class BaseCommandExecutor {
             Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
             reportCommandExecutionError(context, method, cause, triggerCtx);
             return false;
+        } finally {
+            swapRunningLabel(previousLabel);
         }
     }
 
@@ -789,8 +811,14 @@ public abstract class BaseCommandExecutor {
      */
     @ApiStatus.Internal
     public final boolean handleGatedHelp(CommandContext context) {
-        if (!refuseWhileOff(context) && passesGate(context)) {
+        if (refuseWhileOff(context) || !passesGate(context)) {
+            return true;
+        }
+        String previousLabel = swapRunningLabel(context.getCommandName());
+        try {
             handleHelp(context.getSender());
+        } finally {
+            swapRunningLabel(previousLabel);
         }
         return true;
     }

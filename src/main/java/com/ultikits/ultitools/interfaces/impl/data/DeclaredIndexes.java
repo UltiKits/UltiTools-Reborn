@@ -25,7 +25,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String> columns,
                        UnaryOperator<String> columnKey, Set<String> warnings, Set<String> numericText) {
     private static final Logger LOGGER = Logger.getLogger(DeclaredIndexes.class.getName());
-    private static final Pattern NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
+    static final Pattern NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
 
     void reconcile(Index[] declarations) {
         if (declarations.length == 0) {
@@ -87,7 +87,7 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
         String sql = "CREATE INDEX " + quote(name) + " ON " + quote(table) + " (" + fields + ")";
         try (var connection = runner.getDataSource().getConnection();
              var statement = runner.prepareStatement(connection, sql)) {
-            create(connection, statement);
+            create(connection, statement, table);
             // Non-strict MySQL can shorten a key and return a warning instead of failing the DDL.
             var warning = statement.getWarnings();
             if (warning != null) {
@@ -98,21 +98,24 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
             if (connectionLost(e)) {
                 throw e;
             }
-            String hint = switch (e.getErrorCode()) {
-                case 1071, 1709 -> " Check the combined key length (utf8mb4 VARCHAR(255) can use 1020 bytes).";
-                case 1170, 3152 -> " Use a bounded scalar column instead of TEXT, BLOB or JSON.";
-                default -> "";
-            };
-            warn(index, "creation failed (" + e.getMessage() + ")" + hint);
+            warn(index, "creation failed (" + e.getMessage() + ")" + limitHint(e));
             return false;
         }
     }
 
-    private static boolean connectionLost(SQLException e) {
+    static String limitHint(SQLException e) {
+        return switch (e.getErrorCode()) {
+            case 1071, 1709 -> " Check the combined key length (utf8mb4 VARCHAR(255) can use 1020 bytes).";
+            case 1170, 3152 -> " Use a bounded scalar column instead of TEXT, BLOB or JSON.";
+            default -> "";
+        };
+    }
+
+    static boolean connectionLost(SQLException e) {
         return e instanceof SQLTimeoutException || (e.getSQLState() != null && e.getSQLState().startsWith("08"));
     }
 
-    private void create(Connection connection, PreparedStatement statement) throws SQLException {
+    static void create(Connection connection, PreparedStatement statement, String table) throws SQLException {
         // SQLite can roll back the entire caller transaction on an I/O error.
         var before = connection instanceof NonClosingConnectionProxy ? connection.setSavepoint() : null;
         try {
@@ -167,7 +170,7 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
         return "idx_" + Hashing.sha256().hashString(identity, StandardCharsets.UTF_8).toString().substring(0, 32);
     }
 
-    private static String quote(String identifier) {
+    static String quote(String identifier) {
         return "`" + identifier.replace("`", "``") + "`";
     }
 

@@ -23,15 +23,15 @@ import org.mockito.MockedStatic;
 class UltiToolsCommandMessagesTest {
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
-    void helpKeepsOneMessageAndFiveLiteralLines(String language) {
+    void helpKeepsOneMessageAndSixLiteralLines(String language) {
         try (var fixture = new CoreCommandMessageTestSupport(language)) {
             CommandSender sender = mock(CommandSender.class);
             new UltiToolsCommands().help(sender);
             String expected = "zh".equals(language)
-                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload <名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n================"
-                    : "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload <name> Reload a module or connected external plugin\n/ul list Check loaded module list\n================";
+                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload <名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n/ul owed list 查看结果不明的欠物品发放\n================"
+                    : "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload <name> Reload a module or connected external plugin\n/ul list Check loaded module list\n/ul owed list List deliveries of owed items with an unknown result\n================";
             assertLines(sender, expected);
-            assertThat(expected.split("\n")).hasSize(5);
+            assertThat(expected.split("\n")).hasSize(6);
         }
     }
 

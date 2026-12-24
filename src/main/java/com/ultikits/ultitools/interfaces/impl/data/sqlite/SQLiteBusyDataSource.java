@@ -23,6 +23,7 @@ import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariDataSource;
 
 import org.sqlite.BusyHandler;
+import org.sqlite.SQLiteConfig.TransactionMode;
 import org.sqlite.SQLiteConnection;
 import org.sqlite.SQLiteDataSource;
 import org.sqlite.SQLiteErrorCode;
@@ -40,6 +41,7 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
     private final boolean fullSync;
     private boolean initialized;
     private boolean wal;
+    private volatile StatementInterceptor interceptor;
 
     @FunctionalInterface
     interface Pause {
@@ -72,6 +74,15 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             properties.setProperty("pass", password);
         }
         return new BusyConnection(getUrl(), address, properties);
+    }
+
+    void intercept(StatementInterceptor newInterceptor) {
+        interceptor = newInterceptor;
+    }
+
+    private <T> T intercepted(Connection connection, String sql, StatementInterceptor.Call<T> call) throws SQLException {
+        StatementInterceptor current = interceptor;
+        return current == null ? call.run() : current.around(connection, sql, call);
     }
 
     // Journal mode persists on the file. Do not try to switch it while the pool is in use.
@@ -256,12 +267,34 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
 
         @Override
         public void setAutoCommit(boolean autoCommit) throws SQLException {
-            if (!autoCommit && getAutoCommit()) {
+            boolean begins = !autoCommit && getAutoCommit();
+            boolean locks = begins && getConnectionConfig().getTransactionMode() == TransactionMode.IMMEDIATE;
+            if (locks) {
+                checkWrite();
+            }
+            if (begins) {
                 wrote = false;
                 initialChanges = getDatabase().total_changes();
                 read = false;
             }
             super.setAutoCommit(autoCommit);
+            wrote |= locks;
+        }
+
+        @Override
+        public void commit() throws SQLException {
+            intercepted(this, StatementInterceptor.COMMIT, () -> {
+                super.commit();
+                return null;
+            });
+        }
+
+        @Override
+        public void rollback() throws SQLException {
+            intercepted(this, StatementInterceptor.ROLLBACK, () -> {
+                super.rollback();
+                return null;
+            });
         }
 
         private boolean blocksWrite() throws SQLException {
@@ -319,22 +352,25 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             return new JDBC4PreparedStatement(this, sql) {
                 @Override
                 public ResultSet executeQuery() throws SQLException {
-                    return track(wal || read ? Access.NONE : access(sql), super::executeQuery);
+                    return intercepted(BusyConnection.this, sql,
+                            () -> track(wal || read ? Access.NONE : access(sql), super::executeQuery));
                 }
 
                 @Override
                 public boolean execute() throws SQLException {
-                    return track(access(sql), super::execute);
+                    return intercepted(BusyConnection.this, sql, () -> track(access(sql), super::execute));
                 }
 
                 @Override
                 public long executeLargeUpdate() throws SQLException {
-                    return track(access(sql), super::executeLargeUpdate);
+                    return intercepted(BusyConnection.this, sql,
+                            () -> track(access(sql), super::executeLargeUpdate));
                 }
 
                 @Override
                 public long[] executeLargeBatch() throws SQLException {
-                    return track(batchQueryCount == 0 ? Access.NONE : access(sql), super::executeLargeBatch);
+                    return intercepted(BusyConnection.this, sql,
+                            () -> track(batchQueryCount == 0 ? Access.NONE : access(sql), super::executeLargeBatch));
                 }
             };
         }

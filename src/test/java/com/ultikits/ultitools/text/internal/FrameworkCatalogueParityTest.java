@@ -372,8 +372,8 @@ class FrameworkCatalogueParityTest {
         }
         if (key.equals(CoreCommandKeys.UL_HELP)) {
             return chinese
-                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload <名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n================"
-                    : "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload <name> Reload a module or connected external plugin\n/ul list Check loaded module list\n================";
+                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload <名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n/ul owed list 查看结果不明的欠物品发放\n================"
+                    : "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload <name> Reload a module or connected external plugin\n/ul list Check loaded module list\n/ul owed list List deliveries of owed items with an unknown result\n================";
         }
         if (key.equals(ManagerKeys.MODULE_DUPLICATE_MAIN_CLASS)) {
             return chinese ? template.substring(0, template.indexOf("；请只保留")) + "。"
@@ -400,6 +400,8 @@ class FrameworkCatalogueParityTest {
         assertThat(en.keySet().stream().filter(key -> en.get(key).equals(zh.get(key))).toList())
                 .containsExactlyInAnyOrder(
                         "command.reply.argument_error", // The supplied error already contains the wording.
+                        "command.help.entry",           // The command format is printed verbatim.
+                        "command.help.entry_described", // The module or plugin translates the description.
                         "ulticloud.login.separator",    // The divider consists of equals signs.
                         "ulticloud.login.uri",          // The verification URI is printed verbatim.
                         "ulticloud.login.code",         // The device code must be copied verbatim.

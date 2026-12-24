@@ -1,3 +1,6 @@
 external:
   greeting: "<green>Hello from the bundled catalogue</green>"
   wipe: "Really wipe? <command>"
+help:
+  send: "Sends a message"
+  purge: "Deletes every message"

@@ -1,14 +1,19 @@
 package com.ultikits.ultitools.interfaces;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Predicate;
 
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.entities.InsertResult;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -156,6 +161,65 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     List<T> page(int page, int size, WhereCondition... whereConditions);
 
     /**
+     * Goes through the whole table in batches of at most {@code size} rows, ordered by primary key,
+     * until every row was visited or {@code action} returns {@code false}. Use it for work such as
+     * interest, leaderboards or deleting expired rows, where {@link #page} can miss or repeat rows
+     * and {@link #getAll()} loads the table at once.
+     * <pre>{@code
+     * accounts.forEachBatch(128, batch -> {
+     *     for (Account account : batch) {
+     *         if (account.isExpired()) {
+     *             accounts.delById(account.getId());
+     *         }
+     *     }
+     *     return true; // false stops early
+     * });
+     * }</pre>
+     * The action can read, update and delete rows of this table. No batch is empty, so an empty
+     * table never calls it. Everything runs on the calling thread, so do not call this on the server
+     * thread. {@code onLoad()} fires once per row, and an exception from the action ends the call.
+     * <p>
+     * <b>This is not a consistent snapshot.</b> Each batch shows the rows as they were when it was
+     * read. A row that exists for the whole call is visited exactly once. A row inserted or deleted
+     * meanwhile may or may not be visited. Another writer can change a row after its batch was read,
+     * so write back with {@link #updateIf} or change single columns.
+     * <p>
+     * SQLite and MySQL use no connection while the action runs. Inside an active transaction they
+     * read through that transaction and keep its connection and locks until it ends, so prefer to
+     * open a short transaction inside the action. The order is the one the storage gives ids: the
+     * column's collation on SQLite and MySQL, {@link String#compareTo(String)} on JSON.
+     * <p>
+     * This default, used only by a third-party operator that does not override it, calls
+     * {@link #getAll()} once and splits the result, so it does not limit memory use.
+     *
+     * @param size   the largest number of rows in one batch, at least 1
+     * @param action receives each batch as a list it may change, and returns whether to continue
+     * @throws IllegalArgumentException if {@code size} is less than 1
+     * @throws DataAccessException if a read fails, or, before the first batch, if a SQLite row has
+     *         no id. Opening such a table logs a warning that counts those rows
+     * @since 7.10.0
+     */
+    default void forEachBatch(int size, Predicate<? super List<T>> action) {
+        if (size < 1) {
+            throw new IllegalArgumentException("Batch size must be at least 1: " + size);
+        }
+        Objects.requireNonNull(action, "action");
+        List<T> rows = new ArrayList<>(getAll());
+        if (rows.stream().anyMatch(row -> row.getId() == null)) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Cannot go through the rows in batches: one of them has no id.");
+        }
+        rows.sort(Comparator.comparing(BaseDataEntity::getId));
+        for (int start = 0; start < rows.size(); start += size) {
+            // Compare by subtraction: start + size can overflow.
+            int end = size < rows.size() - start ? start + size : rows.size();
+            if (!action.test(new ArrayList<>(rows.subList(start, end))) || end == rows.size()) {
+                return;
+            }
+        }
+    }
+
+    /**
      * Insert data record. Use a new instance to insert a copy under a different key.
      * SQLite and MySQL reject reuse of a loaded instance under a different key.
      *
@@ -167,7 +231,8 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * Stores {@code entity} unless a row with its id is already stored, and reports which of the
      * two happened. When several callers insert the same id at once, exactly one of them gets
      * {@link InsertResult#created()}, also across servers sharing one MySQL database. Only the id
-     * decides: rows that must be unique by another value need that value as their id.
+     * decides. A conflict in {@link com.ultikits.ultitools.annotations.Unique @Unique} columns throws
+     * {@link com.ultikits.ultitools.exceptions.UniqueConstraintException}, as it does on {@link #insert}.
      * <p>
      * As with {@link #insert}, an entity without an id gets a random one, and {@code onCreate()}
      * runs on it before the check, whether or not the row is then stored. {@code onLoad()} runs on
@@ -181,11 +246,14 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * that the transaction rolls back. {@code created()} becomes final only when the transaction
      * commits. If the commit itself fails, see {@link #transaction(Callable)}. On MySQL the call
      * reads the latest committed row, which earlier reads of the same transaction may not show.
+     * MySQL also locks an existing row until the transaction ends. If two transactions find the same
+     * row and then both write it, one of them fails with a deadlock and throws. Let that exception
+     * leave the transaction, and then run all of it again.
      *
      * @param entity the row to store, subject to the same key rules as {@link #insert}
      * @return whether the row was created or existed, and the stored row
      * @throws DataAccessException if the write fails for any reason other than an existing id or a
-     *         lost connection, for example a conflict in another unique column
+     *         lost connection
      * @throws UnsupportedOperationException if this implementation does not provide it. This is the
      *         default, so a third-party implementation never reports a guess
      * @since 7.10.0
@@ -399,6 +467,70 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     }
 
     /**
+     * Reads one row, lets {@code change} edit it, and writes it only if no other writer changed any
+     * mapped column in between. After such a conflict it reads the row again and calls
+     * {@code change} again.
+     * <pre>{@code
+     * ModifyResult result = accounts.modify(id, row -> {
+     *     if (row.getCash() < amount) {
+     *         return false; // nothing to write
+     *     }
+     *     row.setCash(row.getCash() - amount);
+     *     return true;
+     * });
+     * if (result == ModifyResult.WRITTEN) {
+     *     // hand out the item here, not inside the function
+     * }
+     * }</pre>
+     * <b>The function can run more than once, and a run can be thrown away.</b> Only read and edit
+     * the row it receives. Do not send messages, move items, call other services or write other rows
+     * in it: do that after this method returns, depending on the result. A value the function hands
+     * out, for example through an array, must be set on every run.
+     * <p>
+     * Unlike {@link #updateIf}, there are no conditions to list: every column mapped with
+     * {@code @Column} is compared with the value that was read, text by its exact characters. On
+     * SQLite and MySQL the comparison and the write are one statement, so this also holds between
+     * servers that share a database. On JSON they run under the table's lock.
+     * {@code onLoad()} runs after each read and {@code onUpdate()} before each write. The row keeps
+     * its id even if the function sets another one.
+     * <p>
+     * <b>Attempts.</b> Outside a transaction the built-in operators make up to 10 attempts without
+     * waiting in between, then return {@link ModifyResult#CONTENDED}. Inside an active transaction
+     * they make one, because a second read there can return the same old values.
+     * {@code CONTENDED} is a result, not an exception, so a transaction that then returns normally
+     * still commits everything it wrote before. To start over, throw an exception so that the
+     * transaction rolls back, and then run all of it again.
+     * <p>
+     * SQLite locks the whole database file. Inside a transaction there, {@code CONTENDED} can
+     * also mean that another connection has written a different row since the transaction's first
+     * read, or is writing one now. Later writes in that transaction can then fail too.
+     * {@link #writeTransaction(Callable)} prevents this, because it holds the write lock from the
+     * start.
+     * <p>
+     * <b>Columns that cannot be compared.</b> A MySQL {@code FLOAT} column does not reliably compare
+     * equal to the value it returned, so on a table where a mapped column is a {@code FLOAT} this
+     * method throws before it calls the function. Use {@code DOUBLE} or {@code DECIMAL}. If any
+     * other stored value turns out not to equal what was read from it, this method throws and names
+     * the column instead of retrying. In both cases nothing was written.
+     *
+     * @param id     the id of the row
+     * @param change edits the row it receives, and returns {@code true} to write it or
+     *               {@code false} to leave the stored row as it is
+     * @return what happened; never {@code null}
+     * @throws DataAccessException if {@code id} is {@code null}, a column cannot be compared, or the
+     *         storage fails. If the connection breaks during the write, the row may or may not have
+     *         been written. Whatever {@code change} throws reaches the caller unchanged, with nothing
+     *         written
+     * @throws UnsupportedOperationException if this implementation does not provide this method, which
+     *         is the default for third-party operators
+     * @since 7.10.0
+     */
+    default ModifyResult modify(Object id, Predicate<? super T> change) {
+        throw new UnsupportedOperationException(getClass().getName()
+                + " does not implement DataOperator#modify, so it cannot protect the row from other writers.");
+    }
+
+    /**
      * Returns a new fluent query builder for this data operator.
      *
      * @return a new Query builder
@@ -427,13 +559,18 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * back. A call that joins an active transaction keeps that transaction's isolation: inside a
      * {@code @Transactional} method at the default isolation, JSON reads take no table lock.
      * <p>
-     * When the commit itself fails: on SQLite and MySQL, the exception does not tell whether the
-     * database stored the transaction (the outcome is unknown; see
-     * {@link TransactionManager#commit()}), and nothing is retried, so code that must not apply a
+     * When the commit itself fails: on SQLite and MySQL, this method throws
+     * {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException} as of 7.10.0. Whether
+     * the database stored the transaction is then unknown, and nothing is retried, so code that must not apply a
      * write twice re-reads the data, or uses {@link #updateIf}, before trying again. On JSON a
      * failed commit commits nothing. An
      * {@link com.ultikits.ultitools.exceptions.UnexpectedRollbackException} from the commit means
      * the transaction was rolled back, none of its writes stored, on every backend.
+     * <p>
+     * On SQLite, an action that reads first and writes later can fail at its first write, without
+     * waiting, because another connection wrote in between or holds the write lock. If that write is
+     * a {@link #modify}, it returns {@link ModifyResult#CONTENDED} instead of throwing. Use
+     * {@link #writeTransaction(Callable)} for such an action.
      * <p>
      * This default implementation, used only by a third-party operator that does not override
      * it, runs the action directly without a transaction.
@@ -460,6 +597,96 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      */
     default void transaction(Runnable action) {
         action.run();
+    }
+
+    /**
+     * Runs an action that reads and then writes in a transaction that, on SQLite, takes the write
+     * lock before the action starts. Use it instead of {@link #transaction(Callable)} when a write
+     * depends on something the action has read.
+     * <pre>{@code
+     * boolean paid = accounts.writeTransaction(() -> {
+     *     Account account = accounts.getById(id);
+     *     if (account == null || account.getCash() < price) {
+     *         return false;
+     *     }
+     *     account.setCash(account.getCash() - price);
+     *     accounts.update(account);
+     *     return true;
+     * });
+     * }</pre>
+     * Commit, rollback and exceptions work as in {@link #transaction(Callable)}. What the lock covers
+     * depends on the backend:
+     * <ul>
+     *   <li><b>SQLite:</b> one write transaction at a time per database file, so nothing the action
+     *       reads can change before it commits, and none of its writes fails because another
+     *       connection wrote first. If another writer holds the lock, this method waits within the
+     *       connection's busy timeout (3 seconds by default). After that it throws a
+     *       {@link DataAccessException} ({@link ErrorCode#TRANSACTION_FAILED}) and the action has not
+     *       run. Until this transaction ends, writes outside a transaction and other
+     *       {@code writeTransaction} calls wait the same way, also for other tables. An ordinary
+     *       {@code transaction} or {@code @Transactional} method that has already read something
+     *       does not wait: its first write fails at once, so use this method there too. In
+     *       write-ahead logging (WAL) mode, reads do not wait for the lock. They can wait for a
+     *       connection, because each waiting writer uses one of the ten for that file.</li>
+     *   <li><b>MySQL:</b> the same as {@link #transaction(Callable)}. <b>Nothing is locked at the
+     *       start</b>, and ordinary reads lock nothing, so another thread or server can change a row
+     *       between the action's read and its write, and the later write then replaces that change.
+     *       Code that can run on MySQL must also make the write conditional with
+     *       {@link #updateIf} or {@link #modify}. If the result is {@code false} or
+     *       {@link ModifyResult#CONTENDED}, leave the action and run all of it again in a new
+     *       {@code writeTransaction}, because reading the row again in the same transaction can
+     *       return the old value. Leave by throwing if the action has already written something, so
+     *       that it is rolled back.</li>
+     *   <li><b>JSON:</b> the same as {@link #transaction(Callable)}: each table is locked at its first
+     *       read or write.</li>
+     * </ul>
+     * <b>Keep the action short.</b> Do not wait in it for another thread, a player or the network:
+     * other writers wait or fail meanwhile. This method can itself wait for the lock, so call it from
+     * a worker thread.
+     * <p>
+     * Inside an active {@code writeTransaction} this method joins it, and so does an ordinary
+     * {@code transaction} or {@code @Transactional} method called in the action. Inside any other
+     * active transaction it throws {@link IllegalStateException} on every backend, because
+     * SQLite can no longer take the lock at the start there. Begin the outermost transaction with
+     * this method instead.
+     *
+     * @param action the operations to execute
+     * @param <R> the return type
+     * @return the result of the action
+     * @throws IllegalStateException if a transaction that this method did not begin is active on the
+     *         calling thread; the action has not run
+     * @throws UnsupportedOperationException if this implementation does not provide this method, which
+     *         is the default for third-party operators
+     * @throws Exception if the action fails
+     * @since 7.10.0
+     */
+    default <R> R writeTransaction(Callable<R> action) throws Exception {
+        throw new UnsupportedOperationException(getClass().getName()
+                + " does not implement DataOperator#writeTransaction, so it cannot take a write lock at the start.");
+    }
+
+    /**
+     * Runs an action without a result, with the same guarantees and limits as
+     * {@link #writeTransaction(Callable)}.
+     *
+     * @param action the operations to execute
+     * @throws IllegalStateException if a transaction that {@code writeTransaction} did not begin is
+     *         active on the calling thread; the action has not run
+     * @throws UnsupportedOperationException if this implementation does not provide
+     *         {@link #writeTransaction(Callable)}
+     * @since 7.10.0
+     */
+    default void writeTransaction(Runnable action) {
+        try {
+            writeTransaction(() -> {
+                action.run();
+                return null;
+            });
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "Transaction failed", e);
+        }
     }
 
     /**

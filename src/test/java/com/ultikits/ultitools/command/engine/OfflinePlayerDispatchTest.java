@@ -30,6 +30,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import com.mojang.brigadier.CommandDispatcher;
@@ -367,6 +369,26 @@ class OfflinePlayerDispatchTest {
         dispatch("find Remote");
         finish();
         assertThat(requests).containsExactly("Remote");
+        assertThat(fixture.calls).isZero();
+        assertUnlocked();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Remote", "Broken"})
+    void turningTheFeatureOffDuringTheLookupAnswersOnlyThatItIsOff(String name) throws Exception {
+        var validated = new ArrayList<Object>();
+        fixture.addValidator(context -> {
+            validated.add(context.getParam("name"));
+            return ValidationResult.failure("rejected");
+        });
+        dispatch("find " + name);
+        CommandRuntime.bindSwitch(fixture, () -> false);
+        finish();
+        verify(CommandRuntime.messages()).send(sender, Text.of(MessageKey.of("ultitools", "command.error.feature_off")));
+        verify(CommandRuntime.messages(), never())
+                .send(sender, Text.of(MessageKey.of("ultitools", "command.error.player_lookup_failed")));
+        verify(sender, never()).sendMessage("rejected");
+        assertThat(validated).isEmpty();
         assertThat(fixture.calls).isZero();
         assertUnlocked();
     }
