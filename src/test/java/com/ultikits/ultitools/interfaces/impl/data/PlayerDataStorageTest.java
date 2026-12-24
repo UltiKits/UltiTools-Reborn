@@ -45,9 +45,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
-import com.ultikits.testfixtures.modify.WalletService.Wallet;
 import com.ultikits.testfixtures.playerdata.TradeSettings;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.InsertResult;
 import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.exceptions.DataAccessException;
@@ -71,6 +72,42 @@ import com.zaxxer.hikari.HikariDataSource;
 class PlayerDataStorageTest {
     private static final UUID ALICE = new UUID(7, 1);
     private static final UUID BOB = new UUID(7, 2);
+    /** Not shared with another test class: the real-MySQL job runs them at the same time in one database. */
+    private static final String WALLETS = "player_data_wallet";
+
+    @Table(WALLETS)
+    public static class Wallet extends BaseDataEntity<String> {
+        private static final long serialVersionUID = 1L;
+        @Column("cash")
+        private long cash;
+        @Column("note")
+        private String note;
+
+        private Wallet() {
+            // Creates the row of a player who has none, and reads stored ones.
+        }
+
+        private Wallet(UUID player, long cash) {
+            setId(player.toString());
+            this.cash = cash;
+        }
+
+        public long getCash() {
+            return cash;
+        }
+
+        public void setCash(long cash) {
+            this.cash = cash;
+        }
+
+        public String getNote() {
+            return note;
+        }
+
+        public void setNote(String note) {
+            this.note = note;
+        }
+    }
 
     /** Opens player data over a test's operator, as a module's {@code getDataOperator} would. */
     private static HostPlayerData host(Scheduler scheduler, DataOperator<?> operator) {
@@ -150,7 +187,7 @@ class PlayerDataStorageTest {
         }
 
         void store(UUID player, long cash) {
-            stored.insert(new Wallet(player.toString(), "stored", cash));
+            stored.insert(new Wallet(player, cash));
         }
 
         long storedCash(UUID player) {
@@ -680,13 +717,13 @@ class PlayerDataStorageTest {
         @BeforeEach
         void open() throws SQLException {
             pool = RelationalTestEngines.realMysql();
-            RelationalTestEngines.dropTableIfExists(pool, "modify_wallet");
+            RelationalTestEngines.dropTableIfExists(pool, WALLETS);
             openWith(new MysqlDataOperator<>(pool, Wallet.class));
         }
 
         @AfterEach
         void close() throws SQLException {
-            RelationalTestEngines.dropTableIfExists(pool, "modify_wallet");
+            RelationalTestEngines.dropTableIfExists(pool, WALLETS);
             pool.close();
         }
     }

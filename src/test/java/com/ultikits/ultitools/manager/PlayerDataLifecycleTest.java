@@ -181,10 +181,22 @@ class PlayerDataLifecycleTest {
     void aReplacementLoadsWhatTheOldCopyStoredLast() throws Exception {
         UUID id = server.addPlayer().getUniqueId();
         var old = attachModule("1.0.0");
-        for (int i = 0; i < 20; i++) {
-            old.service().countTrade(id);
-        }
+        // The old copy's change ends well after the new copy could have read the row.
+        var change = old.service().settings.change(id, row -> {
+            try {
+                while (hosts().size() < 2) {
+                    TimeUnit.MILLISECONDS.sleep(5);
+                }
+                TimeUnit.MILLISECONDS.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            row.setTrades(20);
+            return true;
+        });
         var replacement = attachModule("2.0.0");
+        assertThat(change).isCompletedWithValue(ModifyResult.WRITTEN);
         assertThat(old.service().refusedOnDestroy).isTrue();
 
         server.getScheduler().performOneTick();
@@ -192,11 +204,15 @@ class PlayerDataLifecycleTest {
         awaitState(replacement.service(), id, "trades=20");
     }
 
+    private Map<?, ?> hosts() {
+        return (Map<?, ?>) ReflectionUtil.getFieldValue(plugins.playerData, "hosts");
+    }
+
     @Test
     void anUnloadedHostIsForgotten() {
         var host = attach(true);
-        assertThat((Map<?, ?>) ReflectionUtil.getFieldValue(plugins.playerData, "hosts")).hasSize(1);
+        assertThat(hosts()).hasSize(1);
         host.unload().run();
-        assertThat((Map<?, ?>) ReflectionUtil.getFieldValue(plugins.playerData, "hosts")).isEmpty();
+        assertThat(hosts()).isEmpty();
     }
 }

@@ -924,6 +924,18 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     that then returns normally still commits what it wrote before. To start over, throw an exception so that
     the transaction rolls back, and then run all of it again. On SQLite that result can also come from another
     connection that has written a different row since the transaction's first read, or is writing one now.
+- As of 7.10.0, a component can inject `PlayerDataService` to keep one stored row per online player in memory
+  (#1851). Previously module authors and external plugin developers loaded the row themselves on join, off the
+  server thread, and removed it on quit. `@PlayerCache` is unchanged and still loads nothing. To move a cache
+  over, call `players.of(Entity.class)` in the component's constructor and replace writes with `change(...)`.
+  The row's id must be the player's UUID as text; a table with other ids shows every player as having no row.
+  - Check `PlayerRow#isLoaded()` before you treat an empty `row()` as a player without data. The row may still
+    be loading, or storage may have failed.
+  - Changes are stored when they are made. `change` throws `RejectedExecutionException` from `@PreDestroy` and
+    `unregisterSelf()`, so do not save there. `@PreDestroy` starts after waiting up to 10 seconds for changes
+    that were called before.
+  - The copy does not see writes by another server until the row is loaded again. `change` starts from the
+    stored row, so it does not write such an old copy back.
 
 ### Commands (7.10)
 
