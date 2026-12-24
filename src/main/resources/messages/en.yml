@@ -198,6 +198,7 @@ ul:
     voided: "<green>The items of <id> are written off."
     unchanged: "<red>Nothing was changed. <id> has no unfinished delivery with this code, or it is still running. Use /ul owed list."
     failed: "<red>The records of owed items could not be read or changed. See the console for details."
+    unconfirmed: "<yellow>The database did not confirm the change, so it may have taken effect. Check /ul owed list before you try again: a record that is no longer listed was changed. See the console for details."
     submitted: "<aqua>Submitted the request. See the server console for the result."
   help: "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload \\<name> Reload a module or connected external plugin\n/ul list Check loaded module list\n/ul owed list List deliveries of owed items with an unknown result\n================"
 ulticloud:
