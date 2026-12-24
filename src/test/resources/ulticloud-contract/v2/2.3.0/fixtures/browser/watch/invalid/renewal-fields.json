@@ -1,0 +1,9 @@
+{
+  "expect": "invalid_message",
+  "why": "续期靠 ping，watch 只带 rate",
+  "frame": {
+    "type": "watch",
+    "rate": "live",
+    "ttlSeconds": 180
+  }
+}

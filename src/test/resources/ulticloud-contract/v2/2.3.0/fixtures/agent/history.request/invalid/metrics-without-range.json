@@ -1,0 +1,14 @@
+{
+  "expect": "invalid_message",
+  "why": "曲线必须给出 from 与 to",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "history.request",
+    "ts": 1761274800000,
+    "payload": {
+      "kind": "metrics",
+      "limit": 60
+    }
+  }
+}

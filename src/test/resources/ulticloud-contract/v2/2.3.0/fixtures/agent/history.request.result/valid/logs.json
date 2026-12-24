@@ -1,0 +1,38 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "history.request.result",
+  "ts": 1761274800000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "kind": "logs",
+      "lines": [
+        {
+          "seq": 1761274800000000,
+          "ts": 1761274800000,
+          "level": "INFO",
+          "message": "Done (3.2s)! For help, type \"help\""
+        },
+        {
+          "seq": 1761274800000001,
+          "ts": 1761274800001,
+          "level": "CMD",
+          "message": "> login ***",
+          "commandId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX"
+        }
+      ],
+      "counts": {
+        "DEBUG": 0,
+        "INFO": 1,
+        "WARN": 0,
+        "ERROR": 0,
+        "CMD": 1
+      },
+      "earliestSeq": 1761274800000000,
+      "latestSeq": 1761274800000001,
+      "hasMore": false
+    }
+  }
+}

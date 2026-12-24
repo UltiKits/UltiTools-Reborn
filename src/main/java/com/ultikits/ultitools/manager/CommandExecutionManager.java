@@ -388,7 +388,7 @@ public class CommandExecutionManager {
      * not all {@code isSpaceChar} characters. Collapse their combined runs to make the result
      * stable when Paper normalizes it again (adjacent NBSPs otherwise become adjacent spaces).
      */
-    private static String canonicalCommandLine(String raw) {
+    static String canonicalCommandLine(String raw) {
         if (raw == null) {
             return "";
         }
