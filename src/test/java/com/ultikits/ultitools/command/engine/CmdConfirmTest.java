@@ -63,7 +63,10 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 /** {@code @CmdConfirm} on commands registered by a connected external plugin. */
 @ExtendWith(CommandTestExtension.class)
 class CmdConfirmTest {
-    private static final String ALPHA = "/world delete alpha";
+    private static final String QUESTION = "ultitools:command.confirm.question";
+    private static final String REPEAT = "ultitools:command.confirm.repeat";
+    private static final String NOT_RUN = "ultitools:command.confirm.not_run";
+    private static final String UNSUPPORTED = "ultitools:command.confirm.unsupported";
 
     private final World world = new World();
     private final UltiTools framework = mock(UltiTools.class);
@@ -117,11 +120,6 @@ class CmdConfirmTest {
         verify(CommandRuntime.messages(), org.mockito.Mockito.atLeast(0)).send(org.mockito.ArgumentMatchers.eq(sender), texts.capture());
         return texts.getAllValues().stream().map(text -> ((Text.Translated) text).key().toString()).toList();
     }
-
-    private static final String QUESTION = "ultitools:command.confirm.question";
-    private static final String REPEAT = "ultitools:command.confirm.repeat";
-    private static final String NOT_RUN = "ultitools:command.confirm.not_run";
-    private static final String UNSUPPORTED = "ultitools:command.confirm.unsupported";
 
     @Test void consoleRunsTheCommandOnlyWhenItIsRepeated() throws Exception {
         dispatch(console, "world delete alpha");
