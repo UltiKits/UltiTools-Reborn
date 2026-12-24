@@ -545,6 +545,9 @@ public class PluginManager {
     @ApiStatus.Internal
     public void finishOwedItems() { owedItems.close(); }
 
+    @ApiStatus.Internal
+    public OwedItemManager getOwedItems() { return owedItems; }
+
     private void runBulkUnload(Runnable unload) {
         if (unloadingModules.isBound()) {
             unload.run();

@@ -13,6 +13,16 @@ public final class CoreCommandKeys {
     static final MessageKey UL_RELOAD_EXTERNAL_DONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.reload.external_done");
     static final MessageKey UL_RELOAD_EXTERNAL_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.external.partial");
     public static final MessageKey UL_HELP = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.help");
+    static final MessageKey UL_OWED_NONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.none");
+    static final MessageKey UL_OWED_ENTRY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.entry");
+    static final MessageKey UL_OWED_RUNNING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.running");
+    static final MessageKey UL_OWED_CONFIRM_REDELIVER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.confirm_redeliver");
+    static final MessageKey UL_OWED_CONFIRM_VOID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.confirm_void");
+    static final MessageKey UL_OWED_REDELIVERED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.redelivered");
+    static final MessageKey UL_OWED_VOIDED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.voided");
+    static final MessageKey UL_OWED_UNCHANGED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.unchanged");
+    static final MessageKey UL_OWED_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.failed");
+    static final MessageKey UL_OWED_SUBMITTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.owed.submitted");
     public static final MessageKey ULTICLOUD_LOGOUT_UNLINKING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.unlinking");
     public static final MessageKey ULTICLOUD_LOGOUT_REVOKED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.revoked");
     public static final MessageKey ULTICLOUD_LOGOUT_LINK_AGAIN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.link_again");

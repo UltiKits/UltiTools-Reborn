@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.OwedItemRow.DELIVERED;
 import static com.ultikits.ultitools.manager.OwedItemRow.DELIVERING;
+import static com.ultikits.ultitools.manager.OwedItemRow.VOIDED;
 import static com.ultikits.ultitools.manager.OwedItemRow.WAITING;
 
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
@@ -20,8 +21,10 @@ import java.io.File;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
@@ -70,14 +73,77 @@ public final class OwedItemManager implements Listener {
     private volatile boolean stopping;
     /** Used on the storage thread only. */
     private @Nullable DataOperator<OwedItemRow> table;
+    /** Claims of the deliveries this server is running now. Used on the storage thread only. */
+    private final Set<String> running = new HashSet<>();
 
     /** Names are the identity on purpose: a module finds its records again after an update or restart. */
     OwedItems serviceFor(boolean module, String name) {
-        if (opened.compareAndSet(false, true)) {
-            Bukkit.getPluginManager().registerEvents(this, UltiTools.getInstance());
-            storage.execute(this::removeFinished);
-        }
+        open();
         return new Owned(this, (module ? "module:" : "plugin:") + name);
+    }
+
+    private void open() {
+        if (!stopping && opened.compareAndSet(false, true)) {
+            Bukkit.getPluginManager().registerEvents(this, UltiTools.getInstance());
+            storage.execute(this::prepare);
+        }
+    }
+
+    /**
+     * A delivery with an unknown result.
+     *
+     * @param code    identifies the attempt, so that a decision about it cannot hit a later one
+     * @param running whether this server is still working on it; other servers cannot be seen
+     */
+    public record Unfinished(String id, String code, UUID player, String owner, String reason, String items,
+                             String server, Instant started, boolean running) { }
+
+    /** Every unfinished delivery that this version can read, oldest first. */
+    public CompletionStage<List<Unfinished>> unfinished() {
+        open();
+        return onStorage(() -> CompletableFuture.completedFuture(rows().getAll(WhereCondition.eq("state", DELIVERING),
+                        WhereCondition.eq("format", OwedItemRow.FORMAT)).stream()
+                .sorted(Comparator.comparingLong(OwedItemRow::getStarted)).map(this::unfinished).toList()));
+    }
+
+    private Unfinished unfinished(OwedItemRow row) {
+        String items;
+        try {
+            items = OwedItemRow.describe(row.readItems());
+        } catch (IllegalArgumentException damaged) {
+            items = "? (" + damaged.getMessage() + ")";
+        }
+        return new Unfinished(row.getId(), row.getClaim().substring(0, 8), UUID.fromString(row.getPlayer()), row.getOwner(),
+                row.getReason(), items, row.getServer(), Instant.ofEpochMilli(row.getStarted()), running.contains(row.getClaim()));
+    }
+
+    /**
+     * Applies an administrator's decision about one unfinished delivery.
+     *
+     * @param redeliver true to owe the items again, false to write them off
+     * @param decidedBy who decided, for the log
+     * @return whether the record was changed. It is not if the attempt is over or still running here
+     */
+    public CompletionStage<Boolean> resolve(String id, String code, boolean redeliver, String decidedBy) {
+        open();
+        return onStorage(() -> {
+            OwedItemRow row = rows().getById(id);
+            if (row == null || row.getFormat() != OwedItemRow.FORMAT || !row.getState().equals(DELIVERING)
+                    || !row.getClaim().startsWith(code) || code.length() < 8 || running.contains(row.getClaim())) {
+                return CompletableFuture.completedFuture(false);
+            }
+            String seen = row.getClaim();
+            // A new claim: if another server is still delivering, its result no longer matches the record.
+            row.setClaim(UUID.randomUUID().toString());
+            row.setState(redeliver ? WAITING : VOIDED);
+            if (!redeliver) { row.setFinished(System.currentTimeMillis()); }
+            if (!replace(row, DELIVERING, seen)) { return CompletableFuture.completedFuture(false); }
+            log(Level.INFO, decidedBy + " set owed-item record " + id + " of " + row.getPlayer() + " from " + DELIVERING
+                    + " to " + row.getState(), null);
+            Player player = Bukkit.getPlayer(UUID.fromString(row.getPlayer()));
+            if (redeliver && player != null) { deliverAll(player); }
+            return CompletableFuture.completedFuture(true);
+        });
     }
 
     private record Owned(OwedItemManager manager, String owner) implements OwedItems {
@@ -146,7 +212,7 @@ public final class OwedItemManager implements Listener {
         });
     }
 
-    private CompletableFuture<Outcome> onStorage(Supplier<CompletableFuture<Outcome>> work) {
+    private <T> CompletableFuture<T> onStorage(Supplier<CompletableFuture<T>> work) {
         try {
             return CompletableFuture.supplyAsync(work, storage).thenCompose(Function.identity());
         } catch (RejectedExecutionException stopped) {
@@ -190,7 +256,9 @@ public final class OwedItemManager implements Listener {
         } catch (RuntimeException notScheduled) { // NOPMD - the server is stopping; each scheduler layer refuses in its own way
             return CompletableFuture.completedFuture(settle(row, items));
         }
+        running.add(row.getClaim());
         return remaining.handleAsync((left, failure) -> {
+            running.remove(row.getClaim());
             if (failure == null) { return settle(row, left); }
             // The player left, or the server is stopping, before the first item was given.
             if (!started.get()) { return settle(row, items); }
@@ -275,11 +343,17 @@ public final class OwedItemManager implements Listener {
         throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Owed items could not be written", failure);
     }
 
-    private void removeFinished() {
+    /** The first use of the table on this server. */
+    private void prepare() {
         try {
             rows().del(WhereCondition.builder().column("finished").value(0L).comparison(Comparison.GREATER).build(),
                     WhereCondition.builder().column("finished").comparison(Comparison.LESS)
                             .value(System.currentTimeMillis() - KEEP_FINISHED.toMillis()).build());
+            int unfinished = rows().getAll(WhereCondition.eq("state", DELIVERING)).size();
+            if (unfinished > 0) {
+                log(Level.WARNING, unfinished + " deliveries of items owed to players did not finish, or are running on "
+                        + "another server. They are not repeated automatically. See /ul owed list", null);
+            }
         } catch (RuntimeException failure) { // NOPMD - the next use opens the table again
             log(Level.WARNING, "Could not open the table of owed items", failure);
         }

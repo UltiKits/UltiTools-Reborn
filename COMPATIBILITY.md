@@ -947,7 +947,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     the shared database, on SQLite in `sqliteDB/UltiTools.db`, on JSON in `data/UltiTools`. Later 7.x and 8.x
     versions keep reading its rows. Finished records are deleted after 30 days, when a server starts.
   - A delivery that a crash cut off is never repeated automatically, because the player may already have the
-    items. Its record stays `DELIVERING`.
+    items. Its record stays `DELIVERING` until an administrator runs `/ul owed redeliver` or `/ul owed void`.
+    `/ul owed list` shows these records.
 
 ### Test kit (7.10)
 
