@@ -919,7 +919,9 @@ As of 7.9.0, code that calls `UsageLockValidator` directly must release a lock w
 refused the lock no longer releases the holder's lock, and neither does a context whose own
 lock was cleared by `clearPlayerLocks` or `clearAllLocks`. To free a player's locks whoever
 holds them, call `clearPlayerLocks(playerId)`. A context that never asked the validator for a
-lock still releases the lock its player holds on that method, as in earlier versions.
+lock still releases the lock its player holds on that method, as in earlier versions. Build
+a new context with `CommandContext.builder()` for each call. Contexts derived from one shared
+template count as the same call, so an earlier one can still release a later one's lock.
 
 ### User interfaces and shutdown messages (7.9)
 

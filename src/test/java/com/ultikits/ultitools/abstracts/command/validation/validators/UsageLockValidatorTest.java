@@ -13,10 +13,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.bukkit.command.Command;
 import org.bukkit.command.ConsoleCommandSender;
@@ -999,32 +1001,47 @@ class UsageLockValidatorTest {
         }
 
         @Test
-        @Timeout(60)
+        @Timeout(30)
         @DisplayName("Releasing one mapping never drops the lock the same player is taking on another")
+        @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
         void concurrentReleaseKeepsALockBeingAcquired() throws Exception {
             Method finishing = UsageLockValidatorTest.class.getDeclaredMethod("senderLimitedMethod");
             Method starting = UsageLockValidatorTest.class.getDeclaredMethod("senderLimitedWithConsole");
-            ExecutorService worker = Executors.newSingleThreadExecutor();
-            CyclicBarrier together = new CyclicBarrier(2);
-            try {
-                for (int i = 0; i < 20_000; i++) {
-                    CommandContext first = createPlayerContext(finishing, mockPlayer);
-                    CommandContext second = createPlayerContext(starting, mockPlayer);
-                    assertTrue(validator.acquireLock(first));
-                    Future<?> release = worker.submit(() -> {
-                        together.await();
-                        validator.releaseLock(first);
-                        return null;
-                    });
-                    together.await();
-                    assertTrue(validator.acquireLock(second));
-                    release.get();
-                    assertTrue(validator.isLocked(player1UUID, starting.toString()), "lost in round " + i);
-                    validator.releaseLock(second);
+            CountDownLatch emptied = new CountDownLatch(1);
+            CountDownLatch acquired = new CountDownLatch(1);
+            // Holds the release between finding the player's map empty and dropping it.
+            Map<String, Object> held = new ConcurrentHashMap<>() {
+                @Override
+                public boolean isEmpty() {
+                    boolean empty = super.isEmpty();
+                    emptied.countDown();
+                    try {
+                        // An atomic release blocks the acquisition here, so this wait then expires.
+                        acquired.await(500, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return empty;
                 }
+            };
+            Field field = UsageLockValidator.class.getDeclaredField("senderLocks");
+            field.setAccessible(true);
+            ((Map<UUID, Map<String, Object>>) field.get(validator)).put(player1UUID, held);
+            CommandContext first = createPlayerContext(finishing, mockPlayer);
+            assertTrue(validator.acquireLock(first));
+            ExecutorService worker = Executors.newSingleThreadExecutor();
+            try {
+                Future<?> release = worker.submit(() -> validator.releaseLock(first));
+                assertTrue(emptied.await(10, TimeUnit.SECONDS), "the release must check for an empty map");
+                assertTrue(validator.acquireLock(createPlayerContext(starting, mockPlayer)));
+                acquired.countDown();
+                release.get(10, TimeUnit.SECONDS);
             } finally {
                 worker.shutdownNow();
             }
+
+            assertFalse(validator.isLocked(player1UUID, finishing.toString()));
+            assertTrue(validator.isLocked(player1UUID, starting.toString()), "the new lock was dropped");
         }
     }
 

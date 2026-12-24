@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
@@ -100,11 +101,17 @@ class UsageLockOwnershipTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"sender", "all"})
-    void sameSessionLockClearedAndTakenAgainBelongsToTheSecondCall(String mapping) throws Exception {
+    @CsvSource({"sender, false", "all, false", "sender, true", "all, true"})
+    void sameSessionLockClearedAndTakenAgainBelongsToTheSecondCall(String mapping, boolean everyLock)
+            throws Exception {
         Player player = session(id);
         dispatch(player, mapping);
-        executor.getLockValidator().clearPlayerLocks(id);
+        if (everyLock) {
+            // What an unload does when its wait for running bodies expires.
+            executor.getLockValidator().clearAllLocks();
+        } else {
+            executor.getLockValidator().clearPlayerLocks(id);
+        }
         dispatch(player, mapping);
         assertThat(executor.bodies).hasSize(2);
 

@@ -115,7 +115,9 @@ public final class CommandContext {
     /**
      * Identifies the command call this context describes, by object identity. {@code toBuilder()},
      * {@link #withParsedParams(Map)} and {@link #withMatchedMethod(Method, String)} keep it, so a
-     * validator recognizes the call it admitted after arguments were resolved.
+     * validator recognizes the call it admitted after arguments were resolved. Start every new
+     * call from {@code builder()}: calls derived from one shared template context share its
+     * identity and cannot be told apart.
      *
      * @return the identity shared by all contexts of one call
      * @since 7.9.0
