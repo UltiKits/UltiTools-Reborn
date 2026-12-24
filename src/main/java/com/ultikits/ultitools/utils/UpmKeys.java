@@ -393,6 +393,10 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.ambiguous");
     public static final MessageKey UNINSTALL_REFUSED_HELD_FOR_OPERATOR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.held_for_operator");
+    static final MessageKey UNINSTALL_REFUSED_LOADED_AND_PENDING =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.loaded_and_pending");
+    static final MessageKey UNINSTALL_REFUSED_LOADED_AND_PENDING_REVOKE_FIRST =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.loaded_and_pending_revoke_first");
     static final MessageKey UNINSTALL_REFUSED_PENDING_AMBIGUOUS =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.pending_ambiguous");
     public static final MessageKey UNINSTALL_REFUSED_SHARED_JAR =
