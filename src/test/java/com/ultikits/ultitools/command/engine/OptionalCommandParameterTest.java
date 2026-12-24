@@ -84,6 +84,7 @@ class OptionalCommandParameterTest {
         assertRefused(new ExplicitShortForm(), COMMAND_MAPPING_DUPLICATE_PATH, "duplicate path");
         assertRefused(new NotLast(), COMMAND_PARAMETER_BINDING_MISMATCH, "optional parameter must be last: [a]");
         assertRefused(new Primitive(), COMMAND_PARAMETER_BINDING_MISMATCH, "[count]", "int", "wrapper type");
+        assertRefused(new Repeated(), COMMAND_PARAMETER_BINDING_MISMATCH, "<amount> [amount]", "'amount' is already used", "[amount]");
         assertRefused(new Greedy(), COMMAND_PARAMETER_BINDING_MISMATCH, "[reason...]", "cannot be greedy");
     }
 
@@ -134,6 +135,9 @@ class OptionalCommandParameterTest {
     }
     @CmdExecutor(alias = "test") static class Primitive extends Fixture {
         @CmdMapping(format = "[count]") public void run(@CmdParam("count") int count) { calls.add("" + count); }
+    }
+    @CmdExecutor(alias = "test") static class Repeated extends Fixture {
+        @CmdMapping(format = "<amount> [amount]") public void run(@CmdParam("amount") String amount) { calls.add(amount); }
     }
     @CmdExecutor(alias = "test") static class Greedy extends Fixture {
         @CmdMapping(format = "[reason...]") public void run(@CmdParam("reason") String reason) { calls.add(reason); }

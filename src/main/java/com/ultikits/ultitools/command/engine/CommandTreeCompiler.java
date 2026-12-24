@@ -193,6 +193,10 @@ final class CommandTreeCompiler {
         String part = parts[index];
         String optional = optionalName(part, parameters);
         if (optional != null) {
+            if (names.contains(optional)) {
+                throw invalid(ErrorCode.COMMAND_PARAMETER_BINDING_MISMATCH, owner, method, format,
+                        "'" + optional + "' is already used earlier in the format, so " + part + " cannot name it again");
+            }
             checkOptional(part, index == parts.length - 1, parameters.get(optional).getType(), owner, method, format);
         } else if (!part.startsWith("<") || !part.endsWith(">")) {
             return child(parent, part.toLowerCase(Locale.ROOT), null, owner, method, format);

@@ -23,6 +23,7 @@ public @interface CmdMapping {
      * <ul>
      *     <li>an optional parameter that is not last, so a format has at most one;</li>
      *     <li>an optional parameter of a primitive type, which cannot hold {@code null};</li>
+     *     <li>an optional parameter whose name already appears earlier in the format;</li>
      *     <li>{@code [name...]}, because {@code <name...>} already accepts an empty tail;</li>
      *     <li>a literal at the same position in another mapping of the executor, because the input
      *     would be ambiguous. The framework's own help literal is not a mapping: it keeps

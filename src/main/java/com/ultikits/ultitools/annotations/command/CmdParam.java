@@ -92,6 +92,9 @@ public @interface CmdParam {
      * unless {@link #suggest()} names another source. An unknown world is refused with one framework
      * message in the sender's language and the mapping does not run.
      * <p>
+     * When more nodes follow the world, the client sees a quotable string and may mark a key red
+     * because of its {@code ':'}. The vanilla client can still submit the command.
+     * <p>
      * Only loaded worlds match; a command that acts on unloaded worlds still needs a {@code String}.
      * The command is refused when it is compiled if the parameter is not a single {@code World}.
      *
