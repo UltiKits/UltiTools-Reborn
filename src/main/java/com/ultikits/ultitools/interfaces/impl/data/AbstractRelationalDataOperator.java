@@ -10,12 +10,12 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Savepoint;
+import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -228,8 +228,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.readColumns = buildReadColumns();
         this.rowReader = buildRowReader(reader);
         this.enumBinaryType = initializeTable();
+        var definitions = reconcileColumns();
         boolean checkTypes = indexes.length > 0 && this instanceof MysqlDataOperator<?>;
-        var definitions = reconcileColumns(checkTypes);
         Set<String> numericText = checkTypes ? numericTextColumns(definitions) : Set.of();
         new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey, warnings, numericText).reconcile(indexes);
     }
@@ -349,32 +349,32 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return new String(key);
     }
 
-    private Map<String, String> reconcileColumns(boolean checkTypes) {
-        Map<String, String> definitions = new HashMap<>();
-        Set<String> existing;
-        try {
-            // MySQL omits invisible columns from SELECT *, but still rejects adding them twice.
-            boolean mysql = this instanceof MysqlDataOperator<?>;
-            String sql = mysql ? "SHOW COLUMNS FROM `" + tableName + "`"
-                    : "SELECT * FROM `" + tableName + "` WHERE 1 = 0";
-            existing = queryRunner.query(sql, rs -> {
-                Set<String> names = new HashSet<>();
-                if (mysql) {
-                    while (rs.next()) {
-                        String key = columnKey(rs.getString(1));
-                        names.add(key);
-                        if (checkTypes) {
-                            definitions.put(key, rs.getString(2));
-                        }
-                    }
-                } else {
-                    ResultSetMetaData metadata = rs.getMetaData();
-                    for (int i = 1; i <= metadata.getColumnCount(); i++) {
-                        names.add(columnKey(metadata.getColumnName(i)));
-                    }
+    /** Maps each column key in the table to its SQL type, which is empty unless the operator is for MySQL. */
+    private Map<String, String> readTableColumns() throws SQLException {
+        // MySQL omits invisible columns from SELECT *, but still rejects adding them twice.
+        boolean mysql = this instanceof MysqlDataOperator<?>;
+        String sql = mysql ? "SHOW COLUMNS FROM `" + tableName + "`"
+                : "SELECT * FROM `" + tableName + "` WHERE 1 = 0";
+        return queryRunner.query(sql, rs -> {
+            Map<String, String> definitions = new HashMap<>();
+            if (mysql) {
+                while (rs.next()) {
+                    definitions.put(columnKey(rs.getString(1)), rs.getString(2));
                 }
-                return names;
-            });
+            } else {
+                ResultSetMetaData metadata = rs.getMetaData();
+                for (int i = 1; i <= metadata.getColumnCount(); i++) {
+                    definitions.put(columnKey(metadata.getColumnName(i)), "");
+                }
+            }
+            return definitions;
+        });
+    }
+
+    private Map<String, String> reconcileColumns() {
+        Map<String, String> existing;
+        try {
+            existing = readTableColumns();
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to inspect table " + tableName + " for columns " + knownColumns, e);
@@ -382,7 +382,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
         for (ColumnMapping mapping : columns) {
             String name = mapping.columnName;
-            if (!existing.add(columnKey(name))) {
+            if (existing.containsKey(columnKey(name))) {
                 continue;
             }
             String definition = mapping.field.getAnnotation(Column.class).type();
@@ -394,13 +394,28 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
             try {
                 queryRunner.update("ALTER TABLE `" + tableName + "` ADD COLUMN `" + name + "` " + definition);
-                definitions.put(columnKey(name), definition);
+                existing.put(columnKey(name), definition);
             } catch (SQLException e) {
-                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                        "Failed to add column " + target, e);
+                existing = columnsAfterFailedAddition(name, target, e);
             }
         }
-        return definitions;
+        return existing;
+    }
+
+    /**
+     * Another server sharing the table can add the column between the inspection and the ALTER.
+     * Decide from the table itself, and return its real definitions instead of the declared ones.
+     */
+    private Map<String, String> columnsAfterFailedAddition(String name, String target, SQLException failure) {
+        try {
+            Map<String, String> current = readTableColumns();
+            if (current.containsKey(columnKey(name))) {
+                return current;
+            }
+        } catch (SQLException e) {
+            failure.addSuppressed(e);
+        }
+        throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to add column " + target, failure);
     }
 
     private Set<String> numericTextColumns(Map<String, String> definitions) {
@@ -909,7 +924,13 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return (Number) GSON.fromJson(json.toString(), target);
     }
 
-    private record Binding(int index, ReadColumn column) {}
+    private record Binding(int index, ReadColumn column, boolean trimmed) {
+        /** MySQL drops trailing spaces from CHAR columns, so an empty character is a stored space. */
+        JsonElement read(ResultSet row) throws SQLException {
+            Object raw = row.getObject(index);
+            return column.read(trimmed && "".equals(raw) ? " " : raw);
+        }
+    }
 
     // Only the field plan belongs to the operator. Each SELECT has its own projection, including
     // id repair, reordered columns and schema changes made after the operator was created.
@@ -922,14 +943,15 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             String key = columnKey(meta.getColumnLabel(index));
             ReadColumn column = readColumns.get(key);
             if (column != null && (column.tree || !BACKFILL_ROWID.equals(key))) {
-                (column.tree ? trees : values).add(new Binding(index, column));
+                boolean trimmed = this instanceof MysqlDataOperator<?>
+                        && Primitives.wrap(column.type) == Character.class && meta.getColumnType(index) == Types.CHAR;
+                (column.tree ? trees : values).add(new Binding(index, column, trimmed));
             }
         }
         return result -> {
             JsonObject row = new JsonObject();
             for (Binding binding : values) {
-                ReadColumn column = binding.column;
-                row.add(column.field.getName(), column.read(result.getObject(binding.index)));
+                row.add(binding.column.field.getName(), binding.read(result));
             }
             T entity = entityReader.read(row, rowReader);
             // Bind trees separately so SQL NULL stays distinct from a stored JSON null node.
@@ -1828,14 +1850,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     // Include separators, quotes, protocol types and numeric literals. Allow four bytes per UTF-16
-    // unit and doubling for escaping or hex literals. Character may be Java-serialized by Connector/J.
+    // unit and doubling for escaping or hex literals.
     private static long tupleBytes(Object[] values) {
         long bytes = 4 + 32L * values.length;
         for (Object value : values) {
             if (value instanceof String text) {
                 bytes += 8L * text.length();
-            } else if (value instanceof Character) {
-                bytes += 256;
             }
         }
         return bytes;
@@ -1985,7 +2005,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         Class<?> fieldType = columnTypes.get(column);
         if (fieldType == String.class && !(value instanceof JsonElement)) {
-            return ConditionValues.forStringField(readColumns.get(columnKey(column)).field(), value, GSON);
+            return characterText(ConditionValues.forStringField(
+                    readColumns.get(columnKey(column)).field(), value, GSON));
         }
         return encodeValue(fieldType, value);
     }
@@ -2002,7 +2023,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
             value = json;
         }
-        return value;
+        return characterText(value);
+    }
+
+    /** Connector/J has no text binding for Character and would send its Java-serialized bytes. */
+    private static Object characterText(Object value) {
+        return value instanceof Character ? value.toString() : value;
     }
 
     // ===== Column mapping helper =====

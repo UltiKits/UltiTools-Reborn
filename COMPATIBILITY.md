@@ -913,6 +913,31 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   restart. SQLite, MySQL and third-party operators that do not override the method always return an empty set,
   which does not mean that every row was readable.
 
+As of 7.9.0, SQLite and MySQL bind a `Character` as text for modules and connected
+external plugins. This covers mapped `char` and `Character` fields in inserts, batches
+and updates, and `Character` arguments to `WhereCondition` and `update(column, value, id)`.
+Previously MySQL rejected the write with error 1366 on UTF-8 tables, including the ones
+the framework creates. This also applied when the server's `sql_mode` was empty, because
+the driver enables strict mode for the framework's connections. SQLite already stored text
+and JSON is unchanged. You can keep a workaround that maps the field as a `String`, since
+both forms store the same text. A `latin1` table accepted the write but stored Java-serialized
+bytes, which start with `AC ED` and cannot be read as a character. Back up such a table and
+correct those values with SQL. The last two bytes hold the original character in UTF-16.
+Conditions keep the column's collation, so `eq("grade", 'a')` can also match `A` on MySQL.
+
+As of 7.9.0, a `char` or `Character` field on a MySQL `CHAR` column reads empty text as a
+space, because MySQL drops trailing spaces from `CHAR` values. Previously reading such a
+row failed. On a column with a NO PAD collation such as `utf8mb4_0900_ai_ci`, the space reads
+back but `eq("grade", ' ')` matches nothing in `getAll`, `exist`, `del` and `updateIf`. Use
+`VARCHAR(1)` or the framework's default collation `utf8mb4_unicode_520_ci` if you compare spaces.
+
+As of 7.9.0, a SQLite or MySQL operator that fails to add a missing mapped column reads the
+table again and opens if the column now exists. Previously, when two servers sharing a
+MySQL database added the same column at the same time, one operator failed to open and that
+server needed a restart. If the column is still missing, opening fails with the original
+cause as before. The framework uses the column as the other server created it, so deploy the
+same `@Column(type = ...)` to every server that shares the table.
+
 ### Commands (7.9)
 
 As of 7.9.0, `/upm uninstall <name>` refuses when the name selects a loaded module and also
@@ -1127,7 +1152,10 @@ on large tables or while waiting for a metadata lock. MySQL can still complete t
 work after the client times out. Wait for it to finish and check the schema before
 retrying operator creation or restarting. Verify timed-out writes before retrying.
 For longer waits, increase `mysql.socketTimeout` or set it to `0` for unlimited reads
-and restart.
+and restart. Over TLS, the calling thread can wait up to about twice the configured
+value, about 60 seconds by default, because the driver waits for one more read when it
+closes the connection. Connector/J uses TLS whenever the server offers it. Choose a
+value no larger than half the longest wait you can accept.
 
 As of 7.8.0, module authors and connected plugins can request non-unique SQLite and
 MySQL indexes with the experimental `@Index("owner_id")` or
@@ -1491,7 +1519,8 @@ Make new columns nullable or specify a SQL `DEFAULT` in `@Column(type = ...)` fo
 rows. A Java field initializer does not supply a database default. Inserts bind mapped fields
 explicitly, so a Java `null` writes SQL `NULL` and can violate `NOT NULL` even with a default.
 
-If an addition fails, the operator refuses to open and names the table and column. Correct
+If an addition fails, the operator refuses to open and names the table and column. As of 7.9.0
+it still opens if another server has added the column in the meantime. Correct
 the definition or permissions and open it again. The check skips columns already added.
 SQLite additions made inside a transaction roll back with it.
 
