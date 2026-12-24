@@ -422,7 +422,8 @@ class GridAskTest {
     }
 
     private Inventory top() { return viewer.getOpenInventory().getTopInventory(); }
-    private boolean showsAChest() { return top().getType() == InventoryType.CHEST; }
+    /** MockBukkit reports no top inventory once a screen is closed; Paper reports the player's crafting grid. */
+    private boolean showsAChest() { return top() != null && top().getType() == InventoryType.CHEST; }
     private int emeraldsOfViewer() {
         return Arrays.stream(viewer.getInventory().getStorageContents()).filter(Objects::nonNull)
                 .filter(item -> item.getType() == Material.EMERALD).mapToInt(ItemStack::getAmount).sum();
