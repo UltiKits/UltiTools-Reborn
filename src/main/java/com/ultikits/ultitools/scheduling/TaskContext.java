@@ -151,7 +151,11 @@ public interface TaskContext extends Executor {
      * removing the entity, or on the thread unloading the owner. Do not assume it owns this context, and do
      * not block in it. For {@link NotRunReason#OWNER_UNLOADED} the owner's schedulers refuse every
      * submission, so do the work directly; a task still waiting when the unload starts is reported before
-     * the owner's {@code @PreDestroy} methods run. On a {@link Scheduler#serial} context, a task that the
+     * the owner's {@code @PreDestroy} methods run. By then
+     * {@link com.ultikits.ultitools.playerdata.PlayerData#change} throws RejectedExecutionException as well.
+     * To give back something taken from a stored row, call
+     * {@link com.ultikits.ultitools.interfaces.DataOperator#modify} on an operator you got before the unload.
+     * On a {@link Scheduler#serial} context, a task that the
      * queue has accepted still runs while the unload waits for the queue, and is reported only if that wait
      * ends first. An exception thrown by {@code otherwise} is logged at
      * WARNING with the owner's name and does not reach the caller.

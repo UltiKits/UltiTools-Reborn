@@ -74,7 +74,10 @@ public interface PlayerData<T extends BaseDataEntity<String>> {
      * If the player has quit by then, {@code scheduler.entity(player)} takes no more tasks: the item is
      * not handed out, and the stage that {@code thenAcceptAsync} returns fails with a
      * {@link RejectedExecutionException}. Handle that if the change took something from the player, for
-     * example with a second change that gives it back.
+     * example with a second change that gives it back. An unload can also cancel a hand-out that was
+     * already accepted, and then that stage never completes. If the change took something, submit the
+     * hand-out with {@link com.ultikits.ultitools.scheduling.TaskContext#runOrElse} instead, which
+     * reports both cases.
      * <p>
      * <b>The function runs on an async thread, can run more than once, and a run can be thrown
      * away.</b> Only read and edit the row it receives: do not use the server API, send messages or
@@ -92,6 +95,12 @@ public interface PlayerData<T extends BaseDataEntity<String>> {
      * that were already called. Stopping the server does so for one module or plugin after another. That happens before {@code @PreDestroy} and
      * {@code unregisterSelf()} run, where this method throws. Changes are stored right away, so
      * there is nothing to save there.
+     * <p>
+     * It also happens before the tasks that the unload cancels are reported, so this method throws in
+     * a {@code runOrElse} callback that receives {@code OWNER_UNLOADED}, and in what depends on an
+     * {@code EconomyUtils.purchase} that the unload ends. To give something back there, call
+     * {@link DataOperator#modify} on an operator you got before the unload. It writes the row directly,
+     * and nothing that this object still stores replaces that.
      *
      * @param playerId the player
      * @param change   edits the row it receives, and returns {@code true} to store it or {@code false}

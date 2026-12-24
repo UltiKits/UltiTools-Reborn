@@ -1004,6 +1004,9 @@ code and cause are unchanged. Code that compares the whole message must accept t
     A task that a `Scheduler.serial(name)` queue accepted before the unload can still call `change`. The queues
     are closed by then, so work that is submitted to one when such a change completes is refused. Do that work
     in the queued task itself, which can wait for its change.
+  - `change` also throws in a `runOrElse` callback that receives `OWNER_UNLOADED`, and in what depends on an
+    `EconomyUtils.purchase` that the unload ends. To give back something that a change took, call
+    `DataOperator.modify` there, on an operator you got before the unload.
   - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
   - The copy does not see writes by another server until the row is loaded again. `change` starts from the
     stored row, so it does not write such an old copy back.
@@ -1361,8 +1364,10 @@ Existing methods behave as before: a one-shot entity task that falls due on the 
   replace a map from player to pending task and the code that cleans that map up.
 - As of 7.10.0, `TaskContext.runOrElse(task, otherwise)` calls exactly one of the two, once, and does not
   throw when the owner is already unloaded. `otherwise` can run during an unload, on the thread that
-  unloads; do the work there directly, because the scheduler already refuses new tasks. Give a `switch`
-  over `NotRunReason` a default branch: later minor releases may add constants.
+  unloads; do the work there directly, because the scheduler already refuses new tasks. `PlayerData.change`
+  is refused then too, so give back something taken from a stored row with `DataOperator.modify`, on an
+  operator you got before the unload. Give a `switch` over `NotRunReason` a default branch: later minor
+  releases may add constants.
 - As of 7.10.0, a hand-written `TaskContext` in your tests still compiles, but the two new methods throw
   `UnsupportedOperationException` there until you implement them.
 
@@ -3374,8 +3379,11 @@ framework's waiting call stack. This warning is not a crash: the server continue
 wait. An unanswered UI store leaves the session with `OWNER_UNLOADED` and `UNKNOWN_KEPT_BY_STORE`.
 Investigate the unfinished command body or the store that did not answer, not the server itself.
 As of 7.10.0, a queue from `Scheduler.serial(name)` with unfinished work can cause the same wait and warning, within
-the command allowance. Command waiting and UI save waiting have independent allowances; if both use their full allowances,
-server shutdown or a live module unload can wait about **twenty seconds**, excluding other cleanup.
+the command allowance. Also as of 7.10.0, `PlayerData` changes that are still being stored can cause it, for up to ten
+seconds. Commands, UI saves and player data have independent allowances. A live module unload that uses all three can
+wait about **thirty seconds**, excluding other cleanup. At server shutdown the modules share the command and UI
+allowances, about twenty seconds in total, and each module or plugin with unfinished `PlayerData` changes can add up to
+ten more.
 Paper can repeat the warning during a live-unload wait (default `watchdog.early-warning-every`:
 5000 milliseconds). These early
 warnings are not emitted during server shutdown.

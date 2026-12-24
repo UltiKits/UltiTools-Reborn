@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
@@ -12,38 +13,52 @@ import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.playerdata.PlayerDataModule;
 import com.ultikits.testfixtures.playerdata.PlayerDataPlugin;
+import com.ultikits.testfixtures.playerdata.TradeSettings;
 import com.ultikits.testfixtures.playerdata.TradeSettingsService;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.ModifyResult;
+import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
+import com.ultikits.ultitools.scheduling.NotRunReason;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
+import com.ultikits.ultitools.utils.EconomyUtils;
+import com.ultikits.ultitools.utils.FailedDelivery;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.PurchaseResult;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
+import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.IllegalPluginAccessException;
+import org.bukkit.plugin.ServicePriority;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -68,6 +83,7 @@ class PlayerDataLifecycleTest {
         MockBukkitHelper.ensureCleanState();
         async = Executors.newCachedThreadPool();
         server = MockBukkit.mock();
+        EconomyUtils.reset();
         store = new SQLiteDataStore();
         var dependencies = mock(DependenceManagers.class);
         when(dependencies.getContext()).thenReturn(new SimpleContainer());
@@ -109,13 +125,15 @@ class PlayerDataLifecycleTest {
             store.destroyAllOperators();
             async.shutdownNow();
         } finally {
+            EconomyUtils.reset();
             singleton.close();
             MockBukkitHelper.safeUnmock();
         }
     }
 
     /** One of the two kinds of consumer, seen through what it may use itself. */
-    private record Host(TradeSettingsService service, Scheduler scheduler, Runnable unload) { }
+    private record Host(TradeSettingsService service, Scheduler scheduler, DataOperator<TradeSettings> rows,
+                        Runnable unload) { }
 
     private Host attach(boolean module) {
         if (module) {
@@ -125,14 +143,15 @@ class PlayerDataLifecycleTest {
         UltiToolsAPI.connect(plugin);
         var beans = UltiToolsAPI.getBeanRegistry(plugin);
         return new Host(beans.getBean(TradeSettingsService.class), beans.getBean(Scheduler.class),
-                () -> UltiToolsAPI.disconnect(plugin));
+                UltiToolsAPI.getDataOperator(plugin, TradeSettings.class), () -> UltiToolsAPI.disconnect(plugin));
     }
 
     private Host attachModule(String version) {
         var module = new PlayerDataModule(folder, version);
         assertThat(plugins.register(module)).isTrue();
         return new Host(module.getContext().getBean(TradeSettingsService.class),
-                module.getContext().getBean(Scheduler.class), () -> plugins.unregister(module));
+                module.getContext().getBean(Scheduler.class), module.getDataOperator(TradeSettings.class),
+                () -> plugins.unregister(module));
     }
 
     private static void awaitState(TradeSettingsService service, UUID player, String expected) throws InterruptedException {
@@ -220,6 +239,102 @@ class PlayerDataLifecycleTest {
 
         assertThat(last).isCompletedWithValue(ModifyResult.WRITTEN);
         assertThat(host.service().refusedOnDestroy).isTrue();
+    }
+
+    /** What a payment from player data is waiting for when the unload starts. */
+    private enum Unfinished { DELIVERY, PAYMENT, PURCHASE }
+
+    /**
+     * Player data closes before the tasks that never started are reported, so code that gives a payment
+     * back in such a report must write through an operator it already has.
+     */
+    @ParameterizedTest
+    @CsvSource({"DELIVERY,true", "DELIVERY,false", "PAYMENT,true", "PAYMENT,false", "PURCHASE,true", "PURCHASE,false"})
+    void anUnloadRefusesARefundThroughPlayerDataAndStoresOneThroughTheOperator(Unfinished unfinished, boolean module)
+            throws Exception {
+        var player = server.addPlayer();
+        UUID id = player.getUniqueId();
+        var host = attach(module);
+        var events = new CopyOnWriteArrayList<Object>();
+        payThenDeliver(unfinished, host, player, events);
+        host.unload().run();
+
+        assertThat(events).containsExactly(
+                unfinished == Unfinished.PURCHASE ? PurchaseResult.REFUNDED : NotRunReason.OWNER_UNLOADED,
+                "change refused", ModifyResult.WRITTEN);
+        assertThat(host.service().refusedOnDestroy).isTrue();
+        // Nothing the unload still stores may replace the refund.
+        assertThat(host.rows().getById(id.toString()).getTrades()).isEqualTo(2);
+    }
+
+    /** Why a hand-out that follows a payment needs {@code runOrElse}: nobody learns that this one was cancelled. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aHandOutThatTheUnloadCancelsNeverCompletesItsStage(boolean module) throws Exception {
+        var player = server.addPlayer();
+        var host = attach(module);
+        var paid = host.service().countTrade(player.getUniqueId());
+        complete(paid);
+        var handedOut = paid.thenAcceptAsync(result -> { }, host.scheduler().entity(player));
+        host.unload().run();
+        server.getScheduler().performTicks(5);
+        assertThat(handedOut).isNotDone();
+    }
+
+    /** The same at a server stop, read back from what reached the disk. */
+    @ParameterizedTest
+    @CsvSource({"DELIVERY,true", "DELIVERY,false", "PAYMENT,true", "PAYMENT,false"})
+    void aRefundThroughTheOperatorSurvivesAServerStop(Unfinished unfinished, boolean json) throws Exception {
+        openStore(json);
+        var player = server.addPlayer();
+        UUID id = player.getUniqueId();
+        var events = new CopyOnWriteArrayList<Object>();
+        payThenDeliver(unfinished, attachModule("1.0.0"), player, events);
+        refusingTasks = true;
+        plugins.close();
+        assertThat(events).endsWith("change refused", ModifyResult.WRITTEN);
+        store.destroyAllOperators();
+
+        refusingTasks = false;
+        openStore(json);
+        assertThat(attachModule("1.0.0").rows().getById(id.toString()).getTrades()).isEqualTo(2);
+    }
+
+    /** The payment and its refund each add one trade, so both are stored when the row counts two. */
+    private void payThenDeliver(Unfinished unfinished, Host host, Player player, List<Object> events) throws Exception {
+        UUID id = player.getUniqueId();
+        Consumer<Object> refund = reason -> {
+            events.add(reason);
+            try {
+                host.service().countTrade(id);
+                events.add("change accepted");
+            } catch (RejectedExecutionException closed) {
+                events.add("change refused");
+            }
+            events.add(host.rows().modify(id.toString(), TradeSettingsService::addTrade));
+        };
+        Runnable deliver = () -> host.scheduler().entity(player).runOrElse(() -> events.add("delivered"), refund);
+        if (unfinished == Unfinished.PAYMENT) {
+            host.service().settings.change(id, row -> {
+                awaitRefusal(host.scheduler());
+                return TradeSettingsService.addTrade(row);
+            }).thenRun(deliver);
+            return;
+        }
+        complete(host.service().countTrade(id));
+        if (unfinished == Unfinished.DELIVERY) {
+            deliver.run();
+            return;
+        }
+        var economy = mock(Economy.class);
+        when(economy.has(any(OfflinePlayer.class), anyDouble())).thenReturn(true);
+        var done = new EconomyResponse(1, 1, EconomyResponse.ResponseType.SUCCESS, null);
+        when(economy.withdrawPlayer(any(OfflinePlayer.class), anyDouble())).thenReturn(done);
+        when(economy.depositPlayer(any(OfflinePlayer.class), anyDouble())).thenReturn(done);
+        server.getServicesManager().register(Economy.class, economy, MockBukkit.createMockPlugin("Vault"),
+                ServicePriority.Normal);
+        EconomyUtils.purchase(host.scheduler(), player, 1, FailedDelivery.REFUND, () -> events.add("delivered"))
+                .thenAccept(refund);
     }
 
     /** Returns once the owner's queues take no more work, which is when its unload waits for them. */

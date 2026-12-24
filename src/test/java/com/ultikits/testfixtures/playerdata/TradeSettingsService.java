@@ -29,10 +29,12 @@ public class TradeSettingsService {
     }
 
     public CompletableFuture<ModifyResult> countTrade(UUID player) {
-        return settings.change(player, row -> {
-            row.setTrades(row.getTrades() + 1);
-            return true;
-        });
+        return settings.change(player, TradeSettingsService::addTrade);
+    }
+
+    public static boolean addTrade(TradeSettings row) {
+        row.setTrades(row.getTrades() + 1);
+        return true;
     }
 
     @PreDestroy
