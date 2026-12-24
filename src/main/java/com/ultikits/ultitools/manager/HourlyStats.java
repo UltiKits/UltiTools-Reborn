@@ -77,14 +77,15 @@ final class HourlyStats {
      * @param players the players online now
      */
     void reading(int players) {
-        if (!history.recording()) {
+        String linked = history.server();
+        if (linked == null || !history.recording()) {
             return;
         }
         long now = clock.getAsLong();
         long start = Math.floorDiv(now, HOUR_MS) * HOUR_MS;
         long reading = nanos.getAsLong();
-        if (running == null || !history.server().equals(server)) {
-            server = history.server();
+        if (running == null || !linked.equals(server)) {
+            server = linked;
             running = stored(start);
             lastReading = reading;
             savedAt = reading;
@@ -137,7 +138,7 @@ final class HourlyStats {
 
     /** Hands the running hour to the history, which writes it with its next flush. */
     void save() {
-        if (running != null && history.recording() && history.server().equals(server)) {
+        if (running != null && history.recording() && server.equals(history.server())) {
             history.hour(hourJson(running.start, running.onlineMs, running.peak, running.playerMs), false);
             savedAt = nanos.getAsLong();
         }
