@@ -17,6 +17,7 @@ import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.entities.InsertResult;
 import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.entities.WhereCondition;
+import com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
@@ -128,6 +129,17 @@ class StorageFaultsTest {
     }
 
     @Test
+    void failsTheCommitOfAWriteTransaction(StorageFaults faults) {
+        faults.on(FixtureNote.class).commit().failWith(connectionLost());
+        assertCommitFails(() -> notes.writeTransaction(() -> notes.insert(new FixtureNote("rolled back"))));
+        assertThat(notes.getAll()).isEmpty();
+
+        faults.on(FixtureNote.class).commit().applyThenFailWith(connectionLost());
+        assertCommitFails(() -> notes.writeTransaction(() -> notes.insert(new FixtureNote("committed"))));
+        assertThat(labels()).containsExactly("committed");
+    }
+
+    @Test
     void commitFaultWaitsForATransactionThatWroteToTheTable(StorageFaults faults) {
         faults.on(FixtureNote.class).commit().failWith(connectionLost());
 
@@ -214,7 +226,7 @@ class StorageFaultsTest {
     }
 
     private static void assertCommitFails(Runnable action) {
-        assertThatThrownBy(action::run).isInstanceOfSatisfying(DataAccessException.class,
+        assertThatThrownBy(action::run).isInstanceOfSatisfying(CommitOutcomeUnknownException.class,
                 failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.TRANSACTION_FAILED));
     }
 }

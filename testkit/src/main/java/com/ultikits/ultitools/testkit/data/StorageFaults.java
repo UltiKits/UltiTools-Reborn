@@ -63,9 +63,10 @@ public interface StorageFaults {
 
         /**
          * Selects the commit of the next transaction that writes to this table: a
-         * {@code @Transactional} method, {@code DataOperator.transaction}, {@code insertAll},
-         * {@code updateAll} or {@code Query.delete}. A single write outside a transaction has no separate commit. Plan the
-         * failure before the transaction writes to the table.
+         * {@code @Transactional} method, {@code DataOperator.transaction} or {@code writeTransaction},
+         * {@code insertAll}, {@code updateAll} or {@code Query.delete}. The caller gets a
+         * {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException}. A single write outside a
+         * transaction has no separate commit. Plan the failure before the transaction writes to the table.
          *
          * @return the commit
          */

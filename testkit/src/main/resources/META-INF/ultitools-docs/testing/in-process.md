@@ -480,15 +480,17 @@ class BackupTest {
 
     @Test void keepsABackupWhoseCommitWasNotConfirmed(StorageFaults faults) {
         faults.on(BackupMetadata.class).commit().applyThenFailWith(connectionLost());
-        assertThrows(DataAccessException.class, () -> backups.createAll(List.of("daily", "weekly")));
+        assertThrows(CommitOutcomeUnknownException.class, () -> backups.createAll(List.of("daily", "weekly")));
         // Both rows are stored here although createAll failed.
     }
 }
 ```
 
 - `insert()`, `update()`, `delete()` and `commit()` choose the write. `commit()` is the
-  commit of a transaction that writes to that table. `insertAll`, `updateAll` and
-  `Query.delete` run in a transaction too. A single write outside a transaction has no commit.
+  commit of a transaction that writes to that table, also one begun by `writeTransaction`.
+  `insertAll`, `updateAll` and `Query.delete` run in a transaction too. A single write outside
+  a transaction has no commit. A failed commit reaches the caller as
+  `CommitOutcomeUnknownException`, for both `failWith` and `applyThenFailWith`.
 - `failWith` writes nothing. `applyThenFailWith` performs the write and still fails. On
   `insert()`, `update()` and `delete()` it waits for a write outside a transaction,
   because only the commit stores what a transaction wrote.
