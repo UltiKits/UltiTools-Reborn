@@ -1101,7 +1101,7 @@ class InMemeryTeleportServiceTest {
         @DisplayName("应该实现 TeleportService 接口")
         void shouldImplementTeleportService() {
             // Assert
-            assertThat(teleportService).isInstanceOf(com.ultikits.ultitools.services.TeleportService.class);
+            assertThat(teleportService).isInstanceOf(TeleportService.class);
         }
 
         @Test
