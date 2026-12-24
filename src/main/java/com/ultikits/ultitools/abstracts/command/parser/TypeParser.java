@@ -41,13 +41,10 @@ public interface TypeParser<T> {
     
     /**
      * Gets all types this parser can handle, including array types.
-     * As of 7.10.0, the default is only the primary type.
      *
      * @return list of supported types
      */
-    default List<Class<?>> getSupportedTypes() {
-        return List.of(getPrimaryType());
-    }
+    List<Class<?>> getSupportedTypes();
     
     /**
      * Parses a string value into the target type.

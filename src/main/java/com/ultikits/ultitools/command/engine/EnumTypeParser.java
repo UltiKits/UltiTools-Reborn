@@ -33,6 +33,7 @@ final class EnumTypeParser<E extends Enum<E>> implements TypeParser<E> {
     }
 
     @Override public Class<E> getPrimaryType() { return type; }
+    @Override public List<Class<?>> getSupportedTypes() { return List.of(type); }
 
     @Override public E parse(String value) {
         E constant = find(value);

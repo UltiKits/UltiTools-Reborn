@@ -218,12 +218,14 @@ class CommandParsersTest {
     /** Accepts any text and returns a fixed constant, so the result names the parser that ran. */
     record LevelParser(Level result, int priority) implements TypeParser<Level> {
         @Override public Class<Level> getPrimaryType() { return Level.class; }
+        @Override public List<Class<?>> getSupportedTypes() { return List.of(Level.class); }
         @Override public Level parse(String value) { return result; }
         @Override public int getPriority() { return priority; }
     }
 
     static class RefusingParser implements TypeParser<Level> {
         @Override public Class<Level> getPrimaryType() { return Level.class; }
+        @Override public List<Class<?>> getSupportedTypes() { return List.of(Level.class); }
         @Override public Level parse(String value) { throw TypeParseException.localized(NOT_FOUND); }
         @Override public Collection<String> suggestions(CommandSender sender) { throw new IllegalStateException("not ready"); }
     }

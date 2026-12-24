@@ -30,6 +30,7 @@ public class BankModule extends UltiToolsPlugin {
     @Component
     public static class CurrencyParser implements TypeParser<Currency> {
         @Override public Class<Currency> getPrimaryType() { return Currency.class; }
+        @Override public List<Class<?>> getSupportedTypes() { return List.of(Currency.class); }
         @Override public Currency parse(String value) { return new Currency("bank", value); }
     }
 

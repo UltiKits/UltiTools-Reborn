@@ -38,6 +38,8 @@ public class ShopPlugin extends JavaPlugin {
 
         @Override public Class<Currency> getPrimaryType() { return Currency.class; }
 
+        @Override public List<Class<?>> getSupportedTypes() { return List.of(Currency.class); }
+
         @Override public Currency parse(String value) {
             if (!stock.ids.contains(value)) throw TypeParseException.localized(Text.plain("no " + value));
             return new Currency("shop", value);
