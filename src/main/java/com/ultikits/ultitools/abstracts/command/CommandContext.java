@@ -1,10 +1,12 @@
 package com.ultikits.ultitools.abstracts.command;
 
 import java.lang.reflect.Array;
+import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.ApiStatus;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Method;
@@ -103,6 +105,27 @@ public final class CommandContext {
     private final long timestamp = System.currentTimeMillis();
 
     /**
+     * Identity of this command call: unique to each context built from {@link #builder()} and shared
+     * by every context derived from it. A plain object, so holding it retains no sender or module.
+     */
+    @Getter(AccessLevel.NONE)
+    @Builder.Default
+    private final Object callIdentity = new Object();
+
+    /**
+     * Identifies the command call this context describes, by object identity. {@link #toBuilder()},
+     * {@link #withParsedParams(Map)} and {@link #withMatchedMethod(Method, String)} keep it, so a
+     * validator recognizes the call it admitted after arguments were resolved.
+     *
+     * @return the identity shared by all contexts of one call
+     * @since 7.9.0
+     */
+    @ApiStatus.Internal
+    public Object callIdentity() {
+        return callIdentity;
+    }
+
+    /**
      * Checks if the sender is a player.
      *
      * @return true if sender is a player, false otherwise
@@ -196,5 +219,15 @@ public final class CommandContext {
                 .matchedMethod(method)
                 .matchedFormat(format)
                 .build();
+    }
+
+    /** Builds a {@link CommandContext}; Lombok supplies the members not written here. */
+    public static class CommandContextBuilder {
+        // Written by hand to keep it private: only toBuilder() may carry an identity over.
+        private CommandContextBuilder callIdentity(Object identity) {
+            this.callIdentity$value = identity;
+            this.callIdentity$set = true;
+            return this;
+        }
     }
 }
