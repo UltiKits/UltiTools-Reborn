@@ -19,7 +19,7 @@ public class PrizeDesk {
 
     public PrizeDesk(OwedItems owed) {
         this.owed = owed;
-        instance = this;
+        instance = this; // NOPMD - the test needs the bean that the container created
     }
 
     public CompletionStage<OwedItems.Outcome> award(UUID winner, int diamonds) {
