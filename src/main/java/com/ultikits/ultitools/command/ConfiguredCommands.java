@@ -137,7 +137,7 @@ public final class ConfiguredCommands {
 
     private static @Nullable NotRun dispatch(String command, Map<String, String> values, CommandSender sender) {
         // Not isOnline(): that is also true for the old player object after the player joined again.
-        if (sender instanceof Player player && !player.isConnected()) {
+        if (sender instanceof Player player && Bukkit.getPlayer(player.getUniqueId()) != player) { // NOPMD - identity
             return new NotRun(command, Reason.PLAYER_LEFT, "the player has left the server", null);
         }
         String line = command.strip();

@@ -18,6 +18,7 @@ import com.ultikits.ultitools.scheduling.Scheduler;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
@@ -164,7 +165,11 @@ class ConfiguredCommandsTest {
     @Test
     void runsAsThePlayerUntilThePlayerLeaves() {
         Player player = mock(Player.class);
-        when(player.isConnected()).thenReturn(true, false);
+        Player rejoined = mock(Player.class);
+        UUID id = UUID.randomUUID();
+        when(player.getUniqueId()).thenReturn(id);
+        // The same person is back under a new object, so the old one must not run anything.
+        bukkit.when(() -> Bukkit.getPlayer(id)).thenReturn(player, rejoined);
         CompletableFuture<Report> report = ConfiguredCommands.of(List.of("spawn", "kit daily"))
                 .runAsPlayer(scheduler, player);
         clock.advanceTicks(1);

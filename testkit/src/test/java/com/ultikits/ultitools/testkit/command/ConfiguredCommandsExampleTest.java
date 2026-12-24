@@ -2,6 +2,7 @@ package com.ultikits.ultitools.testkit.command;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -30,7 +31,7 @@ class ConfiguredCommandsExampleTest {
     @Test
     void moduleRunsItsRewardCommands(ServerMock server) {
         assertThat(scheduler.owner()).isEqualTo("InProcessFixture");
-        assertRunsAndReports(server, new Rewards(scheduler));
+        assertRunsAndReports(server, new Rewards(scheduler), "Module");
     }
 
     @Test
@@ -38,36 +39,45 @@ class ConfiguredCommandsExampleTest {
         var description = new PluginDescriptionFile("RewardsExternal", "1.0", RewardsExternalPlugin.class.getName());
         var plugin = MockBukkit.loadWith(RewardsExternalPlugin.class, description);
         try {
-            assertRunsAndReports(server, plugin.rewards());
+            assertRunsAndReports(server, plugin.rewards(), "External");
         } finally {
             server.getPluginManager().disablePlugin(plugin);
         }
     }
 
-    private static void assertRunsAndReports(ServerMock server, Rewards rewards) {
+    /** The tests share one server, so each uses its own command and player. */
+    private static void assertRunsAndReports(ServerMock server, Rewards rewards, String name) {
         var recorded = new ArrayList<String>();
-        server.getCommandMap().register("fixture", new Command("reward") {
+        var reward = name.toLowerCase(Locale.ROOT) + "reward";
+        assertThat(server.getCommandMap().register("fixture", new Command(reward) {
             @Override
             public boolean execute(CommandSender sender, String label, String[] arguments) {
                 recorded.add(sender.getName() + ": " + String.join(" ", arguments));
                 return true;
             }
-        });
-        var player = server.addPlayer("Steve");
-        var configured = List.of("reward {player} 3", "fixturemissing {player}", "/reward {player} 4");
+        })).isTrue();
+        var player = server.addPlayer(name);
+        var configured = List.of(reward + " {player} 3", "fixturemissing {player}", "/" + reward + " {player} 4");
 
         var asConsole = rewards.give(player, configured);
         assertThat(recorded).isEmpty();
         new TestTime(server).advanceTicks(1);
-        assertThat(recorded).containsExactly(
-                server.getConsoleSender().getName() + ": Steve 3", server.getConsoleSender().getName() + ": Steve 4");
+        var console = server.getConsoleSender().getName();
+        assertThat(recorded).containsExactly(console + ": " + name + " 3", console + ": " + name + " 4");
         assertThat(asConsole.join().notRun()).extracting(ConfiguredCommands.NotRun::command)
                 .containsExactly("fixturemissing {player}");
 
         recorded.clear();
-        var asPlayer = rewards.runAs(player, List.of("reward {player} 5"));
+        var asPlayer = rewards.runAs(player, List.of(reward + " {player} 5"));
         new TestTime(server).advanceTicks(1);
-        assertThat(recorded).containsExactly("Steve: Steve 5");
+        assertThat(recorded).containsExactly(name + ": " + name + " 5");
         assertThat(asPlayer.join().notRun()).isEmpty();
+
+        var afterQuit = rewards.runAs(player, configured);
+        player.disconnect();
+        new TestTime(server).advanceTicks(1);
+        assertThat(recorded).hasSize(1);
+        assertThat(afterQuit.join().notRun()).extracting(ConfiguredCommands.NotRun::reason)
+                .containsOnly(ConfiguredCommands.Reason.PLAYER_LEFT).hasSize(3);
     }
 }
