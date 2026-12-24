@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data.json;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
+import com.ultikits.ultitools.interfaces.impl.data.ModifyAttempts;
 
 import java.io.File;
 import java.io.IOException;
@@ -51,6 +52,8 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.Comparison;
+import com.ultikits.ultitools.entities.InsertResult;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -912,14 +915,30 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public void insert(T obj) {
-        write(transaction -> {
-            insertLocked(transaction, obj);
-            return null;
-        });
+        write(transaction -> insertLocked(transaction, obj));
     }
 
-    /** {@link #insert}'s body, run holding this table's write lock. */
-    private void insertLocked(JsonTransaction transaction, T obj) {
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The check and the write run under this table's write lock, so the outcome is always known.
+     */
+    @Override
+    public InsertResult<T> insertIfAbsent(T entity) {
+        T existing = write(transaction -> insertLocked(transaction, entity));
+        if (existing == null) {
+            return InsertResult.ofCreated(entity);
+        }
+        T row = detach(existing);
+        row.onLoad();
+        return InsertResult.ofExisting(row);
+    }
+
+    /**
+     * {@link #insert}'s body, run holding this table's write lock. Returns the entry that already
+     * has the id, in which case nothing was stored, or {@code null}.
+     */
+    private T insertLocked(JsonTransaction transaction, T obj) {
         // The relational backend auto-fills a UUID when id is empty
         // (AbstractRelationalDataOperator.insert), so modules never set the id themselves --
         // across every Module combined, setId is called 0 times. The JSON side used to skip
@@ -945,22 +964,20 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         // new entry). This table's write lock is held, so no other writer can create or remove
         // the key between this check and the put below. Only a key this insert creates must meet
         // the file name rules; an existing one keeps its file.
-        boolean exists = readVisible(current -> mergedGet(current, key)) != null;
-        if (!exists) {
-            requireCreatableKey(key);
+        T existing = readVisible(current -> mergedGet(current, key));
+        if (existing != null) {
+            return existing;
         }
-        if (transaction == null) {
-            publishPlainWrite(() -> {
-                if (cache.putIfAbsent(key, stored) == null) {
-                    markDirty(key);
-                }
-                return null;
-            });
-            return;
-        }
-        if (!exists) {
+        requireCreatableKey(key);
+        if (transaction != null) {
             transaction.overlayForWrite(this).put(key, stored);
+            return null;
         }
+        return publishPlainWrite(() -> {
+            cache.put(key, stored);
+            markDirty(key);
+            return null;
+        });
     }
 
     /**
@@ -1052,6 +1069,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         deleteByIdCounted(id);
     }
 
+    @Override
+    public boolean deleteById(Object id) {
+        return deleteByIdCounted(id) > 0;
+    }
+
     /**
      * {@link #delById(Object)}, returning how many cache entries it removed (#521), so
      * {@code Query#delete()} can return rows removed instead of rows matched.
@@ -1088,6 +1110,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     @Override
     public void update(String column, Object value, Object key) {
+        updateCounted(column, value, key);
+    }
+
+    @Override
+    public int updateCounted(String column, Object value, Object key) {
         checkDeadlineBeforeValidation();
         requireId(key, "update");
         String id = key.toString();
@@ -1101,11 +1128,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // update(column, value, id) -- a persistence failure, not a query-condition one.
             throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED, "Query value is not serializable");
         }
-        write(transaction -> {
+        return write(transaction -> {
             T obj = readVisible(current -> mergedGet(current, id));
             if (obj == null) {
                 warnNoEntry(id);
-                return null;
+                return 0;
             }
             if (value == null && path != null) {
                 Field field = ReflectionUtil.getField(type, path);
@@ -1123,7 +1150,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 throw primaryKeyUpdate();
             }
             store(id, updated);
-            return null;
+            return 1;
         });
     }
 
@@ -1276,6 +1303,44 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             }
         }
         replaceEntry(id, stored, entity);
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * A stored entry is never changed in place, so the row is unchanged exactly while the operator
+     * still holds the instance that was read.
+     */
+    @Override
+    public ModifyResult modify(Object id, Predicate<? super T> change) {
+        Objects.requireNonNull(change, "change");
+        checkDeadlineBeforeValidation();
+        requireId(id, "modify");
+        String key = id.toString();
+        return ModifyAttempts.run(transactionManager().currentTransaction() != null, () -> {
+            T read = readVisible(transaction -> mergedGet(transaction, key));
+            if (read == null) {
+                return ModifyResult.MISSING;
+            }
+            T entity = detach(read);
+            entity.onLoad();
+            if (!change.test(entity)) {
+                return ModifyResult.UNCHANGED;
+            }
+            entity.onUpdate();
+            return write(transaction -> replaceIfSame(key, read, entity))
+                    ? ModifyResult.WRITTEN : ModifyResult.CONTENDED;
+        });
+    }
+
+    /** {@link #modify}'s check and write, run holding this table's write lock. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity: any other write replaces the instance.
+    private boolean replaceIfSame(String key, T read, T entity) {
+        if (readVisible(transaction -> mergedGet(transaction, key)) != read) {
+            return false;
+        }
+        replaceEntry(key, read, entity);
         return true;
     }
 
