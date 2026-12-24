@@ -941,6 +941,12 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Test kit (7.10)
 
+- As of 7.10.0, `@UltiToolsTest` supplies test and lifecycle method parameters of type `StorageFaults`
+  (experimental). A test can make the next insert, update, delete or commit on one entity's SQLite table fail,
+  or succeed and still report failure (#1897). Previously such a parameter was not supplied, and tests replaced
+  the `DataOperator` themselves. Both module tests and tests of connected external plugins can use it.
+  No action is needed.
+
 ## 7.9
 
 If your module depends on 7.9.0 behavior, declare at least `api-version: 790`.

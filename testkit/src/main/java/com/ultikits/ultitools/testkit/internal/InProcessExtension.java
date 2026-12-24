@@ -30,6 +30,7 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.data.StorageFaults;
 
 /** Jupiter adapter for {@link UltiToolsTest}; not a separate test-kit API. */
 @ApiStatus.Internal
@@ -121,7 +122,13 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     public void afterEach(ExtensionContext context) {
         var session = session(context);
         if (session != null) {
+            var unusedFaults = session.faults.drain();
             session.checkCommandFailures();
+            // A failed or aborted test may have stopped before the write, so keep its own outcome.
+            if (!unusedFaults.isEmpty() && context.getExecutionException().isEmpty()) {
+                throw new AssertionError(InProcessDiagnostic.STORAGE_FAULT_UNUSED.message(
+                        "The test ended without the write it planned to fail: " + String.join(", ", unusedFaults) + "."));
+            }
         }
     }
 
@@ -135,12 +142,14 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
 
     @Override
     public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {
-        return parameter.getParameter().getType() == ServerMock.class && session(context) != null;
+        var type = parameter.getParameter().getType();
+        return (type == ServerMock.class || type == StorageFaults.class) && session(context) != null;
     }
 
     @Override
-    public ServerMock resolveParameter(ParameterContext parameter, ExtensionContext context) {
-        return session(context).boot.server();
+    public Object resolveParameter(ParameterContext parameter, ExtensionContext context) {
+        var session = session(context);
+        return parameter.getParameter().getType() == StorageFaults.class ? session.faults : session.boot.server();
     }
 
     @Override
@@ -297,6 +306,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         private final FrameworkBoot boot;
         private final List<UltiToolsPlugin> modules;
         private final CommandFailures commandFailures = new CommandFailures();
+        private final StorageFaultPlan faults;
         private int outcomes;
         private int unsupported;
         private int loggedUnsupported;
@@ -304,6 +314,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         private Session(FrameworkBoot boot, List<UltiToolsPlugin> modules) {
             this.boot = boot;
             this.modules = modules;
+            this.faults = new StorageFaultPlan(modules, boot.server());
         }
 
         private void checkCommandFailures() {
