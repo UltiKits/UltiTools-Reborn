@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
-/** A drain's remaining allowance; only time spent waiting for command bodies is charged. */
+/** A drain's remaining allowance; only time spent waiting for command bodies and ordered queues is charged. */
 final class CommandWaitBudget {
     private final LongSupplier clock;
     private final Awaiter awaiter;
