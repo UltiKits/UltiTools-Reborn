@@ -197,7 +197,9 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.command.console-only-execute-run",
             "ultitools.cloud.player-action.teleport-once",
             "ultitools.cloud.hello.prerelease-module-version",
-            "ultitools.cloud.capability-switch-off.neg-file-write"));
+            "ultitools.cloud.capability-switch-off.neg-file-write",
+            // 7.10.0, #1877: one step runs the command from the panel
+            "ultitools.ul.owed-list"));
 
     /** Rows retired with the old cloud protocol or the legacy language declarations, in either document. */
     static final List<String> RETIRED_IDS = Collections.unmodifiableList(Arrays.asList(
