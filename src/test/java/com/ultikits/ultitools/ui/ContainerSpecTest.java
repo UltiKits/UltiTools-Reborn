@@ -27,6 +27,7 @@ class ContainerSpecTest {
         assertThatThrownBy(() -> ContainerSpec.storage(1).disposition(Disposition.RETURN_TO_CONTRIBUTORS).build())
                 .isInstanceOf(IllegalArgumentException.class);
         ContainerSpec spec = ContainerSpec.storage(1).disposition(Disposition.COMMIT).store(STORE).undelivered(HANDLER).build();
+        assertThat(spec.returnDuringQuit()).isFalse();
         assertThat(spec.store()).contains(STORE);
         assertThat(spec.disposition()).contains(Disposition.COMMIT);
         assertThat(spec.undelivered()).contains(HANDLER);
@@ -96,5 +97,14 @@ class ContainerSpecTest {
         assertThatThrownBy(() -> builder.onChange(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> builder.initial(null, List.of(ItemStack.empty()))).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> builder.baseline(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test void returningDuringAQuitNeedsItemsThatAreOwedToContributors() {
+        assertThat(ContainerSpec.storage(1).disposition(Disposition.RETURN_TO_CONTRIBUTORS).undelivered(HANDLER)
+                .returnDuringQuit(true).build().returnDuringQuit()).isTrue();
+        assertThatThrownBy(() -> ContainerSpec.storage(1).disposition(Disposition.COMMIT).store(STORE).undelivered(HANDLER)
+                .returnDuringQuit(true).build()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ContainerSpec.template(1).returnDuringQuit(true).build())
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

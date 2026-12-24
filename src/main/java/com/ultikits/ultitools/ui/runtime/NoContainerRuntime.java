@@ -4,12 +4,18 @@ import com.ultikits.ultitools.ui.ContainerSpec;
 import com.ultikits.ultitools.ui.GestureEngine;
 import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.UiSession;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Placeholder until the editable-slot runtime is installed. No container can be created here. */
 @ApiStatus.Internal
 public final class NoContainerRuntime implements ContainerRuntime {
     @Override public SlotContainer create(UiOwner owner, ContainerSpec spec, ContainerHost host) {
+        throw new IllegalStateException("No container runtime installed");
+    }
+    @Override public CompletionStage<SlotContainer> open(UiOwner owner, String key,
+            Supplier<? extends CompletionStage<ContainerSpec>> loader, ContainerHost host) {
         throw new IllegalStateException("No container runtime installed");
     }
     @Override public void attach(SlotContainer container, UiSession<?> session) {

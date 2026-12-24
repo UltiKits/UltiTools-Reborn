@@ -195,9 +195,32 @@ public final class UiRuntime implements AutoCloseable {
         });
     }
 
+    /**
+     * Inside the quit event, while the player's inventory is still going to be saved: closes the sessions whose
+     * containers opted in and settles the returns those containers owe this player. Repeating it is harmless.
+     */
+    public void returnDuringQuit(Player player) {
+        Objects.requireNonNull(player, "player");
+        UUID id = player.getUniqueId();
+        List<RuntimeSession<?>> quitting;
+        List<RuntimeUiService> services;
+        synchronized (lock) {
+            quitting = sessions.stream().filter(session -> session.viewerId.equals(id)).toList();
+            services = List.copyOf(owners);
+        }
+        for (RuntimeSession<?> session : quitting) {
+            if (session.returnsDuringQuit()) {
+                session.choose(new UiResult.Closed<>(CloseReason.DISCONNECTED));
+                session.closeAndComplete();
+            }
+        }
+        services.forEach(service -> service.settleQuitReturns(id));
+    }
+
     /** Handles a viewer quitting; continuations move to the global pump. */
     public void quit(Player player) {
-        Objects.requireNonNull(player, "player");
+        // A module's own quit listener may have ended a container after the first pass.
+        returnDuringQuit(player);
         UUID id = player.getUniqueId();
         ViewerLane retired = lane(player);
         retired.retire();

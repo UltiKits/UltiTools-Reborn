@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.ApiStatus;
@@ -35,6 +36,7 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
     private Map<GridSlot, ItemStack> picture = Map.of();
     private boolean updateQueued;
     private final Set<SlotContainer> attached = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<SlotContainer> expected = Collections.newSetFromMap(new IdentityHashMap<>());
 
     RuntimeGridSession(RuntimeUiService service, Player viewer, Grid grid) {
         super(service, viewer, grid, null);
@@ -59,6 +61,7 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
             queue = !updateQueued;
             updateQueued = true;
         }
+        if (runtime.isServerThread()) { expectBindings(); }
         if (queue) { dispatch(this::notifyBackend); }
     }
 
@@ -129,6 +132,15 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         return containers;
     }
 
+    @Override void expectBindings() {
+        List<SlotContainer> added;
+        synchronized (runtime.lock) {
+            added = boundContainers(current).stream()
+                    .filter(container -> !attached.contains(container) && expected.add(container)).toList();
+        }
+        added.forEach(container -> runtime.containers.expect(container, this));
+    }
+
     @Override void takeBindings() {
         Grid snapshot;
         synchronized (runtime.lock) {
@@ -136,6 +148,7 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
             snapshot = rendered;
         }
         attachBindings(snapshot);
+        detachExcept(boundContainers(snapshot));
         drawPicture();
     }
 
@@ -146,9 +159,20 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
                 if (!isOpenLocked()) { return; }
                 // Record the attempt first: attach may have side effects before throwing.
                 added = attached.add(container);
+                expected.remove(container);
             }
             if (added) { runtime.containers.attach(container, this); }
         }
+    }
+
+    @Override boolean returnsDuringQuit() {
+        Set<SlotContainer> shown;
+        Set<SlotContainer> waiting;
+        synchronized (runtime.lock) {
+            shown = Set.copyOf(attached);
+            waiting = Set.copyOf(expected);
+        }
+        return Stream.concat(shown.stream(), waiting.stream()).anyMatch(runtime.containers::returnsDuringQuit);
     }
 
     @Override void detachBindings() { detachExcept(Set.of()); }
@@ -156,8 +180,10 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
     private void detachExcept(Set<SlotContainer> retained) {
         List<SlotContainer> removed;
         synchronized (runtime.lock) {
-            removed = attached.stream().filter(container -> !retained.contains(container)).toList();
+            removed = Stream.concat(attached.stream(), expected.stream())
+                    .filter(container -> !retained.contains(container)).toList();
             attached.removeAll(removed);
+            expected.removeAll(removed);
         }
         RuntimeCleanup cleanup = new RuntimeCleanup(runtime, service.owner());
         removed.forEach(container -> cleanup.run("Container detach failed", () -> runtime.containers.detach(container, this)));
@@ -170,12 +196,14 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         UiBackend selected;
         synchronized (runtime.lock) {
             updateQueued = false;
-            if (!isOpenLocked() || backend == null || current == rendered) { // NOPMD - snapshot identity defines an update chain
-                return;
-            }
+            if (!isOpenLocked() || backend == null) { return; }
             previous = rendered;
             next = current;
             selected = backend;
+        }
+        if (next == previous) { // NOPMD - snapshot identity defines an update chain
+            detachExcept(boundContainers(next));
+            return;
         }
         try {
             attachBindings(next);
