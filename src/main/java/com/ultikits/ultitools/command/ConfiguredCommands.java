@@ -58,6 +58,9 @@ public final class ConfiguredCommands {
     private static final Pattern PLAIN_VALUE =
             Pattern.compile("-?[0-9]+(\\.[0-9]+)?|[\\p{L}\\p{Nd}_.][\\p{L}\\p{Nd}_.-]*");
 
+    /** What the server folds into one space before it reads a command line. */
+    private static final Pattern SPACES = Pattern.compile("[\\p{javaWhitespace}\\u00a0]+");
+
     private final List<String> commands;
     private final Map<String, String> values = new HashMap<>();
 
@@ -140,11 +143,18 @@ public final class ConfiguredCommands {
         if (sender instanceof Player player && Bukkit.getPlayer(player.getUniqueId()) != player) { // NOPMD - identity
             return new NotRun(command, Reason.PLAYER_LEFT, "the player has left the server", null);
         }
-        String line = command.strip();
+        // Check the line as the server will read it: "/ {name}" still puts the value in the command name.
+        String line = SPACES.matcher(command).replaceAll(" ").trim();
         if (line.startsWith("/")) {
-            line = line.substring(1);
+            line = line.substring(1).trim();
         }
-        StringBuilder filled = new StringBuilder();
+        NotRun refusal = refusePlaceholders(command, line, values);
+        // A value that passed the check holds no character with a meaning in a replacement string.
+        return refusal != null ? refusal : execute(command,
+                PLACEHOLDER.matcher(line).replaceAll(match -> values.get(match.group(1))), sender);
+    }
+
+    private static @Nullable NotRun refusePlaceholders(String command, String line, Map<String, String> values) {
         Matcher placeholder = PLACEHOLDER.matcher(line);
         while (placeholder.find()) {
             String value = values.get(placeholder.group(1));
@@ -152,7 +162,7 @@ public final class ConfiguredCommands {
                 return new NotRun(command, Reason.UNKNOWN_PLACEHOLDER,
                         "nothing provides a value for " + placeholder.group(), null);
             }
-            if (line.substring(0, placeholder.start()).chars().noneMatch(Character::isWhitespace)) {
+            if (line.lastIndexOf(' ', placeholder.start()) < 0) {
                 return new NotRun(command, Reason.UNSAFE_PLACEHOLDER,
                         placeholder.group() + " must not be part of the command name", null);
             }
@@ -161,20 +171,33 @@ public final class ConfiguredCommands {
                 return new NotRun(command, Reason.UNSAFE_PLACEHOLDER, "the value of " + placeholder.group()
                         + " is empty or contains characters that are not allowed in a command", null);
             }
-            placeholder.appendReplacement(filled, value);
         }
-        placeholder.appendTail(filled);
+        return null;
+    }
+
+    private static @Nullable NotRun execute(String command, String line, CommandSender sender) {
         try {
-            if (!filled.isEmpty() && Bukkit.dispatchCommand(sender, filled.toString())) {
+            if (!line.isEmpty() && Bukkit.dispatchCommand(sender, line)) {
                 return null;
             }
             return new NotRun(command, Reason.NOT_ACCEPTED,
                     "the command is unknown or its sender has no permission for it", null);
+        } catch (CommandException failure) {
+            // The server wraps what the command threw.
+            return failed(command, failure, Objects.requireNonNullElse(failure.getCause(), failure));
         } catch (Exception | LinkageError failure) {
-            Throwable shown = failure instanceof CommandException && failure.getCause() != null
-                    ? failure.getCause() : failure;
-            return new NotRun(command, Reason.FAILED, "it failed with " + shown, failure);
+            return failed(command, failure, failure);
         }
+    }
+
+    private static NotRun failed(String command, Throwable failure, Throwable shown) {
+        String description;
+        try {
+            description = shown.toString();
+        } catch (RuntimeException | LinkageError unreadable) { // the command's own exception class can fail here
+            description = shown.getClass().getName();
+        }
+        return new NotRun(command, Reason.FAILED, "it failed with " + description, failure);
     }
 
     /**

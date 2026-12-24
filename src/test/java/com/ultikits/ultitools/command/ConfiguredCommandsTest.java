@@ -56,6 +56,9 @@ class ConfiguredCommandsTest {
             if (line.startsWith("unlinked")) {
                 throw new NoClassDefFoundError("missing/Type");
             }
+            if (line.startsWith("mute")) {
+                throw new CommandException("Unhandled exception executing", new UnreadableException());
+            }
             return !line.startsWith("unknown");
         });
     }
@@ -99,10 +102,18 @@ class ConfiguredCommandsTest {
     }
 
     @Test
+    void reportsAFailureWhoseTextCannotBeReadAndContinues() {
+        Report report = run(ConfiguredCommands.of(List.of("mute", "last")));
+        assertThat(report.accepted()).containsExactly("last");
+        assertThat(report.notRun()).extracting(NotRun::reason, NotRun::message).containsExactly(
+                tuple(Reason.FAILED, "it failed with " + UnreadableException.class.getName()));
+    }
+
+    @Test
     void acceptsOneLeadingSlashAndSkipsBlankEntries() {
-        Report report = run(ConfiguredCommands.of(Arrays.asList("/say hi", " //wand ", "", "  ", null, "/")));
-        assertThat(dispatched).containsExactly("say hi", "/wand");
-        assertThat(report.accepted()).containsExactly("/say hi", " //wand ");
+        Report report = run(ConfiguredCommands.of(Arrays.asList("/say hi", " //wand ", "/ say  to\u00a0all", "", "  ", null, "/")));
+        assertThat(dispatched).containsExactly("say hi", "/wand", "say to all");
+        assertThat(report.accepted()).containsExactly("/say hi", " //wand ", "/ say  to\u00a0all");
         assertThat(report.notRun()).extracting(NotRun::command, NotRun::reason)
                 .containsExactly(tuple("/", Reason.NOT_ACCEPTED));
     }
@@ -137,7 +148,8 @@ class ConfiguredCommandsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{player}", "/{player} now", "minecraft:{player} x", "  {player} x"})
+    @ValueSource(strings = {"{player}", "/{player} now", "minecraft:{player} x", "  {player} x", "/ {player} now",
+        "/\u00a0{player}", "\u00a0 {player} now", "/\u2003\u00a0{player} now"})
     void refusesAPlaceholderInTheCommandName(String command) {
         Report report = run(ConfiguredCommands.of(List.of(command)).with("player", "stop"));
         assertThat(dispatched).isEmpty();
@@ -196,5 +208,15 @@ class ConfiguredCommandsTest {
     void rejectsPlaceholderNamesThatCannotMatch(String name) {
         ConfiguredCommands commands = ConfiguredCommands.of(List.of());
         assertThatIllegalArgumentException().isThrownBy(() -> commands.with(name, "Steve"));
+    }
+
+    /** An exception of a third-party command whose own message accessor fails. */
+    private static final class UnreadableException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String getMessage() {
+            throw new IllegalStateException("no message");
+        }
     }
 }
