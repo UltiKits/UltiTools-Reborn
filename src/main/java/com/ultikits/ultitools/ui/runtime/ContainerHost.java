@@ -35,8 +35,11 @@ public interface ContainerHost {
         return List.copyOf(stacks);
     }
 
-    /** Returns items to a contributor through UiService#deliver semantics (offline: all undelivered). */
-    CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items);
+    /**
+     * Returns items to a contributor through UiService#deliver semantics (offline: all undelivered). With
+     * {@code duringQuit}, a return still pending when the contributor quits is settled inside the quit event.
+     */
+    CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items, boolean duringQuit);
     /** Contents or state of {@code container} changed: redraw every session that shows it before the next tick ends. */
     void changed(SlotContainer container);
     /** Logs {@code record} (WARNING or higher, message already naming the owner) through the runtime's logger. */

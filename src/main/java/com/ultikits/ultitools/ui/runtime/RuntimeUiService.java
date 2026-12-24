@@ -16,9 +16,11 @@ import com.ultikits.ultitools.ui.UiSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 import java.util.logging.LogRecord;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Item;
@@ -74,17 +76,35 @@ final class RuntimeUiService implements UiService, ContainerHost {
     }
     @Override public SlotContainer container(ContainerSpec spec) {
         Objects.requireNonNull(spec, "spec");
+        requireLoaded();
+        return runtime.containers.create(ownerIdentity, spec, this);
+    }
+    @Override public CompletionStage<SlotContainer> container(String key,
+            Supplier<? extends CompletionStage<ContainerSpec>> loader) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(loader, "loader");
+        requireLoaded();
+        return runtime.containers.open(ownerIdentity, key, loader, this);
+    }
+    @Override public Optional<SlotContainer> findContainer(String key) {
+        Objects.requireNonNull(key, "key");
+        runtime.checkThread();
+        return runtime.containers.find(ownerIdentity, key);
+    }
+    private void requireLoaded() {
         runtime.checkThread();
         synchronized (runtime.lock) {
             if (unloaded || unloading) { throw new IllegalStateException("Owner unloaded: " + owner()); }
         }
-        return runtime.containers.create(ownerIdentity, spec, this);
     }
 
     @Override public CompletionStage<Delivery> deliver(Player player, List<ItemStack> items) {
+        return deliver(player, items, false);
+    }
+    private CompletionStage<Delivery> deliver(Player player, List<ItemStack> items, boolean duringQuit) {
         Objects.requireNonNull(player, "player");
         List<ItemStack> copies = ContainerHost.deliveryStacks(items);
-        PendingDelivery delivery = new PendingDelivery(player, copies);
+        PendingDelivery delivery = new PendingDelivery(player, copies, duringQuit);
         boolean immediate;
         boolean reject;
         synchronized (runtime.lock) {
@@ -110,13 +130,26 @@ final class RuntimeUiService implements UiService, ContainerHost {
         cleanup.finish();
     }
 
-    @Override public CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items) {
+    /** Settles this player's opted-in returns now. A settled return may start another, so look again each time. */
+    void settleQuitReturns(UUID player) {
+        while (true) {
+            Optional<PendingDelivery> next;
+            synchronized (runtime.lock) {
+                next = pendingDeliveries.stream().filter(delivery -> delivery.duringQuit
+                        && delivery.player.getUniqueId().equals(player)).findFirst();
+            }
+            if (next.isEmpty()) { return; }
+            next.get().settle(true);
+        }
+    }
+
+    @Override public CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items, boolean duringQuit) {
         Objects.requireNonNull(contributor, "contributor");
         Player player = Bukkit.getPlayer(contributor);
         if (player == null || !player.isOnline()) {
             return CompletableFuture.completedFuture(undelivered(ContainerHost.deliveryStacks(items))).minimalCompletionStage();
         }
-        return deliver(player, items);
+        return deliver(player, items, duringQuit);
     }
     @Override public void changed(SlotContainer container) { runtime.redraw(Objects.requireNonNull(container, "container")); }
     @Override public void warn(LogRecord record) { runtime.log(Objects.requireNonNull(record, "record")); }
@@ -133,16 +166,19 @@ final class RuntimeUiService implements UiService, ContainerHost {
     private final class PendingDelivery implements Runnable {
         private final Player player;
         private final List<ItemStack> items;
+        private final boolean duringQuit;
         private final ViewerLane lane;
         private final CompletableFuture<Delivery> result = new CompletableFuture<>();
         private boolean started;
 
-        PendingDelivery(Player player, List<ItemStack> items) {
+        PendingDelivery(Player player, List<ItemStack> items, boolean duringQuit) {
             this.player = player;
             this.items = items;
+            this.duringQuit = duringQuit;
             lane = runtime.lane(player);
         }
-        @Override public void run() {
+        @Override public void run() { settle(false); }
+        private void settle(boolean quitting) {
             synchronized (runtime.lock) {
                 if (started) { return; }
                 started = true;
@@ -150,7 +186,8 @@ final class RuntimeUiService implements UiService, ContainerHost {
             }
             DeliveryWork work = new DeliveryWork(player, items);
             try {
-                if (player.isOnline() && !lane.isRetired()) { work.give(); }
+                // A dead player's inventory is discarded on respawn, so a quit return must not go there.
+                if (player.isOnline() && !lane.isRetired() && !(quitting && player.isDead())) { work.give(!quitting); }
             } catch (Throwable failure) {
                 runtime.warn(owner(), "Item delivery failed", failure);
                 UiRuntime.rethrowFatal(failure);
@@ -175,13 +212,13 @@ final class RuntimeUiService implements UiService, ContainerHost {
             dropped = new ArrayList<>(given);
             remaining = new ArrayList<>(items);
         }
-        void give() {
+        void give(boolean dropOverflow) {
             PlayerInventory inventory = player.getInventory();
             ItemStack[] storage = inventory.getStorageContents();
             for (int index = 0; index < items.size(); index++) {
                 insert(inventory, storage, index, false);
                 insert(inventory, storage, index, true);
-                drop(index);
+                if (dropOverflow) { drop(index); }
             }
         }
         private void insert(PlayerInventory inventory, ItemStack[] storage, int source, boolean empty) {

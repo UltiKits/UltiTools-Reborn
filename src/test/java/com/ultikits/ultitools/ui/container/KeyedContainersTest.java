@@ -1,0 +1,213 @@
+package com.ultikits.ultitools.ui.container;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ultikits.ultitools.ui.ContainerSpec;
+import com.ultikits.ultitools.ui.ContainerState;
+import com.ultikits.ultitools.ui.SlotContainer;
+import com.ultikits.ultitools.ui.StoreAnswer;
+import com.ultikits.ultitools.ui.UiService;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
+import org.bukkit.inventory.ItemStack;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** A stored page opened by key: author code is the fake store below plus the public UI service. */
+class KeyedContainersTest extends FrameworkContainerTestSupport {
+    private static final String KEY = "bag:alice:1";
+    private List<ItemStack> stored = List.of(stone(8));
+    private int loads;
+    private final List<CompletableFuture<StoreAnswer>> writes = new ArrayList<>();
+    private final List<List<ItemStack>> written = new ArrayList<>();
+
+    @Test void aSecondCallReturnsTheLiveContainerWithoutLoading() {
+        SlotContainer first = opened();
+        assertThat(opened()).isSameAs(first);
+        assertThat(service.findContainer(KEY)).containsSame(first);
+        assertThat(service.findContainer("bag:alice:2")).isEmpty();
+        assertThat(loads).isEqualTo(1);
+    }
+
+    @Test void callersDuringALoadShareItAndTheContainerIsMadeOnTheServerThread() throws InterruptedException {
+        CompletableFuture<ContainerSpec> load = new CompletableFuture<>();
+        CompletableFuture<SlotContainer> first = service.container(KEY, () -> load).toCompletableFuture();
+        CompletableFuture<SlotContainer> second = service.container(KEY, this::load).toCompletableFuture();
+        assertThat(service.findContainer(KEY)).isEmpty();
+        Thread worker = new Thread(() -> load.complete(spec()));
+        worker.start();
+        worker.join();
+        assertThat(first).isNotDone();
+        fixture.advanceTicks(1);
+        assertThat(first).isCompleted();
+        assertThat(second.join()).isSameAs(first.join());
+        assertThat(loads).isZero();
+    }
+
+    @Test void reopeningWhileTheOldContainerSavesWaitsAndLoadsTheSavedContents() {
+        SlotContainer old = edited();
+        var session = service.show(viewer, grid(old));
+        fixture.advanceTicks(1);
+        session.close();
+        fixture.advanceTicks(1);
+        assertThat(old.state()).isEqualTo(ContainerState.COMMITTING);
+
+        CompletableFuture<SlotContainer> reopened = service.container(KEY, this::load).toCompletableFuture();
+        assertThat(reopened).isNotDone();
+        assertThat(loads).as("no load may read the store before the save is answered").isEqualTo(1);
+        assertThat(service.findContainer(KEY)).containsSame(old);
+
+        stored = written.getFirst();
+        writes.getFirst().complete(StoreAnswer.written());
+        SlotContainer next = reopened.join();
+        assertThat(next).isNotSameAs(old);
+        assertThat(loads).isEqualTo(2);
+        assertThat(next.contents()).isEqualTo(stored);
+        assertThat(old.state()).isEqualTo(ContainerState.ENDED);
+        assertThat(service.findContainer(KEY)).containsSame(next);
+    }
+
+    @Test void aCommittingOrFailedContainerThatIsNotEndingIsStillTheOneForItsKey() {
+        SlotContainer box = edited();
+        box.commit();
+        assertThat(opened()).isSameAs(box);
+        writes.getFirst().complete(StoreAnswer.unknown(null));
+        assertThat(opened()).isSameAs(box);
+        assertThat(box.state()).isEqualTo(ContainerState.FAILED);
+        box.end();
+        assertThat(service.findContainer(KEY)).isEmpty();
+        assertThat(opened()).isNotSameAs(box);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void endingOrDrainingFreesTheKey(boolean drain) {
+        SlotContainer box = opened();
+        if (drain) { box.drain(); } else { box.end(); }
+        assertThat(service.findContainer(KEY)).isEmpty();
+        assertThat(opened()).isNotSameAs(box);
+        assertThat(loads).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"throws", "null stage", "fails", "null spec"})
+    void aFailedLoadFailsItsCallersAndTheNextCallLoadsAgain(String kind) {
+        Supplier<CompletionStage<ContainerSpec>> broken = () -> switch (kind) {
+            case "throws" -> throw new IllegalStateException("load");
+            case "null stage" -> null;
+            case "fails" -> CompletableFuture.failedFuture(new IllegalStateException("load"));
+            default -> CompletableFuture.completedFuture(null);
+        };
+        assertThat(service.container(KEY, broken).toCompletableFuture()).isCompletedExceptionally();
+        assertThat(service.findContainer(KEY)).isEmpty();
+        assertThat(opened().contents()).isEqualTo(stored);
+    }
+
+    @Test void theCallbackOfTheOpenedContainerSeesItAndMayAskAgain() {
+        CompletableFuture<SlotContainer> nested = new CompletableFuture<>();
+        SlotContainer box = service.container(KEY, this::load).thenApply(made -> {
+            service.container(KEY, this::load).thenAccept(nested::complete);
+            return made;
+        }).toCompletableFuture().join();
+        assertThat(nested.join()).isSameAs(box);
+        assertThat(loads).isEqualTo(1);
+    }
+
+    @Test void keysArePrivateToOneOwnerEvenForCopiesWithTheSameName() {
+        SlotContainer box = opened();
+        UiService copy = fixture.anotherService("ContainerModule");
+        assertThat(copy.findContainer(KEY)).isEmpty();
+        assertThat(copy.container(KEY, this::load).toCompletableFuture().join()).isNotSameAs(box);
+    }
+
+    @Test void unloadFailsWaitingCallersDropsLateLoadsAndForgetsTheKeys() {
+        CompletableFuture<ContainerSpec> load = new CompletableFuture<>();
+        CompletableFuture<SlotContainer> waiting = service.container(KEY, () -> load).toCompletableFuture();
+        SlotContainer live = service.container("other", this::load).toCompletableFuture().join();
+        fixture.unload(service);
+        assertThat(waiting).isCompletedExceptionally();
+        assertThatThrownBy(waiting::join).hasRootCauseInstanceOf(IllegalStateException.class);
+        load.complete(spec());
+        fixture.advanceTicks(1);
+        assertThat(live.state()).isEqualTo(ContainerState.ENDED);
+        assertThat(service.findContainer(KEY)).isEmpty();
+        assertThat(service.findContainer("other")).isEmpty();
+        assertThatThrownBy(() -> service.container(KEY, this::load)).isInstanceOf(IllegalStateException.class);
+        assertThat(fixture.warnings()).isEmpty();
+    }
+
+    @Test void unloadWhileACallerWaitsForTheOldContainerFailsThatCaller() {
+        edited().end();
+        CompletableFuture<SlotContainer> waiting = service.container(KEY, this::load).toCompletableFuture();
+        writes.getFirst().complete(StoreAnswer.written());
+        assertThat(waiting).isCompleted();
+        SlotContainer second = waiting.join();
+        put(second);
+        second.end();
+        CompletableFuture<SlotContainer> late = service.container(KEY, this::load).toCompletableFuture();
+        writes.get(1).complete(StoreAnswer.written());
+        assertThat(late).isCompleted();
+        put(late.join());
+        late.join().end();
+        CompletableFuture<SlotContainer> unloaded = service.container(KEY, this::load).toCompletableFuture();
+        Thread answer = new Thread(() -> writes.get(2).complete(StoreAnswer.written()));
+        answer.start();
+        fixture.unload(service);
+        assertThat(unloaded).isCompletedExceptionally();
+        assertThat(loads).isEqualTo(3);
+    }
+
+    @Test void theDocumentedPatternEndsAContainerWhoseViewerLeftBeforeItWasShown() {
+        viewer.disconnect();
+        SlotContainer bag = opened();
+        service.show(viewer, grid(bag)).result().thenRun(() -> {
+            if (!bag.isViewed()) { bag.end(); }
+        });
+        fixture.advanceTicks(2);
+        assertThat(service.findContainer(KEY)).isEmpty();
+    }
+
+    @Test void callsOffTheServerThreadAreRefused() {
+        CompletableFuture<Throwable> refused = new CompletableFuture<>();
+        Thread worker = new Thread(() -> {
+            try {
+                service.container(KEY, this::load);
+                refused.complete(null);
+            } catch (IllegalStateException failure) { refused.complete(failure); }
+        });
+        worker.start();
+        assertThat(refused.join()).isInstanceOf(IllegalStateException.class);
+        assertThat(loads).isZero();
+    }
+
+    private SlotContainer opened() { return service.container(KEY, this::load).toCompletableFuture().join(); }
+    private CompletionStage<ContainerSpec> load() {
+        loads++;
+        return CompletableFuture.completedFuture(spec());
+    }
+    private ContainerSpec spec() {
+        return committed(1, snapshot -> {
+            written.add(snapshot.contents());
+            CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
+            writes.add(answer);
+            return answer;
+        }).endWhenUnviewed(true).baseline(stored).build();
+    }
+    private SlotContainer edited() {
+        SlotContainer box = opened();
+        put(box);
+        return box;
+    }
+    /** One real transfer, so the container has something to save. */
+    private void put(SlotContainer box) {
+        var side = side();
+        side.cursor(stone(4));
+        assertThat(fixture.engine().apply(grid(box), viewer, side,
+                new com.ultikits.ultitools.ui.Gesture.Place(FIRST, false))).isTrue();
+    }
+}

@@ -138,6 +138,8 @@ class RuntimeSession<R> implements UiSession<R> {
     }
 
     void takeBindings() { /* Non-grid intents have no bindings. */ }
+    /** Whether a shown container wants the quitting viewer's items back before the server saves. */
+    boolean returnsDuringQuit() { return false; }
     void detachBindings() { /* Non-grid intents have no bindings. */ }
     void clicked(GridSlot slot, ClickKind kind) { /* Non-grid intents have no grid actions. */ }
 

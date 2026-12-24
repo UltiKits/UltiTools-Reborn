@@ -94,6 +94,15 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         }
     }
 
+    @Override boolean returnsDuringQuit() {
+        Set<SlotContainer> shown;
+        synchronized (runtime.lock) {
+            shown = boundContainers(current);
+            shown.addAll(attached);
+        }
+        return shown.stream().anyMatch(runtime.containers::returnsDuringQuit);
+    }
+
     @Override void detachBindings() { detachExcept(Set.of()); }
 
     private void detachExcept(Set<SlotContainer> retained) {

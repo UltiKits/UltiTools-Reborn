@@ -2690,7 +2690,8 @@ items return to the backpack, or drop at the player's feet when it is full. They
 new screen. An empty backpack causes no extra close, and an already-open foreign container is left to
 Paper's normal opening rules. Known limitation: do not open another container for the same storage key while
 an existing screen for that key has unsaved changes; end the old screen and await its commit before reading
-and showing the key again. The framework does not merge independent container copies.
+and showing the key again. The framework does not merge independent container copies. As of 7.10.0,
+`UiService.container(key, loader)` does this for one owner on one server.
 
 ## Declarative screens use the UI service (as of 7.0.0)
 

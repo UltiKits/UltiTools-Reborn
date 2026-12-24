@@ -18,7 +18,8 @@ import org.jetbrains.annotations.ApiStatus;
  * {@link ContainerSpec#template template} container holds copies: no real item ever enters or leaves.
  *
  * <p>For a remote backpack, use a storage container with a baseline, a conditional store, COMMIT and an
- * undelivered handler. Bind visible indexes and page by changing bindings; a refused save returns put-ins,
+ * undelivered handler. As of 7.10.0, open it by key with {@link UiService#container(String, java.util.function.Supplier)}
+ * so that every viewer on this server shares one container. Bind visible indexes and page by changing bindings; a refused save returns put-ins,
  * never reclaims take-outs. A trade uses RETURN_TO_CONTRIBUTORS and endWhenUnviewed(false), binds each
  * trader's own offer EDITABLE and the other offer VIEW, freezes both after confirmation, and drains both
  * on completion. Cancellation calls end(). A kit editor uses template(size).baseline(kitItems) and reads

@@ -91,6 +91,9 @@ public final class FrameworkSlotContainer implements SlotContainer {
     @Override public ContainerKind kind() { return spec.kind(); }
     @ApiStatus.Internal
     public Set<ContainerSpec.StorageGesture> storageGestures() { return spec.storageGestures(); }
+    boolean returnsDuringQuit() { return spec.returnDuringQuit(); }
+    /** The stage of an end that has been requested, or null while the container is in ordinary use. */
+    @Nullable CompletionStage<EndOutcome> ending() { return ending; }
     @Override public ContainerState state() { checkThread(); return state; }
     @Override public ItemStack get(int index) { checkThread(); return StackMath.copy(contents.get(index)); }
     @Override public List<ItemStack> contents() { checkThread(); return StackMath.copies(contents); }
@@ -394,7 +397,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private CompletableFuture<Void> returnBatch(UUID player, List<ItemStack> items) {
         CompletableFuture<Void> settled = new CompletableFuture<>();
         try {
-            host.returnTo(player, ContainerHost.deliveryStacks(items)).whenComplete((delivery, failure) -> onThread(() -> {
+            host.returnTo(player, ContainerHost.deliveryStacks(items), returnsDuringQuit()).whenComplete((delivery, failure) -> onThread(() -> {
                 finishReturn(player, items, delivery, failure);
                 settled.complete(null);
             }));
