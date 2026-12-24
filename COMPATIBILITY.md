@@ -1015,7 +1015,10 @@ on large tables or while waiting for a metadata lock. MySQL can still complete t
 work after the client times out. Wait for it to finish and check the schema before
 retrying operator creation or restarting. Verify timed-out writes before retrying.
 For longer waits, increase `mysql.socketTimeout` or set it to `0` for unlimited reads
-and restart.
+and restart. Over TLS, the calling thread can wait up to about twice the configured
+value, about 60 seconds by default, because the driver waits for one more read when it
+closes the connection. Connector/J uses TLS whenever the server offers it. Choose a
+value no larger than half the longest wait you can accept.
 
 As of 7.8.0, module authors and connected plugins can request non-unique SQLite and
 MySQL indexes with the experimental `@Index("owner_id")` or
@@ -1379,7 +1382,8 @@ Make new columns nullable or specify a SQL `DEFAULT` in `@Column(type = ...)` fo
 rows. A Java field initializer does not supply a database default. Inserts bind mapped fields
 explicitly, so a Java `null` writes SQL `NULL` and can violate `NOT NULL` even with a default.
 
-If an addition fails, the operator refuses to open and names the table and column. Correct
+If an addition fails, the operator refuses to open and names the table and column. As of 7.9.0
+it still opens if another server has added the column in the meantime. Correct
 the definition or permissions and open it again. The check skips columns already added.
 SQLite additions made inside a transaction roll back with it.
 

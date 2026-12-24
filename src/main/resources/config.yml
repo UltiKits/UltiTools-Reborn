@@ -48,6 +48,7 @@ mysql:
   # Lower this for quicker attempts. To allow longer attempts, raise both connectionTimeout and connectTimeout.
   connectTimeout: 3000
   # Per-read timeout (ms), including table creation and column additions. Use 0 for unlimited reads.
+  # Over TLS the calling thread can wait up to about twice this value: the driver waits once more to close.
   # Restart after changing pool or driver timeouts.
   socketTimeout: 30000
   # After two connection failures, fail immediately for this many milliseconds.
