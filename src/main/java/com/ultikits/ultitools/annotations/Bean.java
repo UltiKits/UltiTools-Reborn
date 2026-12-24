@@ -18,6 +18,10 @@ import java.lang.annotation.Target;
  * whitespace-only also fails the module's load, naming the offending method: a name that cannot
  * name anything is not a usable third state between "declared" and "absent".
  * <p>
+ * As of 7.9.0, two factories with the same registered name stop the module's start or the external
+ * plugin's connection with {@code ULTI-2004}. An alias that matches another factory's name does not.
+ * One inherited factory exposed by several scanned configuration classes only logs a warning.
+ * <p>
  * {@code @Target} declares {@link ElementType#METHOD} only. It used to also permit placing this
  * annotation on an annotation type declaration, but no code path in this framework ever acted on
  * a {@code @Bean} placed there -- {@code ComponentScanner.processBeanMethod} and
