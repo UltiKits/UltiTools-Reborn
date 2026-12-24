@@ -38,9 +38,11 @@ import com.ultikits.ultitools.config.convert.ConversionResult;
 import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
+import com.ultikits.ultitools.config.convert.builtin.RegistryConverter;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import org.bukkit.World;
 
 
 final class ConfigEntityWrites {
@@ -558,10 +560,14 @@ final class ConfigEntityWrites {
                         + " not be put back after a failed write; change a copy and pass that"));
     }
 
-    /** The JDK value types a setting usually holds; the type of any other object may allow changing it in place. */
+    /**
+     * The value types a setting usually holds, and server objects the file only names, so that nothing changed in place
+     * could reach it. The type of any other object may allow changing it in place.
+     */
     private static boolean isImmutable(Object value) {
         return value instanceof String || value instanceof Enum || value instanceof UUID || value instanceof BigDecimal
-                || value instanceof BigInteger || Primitives.isWrapperType(value.getClass());
+                || value instanceof BigInteger || Primitives.isWrapperType(value.getClass()) || value instanceof World
+                || RegistryConverter.all().keySet().stream().anyMatch(type -> type.isInstance(value));
     }
 
     private IllegalArgumentException invalidMapEntry(String reason) {
