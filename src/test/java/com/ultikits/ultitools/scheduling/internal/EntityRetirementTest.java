@@ -2,12 +2,17 @@ package com.ultikits.ultitools.scheduling.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ultikits.ultitools.scheduling.NotRunReason;
+import com.ultikits.ultitools.scheduling.PendingTasks;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskRetiredException;
 import com.ultikits.ultitools.scheduling.TaskState;
 import com.ultikits.ultitools.scheduling.Ticks;
+import com.ultikits.ultitools.scheduling.WhenUnavailable;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import org.bukkit.entity.Entity;
@@ -19,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 @Timeout(30)
 class EntityRetirementTest {
@@ -116,6 +122,104 @@ class EntityRetirementTest {
         assertThat(task.state()).isEqualTo(TaskState.CANCELLED);
         backend.setTemporarilyRemoved(player, false);
         server.getScheduler().performTicks(40);
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void oneShotDueWhileThePlayerIsUnavailable_retiresByDefaultAndWaitsWhenDeferred() {
+        Entity player = server.addPlayer("dead-player");
+        AtomicInteger retiredRuns = new AtomicInteger();
+        AtomicInteger deferredRuns = new AtomicInteger();
+        TaskHandle plain = scheduler.entity(player).runLater(Ticks.of(2), retiredRuns::incrementAndGet);
+        TaskHandle explicit = scheduler.entity(player)
+                .runLater(Ticks.of(2), WhenUnavailable.RETIRE, retiredRuns::incrementAndGet);
+        TaskHandle deferred = scheduler.entity(player)
+                .runLater(Ticks.of(2), WhenUnavailable.DEFER, deferredRuns::incrementAndGet);
+        backend.setTemporarilyRemoved(player, true);
+        server.getScheduler().performTicks(40);
+        assertThat(plain.state()).isEqualTo(TaskState.RETIRED);
+        assertThat(explicit.state()).isEqualTo(TaskState.RETIRED);
+        assertThat(deferred.state()).isEqualTo(TaskState.SCHEDULED);
+        assertThat(deferred.isRepeating()).isFalse();
+        assertThat(deferred.completion().toCompletableFuture()).isNotDone();
+
+        backend.setTemporarilyRemoved(player, false);
+        server.getScheduler().performTicks(1);
+        assertThat(deferredRuns).hasValue(1);
+        assertThat(deferred.state()).isEqualTo(TaskState.COMPLETED);
+        server.getScheduler().performTicks(40);
+        assertThat(deferredRuns).hasValue(1);
+        assertThat(retiredRuns).hasValue(0);
+        assertThat(scheduler.live).isEmpty();
+    }
+
+    @Test
+    void deferredTaskAlsoWaitsForThePartOfADeathInWhichPaperStillDelivers() {
+        PlayerMock player = server.addPlayer("dying-player");
+        AtomicInteger runs = new AtomicInteger();
+        TaskHandle task = scheduler.entity(player).runLater(Ticks.of(2), WhenUnavailable.DEFER, runs::incrementAndGet);
+        player.setHealth(0);
+        assertThat(player.isDead()).isTrue();
+        server.getScheduler().performTicks(10);
+        assertThat(runs).hasValue(0);
+        assertThat(task.state()).isEqualTo(TaskState.SCHEDULED);
+        player.respawn();
+        assertThat(player.isDead()).isFalse();
+        server.getScheduler().performTicks(1);
+        assertThat(runs).hasValue(1);
+    }
+
+    @Test
+    void deferredTaskKeepsItsDelayAndEndsWithQuitCancelOrUnload() {
+        PlayerMock player = server.addPlayer("quitting-player");
+        PlayerMock staying = server.addPlayer("staying-player");
+        AtomicInteger runs = new AtomicInteger();
+        TaskHandle quits = scheduler.entity(player).runLater(Ticks.of(2), WhenUnavailable.DEFER, runs::incrementAndGet);
+        TaskHandle cancelled = scheduler.entity(staying).runLater(Ticks.of(2), WhenUnavailable.DEFER, runs::incrementAndGet);
+        TaskHandle unloaded = scheduler.entity(staying).runLater(Ticks.of(2), WhenUnavailable.DEFER, runs::incrementAndGet);
+        server.getScheduler().performTicks(1);
+        assertThat(runs).hasValue(0);
+        backend.setTemporarilyRemoved(player, true);
+        backend.setTemporarilyRemoved(staying, true);
+        server.getScheduler().performTicks(5);
+        assertThat(List.of(quits.state(), cancelled.state(), unloaded.state())).containsOnly(TaskState.SCHEDULED);
+
+        backend.retire(player);
+        assertThat(quits.state()).isEqualTo(TaskState.RETIRED);
+        assertThat(cancelled.cancel()).isTrue();
+        scheduler.retire();
+        assertThat(unloaded.state()).isEqualTo(TaskState.CANCELLED);
+        assertThat(scheduler.live).isEmpty();
+        backend.setTemporarilyRemoved(staying, false);
+        server.getScheduler().performTicks(40);
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void pendingTaskStaysPendingAcrossTheDeathScreen() {
+        PlayerMock player = server.addPlayer("joined-dead");
+        PendingTasks joins = new PendingTasks(scheduler);
+        AtomicInteger runs = new AtomicInteger();
+        backend.setTemporarilyRemoved(player, true);
+        joins.runLaterIfAbsent(player, Ticks.of(2), WhenUnavailable.DEFER, runs::incrementAndGet);
+        server.getScheduler().performTicks(20);
+        assertThat(joins.isPending(player)).isTrue();
+        joins.runLaterIfAbsent(player, Ticks.of(2), WhenUnavailable.DEFER, runs::incrementAndGet);
+        backend.setTemporarilyRemoved(player, false);
+        server.getScheduler().performTicks(20);
+        assertThat(runs).hasValue(1);
+        assertThat(joins.isPending(player)).isFalse();
+    }
+
+    @Test
+    void runOrElseReportsATaskDueOnTheDeathScreen() {
+        Entity player = server.addPlayer("buyer");
+        List<NotRunReason> reasons = new ArrayList<>();
+        AtomicInteger runs = new AtomicInteger();
+        backend.setTemporarilyRemoved(player, true);
+        scheduler.entity(player).runOrElse(runs::incrementAndGet, reasons::add);
+        server.getScheduler().performTicks(3);
+        assertThat(reasons).containsExactly(NotRunReason.ENTITY_UNAVAILABLE);
         assertThat(runs).hasValue(0);
     }
 

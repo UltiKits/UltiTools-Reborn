@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.scheduling.internal;
 
+import com.ultikits.ultitools.scheduling.NotRunReason;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskRetiredException;
 import com.ultikits.ultitools.scheduling.TaskState;
@@ -24,6 +25,8 @@ final class TaskRecord implements TaskHandle {
     private final Consumer<? super TaskHandle> body;
     private final long period;
     private final @Nullable CompletableFuture<?> supplyFuture;
+    private final boolean deferred;
+    private final @Nullable Consumer<? super NotRunReason> otherwise;
     private final AtomicReference<TaskState> state = new AtomicReference<>(TaskState.SCHEDULED);
     private final CompletableFuture<Void> done = new CompletableFuture<>();
     private final Set<Delivery> pending = ConcurrentHashMap.newKeySet();
@@ -31,10 +34,23 @@ final class TaskRecord implements TaskHandle {
 
     TaskRecord(Context context, Consumer<? super TaskHandle> body, long period,
                @Nullable CompletableFuture<?> supplyFuture) {
+        this(context, body, period, supplyFuture, false, null);
+    }
+
+    /**
+     * Creates a record.
+     * @param deferred whether a one-shot waits for a temporarily unavailable or dead entity
+     * @param otherwise told once if a one-shot ends without starting its body
+     */
+    TaskRecord(Context context, Consumer<? super TaskHandle> body, long period,
+               @Nullable CompletableFuture<?> supplyFuture, boolean deferred,
+               @Nullable Consumer<? super NotRunReason> otherwise) {
         this.context = context;
         this.body = body;
         this.period = period;
         this.supplyFuture = supplyFuture;
+        this.deferred = deferred;
+        this.otherwise = otherwise;
     }
 
     @Override
@@ -61,6 +77,7 @@ final class TaskRecord implements TaskHandle {
             }
             if (state.compareAndSet(observed, TaskState.CANCELLED)) {
                 finish(new CancellationException("Task cancelled for " + context.owner.owner()));
+                notRun(context.owner.isRetired() ? NotRunReason.OWNER_UNLOADED : NotRunReason.CANCELLED);
                 return true;
             }
         }
@@ -80,10 +97,14 @@ final class TaskRecord implements TaskHandle {
         }
         ScheduledTask task = context.deliver(ignored -> {
             pending.remove(delivery);
-            executeBody();
+            if (deferred && context.isEntityDead()) {
+                scheduleNext();
+            } else {
+                executeBody();
+            }
         }, () -> {
             pending.remove(delivery);
-            if (isRepeating()) {
+            if (isRepeating() || deferred) {
                 scheduleNext();
             } else {
                 retireEntity();
@@ -155,7 +176,7 @@ final class TaskRecord implements TaskHandle {
 
     private boolean scheduleNext() {
         try {
-            schedule(period);
+            schedule(deferred ? 1 : period);
             return !isTerminal();
         } catch (IllegalPluginAccessException | RejectedExecutionException failure) {
             finishPending(TaskState.RETIRED, failure);
@@ -182,8 +203,22 @@ final class TaskRecord implements TaskHandle {
             }
             if (state.compareAndSet(observed, terminal)) {
                 finish(failure);
+                notRun(terminal == TaskState.RETIRED
+                        ? NotRunReason.ENTITY_UNAVAILABLE : NotRunReason.SUBMISSION_FAILED);
                 return;
             }
+        }
+    }
+
+    private void notRun(NotRunReason reason) {
+        if (otherwise == null) {
+            return;
+        }
+        try {
+            otherwise.accept(reason);
+        } catch (Throwable failure) {
+            // The caller may be retiring every task of the owner or of the entity.
+            warn("Error handling a task that will not run of ", failure);
         }
     }
 
@@ -211,8 +246,12 @@ final class TaskRecord implements TaskHandle {
     }
 
     private void warn(Throwable failure) {
+        warn("Error executing scheduled task of ", failure);
+    }
+
+    void warn(String message, Throwable failure) {
         context.owner.engine.logger.log(Level.WARNING,
-                "[UltiTools-API] Error executing scheduled task of " + context.owner.owner(), failure);
+                "[UltiTools-API] " + message + context.owner.owner(), failure);
     }
 
     /** Each delivery publishes its own handle so an early callback cannot overwrite its successor. */

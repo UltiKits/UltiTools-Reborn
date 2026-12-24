@@ -64,6 +64,10 @@ final class OwnedScheduler implements Scheduler {
         return new Context(this, Context.Affinity.ENTITY, null, 0, 0, Objects.requireNonNull(entity, "entity"));
     }
 
+    boolean isRetired() {
+        return retired;
+    }
+
     void checkActive() {
         if (retired) {
             throw new RejectedExecutionException("Owner unloaded: " + name);

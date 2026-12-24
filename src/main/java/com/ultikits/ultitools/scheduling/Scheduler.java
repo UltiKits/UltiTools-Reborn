@@ -39,7 +39,8 @@ public interface Scheduler {
      * or a player who quits. A repeating task keeps the same handle across a player's death and
      * respawn or an entity's dimension change. If the entity is temporarily unavailable at a due tick,
      * that run is skipped and the next attempt is one period later. A one-shot delivery that Paper
-     * cannot run because the entity is unavailable ends RETIRED.
+     * cannot run because the entity is unavailable ends RETIRED, unless it was submitted with
+     * {@link WhenUnavailable#DEFER}.
      * A repeating task can still run during a player's death animation because Paper has not yet
      * retired the entity. Check {@link Entity#isDead()} in the task body if it must skip dead players.
      *

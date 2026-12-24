@@ -3,6 +3,7 @@ package com.ultikits.ultitools.scheduling;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.time.Duration;
@@ -614,6 +615,169 @@ public abstract class AbstractSchedulerContractTest {
         assertThat(failure(context.supply(runs::incrementAndGet))).isInstanceOf(TaskRetiredException.class);
         fixture.advanceTicks(3);
         assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void runOrElse_taskThatRuns_neverCallsOtherwise() {
+        for (TaskContext context : List.of(scheduler.global(), scheduler.async(), scheduler.entity(server.addPlayer()))) {
+            AtomicInteger runs = new AtomicInteger();
+            List<NotRunReason> reasons = new CopyOnWriteArrayList<>();
+            TaskHandle handle = context.runOrElse(runs::incrementAndGet, reasons::add);
+            fixture.elapseAsync(Ticks.TICK);
+            assertThat(handle.cancel()).isFalse();
+            assertThat(handle.state()).isEqualTo(TaskState.COMPLETED);
+            assertThat(runs).hasValue(1);
+            assertThat(reasons).isEmpty();
+        }
+        fixture.unload(scheduler.owner());
+    }
+
+    @Test
+    void runOrElse_taskThatThrows_hasRunAndNeverCallsOtherwise() {
+        List<NotRunReason> reasons = new ArrayList<>();
+        TaskHandle handle = scheduler.global().runOrElse(() -> { throw new IllegalStateException("body"); }, reasons::add);
+        fixture.advanceTicks(1);
+        assertThat(handle.state()).isEqualTo(TaskState.FAILED);
+        assertThat(reasons).isEmpty();
+    }
+
+    @Test
+    void runOrElse_reportsEveryWayOfNotRunningExactlyOnce() {
+        AtomicInteger runs = new AtomicInteger();
+        List<NotRunReason> reasons = new ArrayList<>();
+        PlayerMock leaving = server.addPlayer();
+
+        TaskHandle cancelled = scheduler.global().runOrElse(runs::incrementAndGet, reasons::add);
+        assertThat(cancelled.cancel()).isTrue();
+        assertThat(cancelled.cancel()).isFalse();
+        assertThat(reasons).containsExactly(NotRunReason.CANCELLED);
+
+        TaskHandle retired = scheduler.entity(leaving).runOrElse(runs::incrementAndGet, reasons::add);
+        fixture.retire(leaving);
+        fixture.advanceTicks(1);
+        assertThat(retired.state()).isEqualTo(TaskState.RETIRED);
+        TaskHandle alreadyRemoved = scheduler.entity(leaving).runOrElse(runs::incrementAndGet, reasons::add);
+        assertThat(alreadyRemoved.state()).isEqualTo(TaskState.RETIRED);
+        assertThat(reasons).containsExactly(NotRunReason.CANCELLED,
+                NotRunReason.ENTITY_UNAVAILABLE, NotRunReason.ENTITY_UNAVAILABLE);
+
+        reasons.clear();
+        TaskHandle waiting = scheduler.global().runOrElse(runs::incrementAndGet, reasons::add);
+        fixture.unload(scheduler.owner());
+        TaskHandle afterUnload = scheduler.global().runOrElse(runs::incrementAndGet, reasons::add);
+        fixture.advanceTicks(3);
+        assertThat(waiting.state()).isEqualTo(TaskState.CANCELLED);
+        assertThat(afterUnload.state()).isEqualTo(TaskState.CANCELLED);
+        assertThat(reasons).containsExactly(NotRunReason.OWNER_UNLOADED, NotRunReason.OWNER_UNLOADED);
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void runOrElse_throwingOtherwise_isLoggedAndDoesNotStopTheUnload() {
+        IllegalStateException thrown = new IllegalStateException("refund failed");
+        TaskHandle first = scheduler.global().runOrElse(() -> { }, reason -> { throw thrown; });
+        TaskHandle second = scheduler.global().runOrElse(() -> { }, reason -> { throw thrown; });
+        fixture.unload(scheduler.owner());
+        assertThat(List.of(first.state(), second.state())).containsOnly(TaskState.CANCELLED);
+        assertThat(fixture.warnings()).hasSize(2).allSatisfy(record -> {
+            assertThat(text(record)).contains(scheduler.owner());
+            assertThat(record.getThrown()).isSameAs(thrown);
+        });
+    }
+
+    @Test
+    void pendingTasks_keepOneWaitingTaskPerEntityAndPurpose() {
+        PlayerMock first = server.addPlayer();
+        PlayerMock second = server.addPlayer();
+        PendingTasks joins = new PendingTasks(scheduler);
+        PendingTasks saves = new PendingTasks(scheduler);
+        List<String> runs = new ArrayList<>();
+        TaskHandle original = joins.runLaterIfAbsent(first, Ticks.of(2), () -> runs.add("first"));
+        assertThat(joins.runLaterIfAbsent(first, Ticks.of(1), () -> runs.add("duplicate"))).isSameAs(original);
+        assertThat(joins.isPending(first)).isTrue();
+        assertThat(joins.isPending(second)).isFalse();
+        assertThat(saves.isPending(first)).isFalse();
+        joins.runLaterIfAbsent(second, Ticks.of(2), () -> runs.add("second"));
+        saves.runLaterIfAbsent(first, Ticks.of(2), () -> runs.add("save"));
+        fixture.advanceTicks(2);
+        assertThat(runs).containsExactlyInAnyOrder("first", "second", "save");
+        assertThat(joins.isPending(first)).isFalse();
+        joins.runLaterIfAbsent(first, Ticks.TICK, () -> runs.add("again"));
+        fixture.advanceTicks(1);
+        assertThat(runs).endsWith("again").hasSize(4);
+    }
+
+    @Test
+    void pendingTasks_bodyCanSubmitItsSuccessor() {
+        PlayerMock player = server.addPlayer();
+        PendingTasks tasks = new PendingTasks(scheduler);
+        AtomicInteger runs = new AtomicInteger();
+        List<Boolean> pendingInBody = new ArrayList<>();
+        tasks.runLaterIfAbsent(player, Ticks.TICK, () -> {
+            pendingInBody.add(tasks.isPending(player));
+            tasks.runLaterIfAbsent(player, Ticks.of(2), runs::incrementAndGet);
+        });
+        fixture.advanceTicks(1);
+        assertThat(pendingInBody).containsExactly(false);
+        // The end of the first task must not drop the entry of its successor.
+        assertThat(tasks.isPending(player)).isTrue();
+        fixture.advanceTicks(2);
+        assertThat(runs).hasValue(1);
+        assertThat(tasks.isPending(player)).isFalse();
+    }
+
+    @Test
+    void pendingTasks_dropTheEntryHoweverTheTaskEnds() {
+        PlayerMock player = server.addPlayer();
+        PendingTasks tasks = new PendingTasks(scheduler);
+        AtomicInteger runs = new AtomicInteger();
+
+        assertThat(tasks.runLaterIfAbsent(player, Ticks.of(5), runs::incrementAndGet).cancel()).isTrue();
+        assertThat(tasks.isPending(player)).isFalse();
+        assertThat(tasks).extracting("waiting").asInstanceOf(MAP).isEmpty();
+
+        tasks.runLaterIfAbsent(player, Ticks.TICK, () -> { throw new IllegalStateException("body"); });
+        fixture.advanceTicks(1);
+        assertThat(tasks).extracting("waiting").asInstanceOf(MAP).isEmpty();
+
+        tasks.runLaterIfAbsent(player, Ticks.of(5), runs::incrementAndGet);
+        fixture.retire(player);
+        fixture.advanceTicks(5);
+        assertThat(tasks.isPending(player)).isFalse();
+        assertThat(tasks).extracting("waiting").asInstanceOf(MAP).isEmpty();
+        assertThat(tasks.runLaterIfAbsent(player, Ticks.TICK, runs::incrementAndGet).state()).isEqualTo(TaskState.RETIRED);
+        assertThat(tasks).extracting("waiting").asInstanceOf(MAP).isEmpty();
+
+        PlayerMock other = server.addPlayer();
+        tasks.runLaterIfAbsent(other, Ticks.of(5), runs::incrementAndGet);
+        fixture.unload(scheduler.owner());
+        assertThat(tasks.isPending(other)).isFalse();
+        assertThat(tasks).extracting("waiting").asInstanceOf(MAP).isEmpty();
+        assertThatThrownBy(() -> tasks.runLaterIfAbsent(other, Ticks.TICK, runs::incrementAndGet))
+                .isInstanceOf(RejectedExecutionException.class);
+        assertThat(tasks.isPending(other)).isFalse();
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void newSubmissionMethods_rejectInvalidArguments() {
+        TaskContext context = scheduler.global();
+        PendingTasks tasks = new PendingTasks(scheduler);
+        PlayerMock player = server.addPlayer();
+        Runnable body = () -> { };
+        assertThatNullPointerException().isThrownBy(() -> context.runLater(null, WhenUnavailable.DEFER, body)).withMessage("delay");
+        assertThatNullPointerException().isThrownBy(() -> context.runLater(Ticks.TICK, null, body)).withMessage("whenUnavailable");
+        assertThatNullPointerException().isThrownBy(() -> context.runLater(Ticks.TICK, WhenUnavailable.DEFER, null)).withMessage("task");
+        assertThatNullPointerException().isThrownBy(() -> context.runOrElse(null, reason -> { })).withMessage("task");
+        assertThatNullPointerException().isThrownBy(() -> context.runOrElse(body, null)).withMessage("otherwise");
+        assertThatNullPointerException().isThrownBy(() -> new PendingTasks(null)).withMessage("scheduler");
+        assertThatNullPointerException().isThrownBy(() -> tasks.isPending(null)).withMessage("entity");
+        assertThatNullPointerException().isThrownBy(() -> tasks.runLaterIfAbsent(player, null, body)).withMessage("delay");
+        assertThatThrownBy(() -> context.runLater(Duration.ofMillis(-1), WhenUnavailable.DEFER, body))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> tasks.runLaterIfAbsent(player, Duration.ofMillis(-1), body))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(tasks.isPending(player)).isFalse();
     }
 
     private static <T> T onFreshThread(Callable<T> action) throws Exception {
