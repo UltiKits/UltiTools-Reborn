@@ -32,6 +32,7 @@ import com.ultikits.ultitools.scheduling.ManualScheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.services.OwedItems;
 import com.ultikits.ultitools.services.OwedItems.Outcome;
+import com.ultikits.ultitools.utils.TestHelper;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -69,6 +70,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -79,6 +81,7 @@ import org.mockito.MockedStatic;
 
 /** {@link OwedItems} on the real JSON and SQLite stores and, when configured, on real MySQL (#1877). */
 @Timeout(60)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 @DisplayName("Items owed to a player are delivered at most once (#1877)")
 class OwedItemsTest {
     private static final UUID ALICE = UUID.fromString("00000000-0000-0000-0000-0000000a11ce");
