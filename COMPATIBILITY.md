@@ -1003,6 +1003,33 @@ clicks is unchanged. Code that measured clicks with the time its action ran can 
   Before, that warning could not explain it. Without the annotation the warning is unchanged. If your module or plugin logs
   its own notice for a removed key, replace that notice with the annotation.
 
+As of 7.10.0, a module or a connected external plugin can change a setting without rolling it back
+by hand when the file could not be written
+([#1853](https://github.com/UltiKits/UltiTools-Reborn/issues/1853)):
+
+- `AbstractConfigEntity#changeAndSave(String, Object)` and `#changeAndSave(Map)` change whole settings.
+- `#putOperatorEntry` and `#removeOperatorEntry` change one entry of a map setting. Entries the
+  operator added by hand stay in the file.
+
+The file is written first, by the rules of `saveOperatorChange` and `saveOperatorMapEntry`. The
+configuration takes the new value only after that. After any exception it holds the same objects as
+before. Existing methods behave as before. Three things to know when you switch:
+
+- Pass a new object. If you change the list or map the configuration already holds and pass that
+  same object, the call throws `IllegalArgumentException`.
+- `putOperatorEntry` and `removeOperatorEntry` replace the map with a copy. A reference you kept to
+  the old map does not show the change, so read the map from the configuration each time.
+- Another thread can briefly see a new value while it is being checked, even if it is then refused.
+  Fields are not synchronized, and change listeners are not called.
+
+As of 7.10.0, `OperatorFiles#writeAndReport`, `CrashSafeYamlFiles#writeAndReport` and
+`#createAndReport` also return the snapshot of the text they wrote and, for `REFUSED`, the kind of
+obstacle ([#1854](https://github.com/UltiKits/UltiTools-Reborn/issues/1854)). Use the snapshot for
+the next write instead of reading the file again. The kinds are `UNSUPPORTED_FILE_SYSTEM`,
+`UNSUPPORTED_TARGET` and `UNEDITABLE_CONTENT`; later versions may add more, so treat an unknown kind
+as "do not write". Fall back from `CrashSafeYamlFiles` to `OperatorFiles` only for
+`UNSUPPORTED_FILE_SYSTEM`. `write` and `create` behave as before.
+
 ### Scheduling (7.10)
 
 ### Events and panel (7.10)

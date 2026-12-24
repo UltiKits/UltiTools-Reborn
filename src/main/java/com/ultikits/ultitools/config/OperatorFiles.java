@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.OwnedPaths;
@@ -42,7 +43,7 @@ import com.ultikits.ultitools.config.document.PlainData;
  * the file still holds exactly the bytes of the snapshot (an edit saved after {@code read} is never overwritten).
  * Otherwise nothing is written and the result says why ({@link WriteResult#FILE_CHANGED} or
  * {@link WriteResult#REFUSED}, the latter with one WARNING in the server log naming the file, the keys and the reason,
- * never a value). Publication is atomic. A key path is a list of whole keys, so a key containing {@code .} is one key.
+ * never a value; {@link #writeAndReport(Snapshot, Map)} also returns its kind). Publication is atomic. A key path is a list of whole keys, so a key containing {@code .} is one key.
  * <p>
  * <b>What it does not do.</b> It never creates, deletes or renames a file: {@code read} requires an existing file,
  * and {@code write} touches only the file of its snapshot and refuses when that file is gone. Values must be plain
@@ -76,7 +77,34 @@ public final class OperatorFiles {
         REFUSED
     }
 
-    /** A file's text exactly as {@link #read(File)} found it, and the fingerprint of its bytes. Only {@code read} creates one. */
+    /**
+     * What stands in the way of a {@link WriteResult#REFUSED} write, grouped by what the caller can do about it. The
+     * exact condition is only in the server log's WARNING. A later version may add a constant: handle an unknown one as
+     * "do not write".
+     *
+     * @since 7.10.0
+     */
+    public enum Refusal {
+        /**
+         * {@link CrashSafeYamlFiles} does not support the file system: it is not the default one, has no working POSIX
+         * attributes, or exposes ACLs. The content was not the obstacle, so a caller that accepts weaker publication may
+         * try {@link OperatorFiles#write} with the same snapshot.
+         */
+        UNSUPPORTED_FILE_SYSTEM,
+        /**
+         * {@link CrashSafeYamlFiles} does not replace this file: it is read-only, a symbolic link or not a regular file,
+         * or the path names no file. This can be the operator's intention, so do not fall back to another way of writing;
+         * tell the operator.
+         */
+        UNSUPPORTED_TARGET,
+        /**
+         * The file cannot be read or parsed, or the keys cannot be written without changing something else in it. The
+         * other write method refuses it too; the operator has to edit the file.
+         */
+        UNEDITABLE_CONTENT
+    }
+
+    /** A file's text exactly as {@link #read(File)} found it, and the fingerprint of its bytes. Only {@code read} and a write report create one. */
     public static final class Snapshot {
 
         private final File file;
@@ -118,6 +146,54 @@ public final class OperatorFiles {
     }
 
     /**
+     * What a write did, the file as that write left it, and what stood in the way of a refused one.
+     *
+     * @since 7.10.0
+     */
+    public static final class WriteReport {
+
+        private final WriteResult result;
+        private final Snapshot snapshot;
+        private final Refusal refusal;
+
+        private WriteReport(WriteResult result, Snapshot snapshot, Refusal refusal) {
+            this.result = result;
+            this.snapshot = snapshot;
+            this.refusal = refusal;
+        }
+
+        /**
+         * What the write did.
+         *
+         * @return the result
+         */
+        public WriteResult getResult() {
+            return result;
+        }
+
+        /**
+         * The snapshot to base the next write on. After {@link WriteResult#WRITTEN} it holds exactly the text this write
+         * published, not a new read of the file, so an edit somebody saves afterwards makes the next write
+         * {@link WriteResult#FILE_CHANGED} instead of passing for the caller's own. After {@link WriteResult#UNCHANGED}
+         * it is the snapshot the write was given.
+         *
+         * @return the snapshot; empty after {@link WriteResult#FILE_CHANGED} and {@link WriteResult#REFUSED}
+         */
+        public Optional<Snapshot> getSnapshot() {
+            return Optional.ofNullable(snapshot);
+        }
+
+        /**
+         * What stood in the way.
+         *
+         * @return the refusal; present exactly after {@link WriteResult#REFUSED}
+         */
+        public Optional<Refusal> getRefusal() {
+            return Optional.ofNullable(refusal);
+        }
+    }
+
+    /**
      * Reads an existing file. Nothing is written.
      *
      * @param file the file to read
@@ -153,13 +229,33 @@ public final class OperatorFiles {
      *                                  the framework backup kept beside it
      */
     public static WriteResult write(Snapshot readAt, Map<List<String>, Object> values) throws IOException {
+        return writeAndReport(readAt, values).getResult();
+    }
+
+    /**
+     * Writes exactly as {@link #write(Snapshot, Map)} does, and also returns the snapshot to base the next write on and
+     * what stood in the way of a refused write. A caller that keeps a file open for editing needs no second read:
+     * <pre>{@code
+     * OperatorFiles.WriteReport report = OperatorFiles.writeAndReport(snapshot, values);
+     * snapshot = report.getSnapshot().orElse(snapshot);
+     * }</pre>
+     *
+     * @param readAt the snapshot the change was decided on
+     * @param values as for {@link #write(Snapshot, Map)}
+     * @return the report; {@link WriteResult#UNCHANGED} with {@code readAt} when {@code values} is empty, without looking
+     *         at the file
+     * @throws IllegalArgumentException as for {@link #write(Snapshot, Map)}
+     * @throws IOException              as for {@link #write(Snapshot, Map)}
+     * @since 7.10.0
+     */
+    public static WriteReport writeAndReport(Snapshot readAt, Map<List<String>, Object> values) throws IOException {
         if (readAt == null || values == null) {
             throw new IllegalArgumentException("A write needs the snapshot it was decided on and the values to write");
         }
         OwnedPaths.Builder owned = OwnedPaths.builder();
         Map<List<String>, Object> checked = checkedValues(values, owned);
         if (checked.isEmpty()) {
-            return WriteResult.UNCHANGED;
+            return unchanged(readAt);
         }
         Path target = readAt.getFile().toPath();
         OperatorFileWriter.Result result = OperatorFileWriter.write(target, owned.build(), readAt.getFingerprint(),
@@ -168,16 +264,22 @@ public final class OperatorFiles {
                         candidate.set(entry.getKey(), entry.getValue());
                     }
                 });
-        switch (result.outcome()) {
-            case WRITTEN:
-                return WriteResult.WRITTEN;
-            case UNCHANGED:
-                return WriteResult.UNCHANGED;
-            case FILE_CHANGED:
-                return WriteResult.FILE_CHANGED;
-            default:
-                return WriteResult.REFUSED;
-        }
+        return report(result, readAt.getFile(), readAt);
+    }
+
+    static WriteReport unchanged(Snapshot readAt) {
+        return new WriteReport(WriteResult.UNCHANGED, readAt, null);
+    }
+
+    /** The gate's result for a caller; {@code readAt} is {@code null} for a creation, which is never unchanged. */
+    static WriteReport report(OperatorFileWriter.Result result, File file, Snapshot readAt) {
+        return switch (result.outcome()) {
+            case WRITTEN -> new WriteReport(WriteResult.WRITTEN,
+                    new Snapshot(file, result.writtenText(), result.fingerprint()), null);
+            case UNCHANGED -> unchanged(readAt);
+            case FILE_CHANGED -> new WriteReport(WriteResult.FILE_CHANGED, null, null);
+            case REFUSED -> new WriteReport(WriteResult.REFUSED, null, result.refusal());
+        };
     }
 
     static Map<List<String>, Object> checkedValues(Map<List<String>, Object> values, OwnedPaths.Builder owned) {

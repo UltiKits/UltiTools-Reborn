@@ -3,6 +3,8 @@ package com.ultikits.ultitools.abstracts;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -11,6 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -18,6 +21,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.ConfigOwner;
@@ -36,6 +40,7 @@ import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 
 
 final class ConfigEntityWrites {
@@ -426,49 +431,214 @@ final class ConfigEntityWrites {
                 Field field = declaredEntry(entryPath);
                 if (!named.contains(field)) { named.add(field); }
             }
-            List<ModuleChange> changes = new ArrayList<>();
-            for (Field field : named) {
-                changes.add(new ModuleChange(field, Collections.<String>emptyList(), entity.configSettings().keys(field), entity.configSettings().plainValue(field, true),
-                        entity.acknowledgedRaw.get(field)));
-            }
-            writeOperatorChanges(changes);
+            writeOperatorChanges(wholeSettings(named));
         }
+    }
+
+    private List<ModuleChange> wholeSettings(Iterable<Field> named) {
+        List<ModuleChange> changes = new ArrayList<>();
+        for (Field field : named) {
+            changes.add(new ModuleChange(field, Collections.<String>emptyList(), entity.configSettings().keys(field), entity.configSettings().plainValue(field, true),
+                    entity.acknowledgedRaw.get(field)));
+        }
+        return changes;
+    }
+
+    /** The changes to write, read from the entity while it provisionally holds the proposed values. */
+    @FunctionalInterface
+    private interface ProposedChanges {
+        List<ModuleChange> read() throws IOException;
+    }
+
+    /** {@link AbstractConfigEntity#changeAndSave(Map)}. */
+    void changeAndSave(Map<String, ?> values) throws IOException {
+        requireOperatorWriteThread("changeAndSave");
+        synchronized (entity) {
+            if (values == null || values.isEmpty()) {
+                throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_WRITE_ENTRIES_MISSING,
+                        "Change of file '" + entity.configFilePath + "' must name at least one configuration entry"));
+            }
+            Map<Field, Object> proposed = new LinkedHashMap<>();
+            values.forEach((entryPath, value) -> {
+                Field field = declaredEntry(entryPath);
+                refuseChangedInPlace(field, ReflectionUtil.getFieldValue(entity, field), value);
+                proposed.put(field, value);
+            });
+            writeThenApply(proposed, () -> wholeSettings(proposed.keySet()));
+        }
+    }
+
+    /** {@link AbstractConfigEntity#putOperatorEntry(String, String, Object)}; {@code required} is {@code null} for no condition. */
+    void putOperatorEntry(EntryPresence required, String entryPath, String mapKey, Object value) throws IOException {
+        requireOperatorWriteThread("putOperatorEntry");
+        synchronized (entity) {
+            Field field = mapSetting(entryPath);
+            Object key = typedKey(field, entryPath, mapKey);
+            Class<?> valueType = TypeToken.of(ConfigEntitySettings.mapValueType(entity.configSettings().declaredType(field))).getRawType();
+            if (!valueType.isInstance(value)) {
+                throw invalidMapEntry(entity.configValidation().describeKey(field, Collections.singletonList(mapKey)) + " in file '"
+                        + entity.configFilePath + "' takes a " + valueType.getSimpleName() + ", not "
+                        + (value == null ? "null" : "a " + value.getClass().getSimpleName()));
+            }
+            Map<Object, Object> changed = copyOfMap(field);
+            refuseChangedInPlace(field, changed.get(key), value);
+            changed.put(key, value);
+            writeThenApply(Map.of(field, changed), () -> List.of(mapEntryChange(required, entryPath, mapKey)));
+        }
+    }
+
+    /** {@link AbstractConfigEntity#removeOperatorEntry(String, String)}. */
+    void removeOperatorEntry(String entryPath, String mapKey) throws IOException {
+        requireOperatorWriteThread("removeOperatorEntry");
+        synchronized (entity) {
+            Field field = mapSetting(entryPath);
+            Object key = typedKey(field, entryPath, mapKey);
+            Map<Object, Object> changed = copyOfMap(field);
+            changed.remove(key);
+            writeThenApply(Map.of(field, changed), () -> List.of(mapEntryChange(null, entryPath, mapKey)));
+        }
+    }
+
+    /**
+     * Writes proposed values and gives them to the entity only once the file holds them. Validation (which a
+     * configuration may override) and conversion read the entity's fields, so the fields hold the proposal for those two
+     * steps only; they hold the previous objects again before the file is read or written. An override may also normalize
+     * fields: a named setting takes the value it left, which is the one written, and every other field is put back.
+     */
+    private void writeThenApply(Map<Field, Object> proposed, ProposedChanges changes) throws IOException {
+        Map<Field, Object> previous = new LinkedHashMap<>();
+        for (Field field : entity.configSettings().configEntryFields()) {
+            previous.put(field, ReflectionUtil.getFieldValue(entity, field));
+        }
+        Map<Field, Object> accepted = new LinkedHashMap<>();
+        List<ModuleChange> prepared;
+        try {
+            proposed.forEach(this::propose);
+            entity.configPanel().validateEdit(new ArrayList<>(proposed.keySet()));
+            prepared = changes.read();
+            for (Field field : proposed.keySet()) { accepted.put(field, ReflectionUtil.getFieldValue(entity, field)); }
+        } finally {
+            previous.forEach((field, value) -> ReflectionUtil.setFieldValue(entity, field, value));
+        }
+        writeOperatorChanges(prepared);
+        accepted.forEach((field, value) -> ReflectionUtil.setFieldValue(entity, field, value));
+    }
+
+    private void propose(Field field, Object value) {
+        Class<?> type = TypeToken.of(entity.configSettings().declaredType(field)).getRawType();
+        boolean fits = value == null ? !type.isPrimitive() : type.isPrimitive() || type.isInstance(value);
+        if (fits) {
+            try {
+                ReflectionUtil.setFieldValue(entity, field, value);
+            } catch (IllegalArgumentException notWidened) {
+                fits = false; // A primitive setting takes what Java widens to it. The message may quote the value.
+            }
+        }
+        if (!fits) {
+            throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_UPDATE_VALUES_REFUSED,
+                    "Setting " + entity.configValidation().describeKey(field, Collections.<String>emptyList()) + " of file '"
+                            + entity.configFilePath + "' takes a " + type.getSimpleName() + ", not "
+                            + (value == null ? "null" : "a " + value.getClass().getSimpleName())));
+        }
+    }
+
+    /**
+     * Refuses the object the entity already holds when the setting has unsaved changes: it was changed in place, so the
+     * value to go back to after a failed write no longer exists.
+     */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // The very same object is the question; an equal copy is fine.
+    private void refuseChangedInPlace(Field field, Object held, Object proposed) {
+        if (proposed == null || proposed != held || isImmutable(proposed) || entity.savedSnapshot == null
+                || ConfigEntitySettings.orderedEquals(entity.savedSnapshot.get(field), entity.configSettings().plainValue(field))) {
+            return;
+        }
+        throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_UPDATE_VALUES_REFUSED,
+                "The value proposed for " + entity.configValidation().describeKey(field, Collections.<String>emptyList()) + " in file '"
+                        + entity.configFilePath + "' is the object the configuration already holds, changed in place, so it could"
+                        + " not be put back after a failed write; change a copy and pass that"));
+    }
+
+    /** The JDK value types a setting usually holds; the type of any other object may allow changing it in place. */
+    private static boolean isImmutable(Object value) {
+        return value instanceof String || value instanceof Enum || value instanceof UUID || value instanceof BigDecimal
+                || value instanceof BigInteger || Primitives.isWrapperType(value.getClass());
+    }
+
+    private IllegalArgumentException invalidMapEntry(String reason) {
+        return new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID, reason));
+    }
+
+    /** {@code mapKey} as the key of the setting's Java map, read the way a load reads a key of the file. */
+    private Object typedKey(Field field, String entryPath, String mapKey) {
+        if (mapKey == null) {
+            throw invalidMapEntry("Map edit of key '" + entryPath + "' in file '" + entity.configFilePath + "' contains a null map key");
+        }
+        Type keyType = ConversionTypes.argument(entity.configSettings().declaredType(field), Map.class, 0);
+        Object key = GenericConverters.bindsKeyText(keyType)
+                ? readKey(mapKey, keyType, entity.configSettings().keys(field)) : mapKey;
+        if (key == null) {
+            throw invalidMapEntry("Map key " + entity.configValidation().describeKey(field, Collections.singletonList(mapKey))
+                    + " in file '" + entity.configFilePath + "' is not a " + ConfigEntityValidation.typeName(keyType));
+        }
+        return key;
+    }
+
+    /** A new map of the kind a load builds for this setting, holding the entries the entity holds now. */
+    @SuppressWarnings("unchecked") // mapSetting has checked the declared type; the entries come from the live map or typedKey.
+    private Map<Object, Object> copyOfMap(Field field) {
+        try {
+            Map<Object, Object> copy = (Map<Object, Object>) entity.configSettings().registry().fromPlainResult(new LinkedHashMap<>(),
+                    entity.configSettings().declaredType(field), entity.configFilePath, entity.configSettings().keys(field),
+                    field.getAnnotation(ConfigEntry.class)).value();
+            if (ReflectionUtil.getFieldValue(entity, field) instanceof Map<?, ?> live) { copy.putAll(live); }
+            return copy;
+        } catch (ConversionException failure) {
+            throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_VALUE_SERIALIZATION_FAILED,
+                    "Could not copy", field, failure);
+        }
+    }
+
+    private Field mapSetting(String entryPath) {
+        Field field = declaredEntry(entryPath);
+        if (!Map.class.isAssignableFrom(TypeToken.of(entity.configSettings().declaredType(field)).getRawType())) {
+            throw invalidMapEntry("Configuration key '" + entryPath + "' in file '" + entity.configFilePath + "' is not a map setting");
+        }
+        return field;
     }
 
     /** Both {@code saveOperatorMapEntry} overloads: {@code required} is {@code null} for the unconditional one. */
     void writeOperatorMapEntry(EntryPresence required, String entryPath, String... mapKeys) throws IOException {
         requireOperatorWriteThread("saveOperatorMapEntry");
         synchronized (entity) {
-            Field field = declaredEntry(entryPath);
-            if (!Map.class.isAssignableFrom(TypeToken.of(entity.configSettings().declaredType(field)).getRawType())) {
-                throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
-                        "Configuration key '" + entryPath + "' in file '" + entity.configFilePath + "' is not a map setting"));
-            }
-            if (mapKeys == null || mapKeys.length == 0) {
-                throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
-                        "Map edit of key '" + entryPath + "' in file '" + entity.configFilePath + "' names no map entry"));
-            }
-            List<String> leaf = new ArrayList<>();
-            for (String key : mapKeys) {
-                if (key == null) {
-                    throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
-                            "Map edit of key '" + entryPath + "' in file '" + entity.configFilePath + "' contains a null map key"));
-                }
-                leaf.add(key);
-            }
-            if (ConfigEntitySettings.splitDepth(entity.configSettings().declaredType(field), leaf) < leaf.size()) {
-                // The entry is one value - a serializable or a list - and is written whole (17-65 review round 2 R2-01).
-                throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
-                        "The map keys " + entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), leaf) + " of '" + entryPath + "' in file '"
-                                + entity.configFilePath + "' reach inside an entry that is not a map; name the entry itself"));
-            }
-            Object mine = entity.configSettings().plainValue(field, true);
-            leaf = spelledLeaf(field, leaf, mine);
-            List<String> path = new ArrayList<>(entity.configSettings().keys(field)); path.addAll(leaf);
-            ModuleChange change = new ModuleChange(field, leaf, path, mine, entity.acknowledgedRaw.get(field));
-            change.presence = required;
-            writeOperatorChanges(Collections.singletonList(change));
+            writeOperatorChanges(Collections.singletonList(mapEntryChange(required, entryPath, mapKeys)));
         }
+    }
+
+    /** One map entry, checked and spelled as the module and the file spell it, at the value the entity holds now. */
+    private ModuleChange mapEntryChange(EntryPresence required, String entryPath, String... mapKeys) throws ConfigWriteRefusedException {
+        Field field = mapSetting(entryPath);
+        if (mapKeys == null || mapKeys.length == 0) {
+            throw invalidMapEntry("Map edit of key '" + entryPath + "' in file '" + entity.configFilePath + "' names no map entry");
+        }
+        List<String> leaf = new ArrayList<>();
+        for (String key : mapKeys) {
+            if (key == null) {
+                throw invalidMapEntry("Map edit of key '" + entryPath + "' in file '" + entity.configFilePath + "' contains a null map key");
+            }
+            leaf.add(key);
+        }
+        if (ConfigEntitySettings.splitDepth(entity.configSettings().declaredType(field), leaf) < leaf.size()) {
+            // The entry is one value - a serializable or a list - and is written whole (17-65 review round 2 R2-01).
+            throw invalidMapEntry("The map keys " + entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), leaf)
+                    + " of '" + entryPath + "' in file '" + entity.configFilePath
+                    + "' reach inside an entry that is not a map; name the entry itself");
+        }
+        Object mine = entity.configSettings().plainValue(field, true);
+        leaf = spelledLeaf(field, leaf, mine);
+        List<String> path = new ArrayList<>(entity.configSettings().keys(field)); path.addAll(leaf);
+        ModuleChange change = new ModuleChange(field, leaf, path, mine, entity.acknowledgedRaw.get(field));
+        change.presence = required;
+        return change;
     }
 
     /**

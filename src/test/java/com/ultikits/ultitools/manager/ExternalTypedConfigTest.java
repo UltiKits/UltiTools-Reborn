@@ -50,6 +50,7 @@ import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigOwnerStubs;
+import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
@@ -715,6 +716,23 @@ class ExternalTypedConfigTest {
         assertThat(warnings).singleElement().asString().contains(NAME, "file 'registry.yml', key 'messages.prefix'",
                 "; removed, now: messages/<locale>.yml; left unchanged");
         assertThat(Files.readString(file)).isEqualTo(text);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked") // The fixture class is loaded by the plugin's own class loader.
+    void connectedPluginChangesItsMapOnlyAfterTheFileWasWritten() throws Exception {
+        loadProbe(List.of(ProbeRules.class));
+        UltiToolsAPI.connect(plugin);
+        var config = (AbstractConfigEntity) probeBean(ProbeRules.class);
+        var field = config.getClass().getField("rules");
+
+        config.putOperatorEntry("rules", "first", "hello");
+        assertThat((Map<String, String>) field.get(config)).isEqualTo(Map.of("first", "hello"));
+
+        Files.writeString(folder.resolve("rules.yml"), "rules: &shared\n  first: hello\nother: *shared\n");
+        assertThatThrownBy(() -> config.putOperatorEntry("rules", "second", "world"))
+                .isInstanceOf(ConfigWriteRefusedException.class);
+        assertThat((Map<String, String>) field.get(config)).isEqualTo(Map.of("first", "hello"));
     }
 
     @Test
