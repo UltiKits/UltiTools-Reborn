@@ -56,7 +56,7 @@ public interface TeleportService extends BaseService {
      * @throws UnsupportedOperationException if a custom implementation of this service cannot report results
      * @since 7.10.0
      */
-    default TeleportResult tryTeleport(Player player, Location location) {
+    default TeleportResult teleportNow(Player player, Location location) {
         throw new UnsupportedOperationException("This teleport service cannot report teleport results.");
     }
 

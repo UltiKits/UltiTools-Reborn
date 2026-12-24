@@ -918,7 +918,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Services and helpers (7.10)
 
-As of 7.10.0, `TeleportService#tryTeleport` and `TeleportService#startWarmup` report whether a teleport
+As of 7.10.0, `TeleportService#teleportNow` and `TeleportService#startWarmup` report whether a teleport
 moved the player: `MOVED`, `REFUSED`, `CANCELLED` or `PLAYER_LEFT`. Previously a caller of `teleport` or
 `delayTeleport` could not tell, and could report success or start a cooldown after another plugin had
 cancelled the teleport. `startWarmup` returns a handle that can cancel the countdown, and accepts a

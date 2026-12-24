@@ -24,10 +24,13 @@ public interface TeleportWarmup {
     boolean cancel();
 
     /**
-     * Completes exactly once, never exceptionally, with how this teleport ended. When it completes
+     * Completes at most once, never exceptionally, with how this teleport ended. When it completes
      * with {@link TeleportResult#MOVED} and the player is still online,
      * {@link TeleportService#getLastTeleportLocation(java.util.UUID)} already returns the position the
-     * player left.
+     * player left, unless the framework was disabled while the server was loading the destination.
+     *
+     * <p>If the destination world is unloaded while the server is loading the destination for a move
+     * already handed to it, the server may drop that move, and this stage may then never complete.
      *
      * <p>Actions added with {@code thenAccept} and similar methods normally run on the server thread.
      * If the player leaves, or the framework is disabled, while the server is loading the destination,

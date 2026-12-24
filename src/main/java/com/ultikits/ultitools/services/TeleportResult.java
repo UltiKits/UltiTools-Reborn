@@ -10,8 +10,8 @@ public enum TeleportResult {
     /** The server moved the player. */
     MOVED,
     /**
-     * The move was attempted and did not happen, for example because another plugin cancelled the
-     * teleport event, or the destination world was unloaded during the warm-up.
+     * The player was not moved, for example because another plugin cancelled the
+     * teleport event, or the destination world is not loaded.
      */
     REFUSED,
     /**

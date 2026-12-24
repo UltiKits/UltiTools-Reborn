@@ -556,6 +556,41 @@ class InMemeryTeleportServiceTest {
             verify(player, never()).teleport(any(Location.class));
         }
 
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+        void immediateTeleportToAnUnloadedWorldIsRefused(boolean collected) throws Exception {
+            var gone = server.addSimpleWorld("gone");
+            var saved = new Location(gone, 0, 64, 0);
+            server.removeWorld(gone);
+            if (collected) {
+                // A Location holds its world weakly; clear it as the garbage collector would.
+                Field world = Location.class.getDeclaredField("world");
+                world.setAccessible(true);
+                ((java.lang.ref.Reference<?>) world.get(saved)).clear();
+            }
+            travel.travelNow(player, saved);
+            assertThat(travel.results()).containsExactly(TeleportResult.REFUSED);
+            assertThat(travel.cooldowns()).isZero();
+            assertThat(player.getLocation()).isEqualTo(start);
+            assertThat(shownTitles()).containsExactly("Teleport Failed!|");
+        }
+
+        @Test
+        void cancellingFromTheCountdownTextShowsNoFurtherTitle() {
+            var warmup = new AtomicReference<TeleportWarmup>();
+            warmup.set(teleportService.startWarmup(player, target, 2, 0, left -> {
+                if (left == 1) {
+                    assertThat(warmup.get().cancel()).isTrue();
+                }
+                return Title.title(net.kyori.adventure.text.Component.text("T" + left),
+                        net.kyori.adventure.text.Component.empty());
+            }));
+            server.getScheduler().performTicks(60);
+            assertThat(warmup.get().result().toCompletableFuture()).isCompletedWithValue(TeleportResult.CANCELLED);
+            assertThat(shownTitles()).containsExactly("T2|");
+        }
+
         @Test
         void warmupShowsTheCallersTextAndReportsTheMoveAfterRecordingIt() throws Exception {
             var recorded = new AtomicReference<Optional<Location>>();
@@ -755,7 +790,7 @@ class InMemeryTeleportServiceTest {
         @Test
         void aCustomServiceWrittenBeforeResultsExistedSaysSo() {
             TeleportService custom = mock(TeleportService.class, org.mockito.Mockito.CALLS_REAL_METHODS);
-            assertThatThrownBy(() -> custom.tryTeleport(player, target))
+            assertThatThrownBy(() -> custom.teleportNow(player, target))
                     .isInstanceOf(UnsupportedOperationException.class);
             assertThatThrownBy(() -> custom.startWarmup(player, target, 1))
                     .isInstanceOf(UnsupportedOperationException.class);

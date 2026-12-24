@@ -24,7 +24,7 @@ public class TravelFixture {
     }
 
     public void travelNow(Player player, Location target) {
-        finish(teleports.tryTeleport(player, target));
+        finish(teleports.teleportNow(player, target));
     }
 
     public TeleportWarmup travelAfter(Player player, Location target, int seconds, double tolerance) {
