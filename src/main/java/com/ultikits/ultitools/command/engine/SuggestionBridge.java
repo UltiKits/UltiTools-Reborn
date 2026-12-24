@@ -118,13 +118,10 @@ final class SuggestionBridge {
                 if (custom != null) answered.set(true);
                 return custom;
             });
-            if (answered.get()) return values;
-            if (parser != null) {
-                offerValues(suggestions(parser, context.getSource().getSender()), builder);
-                return builder.buildFuture();
-            }
-            // Of the other quotable types only a world by name has suggestions of its own, which it quotes itself.
-            return nativeType.listSuggestions(context, builder);
+            // Without a parser this is a String, which has no suggestions of its own.
+            if (answered.get() || parser == null) return values;
+            offerValues(suggestions(parser, context.getSource().getSender()), builder);
+            return builder.buildFuture();
         }
         List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), input.rawArgs());
         if (custom != null) return complete(custom, builder, start, singleElement);

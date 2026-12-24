@@ -82,6 +82,16 @@ class WorldByNameArgumentTest {
         assertThat(suggest("go", "WORLD_")).containsExactly("world_nether");
         assertThat(suggest("go", "sky")).containsExactly("\"Sky Lands\"");
         assertThat(suggest("raw", "")).containsExactlyInAnyOrder("world", "world_nether", "the_nether");
+        assertThat(suggest("raw", "\"wor")).isEmpty();
+    }
+
+    @Test void anOpenQuoteStillOffersEveryMatchingWorld() throws Exception {
+        assertThat(suggest("go", "\"WOR")).containsExactlyInAnyOrder("\"world\"", "\"world_nether\"");
+        assertThat(suggest("go", "\"sky")).containsExactly("\"Sky Lands\"");
+        assertThat(suggest("copy", "\"the")).containsExactly("\"the_nether\"");
+        var fixture = new Fixture();
+        run(fixture, "test go \"world\"");
+        assertThat(fixture.calls).containsExactly("world");
     }
 
     @Test void clientAcceptsAnyCharacterInATerminalWorldNode() {

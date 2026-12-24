@@ -47,8 +47,9 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
 
     /** A loaded world's name or key. Reported and diagnosed like any other parsed token. */
     static ArgumentMapping worldByName(boolean raw, NativeArgumentTypes nativeTypes) {
-        return new ArgumentMapping(World.class, false, new TypeParserArgumentType<>(new WorldNameParser(), tokenType(raw)),
-                nativeTypes, null, null); // No parser here: the argument type quotes its own suggestions.
+        var parser = new WorldNameParser(raw);
+        return new ArgumentMapping(World.class, false, new TypeParserArgumentType<>(parser, tokenType(raw)),
+                nativeTypes, null, parser);
     }
 
     private static TypeParser<?> parser(ArgumentType<?> type) {

@@ -1,11 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
 import java.util.List;
-import java.util.Locale;
-import java.util.concurrent.CompletableFuture;
-import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.suggestion.Suggestions;
-import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParseException;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
@@ -14,9 +9,14 @@ import com.ultikits.ultitools.text.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.command.CommandSender;
 
 /** Reads a loaded world by its name, ignoring case, or by its key. Never registered globally. */
 final class WorldNameParser implements TypeParser<World> {
+    private final boolean raw;
+
+    WorldNameParser(boolean raw) { this.raw = raw; }
+
     @Override public Class<World> getPrimaryType() { return World.class; }
     @Override public List<Class<?>> getSupportedTypes() { return List.of(World.class); }
 
@@ -32,18 +32,9 @@ final class WorldNameParser implements TypeParser<World> {
     }
 
     /** Raw tokens cannot contain whitespace, so such a name is not offered for them. */
-    static CompletableFuture<Suggestions> suggest(SuggestionsBuilder builder, boolean raw) {
-        String prefix = builder.getRemainingLowerCase();
-        for (World world : Bukkit.getWorlds()) {
-            String name = world.getName();
-            boolean quoted = name.startsWith("\"") || name.chars().anyMatch(Character::isWhitespace);
-            if (quoted && raw) continue;
-            String token = quoted ? StringArgumentType.escapeIfRequired(name) : name;
-            if (token.toLowerCase(Locale.ROOT).startsWith(prefix) || name.toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                builder.suggest(token);
-            }
-        }
-        return builder.buildFuture();
+    @Override public List<String> suggestions(CommandSender sender) {
+        return Bukkit.getWorlds().stream().map(World::getName)
+                .filter(name -> !raw || name.chars().noneMatch(Character::isWhitespace)).toList();
     }
 
     static final class UnknownWorld extends TypeParseException {
