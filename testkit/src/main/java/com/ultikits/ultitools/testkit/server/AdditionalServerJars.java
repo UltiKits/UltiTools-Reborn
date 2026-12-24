@@ -57,31 +57,43 @@ final class AdditionalServerJars {
 
     private static Path resolvePath(ClassLoader loader, Path directory, String value) throws IOException, URISyntaxException {
         if (WEB_URL.matcher(value).matches()) {
-            var pinned = PINNED_URL.matcher(value);
-            if (!pinned.matches() || !PaperDownload.isWebUrl(pinned.group(1))) {
-                throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("An alsoInstall URL needs the form"
-                        + " https://host/plugin.jar#sha256=<64 hex digits>, without credentials: '"
-                        + value.replaceFirst("//.*@", "//***@") + "'.");
-            }
-            return PaperDownload.defaults(ServerProperties.paperCacheDirectory())
-                    .resolveAdditional(URI.create(pinned.group(1)), pinned.group(2).toLowerCase(Locale.ROOT));
+            return resolveUrl(value);
         }
         if (value.contains("/") || value.contains("\\") || value.endsWith(".jar")) {
-            if (value.contains("\\") && !directory.getFileSystem().getSeparator().equals("\\")) {
-                throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Use '/' as the path separator in alsoInstall on non-Windows systems: '"
-                        + value + "'.");
-            }
-            Path path;
-            try {
-                path = directory.resolve(value).toAbsolutePath().normalize();
-            } catch (IllegalArgumentException invalid) {
-                throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Invalid alsoInstall JAR path: '" + value + "'.", invalid);
-            }
-            if (!ServerArtifacts.isJar(path)) {
-                throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("No JAR at alsoInstall path " + path + ".");
-            }
-            return path;
+            return resolveFile(directory, value);
         }
+        return resolveCoordinate(loader, value);
+    }
+
+    private static Path resolveUrl(String value) throws IOException {
+        var pinned = PINNED_URL.matcher(value);
+        if (!pinned.matches() || !PaperDownload.isWebUrl(pinned.group(1))) {
+            throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("An alsoInstall URL needs the form"
+                    + " https://host/plugin.jar#sha256=<64 hex digits>, without credentials: '"
+                    + value.replaceFirst("//.*@", "//***@") + "'.");
+        }
+        return PaperDownload.defaults(ServerProperties.paperCacheDirectory())
+                .resolveAdditional(URI.create(pinned.group(1)), pinned.group(2).toLowerCase(Locale.ROOT));
+    }
+
+    private static Path resolveFile(Path directory, String value) {
+        if (value.contains("\\") && !directory.getFileSystem().getSeparator().equals("\\")) {
+            throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Use '/' as the path separator in alsoInstall on non-Windows systems: '"
+                    + value + "'.");
+        }
+        Path path;
+        try {
+            path = directory.resolve(value).toAbsolutePath().normalize();
+        } catch (IllegalArgumentException invalid) {
+            throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Invalid alsoInstall JAR path: '" + value + "'.", invalid);
+        }
+        if (!ServerArtifacts.isJar(path)) {
+            throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("No JAR at alsoInstall path " + path + ".");
+        }
+        return path;
+    }
+
+    private static Path resolveCoordinate(ClassLoader loader, String value) throws IOException, URISyntaxException {
         if (!COORDINATE.matcher(value).matches()) {
             throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Unrecognised alsoInstall value '" + value + "'.");
         }
