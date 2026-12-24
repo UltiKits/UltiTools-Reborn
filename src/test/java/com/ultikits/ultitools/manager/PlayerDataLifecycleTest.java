@@ -241,10 +241,11 @@ class PlayerDataLifecycleTest {
     void aReplacementLoadsWhatTheOldCopyStoredLast() throws Exception {
         UUID id = server.addPlayer().getUniqueId();
         var old = attachModule("1.0.0");
+        int created = TradeSettingsService.CREATED.get();
         // The old copy's change ends well after the new copy could have read the row.
         var change = old.service().settings.change(id, row -> {
             try {
-                while (hosts().size() < 2) {
+                while (TradeSettingsService.CREATED.get() == created) {
                     TimeUnit.MILLISECONDS.sleep(5);
                 }
                 TimeUnit.MILLISECONDS.sleep(500);
