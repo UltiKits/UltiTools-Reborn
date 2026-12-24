@@ -908,6 +908,18 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Module loading (7.9)
 
+As of 7.9.0, two `@Bean` methods with the same primary name in one module or connected
+external plugin are refused with `ULTI-2004`, as scanned components are. The module does not
+start, or `UltiToolsAPI.connect(this)` throws. The message names the bean and both methods.
+Beans already registered for that host are destroyed and other modules load normally.
+Previously 7.8.0 logged a warning and the later registration won. Remove the method you do
+not use. If you need both, give them distinct primary names and update named lookups. For a
+shared type, give the preferred implementation a higher `@Service(priority = ...)` or look up
+beans by name. Otherwise injection by type can be ambiguous. Both factories run before the
+refusal, and the second product is not initialized or destroyed, so do not open resources in
+a factory that shares its name. Aliases, factories that throw or return `null`, test
+replacements and compiler-generated bridges are not duplicates.
+
 ## 7.8
 
 If your module depends on 7.8.0 behavior, declare at least `api-version: 780`.
