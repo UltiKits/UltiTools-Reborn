@@ -87,7 +87,7 @@ public final class CommandRuntime {
     }
 
     /**
-     * Records the root label that generated help prints for an executor.
+     * Records the root label that generated help prints when it is not answering a command.
      * @param executor the accepted executor
      * @param label its root label
      */

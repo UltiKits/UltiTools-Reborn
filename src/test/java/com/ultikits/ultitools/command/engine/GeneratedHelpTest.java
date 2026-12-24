@@ -16,8 +16,11 @@ import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -71,6 +74,35 @@ class GeneratedHelpTest {
             lifecycle.fire().getDispatcher().execute("market menu", CommandTestSupport.source(recording(CommandSender.class)));
         }
         assertThat(replies).startsWith("/market 的命令：", "/market").contains("/market audit");
+    }
+
+    @Test void helpNamesTheRootThatWasTypedWhenOneExecutorHasTwo() throws Exception {
+        try (var bukkit = mockStatic(Bukkit.class); var ulti = mockStatic(UltiTools.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            var plugin = mock(UltiTools.class);
+            ulti.when(UltiTools::getInstance).thenReturn(plugin);
+            var lifecycle = CommandTestSupport.lifecycle(plugin);
+            var engine = new CommandEngine(new StringNativeArgumentTypes(), Logger.getAnonymousLogger());
+            var twoRoots = new TwoRoots();
+            assertThat(engine.register("owner", "owner", twoRoots, "", "", false, List.of("shop"))).isTrue();
+            assertThat(engine.register("owner", "owner", twoRoots, "", "shop.staff", false, List.of("staffshop"))).isTrue();
+            var dispatcher = lifecycle.fire().getDispatcher();
+            var source = CommandTestSupport.source(recording(CommandSender.class));
+            dispatcher.execute("shop help", source);
+            assertThat(replies).as("the help literal").containsExactly("/shop 的命令：", "/shop list");
+            replies.clear();
+            dispatcher.execute("shop list", source);
+            assertThat(replies).as("handleHelp called by a mapping").containsExactly("/shop 的命令：", "/shop list");
+            replies.clear();
+            twoRoots.handleHelp(source.getSender());
+            assertThat(replies).as("outside a command").startsWith("/staffshop 的命令：");
+        }
+    }
+
+    @Test void skipsMethodsWithoutTheAnnotationLikeRegistrationDoes() throws Exception {
+        CommandTestSupport.dispatcher(new ExtraMethod(), "extra")
+                .execute("extra help", CommandTestSupport.source(recording(CommandSender.class)));
+        assertThat(replies).containsExactly("/extra 的命令：", "/extra listed");
     }
 
     @Test void refusedRegistrationKeepsTheEarlierLabel() throws Exception {
@@ -130,6 +162,29 @@ class GeneratedHelpTest {
         @CmdMapping(format = "audit")
         public void audit() { /* Listed only. */ }
         @Override protected String getHelpCommand() { return "menu"; }
+    }
+
+    @CmdExecutor(alias = "shop")
+    static class TwoRoots extends BaseCommandExecutor {
+        @CmdMapping(format = "list")
+        public void list(@CmdSender CommandSender sender) { handleHelp(sender); }
+        @Override protected void handleHelp(CommandSender sender) { super.handleHelp(sender); }
+    }
+
+    @CmdExecutor(alias = "extra")
+    static class ExtraMethod extends BaseCommandExecutor {
+        @CmdMapping(format = "listed")
+        public void listed() { /* Listed only. */ }
+        public void unlisted() { /* Has no @CmdMapping. */ }
+        @Override public Map<String, Method> getMappings() {
+            Map<String, Method> mappings = new LinkedHashMap<>(super.getMappings());
+            try {
+                mappings.put("unlisted", ExtraMethod.class.getMethod("unlisted"));
+            } catch (NoSuchMethodException impossible) {
+                throw new AssertionError(impossible);
+            }
+            return mappings;
+        }
     }
 
     @CmdExecutor(alias = "locked")

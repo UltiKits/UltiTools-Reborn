@@ -96,8 +96,10 @@ public abstract class BaseCommandExecutor {
     private record InvalidProcessingKey(Method method, String value) { }
 
     private final Set<InvalidProcessingKey> invalidProcessingKeys = ConcurrentHashMap.newKeySet();
-    /** The root label this executor was last registered with; null until then. */
+    /** The root label this executor was last registered with; null until then. Help outside a command uses it. */
     volatile String registeredLabel;
+    /** The root label of the command this thread is running; one executor can have several roots. */
+    private final ThreadLocal<String> runningLabel = new ThreadLocal<>();
     private final Object asyncCommandsMonitor = new Object();
     private int asyncCommands;
     private boolean asyncUnloading;
@@ -461,7 +463,16 @@ public abstract class BaseCommandExecutor {
      * @param sender the command sender
      */
     protected void handleHelp(CommandSender sender) {
-        GeneratedHelp.send(this, registeredLabel, sender);
+        String running = runningLabel.get();
+        GeneratedHelp.send(this, running == null ? registeredLabel : running, sender);
+    }
+
+    /** Enters {@code label}, or leaves with the returned previous value; null clears this thread's entry. */
+    private String swapRunningLabel(String label) {
+        String previous = runningLabel.get();
+        if (label == null) runningLabel.remove();
+        else runningLabel.set(label);
+        return previous;
     }
 
     /**
@@ -692,6 +703,7 @@ public abstract class BaseCommandExecutor {
 
     private boolean invokeMappedMethod(CommandContext context, Method method, Object[] params,
                                        TriggerContext triggerCtx) {
+        String previousLabel = swapRunningLabel(context.getCommandName());
         try {
             method.setAccessible(true);
             method.invoke(this, params);
@@ -700,6 +712,8 @@ public abstract class BaseCommandExecutor {
             Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
             reportCommandExecutionError(context, method, cause, triggerCtx);
             return false;
+        } finally {
+            swapRunningLabel(previousLabel);
         }
     }
 
@@ -779,7 +793,12 @@ public abstract class BaseCommandExecutor {
                 return true;
             }
         }
-        handleHelp(context.getSender());
+        String previousLabel = swapRunningLabel(context.getCommandName());
+        try {
+            handleHelp(context.getSender());
+        } finally {
+            swapRunningLabel(previousLabel);
+        }
         return true;
     }
 

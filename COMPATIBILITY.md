@@ -444,8 +444,8 @@ Additional 6.x migration differences:
 Framework command feedback now uses `Messages.send(sender, Text)` rather than sentence-key
 `i18n` strings. With `language: auto`, each player receives their current client language;
 console, command blocks and panel feedback use `fallback-language`. The wording and colours
-of the bundled replies are retained. Module help and custom parser exception details remain
-module-owned; the parser helpers' fixed English details are not translated.
+of the bundled replies are retained. Help from an overridden `handleHelp` and custom parser exception details remain
+module-owned (as of 7.10.0 the framework [generates help](#commands-710) otherwise); the parser helpers' fixed English details are not translated.
 
 All sixteen framework keys use the `ultitools:` namespace:
 

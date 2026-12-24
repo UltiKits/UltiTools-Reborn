@@ -28,14 +28,15 @@ public final class GeneratedHelp {
     /**
      * Sends a title and one line per usable mapping, ordered by format.
      * @param executor the executor whose mappings are listed
-     * @param registeredLabel the root label it was registered with, or null to read its annotation
+     * @param rootLabel the root label to print, or null to read the executor's annotation
      * @param sender the recipient
      */
-    public static void send(BaseCommandExecutor executor, @Nullable String registeredLabel, CommandSender sender) {
-        String label = registeredLabel == null ? annotatedLabel(executor) : registeredLabel;
+    public static void send(BaseCommandExecutor executor, @Nullable String rootLabel, CommandSender sender) {
+        String label = rootLabel == null ? annotatedLabel(executor) : rootLabel;
         var classTarget = CommandAccess.classTarget(executor.getClass());
         // Reflection does not promise declaration order, so the format decides.
         List<CmdMapping> usable = executor.getMappings().values().stream()
+                .filter(method -> method.isAnnotationPresent(CmdMapping.class))
                 .filter(method -> CommandAccess.compile(classTarget, method, mapping(method)).suggestible(sender))
                 .map(GeneratedHelp::mapping).sorted(Comparator.comparing(CmdMapping::format)).toList();
         Messages messages = CommandRuntime.messages();
