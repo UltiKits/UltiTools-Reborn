@@ -239,7 +239,7 @@ one standing exit to `human-uat-pending`: a row needing the pixel layer while th
   modules and versions each row's Preconditions name, and a row whose catalogue state cannot be arranged is
   `blocked`, not run. The API level these rows quote is this build's, written `L`. Ignore `-SNAPSHOT`: before 7.10.0
   it is the version without its dots (`7.0.0-SNAPSHOT` → 700); from 7.10.0 on it is major × 10000 + minor × 100 + patch
-  (`7.10.0-SNAPSHOT` → 71000). The build accepts modules that declare `api-version`
+  (`7.10.0` → 71000). The build accepts modules that declare `api-version`
   700 to L (`ModuleApiLevels#MIN_INSTALLABLE_API_LEVEL` and `#frameworkLevel`). Substitute L in Preconditions, Steps and Expected before
   running a row.
 - **Expected** must name an observable truth — an exact chat line, a log line, a database row,

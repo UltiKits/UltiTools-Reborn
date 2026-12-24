@@ -1069,6 +1069,7 @@ not find a value returned as `"my shop"`.
 - As of 7.10.0, a `@CmdParam` of any enum type is accepted if neither Paper nor a `TypeParser` serves that type. Before, registering such a command failed with `ULTI-4015`. The input is a constant name, ignoring case; constants that differ only in case are matched exactly first. Tab completion offers the names in lower case. A refusal lists the accepted values, at most 20 of them. The constant names become command syntax, so renaming a constant changes the command. To leave out some constants, for example `World.Environment.CUSTOM`, supply a `TypeParser` for the enum. `GameMode` and `Material` keep their Paper mappings, and an existing `TypeParser` for an enum still applies.
 - As of 7.10.0, a `TypeParser` that is a component of a module, or of an external plugin connected with a scan package, serves the annotation commands of that owner without registration, and no other owner. Such a component may already exist, because the class also registers itself in `TypeParserRegistry`. It now comes before the registry's parsers for the same declared type in its owner's commands, whatever the priorities. A registered parser for the exact parameter type still comes before a component that only supports a supertype. Before, the parser with the highest priority on the whole server applied. If you want the shared parser instead, do not make your own parser a component. Commands of other owners still use the registry as before.
 - As of 7.10.0, a command bound again without a new Paper commands event, for example after an external plugin disconnects and connects, reads its arguments with the parser of the new connection. Before, it kept calling the parser registered first, with that parser's old dependencies. Arrays declared with `<name...>` now use the parser found when the command was registered, as single arguments already did; before, they looked it up in the registry on every call.
+- As of 7.10.0, a `TypeParser` can throw `TypeParseException.localized(text)` to answer in the sender's language. The existing constructors with a plain message behave as before.
 - `TypeParser.parse` and `TypeParser.suggestions` run on the server thread, before cooldowns, usage limits and custom validators, and possibly more than once for one input. Only read values already in memory.
 
 - As of 7.10.0, `@CmdConfirm` makes the sender confirm before a mapping runs (#1839). A player answers a
@@ -1078,6 +1079,10 @@ not find a value returned as `"my shop"`.
   sender confirms. UltiTools 7.9 and earlier ignore the annotation and run the command without asking, so
   module authors must declare `api-version: 71000`, and external plugin developers must refuse to register such
   commands on an older UltiTools.
+- As of 7.10.0, `ConfiguredCommands` runs the command lines of a configuration list as the console on the next tick
+  and reports each one that did not run. It refuses placeholder values that could change the command, such as a player
+  name `@a`. Module authors and external plugin developers pass their own `Scheduler`. The framework does not log the
+  report, so log `notRun()` yourself. A loop of your own around `Bukkit.dispatchCommand` can stay.
 
 As of 7.10.0, `/upm uninstall <name>` also refuses when the name selects a module whose JAR is in the
 modules folder but which is not loaded, and matches another module that is waiting to be installed or
@@ -1353,7 +1358,7 @@ each reload, and `unit`, the unit of `periodKey` and `delayKey`. A module that u
 least `api-version: 71000`; otherwise it is refused with `ULTI-5000`, because earlier releases ignore
 both and would run a task whose setting is off. An external plugin must require UltiTools 7.10.0 itself.
 
-As of 7.10.0, `scheduling` has three additions for module authors and connected external plugins.
+As of 7.10.0, `scheduling` has these additions for module authors and connected external plugins.
 Existing methods behave as before: a one-shot entity task that falls due on the death screen still ends
 `RETIRED` unless it asks to wait.
 
@@ -1368,6 +1373,9 @@ Existing methods behave as before: a one-shot entity task that falls due on the 
   is refused then too, so give back something taken from a stored row with `DataOperator.modify`, on an
   operator you got before the unload. Give a `switch` over `NotRunReason` a default branch: later minor
   releases may add constants.
+- As of 7.10.0, `BatchRun` works through a list a few items per tick, `Countdown` repeats a task and announces the time
+  left, and `RetryingTask` tries background work again with growing delays. They run on your own injected `Scheduler`
+  and end when your module unloads or your plugin disconnects. Use `RetryingTask` only for work that can safely run twice.
 - As of 7.10.0, a hand-written `TaskContext` in your tests still compiles, but the two new methods throw
   `UnsupportedOperationException` there until you implement them.
 
@@ -1420,6 +1428,18 @@ load, the component is always created. See
 
 As of 7.10.0, the partial-reload reason for a reload that ran off the main thread names `@EnabledBy` beside
 `@Scheduled` and `@CmdCD`.
+
+As of 7.10.0, the framework's scans skip a class with `@ConditionalOnPlugin("Vault")`, without loading it, when that
+server plugin is not installed. Module authors and developers of connected external plugins can therefore use another
+plugin's types in a component. Keep `softdepend`, because the condition checks that the plugin is installed, not that
+it is enabled. UltiTools before 7.10.0 ignores the annotation and scans the class as an ordinary component, so modules
+must declare `api-version: 71000`, and external plugins must require UltiTools 7.10.0 themselves.
+
+As of 7.10.0, two base classes have new `public final` methods for the framework's own use: `AbstractConfigEntity`
+has `List<String> loadWarnings()`, and `BaseCommandExecutor` has `boolean refuseWhileOff(CommandContext)`. If a
+subclass in your module or external plugin already declares a method with the same name, parameters and return type,
+that class loaded before but no longer loads once the server runs 7.10.0. The error is `IncompatibleClassChangeError`.
+Rename your method and recompile.
 
 As of 7.10.0, the `permissions:` section of a module's `plugin.yml` takes effect. After the
 module's `registerSelf()` returns `true`, its nodes are registered with the server by the same rules
@@ -1544,6 +1564,16 @@ existing changes, and code that already does the same can stay.
   - Servers that share one MySQL database share the records. The next server that the player joins hands over the
     items, which is not necessarily the server that owes them. Do not share the database between servers whose
     inventories are separate.
+  - UltiTools 7.9.0 does not know this table. After a downgrade, items that were not handed over stay in it. They
+    are handed over only after 7.10.0 or later is installed again.
+
+- As of 7.10.0, `PlaceholderApiText.resolve(viewer, text)` replaces PlaceholderAPI placeholders such as
+  `%player_name%`, and returns the text unchanged if that plugin is missing or disabled. Modules and external plugins
+  can call it on the server thread without their own dependency on PlaceholderAPI, and an external plugin does not have
+  to be connected. Insert the result as a value, never into a MiniMessage template. A hook of your own can stay.
+- As of 7.10.0, modules and connected external plugins can inject `RecipeService`. Recipes registered with it are
+  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. Recipes added with
+  `Bukkit.addRecipe` behave as before.
 
 As of 7.10.0, `TeleportService#teleportNow` and `TeleportService#startWarmup` report whether a teleport
 moved the player: `MOVED`, `REFUSED`, `CANCELLED` or `PLAYER_LEFT`. Previously a caller of `teleport` or
@@ -1599,6 +1629,9 @@ code for this, note the following:
   `com.ultikits.ultitools.testkit.doubles`: a `Scheduler` with a clock that the test advances, for
   unit tests that start neither UltiTools nor a server. Module authors and external plugin developers
   can use it alike. Existing tests do not change.
+- As of 7.10.0, the experimental test kit has `CatalogueAssertions` in `com.ultikits.ultitools.testkit.text`. It
+  checks that the `messages/<locale>.yml` files of a module or external plugin parse, define the same keys and use the
+  same argument names, without starting a server. Existing tests do not change.
 - As of 7.10.0, module authors and external plugin developers can join a player in an `@UltiToolsServerTest` with
   `RealServer.join(name)` (#1901). The returned `TestPlayer` runs commands, waits for a screen, clicks, disconnects and
   reports whether its command tree offers a command. `clickAndDisconnect` has the server handle the click and remove
@@ -1607,6 +1640,10 @@ code for this, note the following:
 - Test players are experimental and use Paper's internal classes. When the framework moves to another Paper version,
   `join` may return one release later than the rest of the test kit. Until then it fails with `ULTI-TEST-SERVER-025`,
   naming the Paper version and every missing server member. Server tests that do not call `join` are unaffected.
+- As of 7.10.0, `alsoInstall` of `@UltiToolsServerTest` also accepts an HTTP(S) URL followed by the JAR's checksum:
+  `https://host/plugin.jar#sha256=<64 hex digits>`. Dependencies on the test classpath and JAR paths work as before.
+- As of 7.10.0, `seed` of `@UltiToolsServerTest` names a directory that is copied into the new server directory before
+  Paper starts, for example plugin data or a world saved with an earlier release. Without it, tests start as before.
 - Paper 26.3 turns the server whitelist on by default. The test kit now starts every test server with
   `white-list=false`, so test players can join, unless a seeded `server.properties` sets `white-list`. The server
   still listens on the loopback address only.

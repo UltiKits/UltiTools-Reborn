@@ -6,7 +6,8 @@ public enum CloseReason {
     /**
      * A chest was closed by the game or another plugin, or its first open, title reopen or return after a
      * {@link GridSession#ask} question failed.
-     * For Dialogs: death, world change, or an uncancelled inventory opening interrupted the screen.
+     * For Dialogs: death, world change, or an uncancelled inventory opening interrupted the screen. If the Dialog
+     * is the open question of a grid, the grid ends with it.
      * {@link UiSession#closeCause()} and {@link UiSession#wasShown()} tell these cases apart.
      */ INTERRUPTED,
     /**

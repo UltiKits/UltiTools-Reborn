@@ -11,7 +11,10 @@ public enum CloseCause {
      * The player died. On Paper 26.3 a chest closes after every {@code PlayerDeathEvent} listener has run; a
      * listener of that event that closes the inventory itself is reported as {@link #PLUGIN}.
      */ DEATH,
-    /** The player changed worlds. Only Dialogs end this way; Paper 26.3 keeps a chest open. */ WORLD_CHANGE,
+    /**
+     * The player changed worlds. This ends a Dialog, and a grid while its {@link GridSession#ask} question is open.
+     * Paper 26.3 keeps a chest open, so no other grid ends this way.
+     */ WORLD_CHANGE,
     /** The game or another plugin opened another inventory. */ OTHER_SCREEN,
     /**
      * A plugin closed the inventory with {@code Player#closeInventory()}, including the plugin or module that
