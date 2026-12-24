@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.manager;
 
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import com.ultikits.testfixtures.uiwiring.UiWiringBean;
 import com.ultikits.testfixtures.uiwiring.UiWiringModule;
 import com.ultikits.testfixtures.hostservices.async.AsyncHostServicesPlugin;
@@ -291,6 +293,34 @@ class PluginUiLifecycleTest {
         assertThat(order).containsExactly("first", "commit", "after-close", "before-destroy", "destroy");
         assertThat(container.end().toCompletableFuture()).isCompletedWithValue(EndOutcome.COMMITTED);
         assertThatThrownBy(() -> writes.run(() -> order.add("late"))).isInstanceOf(RejectedExecutionException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void bothHostsOpenContainersByKeyAndReturnItemsDuringTheQuit(boolean moduleHost) throws Exception {
+        ui.registerListeners(MockBukkit.createMockPlugin());
+        if (moduleHost) {
+            var module = load(null, false);
+            try { assertKeyedQuitReturn(injected(module)); } finally { plugins.unregister(module); }
+        } else {
+            var plugin = connectExternal(HostServicesPlugin.class);
+            try { assertKeyedQuitReturn(plugin.probe.ui); } finally { UltiToolsAPI.disconnect(plugin); }
+        }
+    }
+
+    private void assertKeyedQuitReturn(UiService service) {
+        var viewer = server.addPlayer();
+        var spec = ContainerSpec.storage(1).disposition(Disposition.RETURN_TO_CONTRIBUTORS).returnDuringQuit(true)
+                .undelivered((player, items) -> { throw new AssertionError("nothing may be undelivered"); })
+                .initial(viewer.getUniqueId(), List.of(new ItemStack(Material.STONE, 8))).build();
+        var box = service.container("box", () -> CompletableFuture.completedFuture(spec)).toCompletableFuture().join();
+        assertThat(service.findContainer("box")).containsSame(box);
+        service.show(viewer, Grid.builder(Text.plain("Box"), 1).bindRange(0, 0, 1, box, 0, BindingMode.EDITABLE).build());
+        clock.advanceTicks(1);
+        viewer.closeInventory(InventoryCloseEvent.Reason.DISCONNECT);
+        server.getPluginManager().callEvent(new PlayerQuitEvent(viewer, Component.empty()));
+        assertThat(viewer.getInventory().contains(Material.STONE, 8)).isTrue();
+        assertThat(service.findContainer("box")).isEmpty();
     }
 
     private void assertTeardownOrder(Scheduler scheduler, UiService service, List<String> order, Runnable detach) {

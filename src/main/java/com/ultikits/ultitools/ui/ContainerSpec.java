@@ -40,6 +40,7 @@ public final class ContainerSpec {
     private final Duration commitTimeout;
     private final @Nullable UndeliveredHandler undelivered;
     private final boolean endWhenUnviewed;
+    private final boolean returnDuringQuit;
     private final Consumer<ContainerChange> onChange;
     private final @Nullable UUID contributor;
     private final List<ItemStack> initial;
@@ -55,6 +56,7 @@ public final class ContainerSpec {
         commitTimeout = builder.commitTimeout;
         undelivered = builder.undelivered;
         endWhenUnviewed = builder.endWhenUnviewed;
+        returnDuringQuit = builder.returnDuringQuit;
         onChange = builder.onChange;
         contributor = builder.contributor;
         initial = copyItems(builder.initial, "initial");
@@ -87,6 +89,12 @@ public final class ContainerSpec {
     public Optional<UndeliveredHandler> undelivered() { return Optional.ofNullable(undelivered); }
     /** Whether the last screen's close ends the container. */
     public boolean endWhenUnviewed() { return endWhenUnviewed; }
+    /**
+     * Whether items owed to a quitting player go into their inventory before the server saves it.
+     *
+     * @since 7.10.0
+     */
+    public boolean returnDuringQuit() { return returnDuringQuit; }
     /** Listener invoked after each applied transfer. */
     public Consumer<ContainerChange> onChange() { return onChange; }
     /** Contributor of {@link #initial()}, absent when baseline contents were selected. */
@@ -117,6 +125,7 @@ public final class ContainerSpec {
         private Duration commitTimeout = Duration.ofSeconds(30);
         private @Nullable UndeliveredHandler undelivered;
         private boolean endWhenUnviewed = true;
+        private boolean returnDuringQuit;
         private Consumer<ContainerChange> onChange = ignored -> { /* No listener by default. */ };
         private @Nullable UUID contributor;
         private List<ItemStack> initial;
@@ -164,9 +173,33 @@ public final class ContainerSpec {
          * container never ends it. Opening any intent that does not bind it (a Confirm, a Form, another grid) for its
          * last viewer ends it, so a module that opens sub-screens over a container and comes back builds it with
          * {@code endWhenUnviewed(false)} and calls {@link SlotContainer#end()} or {@link SlotContainer#drain()} itself.
-         * A container that was never shown does not end this way.
+         * A container that was never shown does not end this way. As of 7.10.0, a session accepted on the server
+         * thread keeps the container alive while its screen is still waiting to open.
          */
         public Builder endWhenUnviewed(boolean end) { endWhenUnviewed = end; return this; }
+        /**
+         * Default false: items owed to a player who quits go to the {@link UndeliveredHandler}. When true, they go
+         * into that player's inventory inside {@link org.bukkit.event.player.PlayerQuitEvent}, before the server
+         * saves it. Only for {@link Disposition#RETURN_TO_CONTRIBUTORS}. Applies to module and connected
+         * external-plugin callers alike.
+         *
+         * <p>At {@code LOWEST} priority of the quit event, the framework closes every session of the quitting player
+         * that shows this container and completes its result with {@link CloseReason#DISCONNECTED}, instead of on a
+         * later tick. If the container ends there, because {@link #endWhenUnviewed} is true and nobody else views it
+         * or because a result callback calls {@link SlotContainer#end()}, the quitting player's own contributions are
+         * returned at once. A plugin that saves or swaps inventories in the same event sees them if its listener runs
+         * after the framework's. An {@code end()} called later in the same event still returns them before the server
+         * saves, in the framework's {@code MONITOR} listener.
+         *
+         * <p>The option only changes when and how a return happens. It does not end a container that someone else
+         * still views or that has {@code endWhenUnviewed(false)}. Other contributors get their items the usual way:
+         * on their next tick if online, otherwise through the handler. Nothing is dropped in the world for a quitting
+         * player: what does not fit into their storage slots, everything if they are dead (a respawn discards the
+         * inventory), and everything owed after the event go to the handler.
+         *
+         * @since 7.10.0
+         */
+        public Builder returnDuringQuit(boolean enabled) { returnDuringQuit = enabled; return this; }
         /** Called after each applied transfer, on the container's thread; exceptions are logged and swallowed. */
         public Builder onChange(Consumer<ContainerChange> listener) {
             onChange = Objects.requireNonNull(listener, "listener");
@@ -208,6 +241,7 @@ public final class ContainerSpec {
                 throw new IllegalArgumentException("templates have no disposition, store, undelivered handler or contributed initial contents");
             }
             if (!storageGestures.isEmpty()) { throw new IllegalArgumentException("templates cannot enable storage gestures"); }
+            if (returnDuringQuit) { throw new IllegalArgumentException("templates have no items to return during a quit"); }
         }
         private void validateStorage() {
             if (disposition == null || undelivered == null) {
@@ -218,6 +252,9 @@ public final class ContainerSpec {
             }
             if (store != null && disposition != Disposition.COMMIT) {
                 throw new IllegalArgumentException("only COMMIT containers have a store");
+            }
+            if (returnDuringQuit && disposition != Disposition.RETURN_TO_CONTRIBUTORS) {
+                throw new IllegalArgumentException("returnDuringQuit requires RETURN_TO_CONTRIBUTORS");
             }
         }
         /**
@@ -238,9 +275,10 @@ public final class ContainerSpec {
 
         /**
          * @throws IllegalArgumentException on a missing required or a forbidden attribute: storage without a
-         * disposition or an undelivered handler, COMMIT without a store, a store with any other disposition, or
-         * a template with a disposition, a store, an undelivered handler, contributed initial contents or enabled
-         * storage gestures
+         * disposition or an undelivered handler, COMMIT without a store, a store with any other disposition,
+         * {@link #returnDuringQuit} with any disposition but RETURN_TO_CONTRIBUTORS, or a template with a
+         * disposition, a store, an undelivered handler, contributed initial contents, enabled storage gestures or
+         * {@code returnDuringQuit}
          */
         public ContainerSpec build() { validate(); return new ContainerSpec(this); }
     }

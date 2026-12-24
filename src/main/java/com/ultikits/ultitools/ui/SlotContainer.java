@@ -18,7 +18,8 @@ import org.jetbrains.annotations.ApiStatus;
  * {@link ContainerSpec#template template} container holds copies: no real item ever enters or leaves.
  *
  * <p>For a remote backpack, use a storage container with a baseline, a conditional store, COMMIT and an
- * undelivered handler. Bind visible indexes and page by changing bindings; a refused save returns put-ins,
+ * undelivered handler. As of 7.10.0, open it by key with {@link UiService#container(String, java.util.function.Supplier)}
+ * so that every viewer on this server shares one container. Bind visible indexes and page by changing bindings; a refused save returns put-ins,
  * never reclaims take-outs. A trade uses RETURN_TO_CONTRIBUTORS and endWhenUnviewed(false), binds each
  * trader's own offer EDITABLE and the other offer VIEW, freezes both after confirmation, and drains both
  * on completion. Cancellation calls end(). A kit editor uses template(size).baseline(kitItems) and reads
@@ -66,7 +67,11 @@ public interface SlotContainer {
     ItemStack get(int index);
     /** Copies of every index, length {@link #size()}. */
     List<ItemStack> contents();
-    /** Whether a session shows this container: the snapshot its backend was last given binds it, and that session has not been closed yet. */
+    /**
+     * Whether a session shows this container: the snapshot its backend was last given binds it, and that session has
+     * not been closed yet. As of 7.10.0, a session accepted by {@code show} or updated on the server thread also
+     * counts before its screen opens or redraws.
+     */
     boolean isViewed();
     /**
      * Puts the container into or out of {@link ContainerState#READ_ONLY} (for example while both traders have

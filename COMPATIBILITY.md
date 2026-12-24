@@ -1127,6 +1127,24 @@ As of 7.10.0, `UiService` has the methods `canDeliver` and `owns`. Your own impl
 example a test double, still compiles and loads; there both methods throw `UnsupportedOperationException` until
 you implement them.
 
+- As of 7.10.0, `UiService.container(key, loader)` returns the one live container for a key, or loads one if there is
+  none. A request made while the previous container for the key is saving waits until that container has ended before the
+  loader runs. If the save timed out and the store has still not answered, the request fails with
+  `CommitPendingException`; the key opens again once the store answers. `UiService.findContainer(key)` only looks. Keys
+  are private to one module copy or one connected external plugin. Before, authors kept their own registry;
+  `UiService.container(spec)` is unchanged and creates a container without a key (#1872). Known limitation: if a store
+  never completes a timed-out write, its key stays closed until the owner unloads. Give each write its own limit.
+- As of 7.10.0, `show(...)` and `GridSession.update(...)` on the server thread count the viewer at once, before the
+  screen opens or redraws. `SlotContainer.isViewed()` is then already true, and another viewer's close in the same tick
+  no longer ends the container under a screen that is about to open. Before, that screen showed empty slots. A session
+  that ends without opening stops counting and does not end a container that was never shown. If your code reads
+  `isViewed()` between `show` and the first tick, expect `true`.
+- As of 7.10.0, `ContainerSpec.Builder.returnDuringQuit(true)` returns a quitting player's items inside
+  `PlayerQuitEvent`, before the server saves the player. It is off by default and accepted only with
+  `RETURN_TO_CONTRIBUTORS`. The player's sessions that show the container then end at `LOWEST` priority instead of
+  after the event. Keep the undelivered handler: it still gets what does not fit and everything owed to a dead player.
+  Without the option, all of it goes to the handler, as before (#1874).
+
 ### Configuration (7.10)
 
 As of 7.10.0, a reload that skips or replaces a configuration value reports it (#1855). This happens
@@ -3328,7 +3346,8 @@ items return to the backpack, or drop at the player's feet when it is full. They
 new screen. An empty backpack causes no extra close, and an already-open foreign container is left to
 Paper's normal opening rules. Known limitation: do not open another container for the same storage key while
 an existing screen for that key has unsaved changes; end the old screen and await its commit before reading
-and showing the key again. The framework does not merge independent container copies.
+and showing the key again. The framework does not merge independent container copies. As of 7.10.0,
+`UiService.container(key, loader)` does this for one owner on one server.
 
 ## Declarative screens use the UI service (as of 7.0.0)
 
