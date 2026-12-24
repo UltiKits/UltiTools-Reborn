@@ -29,6 +29,13 @@ public final class ConfigEntityPaths {
         return settings.registry().fromPlain(raw, settings.declaredType(field), entity.configFilePath, settings.keys(field));
     }
 
+    /** Whether the owner's converter writes this constant as its name, so that text naming a constant is what it reads. */
+    public static boolean storesName(AbstractConfigEntity entity, Field field, Enum<?> constant) throws ConversionException {
+        ConfigEntitySettings settings = entity.configSettings();
+        return constant.name().equals(settings.registry().toPlain(constant, settings.declaredType(field),
+                entity.configFilePath, settings.keys(field)));
+    }
+
     /** Describes the actual YAML keys from the leaf up, without reading the values they hold. */
     public static String describeForms(List<List<String>> readings) {
         List<String> forms = new ArrayList<>();

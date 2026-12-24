@@ -950,6 +950,27 @@ the old list back. The removed `BasePaginationPage` does not return. A `Declarat
   had none. Existing code needs no change: a module's `onReload` still runs, after the bean methods, and a
   `ConfigChangeListener` runs as before. Declare the 7.10.0 floor before you use the annotations. If you move work
   from a listener or `onReload` to a bean method, remove the old call so that the work does not run twice.
+- As of 7.10.0, enum names in configuration files are matched ignoring case and surrounding spaces, an exact name first
+  ([#1858](https://github.com/UltiKits/UltiTools-Reborn/issues/1858)). Before, `both` for `BOTH` logged a warning and the
+  setting ran on its declared default (a map entry or list element was skipped); now it takes effect. If a file holds such
+  a value, check that it is the one you want before upgrading. In a map with enum keys, two keys that differ only in case
+  now name the same entry: the first one in the file is used, the other is skipped with a warning, and the framework does
+  not write that map until you delete one of them. The panel shows such an enum setting as its constant, unless your own
+  converter stores other text for it. The warning for an
+  unknown name lists up to 20 accepted values.
+- As of 7.10.0, a setting can be declared as `Sound`, `PotionEffectType`, `Enchantment` or another Bukkit registry type
+  ([#1858](https://github.com/UltiKits/UltiTools-Reborn/issues/1858)). Before, module loading or plugin connection was
+  refused unless you registered a converter; your own converter still takes precedence. The value is written as a namespaced
+  key. A constant name is read too when it is the current key with underscores for dots, such as `BLOCK_ANVIL_LAND`, so a
+  setting can change from `String` to `Sound` without editing existing files. A renamed constant is not recognized: `SLOW`
+  for `minecraft:slowness` or `DAMAGE_ALL` for `minecraft:sharpness` uses the declared default with a warning. If files may
+  hold such names, register your own converter or tell operators to edit them. Only values in the server registry bind;
+  keep a resource-pack sound in a `String` setting. The panel's settings editor does not list settings of these types, so
+  a `String` setting you change to one can then only be edited in the file.
+- As of 7.10.0, `@RemovedKey(path = "...", now = "...")` on a configuration class adds where a removed key went to the
+  existing start-up warning about undeclared keys ([#1859](https://github.com/UltiKits/UltiTools-Reborn/issues/1859)).
+  Before, that warning could not explain it. Without the annotation the warning is unchanged. If your module or plugin logs
+  its own notice for a removed key, replace that notice with the annotation.
 
 ### Scheduling (7.10)
 
