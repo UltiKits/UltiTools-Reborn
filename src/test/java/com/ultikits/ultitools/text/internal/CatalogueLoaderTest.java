@@ -38,6 +38,18 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    void externalDirectory_ignoresOtherMessageFilesLikeTheJarDoes() throws Exception {
+        file("en.yml", "hello: Hello");
+        file("settings.yml", "- the plugin's own file");
+        var loader = new CatalogueLoader();
+        var external = loader.load("sample", Locale.ENGLISH, root.toUri().toURL(), true);
+        assertThat(external.diagnostics()).isEmpty();
+        assertThat(external.catalogue().entries()).isEqualTo(Map.of(Locale.ENGLISH, Map.of("hello", "Hello")));
+        assertThat(loader.load("sample", Locale.ENGLISH, root.toUri().toURL()).diagnostics())
+                .containsExactly("settings.yml: Invalid catalogue locale");
+    }
+
+    @Test
     void nestedAndDottedPaths_areEquivalentAndFirstDuplicateWins() throws Exception {
         file("en.yml", "home: {set: {success: first}}\nhome.set.success: second\nother.key: value\n");
         var result = new CatalogueLoader().load("sample", Locale.ENGLISH, root.toUri().toURL());
