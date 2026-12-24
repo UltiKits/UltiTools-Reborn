@@ -17,7 +17,8 @@ import java.util.logging.Level;
 
 /**
  * The recent history of a linked server, kept on the server itself: the last {@value #MAX_LINES} console lines, and
- * seven days of per-minute readings and of player joins and leaves. It survives a restart.
+ * seven days of per-minute readings, of player joins and leaves and of the hourly totals of {@link HourlyStats}. It
+ * survives a restart.
  *
  * <p><b>What it holds.</b> Console lines arrive only from {@link UltiPanelLogTransmitter}, already redacted: the
  * arguments of registered sensitive commands are {@code ***} here too. The server's own log files are never read.
@@ -42,9 +43,12 @@ final class LocalHistory {
     static final String LEVEL_COMMAND = "CMD";
     static final String EVENT_JOIN = "join";
     static final String EVENT_LEAVE = "leave";
+    /** The tag of an hour the gateway has acknowledged; other hours are tagged {@code open}. */
+    static final String HOUR_SENT = "sent";
 
     private static final Set<String> LEVELS = Set.of("DEBUG", "INFO", "WARN", "ERROR", LEVEL_COMMAND);
     private static final int MAX_POINTS = (int) (KEEP_MS / MINUTE_MS);
+    private static final int MAX_HOURS = (int) (KEEP_MS / HourlyStats.HOUR_MS);
     private static final long FLUSH_PERIOD_MS = 1_000L;
     private static final long SHUTDOWN_WAIT_MS = 3_000L;
 
@@ -52,6 +56,7 @@ final class LocalHistory {
     private final HistoryJournal lines;
     private final HistoryJournal events;
     private final HistoryJournal points;
+    private final HistoryJournal hours;
 
     /** Guarded by {@code this}. */
     private ScheduledThreadPoolExecutor worker;
@@ -66,6 +71,7 @@ final class LocalHistory {
         lines = new HistoryJournal("logs.jsonl", MAX_LINES, Long.MAX_VALUE, clock, LocalHistory::readLine);
         events = new HistoryJournal("players.jsonl", MAX_PLAYER_EVENTS, KEEP_MS, clock, LocalHistory::readEvent);
         points = new HistoryJournal("metrics.jsonl", MAX_POINTS, KEEP_MS, clock, LocalHistory::readPoint);
+        hours = new HistoryJournal("hourly.jsonl", MAX_HOURS, KEEP_MS, clock, LocalHistory::readHour);
     }
 
     /**
@@ -94,7 +100,7 @@ final class LocalHistory {
         }
         server = serverId;
         run(() -> {
-            for (HistoryJournal journal : List.of(lines, events, points)) {
+            for (HistoryJournal journal : List.of(lines, events, points, hours)) {
                 journal.load(directory, serverId, startSeq);
             }
             loaded = serverId;
@@ -112,12 +118,18 @@ final class LocalHistory {
             lines.delete();
             events.delete();
             points.delete();
+            hours.delete();
         });
     }
 
     /** @return whether a server is linked; its files may still be loading */
     boolean opened() {
         return server != null;
+    }
+
+    /** @return the linked server's id, or {@code null} */
+    String server() {
+        return server;
     }
 
     /** @return whether new entries are kept */
@@ -184,6 +196,22 @@ final class LocalHistory {
         }
     }
 
+    /**
+     * Stores the totals of one hour and replaces its earlier totals. History thread only.
+     *
+     * @param totals {@code hourStart}, {@code onlineMs}, {@code playerPeak} and {@code playerMs}
+     * @param sent   whether the gateway has acknowledged them
+     */
+    void hour(JsonObject totals, boolean sent) {
+        totals.addProperty(HOUR_SENT, sent);
+        hours.put(readHour(totals));
+    }
+
+    /** @return the stored hours, oldest first */
+    List<HistoryJournal.Entry> hours() {
+        return hours.entries();
+    }
+
     /** @return the stored console lines, oldest first */
     List<HistoryJournal.Entry> lines() {
         return lines.entries();
@@ -248,6 +276,7 @@ final class LocalHistory {
         lines.flush(last);
         events.flush(last);
         points.flush(last);
+        hours.flush(last);
     }
 
     /** Writes the rest and stops the history thread, waiting at most {@value #SHUTDOWN_WAIT_MS} ms. */
@@ -364,6 +393,23 @@ final class LocalHistory {
         point.addProperty("memUsedMb", whole(stored, "memUsedMb"));
         String json = point.toString();
         return new HistoryJournal.Entry(at, at, "point", () -> json);
+    }
+
+    private static HistoryJournal.Entry readHour(JsonObject stored) {
+        long start = whole(stored, "hourStart");
+        long onlineMs = whole(stored, "onlineMs");
+        if (start % HourlyStats.HOUR_MS != 0 || onlineMs > HourlyStats.HOUR_MS) {
+            throw new IllegalArgumentException("hour");
+        }
+        JsonObject hour = new JsonObject();
+        hour.addProperty("hourStart", start);
+        hour.addProperty("onlineMs", onlineMs);
+        hour.addProperty("playerPeak", Math.min(whole(stored, "playerPeak"), HourlyStats.MAX_PLAYERS));
+        hour.addProperty("playerMs", Math.min(whole(stored, "playerMs"), onlineMs * HourlyStats.MAX_PLAYERS));
+        boolean sent = stored.get(HOUR_SENT).getAsBoolean();
+        hour.addProperty(HOUR_SENT, sent);
+        String json = hour.toString();
+        return new HistoryJournal.Entry(start, start, sent ? HOUR_SENT : "open", () -> json);
     }
 
     private static long seq(JsonObject stored) {

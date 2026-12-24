@@ -6,6 +6,9 @@ import static org.mockito.Mockito.lenient;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -90,6 +93,7 @@ class OnDemandUploadEndToEndTest {
         console("unwatched");
         session.await(() -> messages().contains("unwatched"), "the line");
         assertThat(lines()).noneMatch(line -> line.has("seq"));
+        assertThat(session.stub().gateway().received("stats.hourly")).isEmpty();
         new CloudOutboxListener().onJoin(new PlayerJoinEvent(server.addPlayer("Notch"), (Component) null));
         assertThat(session.reply("player.join", 1).getAsJsonObject("payload").has("seq")).isFalse();
     }
@@ -116,6 +120,33 @@ class OnDemandUploadEndToEndTest {
         session.send("history.request", "logs-tail", null);
         JsonObject refusal = session.reply("error", 1);
         assertThat(refusal.getAsJsonObject("payload").get("code").getAsString()).isEqualTo("capability_not_accepted");
+    }
+
+    @Test
+    void anEndedHourIsSentAfterTheWelcomeAndKeptUntilAcknowledged() throws Exception {
+        long hourStart = (System.currentTimeMillis() / 3_600_000L - 2L) * 3_600_000L;
+        Path file = temp.resolve("server/.ultikits/history/hourly.jsonl");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "{\"version\":1,\"serverId\":\"" + V2StubSession.SERVER_ID + "\",\"lastSeq\":0}\n"
+                + "{\"hourStart\":" + hourStart + ",\"onlineMs\":3600000,\"playerPeak\":3,\"playerMs\":7200000,"
+                + "\"sent\":false}\n");
+        start(new V2StubSession(temp, server).onDemand());
+        assertThat(session.serverRoot().resolve(".ultikits/history/hourly.jsonl")).isEqualTo(file);
+        JsonObject hour = session.reply("stats.hourly", 1).getAsJsonObject("payload").getAsJsonArray("hours").get(0)
+                .getAsJsonObject();
+        assertThat(hour.toString()).isEqualTo("{\"hourStart\":" + hourStart
+                + ",\"onlineSeconds\":3600,\"playerPeak\":3,\"playerSeconds\":7200}");
+        session.await(() -> read(file).contains("\"sent\":true"), "the acknowledgement on disk");
+        session.pass(1500);
+        assertThat(session.stub().gateway().received("stats.hourly")).hasSize(1);
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.readString(file);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     private void start(V2StubSession prepared) throws Exception {

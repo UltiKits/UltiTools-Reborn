@@ -92,6 +92,10 @@ final class AgentProtocol {
         default void established(CloudChannel channel) {
         }
 
+        /** @param ids the envelope ids the gateway acknowledged */
+        default void acknowledged(List<String> ids) {
+        }
+
         /** The established connection closed; its channel no longer sends. */
         default void closed() {
         }
@@ -524,6 +528,7 @@ final class AgentProtocol {
         if (outbox != null) {
             outbox.ack(ids);
         }
+        lifecycleListeners.forEach(listener -> safely(() -> listener.acknowledged(ids)));
     }
 
     private static List<String> ackIds(Envelope envelope) {

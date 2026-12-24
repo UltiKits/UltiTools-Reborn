@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -97,6 +98,7 @@ public final class AgentOutboundFeeds {
     private final AtomicBoolean flushQueued = new AtomicBoolean();
     private final LocalHistory history;
     private final HistoryRequests historyRequests;
+    private final HourlyStats hourly;
     private final long createdAt;
     /** Whether the modules have loaded and registered their sensitive commands, so start-up lines can be redacted. */
     private volatile boolean serverLoaded;
@@ -148,6 +150,8 @@ public final class AgentOutboundFeeds {
         this.errors = errors;
         this.history = new LocalHistory(clock);
         this.historyRequests = new HistoryRequests(history);
+        this.hourly = new HourlyStats(history, clock, System::nanoTime, () -> ThreadLocalRandom.current()
+                .nextLong(HourlyStats.MIN_DELAY_MS, HourlyStats.MAX_DELAY_MS + 1));
         this.createdAt = clock.getAsLong();
         this.transmitter = new LiveTransmitter(new UltiPanelLogTransmitter.AgentLineSink() {
             @Override
@@ -290,10 +294,16 @@ public final class AgentOutboundFeeds {
         logs.reset(channel.limits());
         this.live = new LiveConnection(channel, agentThread, false, errorsAccepted, errorReportScope, 0L,
                 new OnDemandFeed(channel, timed, history, logsEnabled, telemetry(), System::nanoTime));
+        history.run(hourly::connected);
         LogStreamManager.ensureConsoleMirror(logsEnabled.getAsBoolean(), errorsEnabled.getAsBoolean());
         if (logsEnabled.getAsBoolean()) {
             history.run(this::ensureLogCapture);
         }
+    }
+
+    /** The gateway acknowledged these envelope ids on the live connection. */
+    public void acknowledged(List<String> ids) {
+        history.run(() -> hourly.acknowledged(ids));
     }
 
     /** @return the {@code watch.set} handler; a request for a connection that has ended does nothing */
@@ -493,9 +503,12 @@ public final class AgentOutboundFeeds {
         }
     }
 
-    /** Keeps the newest reading of the running minute and stores the one of the minute that ended. */
+    /** Keeps the newest reading of the running minute, stores the one of the minute that ended and counts the hour. */
     private void recordMinute(AgentTelemetry current) {
         if (!history.recording() || !telemetryEnabled.getAsBoolean()) {
+            if (minute != null) {
+                history.run(hourly::pause);
+            }
             minute = null;
             return;
         }
@@ -504,7 +517,9 @@ public final class AgentOutboundFeeds {
         if (minute != null && minute.get("at").getAsLong() != at) {
             history.point(minute);
         }
-        minute = current.minutePoint(at, Bukkit.getOnlinePlayers().size());
+        int players = Bukkit.getOnlinePlayers().size();
+        minute = current.minutePoint(at, players);
+        history.run(() -> hourly.reading(players));
     }
 
     /** The agent timer sends due status, buffered logs and pending error reports. */
@@ -534,6 +549,9 @@ public final class AgentOutboundFeeds {
             }
             if (connection.onDemand() != null) {
                 connection.onDemand().run(periodic);
+                if (periodic && telemetryEnabled.getAsBoolean()) {
+                    history.run(() -> hourly.send(connection.channel()));
+                }
             } else if (logs.flush(connection.channel())) {
                 // Yield to other agent work between frames, including when replay fills many batches.
                 requestFlush();
@@ -571,6 +589,7 @@ public final class AgentOutboundFeeds {
             history.point(minute);
             minute = null;
         }
+        history.run(hourly::save);
         history.shutdown();
     }
 

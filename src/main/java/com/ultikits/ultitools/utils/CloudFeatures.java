@@ -375,6 +375,11 @@ public final class CloudFeatures {
             }
 
             @Override
+            public void acknowledged(List<String> ids) {
+                outbound.acknowledged(ids);
+            }
+
+            @Override
             public void closed() {
                 worker.close();
                 cancelAgentTasks();
