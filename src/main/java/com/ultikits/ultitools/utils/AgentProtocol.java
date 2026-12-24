@@ -94,6 +94,7 @@ final class AgentProtocol {
 
         /** @param ids the envelope ids the gateway acknowledged */
         default void acknowledged(List<String> ids) {
+            // Most listeners send nothing that is acknowledged.
         }
 
         /** The established connection closed; its channel no longer sends. */
