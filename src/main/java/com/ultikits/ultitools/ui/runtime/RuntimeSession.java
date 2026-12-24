@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.runtime;
 
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.ui.ClickKind;
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSlot;
@@ -43,6 +44,8 @@ class RuntimeSession<R> implements UiSession<R> {
     @Nullable UiBackend backend;
     private @Nullable TaskHandle timeout;
     private @Nullable UiResult<R> chosen;
+    private @Nullable CloseCause cause;
+    private boolean shown;
     boolean finished;
     /** Whether an open grid's screen is put away behind a question. */
     boolean suspended;
@@ -61,12 +64,8 @@ class RuntimeSession<R> implements UiSession<R> {
     @Override public CompletionStage<UiResult<R>> result() { return completion.minimalCompletionStage(); }
     @Override public boolean isOpen() { synchronized (runtime.lock) { return isOpenLocked(); } }
     boolean isOpenLocked() { return chosen == null; }
-    /** Why this session ended without an answer; empty while it is open or after an answer. */
-    final Optional<CloseReason> closeReason() {
-        synchronized (runtime.lock) {
-            return chosen instanceof UiResult.Closed<R> closed ? Optional.of(closed.reason()) : Optional.empty();
-        }
-    }
+    @Override public boolean wasShown() { synchronized (runtime.lock) { return shown; } }
+    @Override public Optional<CloseCause> closeCause() { synchronized (runtime.lock) { return Optional.ofNullable(cause); } }
     @Override public void close() { requestClose(CloseReason.CLOSED_BY_CODE); }
 
     final void requestClose(CloseReason reason) { requestChoose(new UiResult.Closed<>(Objects.requireNonNull(reason, "reason"))); }
@@ -75,15 +74,35 @@ class RuntimeSession<R> implements UiSession<R> {
         if (choose(result)) { dispatch(this::closeAndComplete); }
     }
     final boolean choose(UiResult<R> result) {
+        return choose(result, result instanceof UiResult.Closed<R> closed && closed.reason() == CloseReason.INTERRUPTED
+                ? CloseCause.OTHER : null);
+    }
+    private boolean choose(UiResult<R> result, @Nullable CloseCause interruption) {
         TaskHandle cancel;
         synchronized (runtime.lock) {
             if (chosen != null) { return false; }
             chosen = result;
+            cause = interruption;
             cancel = timeout;
             timeout = null;
         }
         if (cancel != null) { cancelTimeout(cancel); }
         return true;
+    }
+
+    /** Ends this session with the reason and cause that {@code grid} already ended with. */
+    final boolean chooseLike(RuntimeGridSession grid) {
+        RuntimeSession<?> ended = grid;
+        UiResult<R> result;
+        CloseCause interruption;
+        synchronized (runtime.lock) {
+            result = new UiResult.Closed<>(((UiResult.Closed<?>) Objects.requireNonNull(ended.chosen, "grid outcome")).reason());
+            interruption = ended.cause;
+        }
+        return choose(result, interruption);
+    }
+    final void interrupt(CloseCause interruption) {
+        if (choose(new UiResult.Closed<>(CloseReason.INTERRUPTED), interruption)) { dispatch(this::closeAndComplete); }
     }
 
     final void closeAndComplete() {
@@ -112,7 +131,7 @@ class RuntimeSession<R> implements UiSession<R> {
                 // Coming back would cover the screen, or the death, that took the question away.
                 if (asker != null && result instanceof UiResult.Closed<R> closed
                         && closed.reason() == CloseReason.INTERRUPTED) {
-                    asker.requestClose(CloseReason.INTERRUPTED);
+                    asker.interrupt(closeCause().orElseThrow());
                 }
                 completion.complete(result);
                 if (asker != null) { asker.questionEnded(); }
@@ -134,8 +153,10 @@ class RuntimeSession<R> implements UiSession<R> {
                 requestClose(CloseReason.DISCONNECTED);
                 return;
             }
-            Optional<CloseReason> askerEnded = asker == null ? Optional.empty() : asker.closeReason();
-            if (askerEnded.isPresent()) { requestClose(askerEnded.orElseThrow()); return; }
+            if (asker != null && !asker.isOpen()) {
+                if (chooseLike(asker)) { dispatch(this::closeAndComplete); }
+                return;
+            }
             UiBackend selected = runtime.select(this);
             if (!isOpen()) { return; }
             if (selected == null) { requestClose(CloseReason.UNSUPPORTED); return; }
@@ -160,7 +181,7 @@ class RuntimeSession<R> implements UiSession<R> {
     void endQuestions() { /* Only a grid can ask. */ }
     void takeBindings() { /* Non-grid intents have no bindings. */ }
     void detachBindings() { /* Non-grid intents have no bindings. */ }
-    void clicked(GridSlot slot, ClickKind kind) { /* Non-grid intents have no grid actions. */ }
+    void clicked(GridSlot slot, ClickKind kind, long arrivedAtNanos) { /* Non-grid intents have no grid actions. */ }
 
     private void scheduleTimeout(ShowOptions options) {
         Optional<Duration> delay = intent instanceof Grid ? options.timeout()
@@ -197,8 +218,17 @@ class RuntimeSession<R> implements UiSession<R> {
                 if (!(intent instanceof Grid)) { requestChoose(new UiResult.Completed<>(value)); }
             }
             @Override public void closed(CloseReason reason) { requestClose(reason); }
-            @Override public void clicked(GridSlot slot, ClickKind kind) {
-                RuntimeSession.this.clicked(Objects.requireNonNull(slot, "slot"), Objects.requireNonNull(kind, "kind"));
+            @Override public void interrupted(CloseCause cause) {
+                interrupt(Objects.requireNonNull(cause, "cause"));
+            }
+            @Override public void shown() {
+                // The answer must not change after the result was delivered, even if an open is still returning.
+                synchronized (runtime.lock) { if (!finished) { shown = true; } }
+            }
+            @Override public void clicked(GridSlot slot, ClickKind kind) { clicked(slot, kind, System.nanoTime()); }
+            @Override public void clicked(GridSlot slot, ClickKind kind, long arrivedAtNanos) {
+                RuntimeSession.this.clicked(Objects.requireNonNull(slot, "slot"), Objects.requireNonNull(kind, "kind"),
+                        arrivedAtNanos);
             }
         };
     }

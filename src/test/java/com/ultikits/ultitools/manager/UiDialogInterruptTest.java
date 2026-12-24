@@ -7,6 +7,7 @@ import com.ultikits.ultitools.text.FixedLocaleResolver;
 import com.ultikits.ultitools.text.InMemoryMessages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.ContainerSpec;
@@ -111,10 +112,16 @@ class UiDialogInterruptTest {
         List<RecordingScheduler.Scope> scopes = new ArrayList<>();
         session.result().thenAccept(result -> scopes.add(RecordingScheduler.current().orElseThrow()));
         tick();
+        assertThat(session.wasShown()).isTrue();
         fire(viewer, event);
         assertThat(session.isOpen()).isFalse();
         tick();
         assertClosed(session, "INTERRUPTED");
+        assertThat(session.closeCause()).contains(switch (event) {
+            case "DEATH" -> CloseCause.DEATH;
+            case "WORLD" -> CloseCause.WORLD_CHANGE;
+            default -> CloseCause.OTHER_SCREEN;
+        });
         assertThat(scopes).singleElement().satisfies(scope -> {
             assertThat(scope.kind()).isEqualTo(RecordingScheduler.Scope.Kind.ENTITY);
             assertThat(scope.entity()).isEqualTo(viewer.getUniqueId());
@@ -276,6 +283,18 @@ class UiDialogInterruptTest {
         UiResult<?> result = session.result().toCompletableFuture().join();
         assertThat(result).isInstanceOf(UiResult.Closed.class);
         assertThat(((UiResult.Closed<?>) result).reason().name()).isEqualTo(reason);
+    }
+
+    @Test
+    void aDialogForADeadPlayerWasNeverShown() {
+        viewer.setHealth(0);
+        UiSession<?> session = service.show(viewer, confirmation());
+        tick();
+        tick();
+        assertClosed(session, "INTERRUPTED");
+        assertThat(session.wasShown()).isFalse();
+        assertThat(session.closeCause()).contains(CloseCause.OPEN_REFUSED);
+        assertThat(tickets).isEmpty();
     }
 
     private static Confirm confirmation() { return Confirm.builder(Text.plain("Confirm")).build(); }

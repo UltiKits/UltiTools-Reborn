@@ -12,7 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
-import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
@@ -81,7 +81,7 @@ class ChestReopenFailureTest {
             verify(tasks).run(task.capture());
 
             assertThatThrownBy(task.getValue()::run).isSameAs(failure);
-            verify(callbacks).closed(CloseReason.INTERRUPTED);
+            verify(callbacks).interrupted(CloseCause.OPEN_REFUSED);
             verifyNoMoreInteractions(callbacks);
         }
     }

@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.Form;
@@ -85,7 +86,7 @@ public final class DialogBackend implements UiBackend {
         Player viewer = session.viewer();
         boolean online = viewer.isOnline();
         if (!online || viewer.isDead()) {
-            callbacks.closed(online ? CloseReason.INTERRUPTED : CloseReason.DISCONNECTED);
+            if (online) { callbacks.interrupted(CloseCause.OPEN_REFUSED); } else { callbacks.closed(CloseReason.DISCONNECTED); }
             return;
         }
         DialogModel model = mapper.map(session.intent(), viewer, ESCAPE_CLOSES);
@@ -94,12 +95,16 @@ public final class DialogBackend implements UiBackend {
         PlayerInventoryPreparation.beforeShow(viewer);
         presenter.show(viewer, model, ticket);
         ticket.shown();
+        callbacks.shown();
     }
 
     /** Reports game-driven dismissal only for this backend's shown dialogs, on the server thread. */
-    public void interrupt(Player player) {
+    public void interrupt(Player player) { interrupt(player, CloseCause.OTHER); }
+
+    /** Reports a dismissal and what caused it, only for this backend's shown dialogs, on the server thread. */
+    public void interrupt(Player player, CloseCause cause) {
         tickets.forEach((session, ticket) -> {
-            if (session.viewer().getUniqueId().equals(player.getUniqueId())) { ticket.interrupt(); }
+            if (session.viewer().getUniqueId().equals(player.getUniqueId())) { ticket.interrupt(cause); }
         });
     }
 

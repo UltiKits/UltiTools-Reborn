@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.chest;
 
 import com.ultikits.ultitools.ui.BindingMode;
+import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.ContainerKind;
 import com.ultikits.ultitools.ui.ContainerSpec.StorageGesture;
 import com.ultikits.ultitools.ui.Gesture;
@@ -153,7 +154,12 @@ public final class ChestListener implements Listener {
             if (event.getReason() == InventoryCloseEvent.Reason.CANT_USE) {
                 runtime.deferInterruptedClose(screen.session());
             } else {
-                screen.callbacks().closed(ChestCloseReasons.map(event.getReason()));
+                CloseReason reason = ChestCloseReasons.map(event.getReason());
+                if (reason == CloseReason.INTERRUPTED) {
+                    screen.callbacks().interrupted(ChestCloseReasons.cause(event.getReason()));
+                } else {
+                    screen.callbacks().closed(reason);
+                }
             }
         }
     }
@@ -168,9 +174,11 @@ public final class ChestListener implements Listener {
         if (decision instanceof ClickDecision.Apply apply) {
             runtime.applyGesture(screen.session(),
                     new PlayerViewerItems(view, (Player) view.getPlayer()), apply.gesture());
-        } else if (decision instanceof ClickDecision.Report report
-                && screen.acceptIconClick(report.slot(), report.kind(), nanoTime.getAsLong())) {
-            screen.callbacks().clicked(report.slot(), report.kind());
+        } else if (decision instanceof ClickDecision.Report report) {
+            long arrivedAtNanos = nanoTime.getAsLong();
+            if (screen.acceptIconClick(report.slot(), report.kind(), arrivedAtNanos)) {
+                screen.callbacks().clicked(report.slot(), report.kind(), arrivedAtNanos);
+            }
         }
         // Cancel has no side effects; Allow is handled before dispatch.
     }
