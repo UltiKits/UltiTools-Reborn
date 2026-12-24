@@ -28,7 +28,8 @@
 #       --authority-receipt <file> [--dry-run] [--yes]
 #
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
-#                             Before building, reject stale or pre-release references in either README and
+#                             Before building, reject stale or pre-release references in either README,
+#                             stale versioned links in src/main/agent-docs, and
 #                             placeholders or misordered subsections in COMPATIBILITY.md.
 #                             CI allows X.Y.0-SNAPSHOT to start without a compatibility entry.
 #                             Add the COMPATIBILITY.md ## X.Y section and its subsection order

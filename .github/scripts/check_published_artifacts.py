@@ -38,13 +38,21 @@ def check(repo, artifact, version):
         if not files:
             raise ValueError(f'{artifact}: no tracked .{ext} download')
         resolved = version
+        older = set()
         if snapshot:
             values = [node.findtext('value', '') for node in metadata.findall('versioning/snapshotVersions/snapshotVersion')
                       if node.findtext('extension') == ext and not node.findtext('classifier')]
-            if len(values) != 1 or not re.fullmatch(re.escape(version.removesuffix('SNAPSHOT')) + r'[0-9]{8}\.[0-9]{6}-[0-9]+', values[0]):
+            build = re.compile(re.escape(version.removesuffix('SNAPSHOT')) + r'([0-9]{8}\.[0-9]{6})-[0-9]+')
+            latest = build.fullmatch(values[0]) if len(values) == 1 else None
+            if not latest:
                 raise ValueError(f'{artifact}: missing or invalid snapshot version for .{ext}: {values}')
             resolved = values[0]
-        if files != {f'{artifact}-{resolved}.{ext}'}:
+            # A snapshot published while the consumers were being verified leaves the previous build behind.
+            for name in files:
+                match = build.fullmatch(name[len(artifact) + 1:-len(ext) - 1])
+                if match and match.group(1) < latest.group(1):
+                    older.add(name)
+        if files - older != {f'{artifact}-{resolved}.{ext}'}:
             raise ValueError(f'{artifact}: tracked {sorted(files)}, expected {resolved}.{ext} from {source}')
         print(f'com.ultikits:{artifact}:{ext}:{version} -> {resolved} ({source})')
 
