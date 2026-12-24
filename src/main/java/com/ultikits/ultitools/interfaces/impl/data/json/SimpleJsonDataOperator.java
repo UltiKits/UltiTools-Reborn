@@ -32,6 +32,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -549,6 +550,13 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     void clearDirty(Object key, long generation) {
         dirty.remove(key, generation);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<String> unreadableIds() {
+        // Fixed after the load: puts to these files are refused and deletes find no entry.
+        return unreadableFiles.stream().map(FileUtils::mainName).collect(Collectors.toUnmodifiableSet());
     }
 
     /** Reject before staging a put, since crash recovery replays committed records before loading files. */

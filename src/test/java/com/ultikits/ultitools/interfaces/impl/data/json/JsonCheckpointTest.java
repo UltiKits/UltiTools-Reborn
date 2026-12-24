@@ -48,6 +48,7 @@ import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.manager.DataScope;
 
 /**
@@ -429,6 +430,66 @@ class JsonCheckpointTest {
         site.open();
         assertThat(file).hasBinaryContent(original);
         assertThat(site.rows.getById("bad")).isNull();
+    }
+
+    @Test
+    void unreadableIdsNameOnlyRowsThatFailedToLoad() throws Exception {
+        Site site = new Site("unreadable-ids");
+        Path table = Files.createDirectories(site.root().resolve(ROWS));
+        Files.writeString(table.resolve("good.json"), "{\"id\":\"good\",\"name\":\"good\"}");
+        Files.writeString(table.resolve("bad.json"), "{");
+        Files.writeString(table.resolve("dotted.id.json"), "{\"id\":\"dotted.id\",\"level\":\"high\"}");
+        Files.writeString(table.resolve("notes.txt"), "{");
+        DataOperator<Row> rows = site.open().rows;
+
+        assertThat(rows.unreadableIds()).containsExactlyInAnyOrder("bad", "dotted.id");
+        assertThat(rows.getAll()).extracting(Row::getId).containsExactly("good");
+        assertThat(site.others.unreadableIds()).as("another table of the same owner").isEmpty();
+        assertThatThrownBy(() -> rows.unreadableIds().remove("bad"))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void unreadableIdStaysListedWhileItsFileRemains() throws Exception {
+        Site site = new Site("unreadable-kept");
+        Path file = Files.createDirectories(site.root().resolve(ROWS)).resolve("bad.json");
+        Files.writeString(file, "{");
+        site.open();
+
+        assertThatThrownBy(() -> site.rows.insert(new Row("bad", "plain"))).isInstanceOf(DataAccessException.class);
+        site.rows.delById("bad");
+        site.rows.transaction(() -> site.rows.delById("bad"));
+        site.rows.insert(new Row("new", "new"));
+        site.rows.delById("new");
+        site.store.flushAllCaches();
+
+        assertThat(file).hasContent("{");
+        assertThat(site.rows.unreadableIds()).containsExactly("bad");
+    }
+
+    @Test
+    void repairedRowLeavesUnreadableIdsAfterReopening() throws Exception {
+        Site site = new Site("unreadable-repaired");
+        Path table = Files.createDirectories(site.root().resolve(ROWS));
+        Path file = table.resolve("bad.json");
+        Files.writeString(file, "{");
+        Files.writeString(table.resolve("moved.json"), "{");
+        site.open();
+        assertThat(site.rows.unreadableIds()).containsExactlyInAnyOrder("bad", "moved");
+        site.store.destroyAllOperators();
+
+        Files.writeString(file, "{\"id\":\"bad\",\"name\":\"repaired\"}");
+        Files.delete(table.resolve("moved.json"));
+        site.open();
+        assertThat(site.rows.unreadableIds()).isEmpty();
+        assertThat(site.rows.getById("bad").getName()).isEqualTo("repaired");
+
+        site.rows.insert(new Row("moved", "replacement"));
+        site.rows.delById("bad");
+        site.store.destroyAllOperators();
+        site.open();
+        assertThat(site.rows.unreadableIds()).as("after a successful write and delete").isEmpty();
+        assertThat(site.rows.getAll()).extracting(Row::getId).containsExactly("moved");
     }
 
     @Test
