@@ -148,6 +148,29 @@ class CommandBindingsTest {
         }
     }
 
+    @Test void aSiblingThatLostItsAliasToARootIsNoLongerNamedAsItsHolder() {
+        Logger logger = Logger.getAnonymousLogger();
+        var messages = capture(logger);
+        var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
+        Object owner = new Object();
+        Object other = new Object();
+        var loser = new StringBuilder();
+        var holder = new ArrayList<String>();
+        bindings.bind(owner, "module", loser, command("probe", List.of("clear"), 1));
+        bindings.bind(owner, "module", holder, command("clear", "same", 2));
+        messages.clear();
+        assertThat(bindings.bind(other, "other", other, command("third", List.of("clear"), 3))).isTrue();
+        assertThat(bindings.bind(other, "other", other, command("clear", "same", 4))).isFalse();
+        assertThat(messages).hasSize(2).allSatisfy(message ->
+                assertThat(message).contains(ArrayList.class.getName()).doesNotContain(StringBuilder.class.getName()));
+        messages.clear();
+        RecordingCommands commands = new RecordingCommands();
+        commands.getDispatcher().register(LiteralArgumentBuilder.literal("minecraft:clear"));
+        bindings.onCommands(commands);
+        assertThat(messages).singleElement().satisfies(message ->
+                assertThat(message).contains("/minecraft:clear", ArrayList.class.getName()));
+    }
+
     @Test void aDroppedAliasDoesNotChangeTheSignatureThatAReloadedOwnerReuses() throws Exception {
         var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> { /* No client synchronization. */ });
         Object owner = new Object();

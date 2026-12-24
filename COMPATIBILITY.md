@@ -919,8 +919,9 @@ warning that names both sides, and the rest of the command is registered (#1837)
 alias refused the whole command if the other command belonged to another module or plugin. The
 command registered first keeps the alias, so load order can decide. Inside one module or plugin, a
 root label still wins over an alias. A root label that another module or plugin uses as a root or an
-alias is refused as before. To keep a spelling whatever else is installed, choose an alias that is
-unlikely to be taken.
+alias is refused as before. If the module or plugin that holds the alias is unloaded while the server
+runs, restart the server to give the alias to the other command; `/minecraft:reload` does not bring
+it back. To keep a spelling whatever else is installed, choose an alias that is unlikely to be taken.
 
 As of 7.10.0, two console messages at INFO level explain missing or changed commands (#1837). When
 the server first builds its commands, one line names the scanned executors marked

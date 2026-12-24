@@ -58,7 +58,7 @@ final class CommandBindings {
                             + "; rejected.").render());
             return false;
         }
-        warnSiblingAliasesReplacedBy(command.label(), owner, ownerName, instance);
+        takeAliasFromSiblings(command.label(), owner, ownerName, instance);
         // A container rescan can revisit a live bean while adding another command.
         // Keep its parser and callbacks together until the owner actually unregisters it.
         Binding current = active.get(command.label());
@@ -87,7 +87,7 @@ final class CommandBindings {
         for (Binding previous : candidates.values()) {
             boolean sibling = sameOwner(owner, previous.owner());
             boolean sameRoot = previous.command().label().equals(root);
-            // Rescans register the same instance again, and Paper lets a root replace an alias.
+            // Rescans register the same instance again.
             if (sibling ? sameRoot && !Equivalence.identity().equivalent(instance, previous.instance())
                     : labels(previous.command()).contains(root)) {
                 return previous;
@@ -96,16 +96,27 @@ final class CommandBindings {
         return null;
     }
 
-    private void warnSiblingAliasesReplacedBy(String root, Object owner, String ownerName, Object instance) {
-        for (Binding previous : candidates.values()) {
-            if (sameOwner(owner, previous.owner()) && previous.command().aliases().contains(root)) {
-                warnAliasDropped(root, previous.command(), subject(previous.ownerName(), previous.instance()),
+    /** Paper lets a root replace an alias, so the sibling gives its alias up to the new root. */
+    private void takeAliasFromSiblings(String root, Object owner, String ownerName, Object instance) {
+        for (Map.Entry<String, Binding> entry : candidates.entrySet()) {
+            Binding previous = entry.getValue();
+            CompiledCommand command = previous.command();
+            if (sameOwner(owner, previous.owner()) && !command.label().equals(root)
+                    && command.aliases().contains(root)) {
+                warnAliasDropped(root, command, subject(previous.ownerName(), previous.instance()),
                         subject(ownerName, instance));
+                List<String> kept = command.aliases().stream().filter(alias -> !alias.equals(root)).toList();
+                entry.setValue(new Binding(previous.owner(), previous.ownerName(), previous.instance(),
+                        withAliases(command, kept), previous.replies()));
             }
         }
     }
 
     /** The signature stays unchanged, so a reloaded owner still matches the tree that Paper holds. */
+    private static CompiledCommand withAliases(CompiledCommand command, List<String> aliases) {
+        return new CompiledCommand(command.label(), aliases, command.description(), command.tree(), command.signature());
+    }
+
     private CompiledCommand withoutTakenAliases(String ownerName, Object instance, CompiledCommand command) {
         List<String> free = new ArrayList<>(command.aliases());
         for (Binding previous : candidates.values()) {
@@ -117,7 +128,7 @@ final class CommandBindings {
                 }
             }
         }
-        return new CompiledCommand(command.label(), free, command.description(), command.tree(), command.signature());
+        return withAliases(command, free);
     }
 
     private void warnAliasDropped(String alias, CompiledCommand command, String loser, String holder) {
