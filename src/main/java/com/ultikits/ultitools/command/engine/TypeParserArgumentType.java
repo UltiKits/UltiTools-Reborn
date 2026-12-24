@@ -1,12 +1,14 @@
 package com.ultikits.ultitools.command.engine;
 
 import com.mojang.brigadier.LiteralMessage;
+import com.mojang.brigadier.Message;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParseException;
+import com.ultikits.ultitools.text.Text;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 
 /** Adapts a module's registered parser without a second string-dispatch implementation. */
@@ -19,6 +21,8 @@ final class TypeParserArgumentType<T> implements CustomArgumentType<T, String> {
         this.tokenType = tokenType;
     }
 
+    TypeParser<T> parser() { return parser; }
+
     CustomArgumentType<String, String> tokenType() { return tokenType; }
 
     TypeParserArgumentType<T> withTokenType(CustomArgumentType<String, String> tokenType) {
@@ -29,13 +33,21 @@ final class TypeParserArgumentType<T> implements CustomArgumentType<T, String> {
         String value = tokenType.parse(reader);
         try { return parser.parse(value); }
         catch (TypeParseException error) {
-            throw new ParserFailure(error.getMessage()).createWithContext(reader);
+            Message message = error.getText() == null ? new LiteralMessage(error.getMessage())
+                    : new LocalizedMessage(error.getText(), error.getMessage());
+            throw new ParserFailure(message).createWithContext(reader);
         }
     }
     @Override public ArgumentType<String> getNativeType() { return tokenType.getNativeType(); }
 
     /** Keeps module parser failures identifiable when a greedy array resolves its elements. */
     static final class ParserFailure extends SimpleCommandExceptionType {
-        ParserFailure(String message) { super(new LiteralMessage(message)); }
+        ParserFailure(String message) { this(new LiteralMessage(message)); }
+        ParserFailure(Message message) { super(message); }
+    }
+
+    /** Carries deferred text through Brigadier until the reply knows its recipient. */
+    record LocalizedMessage(Text text, String plain) implements Message {
+        @Override public String getString() { return plain; }
     }
 }

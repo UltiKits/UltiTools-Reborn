@@ -13,7 +13,7 @@ import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.ultikits.ultitools.abstracts.command.parser.TypeParserRegistry;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -21,27 +21,35 @@ import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 
 /** One declared Java parameter and its node's parse/result representation. */
 record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, NativeArgumentTypes nativeTypes,
-        ArgumentType<?> elementSyntax) {
+        ArgumentType<?> elementSyntax, TypeParser<?> parser) {
     // Preserve token boundaries through parsing. Only an admitted invocation may look up profiles.
     record PlayerName(String name) { }
 
     private static final Pattern STRING_SEPARATOR = Pattern.compile("\\s+");
 
-    static ArgumentMapping of(Class<?> type, boolean greedy, boolean raw, NativeArgumentTypes nativeTypes) {
+    static ArgumentMapping of(Class<?> type, boolean greedy, boolean raw, NativeArgumentTypes nativeTypes,
+            CommandParsers parsers) {
         if (greedy) {
             if (!type.isArray() && !type.equals(String.class)) {
                 throw new CommandCompilationException(ErrorCode.COMMAND_GREEDY_TYPE_INVALID,
                         "Java type " + type.getName() + ": greedy parameter type must be String or an array");
             }
-            ArgumentType<?> syntax = type.isArray() ? single(type.getComponentType(), false, nativeTypes) : null;
+            ArgumentType<?> syntax = type.isArray() ? single(type.getComponentType(), false, nativeTypes, parsers) : null;
+            TypeParser<?> parser = parser(syntax);
             // Only read token boundaries. Custom conversions belong to execution.
             if (syntax instanceof TypeParserArgumentType<?> custom) syntax = custom.tokenType();
-            return new ArgumentMapping(type, true, StringArgumentType.greedyString(), nativeTypes, syntax);
+            return new ArgumentMapping(type, true, StringArgumentType.greedyString(), nativeTypes, syntax, parser);
         }
-        return new ArgumentMapping(type, false, single(type, raw, nativeTypes), nativeTypes, null);
+        ArgumentType<?> single = single(type, raw, nativeTypes, parsers);
+        return new ArgumentMapping(type, false, single, nativeTypes, null, parser(single));
     }
 
-    private static ArgumentType<?> single(Class<?> type, boolean raw, NativeArgumentTypes nativeTypes) {
+    private static TypeParser<?> parser(ArgumentType<?> type) {
+        return type instanceof TypeParserArgumentType<?> custom ? custom.parser() : null;
+    }
+
+    private static ArgumentType<?> single(Class<?> type, boolean raw, NativeArgumentTypes nativeTypes,
+            CommandParsers parsers) {
         if (type.equals(String.class)) return tokenType(raw);
         ArgumentType<?> numeric = numeric(type);
         if (numeric != null) return numeric;
@@ -49,7 +57,7 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         if (narrow != null) return narrow;
         try { return nativeTypes.type(type); }
         catch (CommandCompilationException absent) {
-            var parser = TypeParserRegistry.getInstance().getParser(type);
+            var parser = parsers.find(type);
             if (parser == null) throw absent;
             return new TypeParserArgumentType<>(parser, tokenType(raw));
         }
@@ -113,12 +121,13 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         if (javaType.equals(String.class)) return text;
         Class<?> element = javaType.getComponentType();
         if (element.equals(String.class)) return text.isBlank() ? new String[0] : STRING_SEPARATOR.split(text.trim());
+        ArgumentType<?> elementType = parser == null ? elementSyntax : new TypeParserArgumentType<>(parser, new TokenArgumentType());
         var values = new ArrayList<Object>();
         StringReader reader = new StringReader(text);
         reader.skipWhitespace();
         while (reader.canRead()) {
             int start = reader.getCursor();
-            Object parsed = single(element, false, nativeTypes).parse(reader, context.getSource());
+            Object parsed = elementType.parse(reader, context.getSource());
             if (reader.getCursor() == start) throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownArgument().createWithContext(reader);
             values.add(narrow(element, nativeTypes.resolve(element, parsed, context.getSource())));
             reader.skipWhitespace();

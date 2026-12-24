@@ -2,25 +2,31 @@ package com.ultikits.ultitools.command.engine;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
 import com.ultikits.ultitools.commands.tabcomplete.MethodInvocationCompleter;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import org.bukkit.command.CommandSender;
 
 /** Bridges the existing provider registry, method providers and executor hook to Brigadier. */
 final class SuggestionBridge {
+    private static final Logger LOGGER = Logger.getLogger(SuggestionBridge.class.getName());
     private final BaseCommandExecutor executor;
     SuggestionBridge(BaseCommandExecutor executor) { this.executor = executor; }
 
@@ -51,7 +57,7 @@ final class SuggestionBridge {
             }
             if (results.isEmpty()) {
                 var fallbackType = mapping.elementSyntax() instanceof OfflinePlayerArgumentType players ? players : nativeType;
-                return fallback(context, builder, start, singleElement, fallbackType);
+                return fallback(context, builder, start, singleElement, fallbackType, mapping.parser());
             }
             if (results.size() == 1) return results.getFirst();
             return CompletableFuture.allOf(results.toArray(CompletableFuture[]::new)).thenApply(ignored ->
@@ -90,15 +96,26 @@ final class SuggestionBridge {
     }
 
     private CompletableFuture<Suggestions> fallback(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
-            int start, Predicate<String> singleElement, ArgumentType<?> nativeType) {
+            int start, Predicate<String> singleElement, ArgumentType<?> nativeType, TypeParser<?> parser) {
         var input = CommandInput.from(context);
         List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), input.rawArgs());
         if (custom != null) return complete(custom, builder, start, singleElement);
+        if (parser != null) return complete(suggestions(parser, context.getSource().getSender()), builder, start, singleElement);
         return nativeType.listSuggestions(context, nativeType instanceof OfflinePlayerArgumentType
                 ? builder.createOffset(start) : builder);
     }
 
-    private static CompletableFuture<Suggestions> complete(List<String> suggestions, SuggestionsBuilder builder,
+    /** A failing parser must not break the client's completion request. */
+    private static Collection<String> suggestions(TypeParser<?> parser, CommandSender sender) {
+        try {
+            return parser.suggestions(sender);
+        } catch (RuntimeException failure) {
+            LOGGER.log(Level.WARNING, failure, () -> "Failed to get suggestions from " + parser.getClass().getName());
+            return List.of();
+        }
+    }
+
+    private static CompletableFuture<Suggestions> complete(Collection<String> suggestions, SuggestionsBuilder builder,
             int start, Predicate<String> singleElement) {
         if (suggestions == null) return builder.buildFuture();
         SuggestionsBuilder current = start == builder.getStart() ? builder : builder.createOffset(start);
