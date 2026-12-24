@@ -806,7 +806,7 @@ unlisted `server.properties` key.
 |---|---|---|---|---|---|---|---|---|
 | ultitools.config.batch-buffering | Registration batches defer new-file, missing-key and token-comment writes until every entity validates. Refused batches leave disk unchanged; accepted files persist independently, with failed writes protected until reload. As of 6.3.0 the flush goes through the config write gate and writes only while the file still holds the bytes read at registration (an edit made meanwhile is kept, with one warning, and the declared defaults run in memory); a file created meanwhile is never replaced (#602). Standalone registration remains immediate. | gate | ConfigManager#registerAll and directory registration | n/a | n/a | internal | none | ConfigManager#endBatch, AbstractConfigEntity#initForBatch, AbstractConfigEntity#flushInitializationWrite |
 
-Every leaf key in `src/main/resources/config.yml` (53 keys: 51 scalar-valued keys, counted with
+Every leaf key in `src/main/resources/config.yml` (54 keys: 52 scalar-valued keys, counted with
 `grep -nE '^[[:space:]]*[a-zA-Z][a-zA-Z0-9_-]*:[[:space:]]*[^[:space:]#]' src/main/resources/config.yml | wc -l`,
 plus the two list-valued keys `ultipanel.commands.blocklist` and `ultipanel.files.editable-roots`
 that this scalar-only command does not count) plus the two
