@@ -250,9 +250,13 @@ final class RemoteConfigEntries {
                 continue;
             }
             Object raw = document.get(path);
-            if (raw != null && kind != Kind.ENUM && kind != Kind.STRING_LIST) {
+            // An enum name the file spells in another case is shown as the constant the module runs with.
+            if (raw != null && kind != Kind.STRING_LIST && !(kind == Kind.ENUM && options.contains(raw))) {
                 try {
                     raw = ConfigEntityPaths.bindScalar(entity, field, raw);
+                    if (raw instanceof Enum<?> constant) {
+                        raw = constant.name();
+                    }
                 } catch (ConversionException invalid) {
                     continue;
                 }

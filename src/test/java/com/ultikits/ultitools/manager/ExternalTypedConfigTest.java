@@ -32,6 +32,7 @@ import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
+import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.ultitools.UltiTools;
@@ -91,11 +92,14 @@ import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
+import org.bukkit.Sound;
+import org.bukkit.block.BlockFace;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffectType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -681,6 +685,34 @@ class ExternalTypedConfigTest {
 
         assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
         assertThat(field.get(config)).isEqualTo(Map.of("first", "hello", "second", "world"));
+    }
+
+    @Test
+    void connectedPluginBindsRegistryValuesAndExplainsRemovedKeys() throws Exception {
+        startScheduler();
+        loadProbe(List.of(ProbeRegistrySettings.class));
+        String text = "sound:\n  open: BLOCK_ANVIL_LAND\neffects: [slowness]\nface: south\ncount: 1\nmessages:\n  prefix: x\n";
+        Path file = Files.writeString(Files.createDirectories(folder).resolve("registry.yml"), text);
+        Logger logger = Logger.getLogger(AbstractConfigEntity.class.getName());
+        Filter previous = logger.getFilter();
+        var warnings = new ArrayList<String>();
+        logger.setFilter(record -> {
+            warnings.add(record.getMessage());
+            return previous == null || previous.isLoggable(record);
+        });
+        try {
+            UltiToolsAPI.connect(plugin);
+        } finally {
+            logger.setFilter(previous);
+        }
+
+        var config = probeBean(ProbeRegistrySettings.class);
+        assertThat(config.getClass().getField("open").get(config)).isSameAs(Sound.BLOCK_ANVIL_LAND);
+        assertThat(config.getClass().getField("effects").get(config)).isEqualTo(List.of(PotionEffectType.SLOWNESS));
+        assertThat(config.getClass().getField("face").get(config)).isEqualTo(BlockFace.SOUTH);
+        assertThat(warnings).singleElement().asString().contains(NAME, "file 'registry.yml', key 'messages.prefix'",
+                "; removed, now: messages/<locale>.yml; left unchanged");
+        assertThat(Files.readString(file)).isEqualTo(text);
     }
 
     @Test

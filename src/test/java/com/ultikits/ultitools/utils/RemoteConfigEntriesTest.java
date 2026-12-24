@@ -89,6 +89,16 @@ class RemoteConfigEntriesTest {
     }
 
     @Test
+    void anEnumNameInAnotherCaseIsShownAsTheConstantAndAnUnknownOneIsOmitted() throws Exception {
+        Files.writeString(file, "settings:\n  mode: ' SLOW '\n");
+        assertThat(RemoteConfigEntries.find(RemoteConfigEntries.describe(entity, ConfigDocument.load(file).document()),
+                "settings.mode").toWire().get("value").getAsString()).isEqualTo("slow");
+        Files.writeString(file, "settings:\n  mode: slwo\n");
+        assertThat(RemoteConfigEntries.find(RemoteConfigEntries.describe(entity, ConfigDocument.load(file).document()),
+                "settings.mode")).isNull();
+    }
+
+    @Test
     void enumOptionsAndRangeBoundsBecomeConstraints() {
         JsonObject mode = entry("settings.mode").toWire().getAsJsonObject("constraints");
         assertThat(mode.getAsJsonArray("options")).extracting(JsonElement::getAsString)

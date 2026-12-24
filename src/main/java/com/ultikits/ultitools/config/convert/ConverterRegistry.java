@@ -33,6 +33,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.World;
 import com.ultikits.ultitools.config.convert.builtin.BukkitConverters;
 import com.ultikits.ultitools.config.convert.builtin.PlainNormalizer;
+import com.ultikits.ultitools.config.convert.builtin.RegistryConverter;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -87,6 +88,7 @@ public final class ConverterRegistry {
             registry.register(type, new ScalarConverter(type), true);
         }
         registry.register(World.class, BukkitConverters.WORLD, false);
+        RegistryConverter.all().forEach((type, converter) -> registry.register(type, converter, false));
         registry.sealed = true;
         return registry;
     }
