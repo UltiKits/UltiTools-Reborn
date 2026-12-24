@@ -91,6 +91,10 @@ class ConditionValueParityTest {
             Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
             Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY));
 
+    /** Characters that SQL text, LIKE patterns, JSON detection or driver escaping could change. */
+    static final List<Character> CHARACTERS = List.of(
+            'x', ' ', '"', '\'', '\\', '7', '[', '{', '%', '_', '!', '\t', '\0', '\u96ea');
+
     enum Mode {
         OPEN, CLOSED,
         @SerializedName("r&d_100%") SPECIAL;
@@ -285,10 +289,6 @@ class ConditionValueParityTest {
                 assertThat(query.count()).isEqualTo(Math.min(1, expected.size()));
             }
         }
-
-        /** Characters that SQL text, LIKE patterns, JSON detection or driver escaping could change. */
-        static final List<Character> CHARACTERS = List.of(
-                'x', ' ', '"', '\'', '\\', '7', '[', '{', '%', '_', '!', '\t', '\0', '\u96ea');
 
         ValueRow characterRow(char value) {
             ValueRow row = new ValueRow();
@@ -982,6 +982,7 @@ class ConditionValueParityTest {
         private MysqlDataOperator<ValueRow> operator;
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run in the shared helper.
         void spaceSurvivesCharColumn() throws SQLException {
             assertSpaceSurvivesCharColumn(pool);
         }
@@ -1283,11 +1284,13 @@ class ConditionValueParityTest {
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run in the shared helper.
         void spaceSurvivesCharColumn() throws SQLException {
             assertSpaceSurvivesCharColumn(pool);
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run in the shared helper.
         void concurrentColumnAddition() throws SQLException {
             RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
             RelationalSchemaUpgradeTest.openAfterRivalAddsColumns(pool,
@@ -1295,6 +1298,7 @@ class ConditionValueParityTest {
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run in the shared helper.
         void concurrentColumnAdditionUsesTheStoredType() throws SQLException {
             RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
             RelationalSchemaUpgradeTest.openAfterRivalAddsNumericColumn(pool);

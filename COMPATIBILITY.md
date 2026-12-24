@@ -902,6 +902,27 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.9)
 
+As of 7.9.0, SQLite and MySQL bind a `Character` as text for modules and connected
+external plugins. This covers mapped `char` and `Character` fields in inserts, batches
+and updates, and `Character` arguments to `WhereCondition` and `update(column, value, id)`.
+Previously MySQL in strict mode rejected the write with error 1366, and without strict mode
+it stored empty text with a warning. SQLite already stored text and JSON is unchanged.
+Remove any workaround that mapped the field as a `String` only if you want to, since both
+forms store the same text. If you ran MySQL without strict mode, correct the empty values
+with SQL. An empty value in a `VARCHAR` column cannot be read into a character field.
+Conditions keep the column's collation, so `eq("grade", 'a')` can also match `A` on MySQL.
+
+As of 7.9.0, a `char` or `Character` field on a MySQL `CHAR` column reads empty text as a
+space, because MySQL drops trailing spaces from `CHAR` values. Previously reading such a
+row failed. No action is needed.
+
+As of 7.9.0, a SQLite or MySQL operator that fails to add a missing mapped column reads the
+table again and opens if the column now exists. Previously, when two servers sharing a
+MySQL database added the same column at the same time, one operator failed to open and that
+server needed a restart. If the column is still missing, opening fails with the original
+cause as before. The framework uses the column as the other server created it, so deploy the
+same `@Column(type = ...)` to every server that shares the table.
+
 ### Commands (7.9)
 
 ### User interfaces and shutdown messages (7.9)

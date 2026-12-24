@@ -182,6 +182,7 @@ class RelationalSchemaUpgradeTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run in the shared helper.
     void sqliteOpensWhenAnotherServerAddsTheColumnFirst(@TempDir File directory) throws SQLException {
         try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
             openAfterRivalAddsColumns(pool, source -> new SQLiteDataOperator<>(source, Row.class));
@@ -189,6 +190,7 @@ class RelationalSchemaUpgradeTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run in the shared helper.
     void mysqlOpensWhenAnotherServerAddsTheColumnFirst() throws SQLException {
         try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
             openAfterRivalAddsColumns(pool, source -> new MysqlDataOperator<>(source, Row.class));
@@ -216,6 +218,7 @@ class RelationalSchemaUpgradeTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run in the shared helper.
     void indexCheckUsesTheColumnTypeAnotherServerCreated() throws SQLException {
         try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
             openAfterRivalAddsNumericColumn(pool);
