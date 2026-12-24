@@ -47,6 +47,8 @@ final class HistoryJournal {
 
     private static final int FORMAT_VERSION = 1;
     private static final String LAST_SEQ = "lastSeq";
+    /** Ends the name of the file a rewrite prepares; a crash can leave one behind. */
+    private static final String TEMPORARY = ".tmp";
     /** Far above one entry; a larger file cannot have been written by {@link #flush}. */
     private static final long MAX_ENTRY_BYTES = 9_000L;
     private static final long REWRITE_PERIOD_NANOS = TimeUnit.DAYS.toNanos(1);
@@ -348,7 +350,7 @@ final class HistoryJournal {
         header.addProperty("version", FORMAT_VERSION);
         header.addProperty("serverId", serverId);
         header.addProperty(LAST_SEQ, lastSeq);
-        OwnerOnlyAtomicFile.write(file, fileName + ".tmp", out -> {
+        OwnerOnlyAtomicFile.write(file, fileName + TEMPORARY, out -> {
             out.write(header + "\n");
             for (Entry entry : all) {
                 out.write(entry.json() + "\n");
@@ -385,6 +387,7 @@ final class HistoryJournal {
         }
         try {
             Files.deleteIfExists(stored);
+            Files.deleteIfExists(stored.resolveSibling(fileName + TEMPORARY));
         } catch (IOException failure) {
             PanelConnectionLog.log(Level.WARNING, "UltiCloud: the local history file " + fileName
                     + " could not be deleted (" + failure.getClass().getSimpleName()
