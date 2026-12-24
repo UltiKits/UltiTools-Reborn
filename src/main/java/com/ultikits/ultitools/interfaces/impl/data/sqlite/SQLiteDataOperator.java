@@ -2,10 +2,12 @@ package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import java.lang.ref.WeakReference;
 import java.sql.Connection;
+import java.sql.SQLException;
 
 import javax.sql.DataSource;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.sqlite.SQLiteErrorCode;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
@@ -169,6 +171,30 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
 
     private static boolean isDouble(Class<?> type) {
         return type == double.class || type == Double.class;
+    }
+
+    /**
+     * Ignores a collation declared on the column, such as {@code NOCASE}.
+     *
+     * @since 7.10.0
+     */
+    @Override
+    @ApiStatus.Internal
+    protected String exactTextMatch(String column) {
+        return column + " = ? COLLATE BINARY";
+    }
+
+    /**
+     * A transaction that has read cannot start to write while another connection is writing or, in
+     * WAL mode, after another connection has committed. SQLite then answers busy, usually at once.
+     *
+     * @since 7.10.0
+     */
+    @Override
+    @ApiStatus.Internal
+    protected boolean isWriteConflict(SQLException failure) {
+        // The driver reports the primary code, which SQLITE_BUSY_SNAPSHOT shares.
+        return failure.getErrorCode() == SQLiteErrorCode.SQLITE_BUSY.code;
     }
 
     @Override
