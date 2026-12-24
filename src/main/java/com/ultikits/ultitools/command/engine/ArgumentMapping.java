@@ -6,6 +6,7 @@ import java.lang.reflect.Array;
 import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
 import java.util.regex.Pattern;
+import org.bukkit.World;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -44,6 +45,12 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         return new ArgumentMapping(type, false, single, nativeTypes, null, parser(single));
     }
 
+    /** A loaded world's name or key. Reported and diagnosed like any other parsed token. */
+    static ArgumentMapping worldByName(boolean raw, NativeArgumentTypes nativeTypes) {
+        return new ArgumentMapping(World.class, false, new TypeParserArgumentType<>(new WorldNameParser(), tokenType(raw)),
+                nativeTypes, null, null); // No parser here: the argument type quotes its own suggestions.
+    }
+
     private static TypeParser<?> parser(ArgumentType<?> type) {
         return type instanceof TypeParserArgumentType<?> custom ? custom.parser() : null;
     }
@@ -68,9 +75,15 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
     }
 
     ArgumentType<?> typeForNode(boolean terminal) {
-        if (!terminal || !raw()) return type;
-        return type instanceof TypeParserArgumentType<?> custom
-                ? custom.withTokenType(RawArgumentType.TERMINAL) : RawArgumentType.TERMINAL;
+        if (!terminal) return type;
+        // World keys contain ':', which the client's quotable string would mark red.
+        var token = raw() ? RawArgumentType.TERMINAL : worldByName() ? TokenArgumentType.TERMINAL : null;
+        if (token == null) return type;
+        return type instanceof TypeParserArgumentType<?> custom ? custom.withTokenType(token) : token;
+    }
+
+    boolean worldByName() {
+        return type instanceof TypeParserArgumentType<?> custom && custom.parser() instanceof WorldNameParser;
     }
 
     private static ArgumentType<?> numeric(Class<?> type) {

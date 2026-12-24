@@ -34,6 +34,17 @@ class ExternalPluginServerIT {
         server.assertNoErrors();
     }
 
+    @Test
+    void optionalParametersAndWorldNamesWorkOnPaper(RealServer server) {
+        assertThat(server.console("testkitexternalfixture deposit 5")).isEqualTo("deposit 5 null");
+        assertThat(server.console("testkitexternalfixture deposit 5 gold")).isEqualTo("deposit 5 gold");
+        assertThat(server.console("testkitexternalfixture visit WORLD")).isEqualTo("visit world");
+        assertThat(server.console("testkitexternalfixture visit minecraft:overworld")).isEqualTo("visit world");
+        assertThat(server.console("testkitexternalfixture visit WORLD_nether")).isEqualTo("visit world_nether");
+        assertThat(server.console("testkitexternalfixture visit missing")).isEqualTo("World not found: missing");
+        server.assertNoErrors();
+    }
+
     private static void assertNoExternalPluginFiles(Path frameworkFolder) throws IOException {
         String pluginName = PLUGIN_NAME.toLowerCase(Locale.ROOT);
         try (var paths = Files.walk(frameworkFolder)) {

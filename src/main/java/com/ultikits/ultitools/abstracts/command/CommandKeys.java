@@ -16,6 +16,7 @@ public final class CommandKeys {
     static final MessageKey PLAYER_LOOKUP_BUSY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.player_lookup_busy");
     static final MessageKey PLAYER_LOOKUP_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.player_lookup_failed");
     static final MessageKey PLAYER_NOT_FOUND = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.player_not_found");
+    public static final MessageKey WORLD_NOT_FOUND = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.world_not_found");
     public static final MessageKey EXECUTION_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.execution_failed");
     /** Refusal of an enum argument. @since 7.10.0 */
     public static final MessageKey INVALID_CHOICE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.invalid_choice");

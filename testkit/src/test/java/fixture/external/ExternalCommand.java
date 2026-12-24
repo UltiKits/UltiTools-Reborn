@@ -1,6 +1,7 @@
 package fixture.external;
 
 import org.bukkit.OfflinePlayer;
+import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -33,6 +34,17 @@ public class ExternalCommand extends BaseCommandExecutor {
     @CmdMapping(format = "profile <name>")
     public void profile(@CmdSender CommandSender sender, @CmdParam("name") OfflinePlayer player) {
         sender.sendMessage("Matched " + player.getName());
+    }
+
+    @CmdMapping(format = "deposit <amount> [currency]")
+    public void deposit(@CmdSender CommandSender sender, @CmdParam("amount") int amount,
+            @CmdParam("currency") String currency) {
+        sender.sendMessage("deposit " + amount + " " + currency);
+    }
+
+    @CmdMapping(format = "visit <world>")
+    public void visit(@CmdSender CommandSender sender, @CmdParam(value = "world", byName = true) World world) {
+        sender.sendMessage("visit " + world.getName());
     }
 
     @Override
