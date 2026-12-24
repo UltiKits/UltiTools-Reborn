@@ -104,6 +104,9 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
 
     @Override
     public void afterAll(ExtensionContext context) {
+        // A nested class shares its enclosing class's plans, which must not break the plugins' shutdown either.
+        var shared = session(context);
+        var unusedFaults = shared == null ? List.<String>of() : shared.faults.drain();
         // Don't close an enclosing class's session from a nested extension callback.
         var session = context.getStore(NAMESPACE).remove(SESSION, Session.class);
         if (session != null) {
@@ -116,6 +119,9 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
                 notice(context, session.loggedUnsupported + " unsupported MockBukkit operation(s) logged by command bodies");
             }
         }
+        if (context.getExecutionException().isEmpty()) {
+            requireUsed(unusedFaults);
+        }
     }
 
     @Override
@@ -125,10 +131,18 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             var unusedFaults = session.faults.drain();
             session.checkCommandFailures();
             // A failed or aborted test may have stopped before the write, so keep its own outcome.
-            if (!unusedFaults.isEmpty() && context.getExecutionException().isEmpty()) {
-                throw new AssertionError(InProcessDiagnostic.STORAGE_FAULT_UNUSED.message(
-                        "The test ended without the write it planned to fail: " + String.join(", ", unusedFaults) + "."));
+            boolean stopped = session.dynamicTestStopped || context.getExecutionException().isPresent();
+            session.dynamicTestStopped = false;
+            if (!stopped) {
+                requireUsed(unusedFaults);
             }
+        }
+    }
+
+    private static void requireUsed(List<String> unusedFaults) {
+        if (!unusedFaults.isEmpty()) {
+            throw new AssertionError(InProcessDiagnostic.STORAGE_FAULT_UNUSED.message(
+                    "The test ended without the write it planned to fail: " + String.join(", ", unusedFaults) + "."));
         }
     }
 
@@ -168,6 +182,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             Throwable outcome = applySkipPolicy(failure);
             recordOutcome(context, outcome instanceof UnimplementedOperationException);
             if (session != null) {
+                session.dynamicTestStopped = true;
                 try {
                     session.checkCommandFailures();
                 } catch (AssertionError loggedFailure) {
@@ -307,6 +322,8 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         private final List<UltiToolsPlugin> modules;
         private final CommandFailures commandFailures = new CommandFailures();
         private final StorageFaultPlan faults;
+        // Jupiter does not report a dynamic test's failure to its factory method's callbacks.
+        private boolean dynamicTestStopped;
         private int outcomes;
         private int unsupported;
         private int loggedUnsupported;

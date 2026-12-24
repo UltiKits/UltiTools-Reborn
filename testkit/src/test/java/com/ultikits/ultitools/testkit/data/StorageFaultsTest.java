@@ -75,6 +75,23 @@ class StorageFaultsTest {
     }
 
     @Test
+    void reportsThePlannedFailureWhenTheDatabaseRefusesTheWrite(StorageFaults faults) {
+        var stored = new FixtureNote("stored");
+        notes.insert(stored);
+        var duplicate = new FixtureNote("duplicate");
+        duplicate.setId(stored.getId());
+
+        faults.on(FixtureNote.class).insert().applyThenFailWith(connectionLost());
+        assertThat(notes.insertIfAbsent(duplicate).outcome()).isEqualTo(InsertResult.Outcome.UNKNOWN);
+        assertThat(notes.insertIfAbsent(duplicate).outcome()).isEqualTo(InsertResult.Outcome.EXISTED);
+
+        faults.on(FixtureNote.class).insert().applyThenFailWith(connectionLost());
+        assertThatThrownBy(() -> notes.insert(duplicate)).isInstanceOf(DataAccessException.class)
+                .hasStackTraceContaining("Connection lost (planned by StorageFaults)");
+        assertThat(labels()).containsExactly("stored");
+    }
+
+    @Test
     void failsUpdatesAndDeletes(StorageFaults faults) {
         String id = insert("old");
         var writes = faults.on(FixtureNote.class);

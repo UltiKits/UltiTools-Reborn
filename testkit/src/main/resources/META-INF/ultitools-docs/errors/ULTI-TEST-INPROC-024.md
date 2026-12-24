@@ -2,7 +2,7 @@
 
 ## What happened
 
-The test planned a failure with `StorageFaults`, but no matching write ran before the test method ended. The message lists each unused plan. Without this error the test would pass without ever seeing the failure.
+The test planned a failure with `StorageFaults`, but no matching write ran before the test method (or the last `@AfterAll` method) ended. The message lists each unused plan. Without this error the test would pass without ever seeing the failure.
 
 ## How to fix
 

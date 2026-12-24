@@ -19,7 +19,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
  *
  * <p>Each call to {@link Fault#failWith} or {@link Fault#applyThenFailWith} plans one failure for the next
  * matching write by any thread; plan two for two failures. Plans last until the end of the current test
- * method. If one is left over, the test fails, because the write it was meant to break never ran.
+ * method, or of the {@code @AfterAll} methods. If one is left over, the test or class fails, because the write it was meant to break never ran.
  *
  * <p>Only writes through a {@code DataOperator} are supported. Reads do not fail.
  *
@@ -84,7 +84,8 @@ public interface StorageFaults {
         void failWith(SQLException failure);
 
         /**
-         * Performs the write and still fails, as when the answer of the database is lost.
+         * Performs the write and still fails, as when the answer of the database is lost. If the database
+         * refuses the write, for example because the id exists, the planned failure hides that too.
          *
          * <p>For {@code insert()}, {@code update()} and {@code delete()} this waits for a write outside
          * a transaction. Inside one only the commit stores anything, so use {@code commit()} there.

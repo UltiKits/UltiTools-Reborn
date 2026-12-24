@@ -141,6 +141,7 @@ final class StorageFaultPlan implements StorageFaults {
             plans.add(planned);
         }
 
+        @SuppressWarnings("PMD.UnusedPrivateMethod") // called by StorageFaultPlan#drain
         private synchronized List<String> drain() {
             var unused = plans.stream().map(Planned::description).toList();
             plans.clear();
@@ -154,7 +155,12 @@ final class StorageFaultPlan implements StorageFaults {
                 return call.run();
             }
             if (planned.applied) {
-                call.run();
+                try {
+                    call.run();
+                } catch (SQLException refusal) {
+                    // The caller lost the answer, so it cannot see that the database refused the write.
+                    planned.failure.addSuppressed(refusal);
+                }
             }
             throw planned.failure;
         }
