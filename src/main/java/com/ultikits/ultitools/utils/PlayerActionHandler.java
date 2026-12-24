@@ -216,8 +216,10 @@ final class PlayerActionHandler implements CloudRequestHandler {
      * Kicks with the reason as one plain-text component, or with the server's own default message
      * when the panel sent no reason. Whether another plugin cancelled the kick is read from the
      * {@code PlayerKickEvent} itself: the platform returns no answer, and the player stays online
-     * until a later tick has closed the connection, so {@code isOnline()} cannot tell. Without any
-     * event the connection had already closed before the kick.
+     * until a later tick has closed the connection, so {@code isOnline()} cannot tell. Paper 26.3
+     * fires no event when the connection had already closed before the kick, and when the server has
+     * begun to stop; in the second case it still disconnects the player. Both are answered
+     * {@code player_not_online}.
      */
     private void runKick(CloudChannel channel, CloudRequest request, Action action, Player subject) {
         List<PlayerKickEvent> events;
