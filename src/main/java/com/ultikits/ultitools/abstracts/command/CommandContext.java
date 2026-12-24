@@ -105,7 +105,7 @@ public final class CommandContext {
     private final long timestamp = System.currentTimeMillis();
 
     /**
-     * Identity of this command call: unique to each context built from {@link #builder()} and shared
+     * Identity of this command call: unique to each context built from {@code builder()} and shared
      * by every context derived from it. A plain object, so holding it retains no sender or module.
      */
     @Getter(AccessLevel.NONE)
@@ -113,7 +113,7 @@ public final class CommandContext {
     private final Object callIdentity = new Object();
 
     /**
-     * Identifies the command call this context describes, by object identity. {@link #toBuilder()},
+     * Identifies the command call this context describes, by object identity. {@code toBuilder()},
      * {@link #withParsedParams(Map)} and {@link #withMatchedMethod(Method, String)} keep it, so a
      * validator recognizes the call it admitted after arguments were resolved.
      *
