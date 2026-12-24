@@ -932,7 +932,8 @@ or when the server refuses it as unsigned, and other plugins can log what they s
 another plugin adds to the whole Log4j configuration also sees the original text, but no appender does. When the
 server's Log4j configuration is replaced while it runs, a command logged in that instant can keep its text. With
 Log4j's asynchronous loggers, which Paper does not use by default, nothing is redacted locally and one warning
-says so. To keep a secret out of commands altogether, ask for it in a dialog.
+says so. To keep a secret out of commands altogether, ask for it in a dialog. Paper
+logs what a dialog submits only at level `DEBUG`, which is off by default.
 
 ### Module loading and components (7.10)
 

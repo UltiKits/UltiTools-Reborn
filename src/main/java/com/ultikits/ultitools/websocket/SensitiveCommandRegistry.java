@@ -44,7 +44,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       framework then logs one warning.</li>
  * </ul>
  * A command is the wrong place for a secret if you can avoid it. Asking for it in a dialog
- * ({@link com.ultikits.ultitools.ui.TextInput}) sends no command, so no command line is logged.
+ * ({@link com.ultikits.ultitools.ui.TextInput}) sends no command, so no command line is logged. Paper logs what a
+ * dialog submits only at level {@code DEBUG}, which is off by default.
  * <p>
  * <b>Matching.</b> A command line matches when its first word, with one leading {@code /} and a
  * {@code namespace:} prefix removed, equals a registered name, compared case-insensitively
