@@ -56,6 +56,15 @@ public @interface CmdParam {
      * CommandSender-typed and sender-independent providers also support non-player requests.
      * Registered completers should use {@code TabCompletionContext.getSender()} and check
      * {@code getPlayer()} for null before accessing player-specific state.
+     * <p>
+     * As of 7.10.0, return plain values. For a single {@code String} or custom {@code TypeParser}
+     * argument, the framework adds quotes and escapes to a value that contains whitespace or starts
+     * with a double quote, so accepting {@code my shop} inserts {@code "my shop"} and the command
+     * receives one argument. A value that is already one complete quoted string is offered as returned.
+     * While the sender types inside an open quote, a provider receives the value without the quote as
+     * the current input. If that request offers no match, the provider is called again with the text as
+     * typed. Values for {@link #raw()} arguments, {@code <name...>} placeholders and other argument
+     * types are never quoted, and neither is a hint from step 4.
      *
      * @see CmdSuggest
      * @see com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager

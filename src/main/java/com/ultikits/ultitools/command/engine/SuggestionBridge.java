@@ -2,11 +2,13 @@ package com.ultikits.ultitools.command.engine;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -29,6 +31,9 @@ final class SuggestionBridge {
             if (key == null || key.isEmpty()) return false;
             return invocation == null || invocation.method() == null || invoked.add(invocation.method());
         }
+
+        /** Without a method, a plain name is a message shown to the player rather than a value. */
+        boolean suppliesValues() { return invocation == null || invocation.method() != null; }
     }
 
     SuggestionProvider<CommandSourceStack> provider(List<CommandAccess> methods, String parameter,
@@ -47,11 +52,11 @@ final class SuggestionBridge {
             for (var provider : allowed) {
                 if (!provider.shouldInvoke(invoked)) continue;
                 results.add(explicit(context, builder.createOffset(builder.getStart()), start,
-                        singleElement, provider, parameter));
+                        singleElement, provider, parameter, mapping.quotable()));
             }
             if (results.isEmpty()) {
                 var fallbackType = mapping.elementSyntax() instanceof OfflinePlayerArgumentType players ? players : nativeType;
-                return fallback(context, builder, start, singleElement, fallbackType);
+                return fallback(context, builder, start, singleElement, fallbackType, mapping.quotable());
             }
             if (results.size() == 1) return results.getFirst();
             return CompletableFuture.allOf(results.toArray(CompletableFuture[]::new)).thenApply(ignored ->
@@ -71,7 +76,8 @@ final class SuggestionBridge {
     }
 
     private CompletableFuture<Suggestions> explicit(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
-            int start, Predicate<String> singleElement, Provider provider, String parameter) {
+            int start, Predicate<String> singleElement, Provider provider, String parameter,
+            boolean quotable) {
         String suggest = provider.key();
         var input = CommandInput.from(context);
         String[] args = input.rawArgs();
@@ -79,6 +85,12 @@ final class SuggestionBridge {
                 .commandName(input.completionLabel()).args(args).currentArgIndex(Math.max(0, args.length - 1))
                 .matchedMethod(provider.access().method()).parameterName(parameter).executorInstance(executor);
         var manager = TabCompletionManager.getInstance();
+        if (quotable && provider.suppliesValues()) {
+            return completeQuotable(builder, args, (tokens, partial) -> {
+                var request = completion.args(tokens).currentArgIndex(Math.max(0, tokens.length - 1)).partialArg(partial).build();
+                return provider.invocation() == null ? manager.suggest(request, suggest) : provider.invocation().complete(request);
+            });
+        }
         // Preserve named providers that filter full replacements before returning candidates.
         var request = completion.partialArg(builder.getRemaining()).build();
         List<String> candidates = provider.invocation() == null
@@ -90,12 +102,58 @@ final class SuggestionBridge {
     }
 
     private CompletableFuture<Suggestions> fallback(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
-            int start, Predicate<String> singleElement, ArgumentType<?> nativeType) {
+            int start, Predicate<String> singleElement, ArgumentType<?> nativeType, boolean quotable) {
         var input = CommandInput.from(context);
+        if (quotable) {
+            // Neither String nor a TypeParser has native suggestions to use when the hook returns null.
+            return completeQuotable(builder, input.rawArgs(), (tokens, partial) ->
+                    executor.suggestions(context.getSource().getSender(), input.completionLabel(), tokens));
+        }
         List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), input.rawArgs());
         if (custom != null) return complete(custom, builder, start, singleElement);
         return nativeType.listSuggestions(context, nativeType instanceof OfflinePlayerArgumentType
                 ? builder.createOffset(start) : builder);
+    }
+
+    /**
+     * Offers values for an argument that accepts quotes. Inside an open quote the source first sees the
+     * value typed so far as one argument. If that offers nothing, it sees the text as typed, for sources
+     * that filter values they quoted themselves.
+     */
+    private static CompletableFuture<Suggestions> completeQuotable(SuggestionsBuilder builder, String[] args,
+            BiFunction<String[], String, List<String>> source) {
+        String typed = builder.getRemaining();
+        String value = TokenArgumentType.unquotePartial(typed);
+        if (value != null) {
+            String[] tokens = Arrays.copyOf(args, args.length - typed.split("\\s+", -1).length + 1);
+            tokens[tokens.length - 1] = value;
+            if (offerValues(source.apply(tokens, value), builder)) return builder.buildFuture();
+        }
+        offerValues(source.apply(args, typed), builder);
+        return builder.buildFuture();
+    }
+
+    private static boolean offerValues(List<String> values, SuggestionsBuilder builder) {
+        if (values == null) return false;
+        String typed = builder.getRemaining().toLowerCase(Locale.ROOT);
+        boolean insideQuote = typed.startsWith("\"");
+        String quotedPrefix = insideQuote ? typed : TokenArgumentType.openQuote(typed);
+        boolean offered = false;
+        for (String value : values) {
+            if (value == null || value.isEmpty()) continue;
+            String quoted = quotedText(value, insideQuote);
+            boolean matches = quoted == null ? matches(value, typed) : matches(quoted, quotedPrefix);
+            if (!matches) continue;
+            builder.suggest(quoted == null ? TokenArgumentType.write(value) : quoted);
+            offered = true;
+        }
+        return offered;
+    }
+
+    /** The value in quotes if its author or the player already chose them, otherwise null. */
+    private static String quotedText(String value, boolean insideQuote) {
+        if (TokenArgumentType.unquote(value) != null) return value;
+        return insideQuote ? TokenArgumentType.quote(value) : null;
     }
 
     private static CompletableFuture<Suggestions> complete(List<String> suggestions, SuggestionsBuilder builder,
