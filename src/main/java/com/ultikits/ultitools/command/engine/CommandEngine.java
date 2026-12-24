@@ -57,7 +57,8 @@ public final class CommandEngine {
         }
         String label = labels.getFirst().toLowerCase(Locale.ROOT);
         var invocation = new CommandInvocation(executor, label, bindings);
-        var command = new CommandTreeCompiler(types, CommandParsers.of(owner)).compile(executor, description, labels, permission, requireOp, invocation::run,
+        var compiler = new CommandTreeCompiler(types, CommandParsers.of(owner));
+        var command = compiler.compile(executor, description, labels, permission, requireOp, invocation::run,
                 invocation::help, warning -> logger.warning(() -> "Command owner '" + ownerName + "': " + warning));
         var replies = new FrameworkReplies(executor, command.tree(),
                 (input, source) -> bindings.dispatch(command.label(), input, source));
