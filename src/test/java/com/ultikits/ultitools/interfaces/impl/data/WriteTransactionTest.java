@@ -261,11 +261,36 @@ class WriteTransactionTest {
         @Test
         void readersDoNotWait() throws Exception {
             seed();
-            accounts.writeTransaction(() -> {
+            long seen = accounts.writeTransaction(() -> {
                 add(ALICE, -30);
-                elsewhere(() -> assertThat(cash(ALICE)).isEqualTo(100));
-                return null;
+                return others.submit(() -> cash(ALICE)).get(2, TimeUnit.SECONDS);
             });
+            assertThat(seen).isEqualTo(100);
+        }
+
+        /** Why the documentation tells authors to move every such action, not only one of them. */
+        @Test
+        void anOrdinaryTransactionThatReadFirstDoesNotWaitForTheLock() throws Exception {
+            seed();
+            CountDownLatch locked = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            List<Future<?>> front = new ArrayList<>();
+            long[] started = new long[1];
+
+            assertThatThrownBy(() -> accounts.transaction(() -> {
+                cash(ALICE);
+                front.add(others.submit(() -> accounts.writeTransaction(() -> {
+                    locked.countDown();
+                    return release.await(30, TimeUnit.SECONDS);
+                })));
+                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+                started[0] = System.nanoTime();
+                return add(ALICE, -30);
+            })).isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("SQLITE_BUSY");
+
+            assertThat(System.nanoTime() - started[0]).isLessThan(TimeUnit.SECONDS.toNanos(2));
+            release.countDown();
+            front.get(0).get(10, TimeUnit.SECONDS);
         }
 
         @Test
@@ -402,8 +427,11 @@ class WriteTransactionTest {
             boolean written = accounts.writeTransaction(() -> {
                 Account row = accounts.getById(ALICE);
                 elsewhere(() -> set(ALICE, 500));
-                return accounts.updateIf(new Account(ALICE, row.cash - 10),
+                boolean applied = accounts.updateIf(new Account(ALICE, row.cash - 10),
                         WhereCondition.eq("cash", row.cash));
+                // Reading again here does not help. A retry needs a new transaction.
+                assertThat(cash(ALICE)).isEqualTo(100);
+                return applied;
             });
             assertThat(written).isFalse();
             assertThat(cash(ALICE)).isEqualTo(500);

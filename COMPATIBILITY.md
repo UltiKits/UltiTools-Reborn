@@ -907,13 +907,16 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 As of 7.10.0, `DataOperator#writeTransaction(...)` runs an action that reads first and writes later, for
 module authors and external plugin developers (#1848). On SQLite it takes the write lock before the action
 starts. In an ordinary `transaction(...)` the first write after a read fails at once if another connection
-wrote in between. `transaction(...)` and `@Transactional` are unchanged. A third-party `DataOperator` that
+wrote in between or holds the write lock. `transaction(...)` and `@Transactional` are unchanged. A third-party `DataOperator` that
 does not override the method throws `UnsupportedOperationException`.
 
-- On SQLite every other write to the same database file waits until the action ends, 3 seconds by default,
-  and then fails. Keep the action short, and call the method from a worker thread because it can wait too.
+- On SQLite, writes outside a transaction and other `writeTransaction(...)` calls on the same database file
+  wait until the action ends, 3 seconds by default, and then fail. An ordinary `transaction(...)` or
+  `@Transactional` method that has already read something does not wait. Its first write fails at once, so
+  use `writeTransaction(...)` there too. Keep the action short, and call the method from a worker thread.
 - On MySQL nothing is locked at the start. Another thread or server can change a row between the action's
-  read and its write. Make that write conditional with `updateIf`.
+  read and its write. Make that write conditional with `updateIf`. If it returns `false`, leave the action
+  and run all of it again in a new transaction. Throw if it has already written something.
 - Inside a transaction begun by `transaction(...)` or `@Transactional` the call throws
   `IllegalStateException` on every backend. Begin the outermost transaction with `writeTransaction(...)`.
 

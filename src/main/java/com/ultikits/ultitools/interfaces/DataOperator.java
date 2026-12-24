@@ -345,8 +345,8 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * the transaction was rolled back, none of its writes stored, on every backend.
      * <p>
      * On SQLite, an action that reads first and writes later can fail at its first write, without
-     * waiting, because another connection wrote in between. Use {@link #writeTransaction(Callable)}
-     * for such an action.
+     * waiting, because another connection wrote in between or holds the write lock. Use
+     * {@link #writeTransaction(Callable)} for such an action.
      * <p>
      * This default implementation, used only by a third-party operator that does not override
      * it, runs the action directly without a transaction.
@@ -381,15 +381,12 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * depends on something the action has read.
      * <pre>{@code
      * boolean paid = accounts.writeTransaction(() -> {
-     *     Account from = accounts.getById(payer);
-     *     Account to = accounts.getById(payee);
-     *     if (from == null || to == null || from.getCash() < amount) {
+     *     Account account = accounts.getById(id);
+     *     if (account == null || account.getCash() < price) {
      *         return false;
      *     }
-     *     from.setCash(from.getCash() - amount);
-     *     to.setCash(to.getCash() + amount);
-     *     accounts.update(from);
-     *     accounts.update(to);
+     *     account.setCash(account.getCash() - price);
+     *     accounts.update(account);
      *     return true;
      * });
      * }</pre>
@@ -401,13 +398,20 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      *       connection wrote first. If another writer holds the lock, this method waits within the
      *       connection's busy timeout (3 seconds by default). After that it throws a
      *       {@link DataAccessException} ({@link ErrorCode#TRANSACTION_FAILED}) and the action has not
-     *       run. Until this transaction ends, every other write to the file waits the same way, also
-     *       writes to other tables. In write-ahead logging (WAL) mode, reads do not wait.</li>
+     *       run. Until this transaction ends, writes outside a transaction and other
+     *       {@code writeTransaction} calls wait the same way, also for other tables. An ordinary
+     *       {@code transaction} or {@code @Transactional} method that has already read something
+     *       does not wait: its first write fails at once, so use this method there too. In
+     *       write-ahead logging (WAL) mode, reads do not wait for the lock. They can wait for a
+     *       connection, because each waiting writer uses one of the ten for that file.</li>
      *   <li><b>MySQL:</b> the same as {@link #transaction(Callable)}. <b>Nothing is locked at the
      *       start</b>, and ordinary reads lock nothing, so another thread or server can change a row
      *       between the action's read and its write, and the later write then replaces that change.
      *       Code that can run on MySQL must also make the write conditional with
-     *       {@link #updateIf}.</li>
+     *       {@link #updateIf}. If that returns {@code false}, leave the action and run all of it
+     *       again in a new {@code writeTransaction}, because reading the row again in the same
+     *       transaction can return the old value. Leave by throwing if the action has already
+     *       written something, so that it is rolled back.</li>
      *   <li><b>JSON:</b> the same as {@link #transaction(Callable)}: each table is locked at its first
      *       read or write.</li>
      * </ul>
