@@ -18,7 +18,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
+import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteConnection;
+import org.sqlite.SQLiteConnectionConfig;
 
 /**
  * DataSource-based implementation of {@link TransactionManager}, and its JDBC-specific
@@ -129,15 +131,44 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             LOGGER.fine("Nested transaction started, depth: " + existing.depth);
             return;
         }
+        open(false);
+    }
 
+    /**
+     * Begins a transaction for {@code DataOperator#writeTransaction}. SQLite takes the database's
+     * write lock here, waiting for another writer within the busy timeout. Other databases begin an
+     * ordinary transaction. Joins an active transaction only if this method began it.
+     *
+     * @throws IllegalStateException if the active transaction was begun another way
+     * @throws DataAccessException if the transaction cannot begin
+     * @since 7.10.0
+     */
+    @ApiStatus.Internal
+    public void beginWrite() {
+        TransactionContext existing = contextHolder.get();
+        if (existing == null || !existing.active) {
+            open(true);
+        } else if (existing.write) {
+            begin();
+        } else {
+            throw JsonTransactionManager.writeInsideOrdinaryTransaction();
+        }
+    }
+
+    private void open(boolean write) {
         Connection conn = null;
         try {
             conn = dataSource.getConnection();
-            conn.setAutoCommit(false);
+            if (write && isSQLite(conn)) {
+                beginImmediate(conn);
+            } else {
+                conn.setAutoCommit(false);
+            }
 
             TransactionContext ctx = new TransactionContext();
             ctx.connection = conn;
             ctx.active = true;
+            ctx.write = write;
             ctx.depth = 1;
             TRANSACTIONS.put(conn, ctx);
             contextHolder.set(ctx);
@@ -148,6 +179,20 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             discardConnection(dataSource, conn);
         }
         LOGGER.fine("Transaction started");
+    }
+
+    // The driver sends BEGIN when auto-commit is switched off, and again right after each commit.
+    // Restore the mode at once: that second BEGIN must not wait for the lock another writer has
+    // just taken, because its failure would be reported as a failed commit.
+    private static void beginImmediate(Connection connection) throws SQLException {
+        SQLiteConnectionConfig config = connection.unwrap(SQLiteConnection.class).getConnectionConfig();
+        SQLiteConfig.TransactionMode previous = config.getTransactionMode();
+        config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
+        try {
+            connection.setAutoCommit(false);
+        } finally {
+            config.setTransactionMode(previous);
+        }
     }
 
     /**
@@ -530,6 +575,8 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
         final Deque<Runnable> undo = new ArrayDeque<>();
         Connection connection;
         boolean active;
+        /** Begun by {@link #beginWrite()}. */
+        boolean write;
         int depth;
         int originalIsolation = -1;
         boolean originalAutoCommit = true;

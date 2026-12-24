@@ -1491,9 +1491,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * with: inside a default {@code @Transactional} method, reads stay at read committed and take
      * no table lock.
      */
-    // PMD.AvoidCatchingThrowable: an Error must roll the transaction back too (#634); it is
-    // rethrown unchanged, never swallowed.
-    @SuppressWarnings("PMD.AvoidCatchingThrowable")
     @Override
     public <R> R transaction(Callable<R> action) throws Exception {
         JsonTransactionManager manager = transactionManager();
@@ -1502,6 +1499,20 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (outermost) {
             manager.currentTransaction().setLockAtFirstRead(true);
         }
+        return complete(manager, action);
+    }
+
+    @Override
+    public <R> R writeTransaction(Callable<R> action) throws Exception {
+        JsonTransactionManager manager = transactionManager();
+        manager.beginWrite();
+        return complete(manager, action);
+    }
+
+    // PMD.AvoidCatchingThrowable: an Error must roll the transaction back too (#634); it is
+    // rethrown unchanged, never swallowed.
+    @SuppressWarnings("PMD.AvoidCatchingThrowable")
+    private static <R> R complete(JsonTransactionManager manager, Callable<R> action) throws Exception {
         R result;
         try {
             result = action.call();
