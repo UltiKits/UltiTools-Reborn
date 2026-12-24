@@ -20,8 +20,10 @@ jobs:
       run: |
         set -euo pipefail
         VERSION="${GITHUB_REF_NAME#v}"
-        if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.[0-9]\.[0-9]$ ]]; then
-          echo "::error::the version parsed from tag ${GITHUB_REF_NAME} must match MAJOR.MINOR.PATCH with no leading zeros and a single digit each for minor and patch to preserve module API level ordering (#1462)."
+        # Same versions as api_level in release_artifacts.py, which is not checked out here.
+        PART='(0|[1-9][0-9]?)'
+        if ! [[ "$VERSION" =~ ^([0-7]\.[0-9]\.[0-9]|7\.[1-9][0-9]\.${PART}|[89]\.${PART}\.${PART})$ ]]; then
+          echo "::error::the version parsed from tag ${GITHUB_REF_NAME} must match MAJOR.MINOR.PATCH with no leading zeros and have a module API level (#1462): minor and patch 0-9 before 7.10.0 and 0-99 from 7.10.0 on, major at most 9."
           echo "::error::parsed result was [${VERSION}]. Delete this release and tag, then re-publish with the correct version number."
           exit 1
         fi
