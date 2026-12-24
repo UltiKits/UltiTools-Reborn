@@ -71,13 +71,19 @@ class CatalogueAssertionsTest {
     }
 
     @Test
-    void readsMessagesBesideASeparateModuleDescriptor() throws IOException {
-        Path classes = write(CatalogueModule.class);
-        Path resources = Files.createDirectories(root.resolve("resources/messages")).getParent();
-        Files.writeString(resources.resolve("plugin.yml"), "name: Split\nmain: " + CatalogueModule.class.getName());
-        Files.writeString(resources.resolve("messages/en.yml"), "hello: Hi");
-        assertThatCode(() -> CatalogueAssertions.of(load(CatalogueModule.class, classes, resources)).requireLocales("en"))
-                .doesNotThrowAnyException();
+    void readsMessagesBesideASeparateDescriptor() throws IOException {
+        assertReadsSeparateResources(CatalogueModule.class, "plugin.yml");
+        assertReadsSeparateResources(CataloguePlugin.class, "plugin.yml");
+        assertReadsSeparateResources(CataloguePlugin.class, "paper-plugin.yml");
+    }
+
+    private void assertReadsSeparateResources(Class<?> type, String descriptor) throws IOException {
+        Path classes = write(type);
+        Path resources = Files.createTempDirectory(root, "resources");
+        Files.writeString(resources.resolve(descriptor), "name: Split\nmain: " + type.getName());
+        Files.writeString(Files.createDirectory(resources.resolve("messages")).resolve("en.yml"), "hello: Hi");
+        assertThatCode(() -> CatalogueAssertions.of(load(type, classes, resources)).requireLocales("en"))
+                .as(type.getSimpleName() + " with " + descriptor).doesNotThrowAnyException();
     }
 
     @Test
@@ -132,6 +138,34 @@ class CatalogueAssertionsTest {
                 .hasMessageContaining("choice: en uses <item>, <n>; zh uses <n>")
                 .hasMessageContaining("builtin: en uses <score>; zh uses no arguments")
                 .hasMessageNotContaining("same:");
+    }
+
+    @Test
+    void ignoresPlaceholdersThatTheRendererLeavesAlone() throws IOException {
+        var project = project(CatalogueModule.class,
+                "en", "command: \"<click:suggest_command:'/msg <player> '><name></click>\"",
+                "zh", "command: \"<name> <click:suggest_command:'/msg <target:yyyy> '>go</click>\"");
+        assertThatCode(() -> CatalogueAssertions.of(project).sameArgumentsInEveryLocale().everyValueParses())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void findsArgumentsInsideColourEffectsAndTranslatedText() throws IOException {
+        var project = project(CatalogueModule.class,
+                "en", "gradient: '<gradient:red:blue>Hi <player></gradient>'\nlang: \"<lang:some.key:'<item>'>\"",
+                "zh", "gradient: 'Hi'\nlang: 'Item'");
+        assertThatThrownBy(() -> CatalogueAssertions.of(project).sameArgumentsInEveryLocale())
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("gradient: en uses <player>; zh uses no arguments")
+                .hasMessageContaining("lang: en uses <item>; zh uses no arguments");
+    }
+
+    @Test
+    void explainsWhyABuiltInTagIsRejected() throws IOException {
+        var project = project(CatalogueModule.class, "en", "value: '<color:nope>x</color>'");
+        assertThatThrownBy(() -> CatalogueAssertions.of(project).everyValueParses())
+                .isInstanceOf(AssertionError.class).hasMessageContaining("en value: Invalid tag <color>: ")
+                .hasMessageContaining("nope").hasMessageNotContaining("as a number");
     }
 
     @Test

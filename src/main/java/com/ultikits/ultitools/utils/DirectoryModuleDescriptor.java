@@ -31,13 +31,18 @@ public final class DirectoryModuleDescriptor {
      * @since 7.5.0
      */
     public static @Nullable Path find(Class<?> moduleClass, Path classes) throws IOException {
-        Path descriptor = classes.resolve(DESCRIPTOR);
+        return find(moduleClass, classes, DESCRIPTOR);
+    }
+
+    /** Applies the search of {@link #find(Class, Path)} to another descriptor name, such as {@code paper-plugin.yml}. */
+    public static @Nullable Path find(Class<?> moduleClass, Path classes, String descriptorName) throws IOException {
+        Path descriptor = classes.resolve(descriptorName);
         if (!Files.notExists(descriptor)) {
             return descriptor;
         }
 
         String main = moduleClass.getName();
-        var resources = moduleClass.getClassLoader().getResources(DESCRIPTOR);
+        var resources = moduleClass.getClassLoader().getResources(descriptorName);
         Path match = null;
         while (resources.hasMoreElements()) {
             var resource = resources.nextElement();
@@ -50,7 +55,7 @@ public final class DirectoryModuleDescriptor {
             }
             if (match != null) {
                 throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
-                        "Multiple file-based plugin.yml descriptors declare module class '" + main + "' as 'main:'.");
+                        "Multiple file-based " + descriptorName + " descriptors declare module class '" + main + "' as 'main:'.");
             }
             match = candidate;
         }

@@ -9,6 +9,8 @@ import java.text.ChoiceFormat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,6 +45,9 @@ import com.ultikits.ultitools.utils.DirectoryModuleDescriptor;
 
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.ComponentIteratorFlag;
+import net.kyori.adventure.text.ComponentIteratorType;
+import net.kyori.adventure.text.KeybindComponent;
 import net.kyori.adventure.text.minimessage.Context;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.ParsingException;
@@ -82,8 +87,9 @@ public final class CatalogueAssertions {
 
     /**
      * Reads the message files packaged with a main class, from its JAR or class directory, by the
-     * framework's own loading rules. If a module's class directory has no {@code messages} folder, the
-     * folder beside its separate {@code plugin.yml} is read instead.
+     * framework's own loading rules. If a class directory has no {@code messages} folder, the folder beside
+     * the separate {@code plugin.yml} that names this main class is read instead; for an external plugin
+     * that can also be a {@code paper-plugin.yml}.
      *
      * @param mainClass the module's {@link UltiToolsPlugin} class, or the {@link JavaPlugin} class of a
      *         plugin that connects through {@code UltiToolsAPI.connect(this)}
@@ -115,7 +121,11 @@ public final class CatalogueAssertions {
         try {
             Path classes = CodeSourceLocations.directoryOf(located);
             if (classes != null && !Files.isDirectory(classes.resolve("messages"))) {
-                Path descriptor = DirectoryModuleDescriptor.find(located, classes);
+                Path descriptor = JavaPlugin.class.isAssignableFrom(mainClass)
+                        ? DirectoryModuleDescriptor.find(located, classes, "paper-plugin.yml") : null;
+                if (descriptor == null) {
+                    descriptor = DirectoryModuleDescriptor.find(located, classes);
+                }
                 if (descriptor != null) {
                     return descriptor.getParent().toUri().toURL();
                 }
@@ -176,8 +186,10 @@ public final class CatalogueAssertions {
      * Requires each key to use the same argument names in every file that defines it, including names
      * inside hover text and the branches of a {@code choice} format. Formats may differ.
      *
-     * <p>A tag that MiniMessage does not know counts as an argument; escape literal text as
-     * {@code \<name>}. An argument named after a built-in tag that works on its own, such as
+     * <p>Where the framework replaces arguments, a tag that MiniMessage does not know counts as one; escape
+     * literal text there as {@code \<name>}. The framework does not replace arguments in the command, text or
+     * URL inside a {@code click} or {@code insert} tag, so {@code <name>} there is not compared. Do not escape
+     * it: players would see the backslash. An argument named after a built-in tag that works on its own, such as
      * {@code <gold>} or {@code <newline>}, cannot be told from that tag and is not compared.
      *
      * @return this object
@@ -206,8 +218,9 @@ public final class CatalogueAssertions {
     }
 
     /**
-     * Requires the framework to render every value without a format warning: no legacy section-sign codes, and
-     * every argument format is valid for a number or for a date and time. The renderer is lenient, so an
+     * Requires the framework to render every value without a format warning: no legacy section-sign codes, no
+     * built-in tag with a value it does not accept, such as {@code <color:nope>}, and every argument format is
+     * valid for a number or for a date and time. The renderer is lenient, so an
      * unclosed tag is not an error; an unknown tag counts as an argument, see {@link #sameArgumentsInEveryLocale}.
      *
      * @return this object
@@ -217,8 +230,12 @@ public final class CatalogueAssertions {
         files.forEach((locale, values) -> values.forEach((path, template) -> {
             try {
                 var arguments = ArgumentCollector.collect(template);
-                formatProblems(locale, path, arguments).forEach((name, problem) ->
-                        problems.add(locale + " " + path + ": Invalid format for <" + name + ">: " + problem));
+                formatProblems(locale, path, arguments).forEach((name, problem) -> {
+                    String rejected = arguments.rejectedBuiltIns.get(name);
+                    problems.add(locale + " " + path + (rejected == null
+                            ? ": Invalid format for <" + name + ">: " + problem
+                            : ": Invalid tag <" + name + ">: " + rejected));
+                });
             } catch (ParsingException malformed) {
                 problems.add(locale + " " + path + ": " + malformed.getMessage());
             }
@@ -280,15 +297,28 @@ public final class CatalogueAssertions {
         }
     }
 
-    /** Parses like the framework's renderer and records each tag that only an argument could resolve. */
+    /**
+     * Parses like the framework's renderer, with a marker for each tag that only an argument could resolve.
+     * MiniMessage also asks a resolver about tags in quoted text that it then keeps as text, for example a
+     * click command, so only the markers in the result count.
+     */
     private static final class ArgumentCollector implements TagResolver {
+        private static final String MARKER = "ultitools.testkit.argument:";
+
         private final SortedSet<String> names = new TreeSet<>();
         private final Set<String> appliedBuiltIns = new HashSet<>();
+        private final Map<String, String> rejectedBuiltIns = new HashMap<>();
         private final SortedSet<Double> choiceLimits = new TreeSet<>(List.of(1.0));
 
         static ArgumentCollector collect(String template) {
             var collector = new ArgumentCollector();
-            MiniMessage.builder().tags(collector).build().deserialize(template);
+            Component parsed = MiniMessage.builder().tags(collector).build().deserialize(template);
+            for (Component part : parsed.iterable(ComponentIteratorType.DEPTH_FIRST,
+                    EnumSet.allOf(ComponentIteratorFlag.class))) {
+                if (part instanceof KeybindComponent marker && marker.keybind().startsWith(MARKER)) {
+                    collector.names.add(marker.keybind().substring(MARKER.length()));
+                }
+            }
             return collector;
         }
 
@@ -310,32 +340,35 @@ public final class CatalogueAssertions {
                         throw incomplete;
                     }
                     // Otherwise it can only be an argument, for example <score> without a scoreboard member.
+                    rejectedBuiltIns.putIfAbsent(name, incomplete.detailMessage());
                     arguments.reset();
                 }
             }
             if (!ARGUMENT_NAME.matcher(name).matches()) {
                 return null;
             }
-            names.add(name);
+            List<Component> branches = List.of();
             if (arguments.hasNext() && "choice".equals(arguments.pop().value()) && arguments.hasNext()) {
-                collectChoice(arguments.pop().value(), context);
+                branches = parseBranches(arguments.pop().value(), context);
             }
-            return Tag.selfClosingInserting(Component.empty());
+            return Tag.selfClosingInserting(Component.keybind(MARKER + name).children(branches));
         }
 
-        private void collectChoice(String pattern, Context context) {
+        private List<Component> parseBranches(String pattern, Context context) {
             ChoiceFormat choice;
             try {
                 choice = new ChoiceFormat(pattern);
             } catch (IllegalArgumentException malformed) {
-                return; // everyValueParses reports it with the renderer's own message.
+                return List.of(); // everyValueParses reports it with the renderer's own message.
             }
             for (double limit : choice.getLimits()) {
                 choiceLimits.add(limit);
             }
+            var branches = new ArrayList<Component>();
             for (Object branch : choice.getFormats()) {
-                context.deserialize((String) branch);
+                branches.add(context.deserialize((String) branch));
             }
+            return branches;
         }
     }
 }

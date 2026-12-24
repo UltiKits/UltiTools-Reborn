@@ -146,7 +146,9 @@ class MessageFilesTest {
 }
 ```
 
-Pass the module's main class or the `JavaPlugin` main class. `of` fails if there are no
+Pass the module's main class or the `JavaPlugin` main class. If classes and resources are
+in separate directories, the files are read from beside the `plugin.yml`, or an external
+plugin's `paper-plugin.yml`, that names this class as `main`. `of` fails if there are no
 messages or if UltiTools would log a warning for a file, for example malformed YAML or a
 `zh_TW.yml` without `zh.yml`. Each check lists every problem it finds.
 
@@ -154,12 +156,16 @@ messages or if UltiTools would log a warning for a file, for example malformed Y
   compare only the files that exist: a single file always agrees with itself.
 - `sameKeysInEveryLocale` lets a regional file omit keys that its base language defines.
 - `sameArgumentsInEveryLocale` compares argument names, including those in hover text and
-  in the branches of a `choice` format, but not their formats. A tag that MiniMessage does
-  not know counts as an argument, so escape literal text as `\<name>`. An argument named
-  after a built-in tag that works on its own, such as `<gold>` or `<newline>`, looks like
-  that tag and is not compared.
+  in the branches of a `choice` format, but not their formats. Where the framework replaces
+  arguments, a tag that MiniMessage does not know counts as one, so escape literal text
+  there as `\<name>`. The command, text or URL inside a `click` or `insert` tag is
+  different: arguments are not replaced there and the check ignores them, so write
+  `<click:suggest_command:'/msg <player> '>` without a backslash, which players would
+  otherwise see. An argument named after a built-in tag that works on its own, such as
+  `<gold>` or `<newline>`, looks like that tag and is not compared.
 - `everyValueParses` renders each value with the framework's renderer and reports a legacy
-  code such as `§a` or a format that is valid neither for a number nor for a date and time.
+  code such as `§a`, a built-in tag with a value it does not accept such as
+  `<color:nope>`, or a format that is valid neither for a number nor for a date and time.
   MiniMessage accepts unclosed tags, so they are not reported.
 
 Source code is not read: a key that your code uses but no file defines is not reported.
