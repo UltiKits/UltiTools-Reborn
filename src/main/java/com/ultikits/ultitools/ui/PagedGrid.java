@@ -31,14 +31,20 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>The previous and next buttons react to every kind of click and are {@link GridItem#repeatable() repeatable},
  * so quick clicks turn one page each. They turn from the page {@link GridSession#current()} shows when their
- * action runs, with that page's list, and do nothing if a grid from elsewhere has replaced it by then.
+ * action runs, with that page's list. If the session has moved on to another paged grid by then, a late click
+ * turns that one; if it shows a grid that no paged grid drew, the click does nothing.
  *
  * <p>The list is copied. To show changed data, build a new paged grid and pass its page to
- * {@link GridSession#update(Grid)}, keeping the viewer's page with {@link #pageOf(Grid)}:
+ * {@link GridSession#update(Grid)}, keeping the viewer's page with {@link #pageOf(Grid)}. Read the current page,
+ * draw the new one and update in one task of the viewer's entity context, where the buttons run too:
  * <pre>{@code
- * session.update(menu(newKits).page(PagedGrid.pageOf(session.current())));
+ * scheduler.entity(player).run(() ->
+ *         session.update(menu(newKits).page(PagedGrid.pageOf(session.current()))));
  * }</pre>
- * As described in {@link GridAction}, a click made on the previous page can run the action of the entry now in
+ * A {@link GridAction} already runs there and can do this directly. On another thread, a page turn can fall
+ * between these steps; the old list then replaces the new one, or the viewer returns to the page before.
+ *
+ * <p>As described in {@link GridAction}, a click made on the previous page can run the action of the entry now in
  * that slot; ask for confirmation before an entry does something that cannot be undone.
  *
  * <p>Immutable. The {@code item} and {@code indicator} functions run inside {@link #page(int)}, on its caller's
