@@ -12,8 +12,13 @@ import static org.mockito.Mockito.mockStatic;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.bukkit.command.Command;
 import org.bukkit.command.ConsoleCommandSender;
@@ -23,7 +28,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -932,6 +940,111 @@ class UsageLockValidatorTest {
         }
     }
 
+    /** #1795: a lock belongs to the command call that acquired it, not to the player's UUID. */
+    @Nested
+    @DisplayName("Lock ownership per command call (#1795)")
+    class CallOwnershipTests {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"senderLimitedMethod", "serverWideLimitedMethod"})
+        void contextDerivedAfterAcquisitionReleasesTheLock(String name) throws Exception {
+            Method method = UsageLockValidatorTest.class.getDeclaredMethod(name);
+            CommandContext admitted = createPlayerContext(method, mockPlayer);
+            assertTrue(validator.validate(admitted).isValid());
+
+            validator.onComplete(admitted.withParsedParams(Map.of("name", "value")), true);
+
+            assertFalse(validator.isLocked(player1UUID, method.toString()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"senderLimitedMethod", "serverWideLimitedMethod"})
+        void contextDerivedFromAnEarlierCallKeepsTheLaterCallsLock(String name) throws Exception {
+            Method method = UsageLockValidatorTest.class.getDeclaredMethod(name);
+            CommandContext earlier = createPlayerContext(method, mockPlayer);
+            CommandContext later = createPlayerContext(method, mockPlayer);
+            assertTrue(validator.validate(earlier).isValid());
+            validator.clearPlayerLocks(player1UUID);
+            assertTrue(validator.validate(later).isValid());
+
+            validator.onComplete(earlier.withParsedParams(Map.of("name", "value")), true);
+            assertTrue(validator.isLocked(player1UUID, method.toString()));
+
+            validator.onRefused(later);
+            assertFalse(validator.isLocked(player1UUID, method.toString()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"senderLimitedMethod", "serverWideLimitedMethod"})
+        void callThatWasRefusedTheLockCannotReleaseIt(String name) throws Exception {
+            Method method = UsageLockValidatorTest.class.getDeclaredMethod(name);
+            CommandContext refused = createPlayerContext(method, mockPlayer);
+            assertTrue(validator.acquireLock(createPlayerContext(method, mockPlayer)));
+            assertFalse(validator.acquireLock(refused));
+
+            validator.releaseLock(refused);
+
+            assertTrue(validator.isLocked(player1UUID, method.toString()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"senderLimitedMethod", "serverWideLimitedMethod"})
+        void separatelyBuiltContextStillReleasesItsPlayersLock(String name) throws Exception {
+            Method method = UsageLockValidatorTest.class.getDeclaredMethod(name);
+            assertTrue(validator.acquireLock(createPlayerContext(method, mockPlayer)));
+
+            validator.releaseLock(createPlayerContext(method, mockPlayer2));
+            assertTrue(validator.isLocked(player1UUID, method.toString()), "another player cannot release it");
+
+            validator.releaseLock(createPlayerContext(method, mockPlayer));
+            assertFalse(validator.isLocked(player1UUID, method.toString()));
+        }
+
+        @Test
+        @Timeout(30)
+        @DisplayName("Releasing one mapping never drops the lock the same player is taking on another")
+        @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
+        void concurrentReleaseKeepsALockBeingAcquired() throws Exception {
+            Method finishing = UsageLockValidatorTest.class.getDeclaredMethod("senderLimitedMethod");
+            Method starting = UsageLockValidatorTest.class.getDeclaredMethod("senderLimitedWithConsole");
+            CountDownLatch emptied = new CountDownLatch(1);
+            CountDownLatch acquired = new CountDownLatch(1);
+            // Holds the release between finding the player's map empty and dropping it.
+            Map<String, Object> held = new ConcurrentHashMap<>() {
+                @Override
+                public boolean isEmpty() {
+                    boolean empty = super.isEmpty();
+                    emptied.countDown();
+                    try {
+                        // An atomic release blocks the acquisition here, so this wait then expires.
+                        acquired.await(500, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return empty;
+                }
+            };
+            Field field = UsageLockValidator.class.getDeclaredField("senderLocks");
+            field.setAccessible(true);
+            ((Map<UUID, Map<String, Object>>) field.get(validator)).put(player1UUID, held);
+            CommandContext first = createPlayerContext(finishing, mockPlayer);
+            assertTrue(validator.acquireLock(first));
+            ExecutorService worker = Executors.newSingleThreadExecutor();
+            try {
+                Future<?> release = worker.submit(() -> validator.releaseLock(first));
+                assertTrue(emptied.await(10, TimeUnit.SECONDS), "the release must check for an empty map");
+                assertTrue(validator.acquireLock(createPlayerContext(starting, mockPlayer)));
+                acquired.countDown();
+                release.get(10, TimeUnit.SECONDS);
+            } finally {
+                worker.shutdownNow();
+            }
+
+            assertFalse(validator.isLocked(player1UUID, finishing.toString()));
+            assertTrue(validator.isLocked(player1UUID, starting.toString()), "the new lock was dropped");
+        }
+    }
+
     /**
      * D-01 follow-up (maintainer-required): a class-level {@code @UsageLimit} must actually be
      * honoured by {@code UsageLockValidator} itself, not just accepted by
@@ -1094,17 +1207,17 @@ class UsageLockValidatorTest {
         }
 
         @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
-        private Map<UUID, Set<String>> senderLocksField() throws Exception {
+        private Map<UUID, Map<String, Object>> senderLocksField() throws Exception {
             Field field = UsageLockValidator.class.getDeclaredField("senderLocks");
             field.setAccessible(true);
-            return (Map<UUID, Set<String>>) field.get(validator);
+            return (Map<UUID, Map<String, Object>>) field.get(validator);
         }
 
         @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
-        private Map<String, UUID> serverLocksField() throws Exception {
+        private Map<String, UsageLockValidator.ServerLock> serverLocksField() throws Exception {
             Field field = UsageLockValidator.class.getDeclaredField("serverLocks");
             field.setAccessible(true);
-            return (Map<String, UUID>) field.get(validator);
+            return (Map<String, UsageLockValidator.ServerLock>) field.get(validator);
         }
 
         @Test
@@ -1136,13 +1249,13 @@ class UsageLockValidatorTest {
 
             // A second, distinct ALL-scope entry held by a DIFFERENT player -- inserted directly
             // since acquiring the SAME method key twice would be blocked by design.
-            serverLocksField().put(otherMethodKey, player2UUID);
+            serverLocksField().put(otherMethodKey, new UsageLockValidator.ServerLock(player2UUID, new Object()));
 
             liveManager.onPlayerQuit(player1UUID);
 
             assertFalse(serverLocksField().containsKey(method.toString()),
                     "the ALL-scope entry held by the quitting player must be removed");
-            assertEquals(player2UUID, serverLocksField().get(otherMethodKey),
+            assertEquals(player2UUID, serverLocksField().get(otherMethodKey).playerId(),
                     "an ALL-scope entry held by a DIFFERENT, still-online player must be untouched");
         }
     }
@@ -1169,17 +1282,17 @@ class UsageLockValidatorTest {
         }
 
         @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
-        private Map<UUID, Set<String>> senderLocksField() throws Exception {
+        private Map<UUID, Map<String, Object>> senderLocksField() throws Exception {
             Field field = UsageLockValidator.class.getDeclaredField("senderLocks");
             field.setAccessible(true);
-            return (Map<UUID, Set<String>>) field.get(validator);
+            return (Map<UUID, Map<String, Object>>) field.get(validator);
         }
 
         @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
-        private Map<String, UUID> serverLocksField() throws Exception {
+        private Map<String, UsageLockValidator.ServerLock> serverLocksField() throws Exception {
             Field field = UsageLockValidator.class.getDeclaredField("serverLocks");
             field.setAccessible(true);
-            return (Map<String, UUID>) field.get(validator);
+            return (Map<String, UsageLockValidator.ServerLock>) field.get(validator);
         }
 
         @Test
@@ -1238,7 +1351,7 @@ class UsageLockValidatorTest {
                 + "offline holders' locks are gone and the online holders' locks remain")
         void serverScopeDistinguishesCorrectSweepFromBluntClear() throws Exception {
             UUID[] holders = soakInsertServerLocks(SOAK_N);
-            Map<String, UUID> serverLocks = serverLocksField();
+            Map<String, UsageLockValidator.ServerLock> serverLocks = serverLocksField();
 
             // Odd-indexed holders quit; even-indexed holders remain online.
             for (int i = 1; i < SOAK_N; i += 2) {
@@ -1251,7 +1364,7 @@ class UsageLockValidatorTest {
                     assertFalse(serverLocks.containsKey(methodKey),
                             "offline holder #" + i + "'s ALL-scope entry must be removed");
                 } else {
-                    assertEquals(holders[i], serverLocks.get(methodKey),
+                    assertEquals(holders[i], serverLocks.get(methodKey).playerId(),
                             "still-online holder #" + i + " must retain its ALL-scope entry -- a "
                                     + "blunt clear would wrongly wipe this too");
                 }
@@ -1291,12 +1404,12 @@ class UsageLockValidatorTest {
             lenient().when(registrationTrigger.getUniqueId()).thenReturn(UUID.randomUUID());
             validator.validate(createPlayerContext(senderMethod, registrationTrigger));
 
-            Map<String, UUID> serverLocks = serverLocksField();
+            Map<String, UsageLockValidator.ServerLock> serverLocks = serverLocksField();
             UUID[] holders = new UUID[n];
             for (int i = 0; i < n; i++) {
                 UUID holderUuid = UUID.randomUUID();
                 holders[i] = holderUuid;
-                serverLocks.put("soak-method-key-" + i, holderUuid);
+                serverLocks.put("soak-method-key-" + i, new UsageLockValidator.ServerLock(holderUuid, new Object()));
             }
             return holders;
         }
