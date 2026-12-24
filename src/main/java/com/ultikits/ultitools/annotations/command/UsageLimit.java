@@ -17,8 +17,10 @@ import java.lang.annotation.Target;
  * <p>
  * Acquisition is the gate (GEN-09 / D-02, acquire-as-you-validate): the lock is taken inside
  * validation itself, so a failed acquisition is an ordinary validation rejection -- the mapped
- * method is never invoked. An {@code ALL}-scope lock is released only by the sender that acquired
- * it; no other sender's completion can free it (Pitfall 5 / T-05-03).
+ * method is never invoked. A lock is released only by the invocation that acquired it (as of
+ * 7.9.0, #1795); no other sender's completion can free it, nor can an earlier invocation by the
+ * same sender. A player's locks are also cleared when the player quits. A body still running then
+ * is not interrupted, so after reconnecting the player can run the command alongside it.
  * <p>
  * {@link #ContainConsole()} defaults to {@code true} as of 6.3.0 -- a console sender is subject
  * to this limit unless a mapping opts out explicitly.

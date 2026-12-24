@@ -635,7 +635,9 @@ final class ConfigEntityWrites {
     OperatorFileWriter.Staged stageOperatorChanges(List<ModuleChange> changes) throws IOException {
         Path target = entity.configOwner.configFile(entity.configFilePath).toPath();
         if (entity.lastLoadUnparseable) {
-            throw refused("the file could not be read or parsed when it was last loaded; reload a valid file first");
+            throw refused(entity.initializationWriteFailed
+                    ? "the file could not be written when it was last loaded; make it writable, then reload it first"
+                    : "the file could not be read or parsed when it was last loaded; reload a valid file first");
         }
         if (entity.fileNotRestored) { throw refused(NOT_RESTORED); }
         ConfigLoadResult loaded = ConfigDocument.load(target);

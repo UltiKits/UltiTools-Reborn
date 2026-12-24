@@ -211,7 +211,7 @@ class ConfigManagerShutdownSaveTest {
     private List<String> unparseableWarnings() {
         List<String> result = new ArrayList<>();
         for (String message : loggedMessages(Level.WARNING)) {
-            if (message.contains("could not be parsed")) {
+            if (message.contains("could not be read or parsed")) {
                 result.add(message);
             }
         }

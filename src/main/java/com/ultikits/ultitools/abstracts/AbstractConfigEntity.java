@@ -87,6 +87,9 @@ public abstract class AbstractConfigEntity {
     String savedFileFingerprint;
     @Getter(AccessLevel.NONE)
     boolean lastLoadUnparseable;
+    /** Why {@link #lastLoadUnparseable} protects the file: its initialization write failed, although it was read. */
+    @Getter(AccessLevel.NONE)
+    boolean initializationWriteFailed;
     @Getter(AccessLevel.NONE)
     private volatile boolean lastInitIncomplete;
     @Getter(AccessLevel.NONE)
@@ -429,8 +432,9 @@ public abstract class AbstractConfigEntity {
     }
 
     /**
-     * Whether the last attempt to read this configuration's file failed to parse (#510) - in
-     * practice, whether the file on disk holds invalid YAML. Nothing writes configuration at server
+     * Whether this configuration's file is protected from writes: the last attempt to read it failed
+     * (#510) - in practice, the file on disk holds invalid YAML - or its initialization write failed, which
+     * {@link #isProtectedByFailedInitializationWrite()} tells apart. Nothing writes configuration at server
      * stop as of 6.3.0; the stop report names such a configuration once as left alone, instead of
      * listing unsaved keys, and no write path ever replaces a file the framework could not read.
      * <p>
@@ -438,8 +442,8 @@ public abstract class AbstractConfigEntity {
      * {@code public} solely because {@code ConfigManager} lives in another package. Module code
      * should not call it.
      *
-     * @return {@code true} if the last load of this configuration's file failed to parse, and no
-     *         successful load has happened since
+     * @return {@code true} if the last load of this configuration's file failed to parse or its
+     *         initialization write failed, and no successful load has happened since
      * @since 6.3.0
      */
     @ApiStatus.Internal
@@ -447,6 +451,28 @@ public abstract class AbstractConfigEntity {
         synchronized (this) {
             return lastLoadUnparseable;
         }
+    }
+
+    /**
+     * Whether the file is protected because the missing keys or comments could not be written when it was loaded,
+     * rather than because it could not be read or parsed (#1812).
+     * <p>
+     * Framework-internal, for {@code ConfigManager}'s stop and unload report, like {@link #isLastLoadUnparseable()}.
+     *
+     * @return {@code true} if the initialization write failed, and no successful load has happened since
+     * @since 7.9.0
+     */
+    @ApiStatus.Internal
+    public final boolean isProtectedByFailedInitializationWrite() {
+        synchronized (this) {
+            return lastLoadUnparseable && initializationWriteFailed;
+        }
+    }
+
+    /** Stops every later write until a successful load, recording which of the two causes applies. */
+    final void protectFile(boolean writeFailed) {
+        lastLoadUnparseable = true;
+        initializationWriteFailed = writeFailed;
     }
 
     /**
@@ -564,7 +590,7 @@ public abstract class AbstractConfigEntity {
     final boolean protectFailedLoad(ConfigLoadResult loaded) {
         String cause = ConfigEntityLoading.failedLoadCause(loaded);
         if (cause == null) { return false; }
-        lastLoadUnparseable = true;
+        protectFile(false);
         LOGGER.severe("Cannot load " + configFilePath + ": " + cause + "; file will not be overwritten");
         return true;
     }
@@ -634,7 +660,7 @@ public abstract class AbstractConfigEntity {
             if (pending == null || lastLoadUnparseable) { return; }
             OperatorFileWriter.Result result;
             try { result = configLoading().writeInitialization(pending.inserted, pending.expected, pending.read); }
-            catch (IOException failure) { lastLoadUnparseable = true; configWrites().noteFailedWrite(failure); throw failure; }
+            catch (IOException failure) { protectFile(true); configWrites().noteFailedWrite(failure); throw failure; }
             catch (RuntimeException failure) {
                 configLoading().warnGateFailure("insert the missing keys into", failure);
                 document = pending.read;
@@ -764,6 +790,7 @@ public abstract class AbstractConfigEntity {
         private final Map<Field, RawEntry> raw = new LinkedHashMap<>(acknowledgedRaw);
         private final String fingerprint = savedFileFingerprint;
         private final boolean protectedFile = lastLoadUnparseable;
+        private final boolean writeFailed = initializationWriteFailed;
         private final boolean incomplete = lastInitIncomplete;
         private final boolean deferred = deferInitialization;
         private final PendingInitialization initialization = pendingInitialization;
@@ -775,7 +802,7 @@ public abstract class AbstractConfigEntity {
             restoreFields(fields, values);
             document = oldDocument; savedSnapshot = baseline; lastLoadedPresence = presence;
             acknowledgedRaw.clear(); acknowledgedRaw.putAll(raw); savedFileFingerprint = fingerprint;
-            lastLoadUnparseable = protectedFile; lastInitIncomplete = incomplete;
+            lastLoadUnparseable = protectedFile; initializationWriteFailed = writeFailed; lastInitIncomplete = incomplete;
             deferInitialization = deferred; pendingInitialization = initialization;
             warnedCommentKeys.clear(); warnedCommentKeys.addAll(warningKeys);
         }
@@ -1022,7 +1049,8 @@ public abstract class AbstractConfigEntity {
                 if (!loaded) {
                     boolean protectFile = lastLoadUnparseable;
                     before.restore();
-                    lastLoadUnparseable |= protectFile;
+                    // A reload writes no missing keys, so protection it set always means a failed read.
+                    if (protectFile) { protectFile(false); }
                     fileNotRestored |= notRestored;
                 }
             }

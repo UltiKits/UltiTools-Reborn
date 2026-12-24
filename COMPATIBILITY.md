@@ -913,9 +913,88 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   restart. SQLite, MySQL and third-party operators that do not override the method always return an empty set,
   which does not mean that every row was readable.
 
+As of 7.9.0, SQLite and MySQL bind a `Character` as text for modules and connected
+external plugins. This covers mapped `char` and `Character` fields in inserts, batches
+and updates, and `Character` arguments to `WhereCondition` and `update(column, value, id)`.
+Previously MySQL rejected the write with error 1366 on UTF-8 tables, including the ones
+the framework creates. This also applied when the server's `sql_mode` was empty, because
+the driver enables strict mode for the framework's connections. SQLite already stored text
+and JSON is unchanged. You can keep a workaround that maps the field as a `String`, since
+both forms store the same text. A `latin1` table accepted the write but stored Java-serialized
+bytes, which start with `AC ED` and cannot be read as a character. Back up such a table and
+correct those values with SQL. The last two bytes hold the original character in UTF-16.
+Conditions keep the column's collation, so `eq("grade", 'a')` can also match `A` on MySQL.
+
+As of 7.9.0, a `char` or `Character` field on a MySQL `CHAR` column reads empty text as a
+space, because MySQL drops trailing spaces from `CHAR` values. Previously reading such a
+row failed. On a column with a NO PAD collation such as `utf8mb4_0900_ai_ci`, the space reads
+back but `eq("grade", ' ')` matches nothing in `getAll`, `exist`, `del` and `updateIf`. Use
+`VARCHAR(1)` or the framework's default collation `utf8mb4_unicode_520_ci` if you compare spaces.
+
+As of 7.9.0, a SQLite or MySQL operator that fails to add a missing mapped column reads the
+table again and opens if the column now exists. Previously, when two servers sharing a
+MySQL database added the same column at the same time, one operator failed to open and that
+server needed a restart. If the column is still missing, opening fails with the original
+cause as before. The framework uses the column as the other server created it, so deploy the
+same `@Column(type = ...)` to every server that shares the table.
+
 ### Commands (7.9)
 
+As of 7.9.0, `/upm uninstall <name>` refuses when the name selects a loaded module and also
+matches another module that is waiting to be installed or still downloading. A match can be on
+the name or the identifier. For example, `Twin` can be the runtime name of the loaded module
+`blue` and the identifier of a pending install, `twin`. Previously, the command queued the
+loaded module for removal without mentioning the other match. Now it changes nothing, lists
+both modules and gives a command for each, such as `/upm uninstall blue` and
+`/upm revoke twin`. If no other name selects only the loaded module, revoke the listed
+installs first and repeat the uninstall. A pending update of the loaded module itself does not
+count as a second match.
+
+If the loaded module has no `identify-string` of its own, a pending install with the same name
+may be the same module or a different one. For example, an old JAR can lack the identifier that
+its catalogue entry has. The uninstall then refuses whichever of the module's names you use.
+Previously, it cancelled that install or download. Revoke the install first, then uninstall the
+loaded module. This adds one `/upm revoke` when both are the same module. Module authors can avoid
+it by declaring a stable `identify-string`. Scripts that run `/upm uninstall` by module name should use the
+identifier. Existing code does not need to change. Connected external plugins are not affected.
+
+As of 7.9.0, a `@UsageLimit` lock (`SENDER` or `ALL`) is released only by the command call that
+acquired it. This applies to modules and connected external plugins without a code change.
+Previously a lock was matched by player and method. If a player quit while an asynchronous
+body was running, reconnected and ran the command again, the first body released the second
+call's lock when it finished, and a third call could run beside the second. Now the third
+call gets the ordinary lock message until the second body finishes. Quitting still clears
+the player's locks and does not stop a running body, so the first and second bodies can still
+overlap. If they must not, keep your own guard for as long as the body runs.
+
+As of 7.9.0, code that calls `UsageLockValidator` directly must release a lock with the
+`CommandContext` that acquired it or one derived from it through `toBuilder()`,
+`withParsedParams` or `withMatchedMethod`. Two cases differ from before. A context that was
+refused the lock no longer releases the holder's lock, and neither does a context whose own
+lock was cleared by `clearPlayerLocks` or `clearAllLocks`. To free a player's locks whoever
+holds them, call `clearPlayerLocks(playerId)`. A context that never asked the validator for a
+lock still releases the lock its player holds on that method, as in earlier versions. Build
+a new context with `CommandContext.builder()` for each call. Contexts derived from one shared
+template count as the same call, so an earlier one can still release a later one's lock.
+
 ### User interfaces and shutdown messages (7.9)
+
+As of 7.9.0, stopping the server while a player has an edited storage container open no longer logs
+`UI viewer submission failed` with an `IllegalPluginAccessException`. Previously the commit made during
+unload also tried to redraw the closing view. What is saved, what is returned and how often are unchanged.
+Module authors and external plugin developers need no code change.
+
+As of 7.9.0, a valid configuration file whose missing keys or comments could not be written at startup is
+reported at stop, unload or disconnect as a file that `could not be written when it was last loaded`.
+Previously the message said that the file `could not be parsed`. Refused panel edits and operator saves
+also name the failed write. The file still stays protected from writes until a successful reload. Check that
+the server may write to the file and its folder, then reload or restart. Update scripts that match the old
+text for this case.
+
+As of 7.9.0, the stop message for a file that could not be loaded says `could not be read or parsed when it
+was last loaded` and asks to fix the file or its permissions. Previously it said `could not be parsed the
+last time it was read`, even when the server only lacked read permission. Update scripts that match the old
+text.
 
 ### Events and panel (7.9)
 
@@ -959,6 +1038,22 @@ The new levels allow minor and patch numbers up to 99 and major versions up to 9
 accepts levels up to 99999. As of 7.9.0, `getPluginVersion()` throws `IllegalArgumentException` for a
 framework build whose version has no level, such as 7.9.10; previously it returned 7910, which is
 above 8.0.0. No such version has been released, and the release scripts refuse to publish one.
+
+As of 7.9.0, two `@Bean` methods with the same primary name in one module or connected
+external plugin are refused with `ULTI-2004`, as scanned components are. The module does not
+start, or `UltiToolsAPI.connect(this)` throws. The message names the bean and both methods.
+Beans already registered for that host are destroyed and other modules load normally.
+Previously 7.8.0 logged a warning and the later registration won. Remove the method you do
+not use. If you need both, give them distinct primary names and update named lookups. For a
+shared type, give the preferred implementation a higher `@Service(priority = ...)` or look up
+beans by name. Otherwise injection by type can be ambiguous. Both factories run before the
+refusal, and the second product is not initialized or destroyed, so do not open resources in
+a factory that shares its name. If assembling one product fails and only logs `ULTI-2010`,
+the result depends on which factory runs first, and that order is not fixed: a product that
+fails first does not take the name, so the host can start. Aliases, factories that throw or return `null`,
+test replacements and compiler-generated bridges are not duplicates. If several scanned
+configuration classes share one inherited `@Bean` method, the host still starts with a warning
+and the later registration wins, as in 7.8.0. An override with its own `@Bean` is refused.
 
 ## 7.8
 
@@ -1081,7 +1176,10 @@ on large tables or while waiting for a metadata lock. MySQL can still complete t
 work after the client times out. Wait for it to finish and check the schema before
 retrying operator creation or restarting. Verify timed-out writes before retrying.
 For longer waits, increase `mysql.socketTimeout` or set it to `0` for unlimited reads
-and restart.
+and restart. Over TLS, the calling thread can wait up to about twice the configured
+value, about 60 seconds by default, because the driver waits for one more read when it
+closes the connection. Connector/J uses TLS whenever the server offers it. Choose a
+value no larger than half the longest wait you can accept.
 
 As of 7.8.0, module authors and connected plugins can request non-unique SQLite and
 MySQL indexes with the experimental `@Index("owner_id")` or
@@ -1445,7 +1543,8 @@ Make new columns nullable or specify a SQL `DEFAULT` in `@Column(type = ...)` fo
 rows. A Java field initializer does not supply a database default. Inserts bind mapped fields
 explicitly, so a Java `null` writes SQL `NULL` and can violate `NOT NULL` even with a default.
 
-If an addition fails, the operator refuses to open and names the table and column. Correct
+If an addition fails, the operator refuses to open and names the table and column. As of 7.9.0
+it still opens if another server has added the column in the meantime. Correct
 the definition or permissions and open it again. The check skips columns already added.
 SQLite additions made inside a transaction roll back with it.
 

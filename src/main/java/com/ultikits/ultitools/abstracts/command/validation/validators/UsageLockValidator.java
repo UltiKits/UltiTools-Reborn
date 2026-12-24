@@ -13,10 +13,13 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.lang.reflect.Method;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Validates and manages command usage locks to prevent concurrent execution.
@@ -34,6 +37,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * dispatch is refused after this validator acquired the lock but before the method runs, in
  * {@link #onRefused(CommandContext)} (#568).
  * <p>
+ * <b>Ownership (#1795, as of 7.9.0):</b> a lock records the command call that acquired it, and a
+ * call releases only its own lock. A body still running after its lock was cleared -- its player
+ * quit, or {@link #clearPlayerLocks(UUID)} ran -- therefore cannot free the lock a later call took,
+ * even when the same player made both.
+ * <p>
  * <b>Player-cache lifecycle (case 48, @since 6.3.0):</b> an instance registers itself with {@link
  * PlayerCacheManager} at its first {@link #validate(CommandContext)}, so quits and the periodic
  * sweep reach its per-player state. It is released when the last executor that has dispatched
@@ -50,26 +58,37 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
     private static final int ORDER = 250;
 
     /**
-     * Locks per sender: player UUID -> set of locked method keys
+     * Locks per sender: player UUID -> locked method key -> identity of the call holding it.
+     * Inner maps are changed only inside this map's atomic operations, so one that is dropped as
+     * empty can never be one that another call has just locked.
      * <p>
      * {@code saveBeforeRemove = true} so {@link #savePlayerData(UUID)} -- which delegates to
      * the pre-existing {@link #clearPlayerLocks(UUID)}, clearing BOTH this field and {@link
-     * #serverLocks} in one call -- fires exactly once per quit (GEN-08, D-03). {@link
-     * #serverLocks} deliberately does NOT also carry {@code saveBeforeRemove = true}: doing so
-     * would fire {@link #savePlayerData(UUID)} a second, redundant time per quit.
+     * #serverLocks} in one call -- fires exactly once per quit (GEN-08, D-03).
      */
     @PlayerCache(saveBeforeRemove = true)
-    private final Map<UUID, Set<String>> senderLocks = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<String, Object>> senderLocks = new ConcurrentHashMap<>();
 
     /**
-     * Server-wide locks: method key -> locking player UUID
+     * Server-wide locks: method key -> holding player and call. Not a {@code @PlayerCache} field:
+     * {@link #savePlayerData(UUID)} clears it on quit together with {@link #senderLocks}.
      */
-    @PlayerCache
-    private final Map<String, UUID> serverLocks = new ConcurrentHashMap<>();
+    private final Map<String, ServerLock> serverLocks = new ConcurrentHashMap<>();
 
     /**
-     * True once this instance has registered {@link #senderLocks}/{@link #serverLocks} with the
-     * live {@link PlayerCacheManager} for quit-based sweeping (GEN-08, D-03). Set lazily from
+     * Calls that asked this validator for a lock, whether or not they got one. {@link
+     * #releaseLock(CommandContext)} uses it to tell such a call from a context a third party built
+     * only to release. Weak, so an entry goes with the last context of its call.
+     */
+    private final Set<Object> askingCalls =
+            Collections.newSetFromMap(Collections.synchronizedMap(new WeakHashMap<>()));
+
+    /** The player and call holding a server-wide lock. */
+    record ServerLock(UUID playerId, Object call) { }
+
+    /**
+     * True once this instance has registered {@link #senderLocks} with the live {@link
+     * PlayerCacheManager} for quit-based sweeping (GEN-08, D-03). Set lazily from
      * {@link #validate(CommandContext)} rather than the constructor, mirroring {@code
      * CooldownValidator}'s identical field of the same name and rationale: a bare {@code new
      * UsageLockValidator()} must never attempt contact with a core plugin that may not exist
@@ -190,13 +209,8 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
     /**
      * {@link PlayerCacheSaver} hook: fired by {@link PlayerCacheManager#onPlayerQuit(UUID)}
      * ("the quit sweep") for the quitting player -- before the generic {@code @PlayerCache}
-     * field sweep removes the (by then already-empty) {@link #senderLocks}/{@link #serverLocks}
-     * entries. Delegates to the pre-existing {@link #clearPlayerLocks(UUID)} rather than
-     * re-deriving its predicate -- the SAME predicate {@code PlayerCacheManager}'s own
-     * value-side sweep branch was built from -- giving that previously zero-caller method a
-     * real, quit-path-reached production call site (GEN-08). Only {@link #senderLocks} carries
-     * {@code saveBeforeRemove = true}, so this fires exactly once per quit despite clearing both
-     * maps.
+     * field sweep removes the (by then already absent) {@link #senderLocks} entry. Delegates to
+     * {@link #clearPlayerLocks(UUID)}, which clears both maps (GEN-08).
      *
      * @param playerId the UUID of the player quitting
      * @since 6.3.0
@@ -234,17 +248,26 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
                 // by ContainConsole() can never OWN a SENDER-scope lock, so it acquires nothing.
                 return true;
             }
-            UUID playerId = context.getPlayer().getUniqueId();
-            return senderLocks.computeIfAbsent(playerId, k -> ConcurrentHashMap.newKeySet())
-                    .add(methodKey);
+            Object call = context.callIdentity();
+            askingCalls.add(call);
+            AtomicBoolean acquired = new AtomicBoolean();
+            senderLocks.compute(context.getPlayer().getUniqueId(), (id, held) -> {
+                Map<String, Object> locks = held == null ? new ConcurrentHashMap<>() : held;
+                acquired.set(locks.putIfAbsent(methodKey, call) == null);
+                return locks;
+            });
+            return acquired.get();
         } else if (limit.value() == UsageLimit.LimitType.ALL) {
             if (!context.isPlayer()) {
-                // serverLocks' value is a player UUID -- a non-player sender permitted through
+                // serverLocks' value names a player -- a non-player sender permitted through
                 // by ContainConsole() can never OWN an ALL-scope lock either, but it is still
                 // gated by whatever player currently holds it.
                 return !serverLocks.containsKey(methodKey);
             }
-            return serverLocks.putIfAbsent(methodKey, context.getPlayer().getUniqueId()) == null;
+            Object call = context.callIdentity();
+            askingCalls.add(call);
+            ServerLock lock = new ServerLock(context.getPlayer().getUniqueId(), call);
+            return serverLocks.putIfAbsent(methodKey, lock) == null;
         }
         
         return true;
@@ -255,6 +278,12 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
      * Should be called after command execution completes (success or failure). As of 6.3.0 this
      * is also the method {@link #onComplete(CommandContext, boolean)} calls -- see the
      * class-level acquire-then-execute note.
+     * <p>
+     * As of 7.9.0 only the lock this call acquired is released (#1795). Contexts derived from the
+     * acquiring one ({@code toBuilder}, {@code withParsedParams}, {@code withMatchedMethod}) belong
+     * to the same call. A context whose call never asked this validator for a lock, such as one
+     * built separately just to release, still releases whatever lock its player holds on the method,
+     * as before 7.9.0. Pass the acquiring context to be exact.
      *
      * @param context the command context
      */
@@ -267,21 +296,25 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
 
         String methodKey = method.toString();
         
-        if (limit.value() == UsageLimit.LimitType.SENDER && context.isPlayer()) {
-            UUID playerId = context.getPlayer().getUniqueId();
-            Set<String> locks = senderLocks.get(playerId);
-            if (locks != null) {
-                locks.remove(methodKey);
-                if (locks.isEmpty()) {
-                    senderLocks.remove(playerId);
+        if (!context.isPlayer()) {
+            return;
+        }
+
+        UUID playerId = context.getPlayer().getUniqueId();
+        Object call = context.callIdentity();
+        boolean builtToRelease = !askingCalls.contains(call);
+        if (limit.value() == UsageLimit.LimitType.SENDER) {
+            senderLocks.computeIfPresent(playerId, (id, locks) -> {
+                if (builtToRelease || call.equals(locks.get(methodKey))) {
+                    locks.remove(methodKey);
                 }
-            }
-        } else if (limit.value() == UsageLimit.LimitType.ALL && context.isPlayer()) {
-            // Ownership-gated, atomic conditional removal (Pitfall 5 / T-05-03): only the
-            // sender recorded as the holder at acquisition time may release an ALL-scope lock.
-            // A prior build removed unconditionally here, letting any sender free any other
-            // sender's server-wide lock.
-            serverLocks.remove(methodKey, context.getPlayer().getUniqueId());
+                return locks.isEmpty() ? null : locks;
+            });
+        } else if (limit.value() == UsageLimit.LimitType.ALL) {
+            // Ownership-gated, atomic conditional removal (Pitfall 5 / T-05-03): no other
+            // sender may release an ALL-scope lock.
+            serverLocks.computeIfPresent(methodKey, (key, lock) ->
+                    lock.playerId().equals(playerId) && (builtToRelease || call.equals(lock.call())) ? null : lock);
         }
     }
     
@@ -318,7 +351,7 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
      */
     public void clearPlayerLocks(UUID playerId) {
         senderLocks.remove(playerId);
-        serverLocks.entrySet().removeIf(entry -> entry.getValue().equals(playerId));
+        serverLocks.entrySet().removeIf(entry -> entry.getValue().playerId().equals(playerId));
     }
     
     /**
@@ -337,8 +370,8 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
      * @return true if locked
      */
     public boolean isLocked(UUID playerId, String methodKey) {
-        Set<String> locks = senderLocks.get(playerId);
-        if (locks != null && locks.contains(methodKey)) {
+        Map<String, Object> locks = senderLocks.get(playerId);
+        if (locks != null && locks.containsKey(methodKey)) {
             return true;
         }
         return serverLocks.containsKey(methodKey);

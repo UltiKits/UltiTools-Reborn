@@ -656,6 +656,19 @@ public class ComponentScanner {
                 && target.isAnnotationPresent(Bean.class));
     }
 
+    /** The method written in source: a bridge without a target in its own class exposes an inherited one. */
+    private static Method factorySource(Method method) {
+        for (Class<?> type = method.getDeclaringClass(); method.isBridge() && type != null; type = type.getSuperclass()) {
+            for (Method candidate : type.getDeclaredMethods()) {
+                if (!candidate.isBridge() && candidate.getName().equals(method.getName())
+                        && Arrays.equals(candidate.getParameterTypes(), method.getParameterTypes())) {
+                    return candidate;
+                }
+            }
+        }
+        return method;
+    }
+
     /**
      * Process @Bean method.
      * <p>
@@ -667,6 +680,11 @@ public class ComponentScanner {
      * names are bound via {@link SimpleContainer#publishSingletonAlias(String, Object)} to the reference
      * stored under the first name, which may differ from the factory's return value after bean
      * post-processing.
+     * <p>
+     * A second factory with the same first name aborts the scan, like two scanned components with
+     * one name. Its product is not registered, so the earlier bean keeps its place until the
+     * failed host closes the container. If both factories expose one inherited source method, there
+     * is only one declaration: the later product replaces the earlier one with a warning.
      */
     private void processBeanMethod(Object configInstance, Method method) {
         try {
@@ -674,15 +692,21 @@ public class ComponentScanner {
             Object bean = method.invoke(configInstance);
             String[] beanNames = resolveBeanNames(method);
             String primaryName = beanNames[0];
+            Method previous = container.beanFactories.get(primaryName);
+            // Before registration: replacing the earlier product would drop it without @PreDestroy.
+            // A factory that failed or returned null registers nothing and is not a duplicate.
+            boolean replaces = bean != null && previous != null && !previous.equals(method);
+            if (replaces && !factorySource(previous).equals(factorySource(method))) {
+                throw new SimpleContainer.ComponentNameConflict(primaryName, previous, method);
+            }
             container.registerSingleton(primaryName, bean);
-            Method previous = container.beanFactories.put(primaryName, method);
-            if (previous != null && !previous.equals(method)) {
+            container.beanFactories.put(primaryName, method);
+            if (replaces) {
                 LOGGER.warning(() -> diagnosticPrefix() + "Duplicate @Bean name '" + primaryName + "'. "
-                        + previous.getDeclaringClass().getName() + "#" + previous.getName()
-                        + "() was replaced by " + method.getDeclaringClass().getName() + "#" + method.getName()
-                        + "(). Remove the replaced method if unused. If you need both, give them distinct names"
-                        + " and set a higher @Service priority on the preferred implementation or look up by name."
-                        + " Otherwise injection by type can be ambiguous.");
+                        + SimpleContainer.ComponentNameConflict.describe(previous) + " was replaced by "
+                        + SimpleContainer.ComponentNameConflict.describe(method)
+                        + ". Several scanned configuration classes share one inherited @Bean method."
+                        + " Keep @Configuration only on the class that should provide the bean.");
             }
             if (beanNames.length > 1) {
                 Object assembled = container.getBean(primaryName);

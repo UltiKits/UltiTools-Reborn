@@ -23,6 +23,8 @@ import static org.mockito.Mockito.when;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import com.ultikits.testfixtures.duplicatebean.external.DuplicateBeanPlugin;
+import com.ultikits.testfixtures.duplicatebean.module.DuplicateBeanModule;
 import com.ultikits.testfixtures.externalscan.ScanLifecyclePlugin;
 import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
 import com.ultikits.testfixtures.hostassembly.external.AssemblyPlugin;
@@ -87,6 +89,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 import net.bytebuddy.ByteBuddy;
@@ -1162,6 +1166,82 @@ class PluginManagerHostAssemblyTest {
         assertThat(manager.register(module)).isFalse();
         assertThat(manager.findOwningPlugin(ENTITY)).isNull();
         assertThat(TabCompletionManager.getInstance().getCompleter(COMPLETER)).isNull();
+    }
+
+    @Test
+    void duplicateBeanNameRefusesTheModuleAndLeavesNothingBehind() {
+        var module = new DuplicateBeanModule(folder);
+        var delivered = new AtomicBoolean();
+        module.onAssembly = () -> {
+            TabCompletionManager.getInstance().register(COMPLETER, context -> List.of());
+            events.subscribe(CheckpointEvent.class, event -> delivered.set(true));
+        };
+
+        List<String> messages = new ArrayList<>();
+        var capture = new Handler() {
+            @Override public void publish(LogRecord record) { messages.add(record.getMessage()); }
+            @Override public void flush() { /* Messages are captured immediately. */ }
+            @Override public void close() { /* No external resources to release. */ }
+        };
+        Bukkit.getLogger().addHandler(capture);
+        try {
+            assertThat(manager.register(module)).isFalse();
+        } finally {
+            Bukkit.getLogger().removeHandler(capture);
+        }
+        assertThat(messages).filteredOn(line -> line.contains(ErrorCode.DUPLICATE_BEAN.getFormattedCode()))
+                .singleElement().asString().contains(module.getPluginName(), "'shared'",
+                        DuplicateBeanModule.Config.class.getName() + "#first()",
+                        DuplicateBeanModule.Config.class.getName() + "#second()");
+
+        assertThat(module.events).containsExactly("created", "started", "created", "stopped");
+        assertThat(manager.getPluginList()).isEmpty();
+        assertThat(manager.findOwningPlugin(ENTITY)).isNull();
+        assertRefusedBeforeResourceRegistration(delivered);
+        verify(commands, never()).registerAll(module);
+        verify(listeners, never()).registerAll(module);
+
+        var other = new AssemblyModule(folder);
+        assertThat(manager.register(other)).isTrue();
+        assertThat(manager.findOwningPlugin(ENTITY)).isEqualTo(other.getPluginName());
+        manager.unregister(other);
+    }
+
+    @Test
+    void duplicateBeanNameRefusesTheConnectionAndLeavesNothingBehind() {
+        var plugin = MockBukkit.loadSimple(DuplicateBeanPlugin.class);
+        var delivered = new AtomicBoolean();
+        plugin.onAssembly = () -> {
+            TabCompletionManager.getInstance().register(COMPLETER, context -> List.of());
+            events.subscribe(CheckpointEvent.class, event -> delivered.set(true));
+        };
+
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin, ENTITY))
+                .hasMessageStartingWith("Failed to connect plugin DuplicateBeanPlugin to UltiTools: [ULTI-2004]")
+                .hasMessageEndingWith("both use bean name 'shared'.")
+                .hasMessageContaining(DuplicateBeanPlugin.Config.class.getName() + "#first()")
+                .hasMessageContaining(DuplicateBeanPlugin.Config.class.getName() + "#second()");
+
+        assertThat(plugin.events).containsExactly("created", "started", "created", "stopped");
+        assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
+        assertThat(manager.findOwningPlugin(ENTITY)).isNull();
+        assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isNull();
+        assertRefusedBeforeResourceRegistration(delivered);
+        verify(commands, never()).registerAllExternal(any());
+        verify(listeners, never()).registerAllExternal(any());
+
+        var other = MockBukkit.loadSimple(AssemblyPlugin.class);
+        UltiToolsAPI.connect(other);
+        assertThat(UltiToolsAPI.isConnected(other)).isTrue();
+        UltiToolsAPI.disconnect(other);
+    }
+
+    private void assertRefusedBeforeResourceRegistration(AtomicBoolean delivered) {
+        assertThat(TabCompletionManager.getInstance().getCompleter(COMPLETER)).isNull();
+        events.publish(new CheckpointEvent());
+        assertThat(delivered).isFalse();
+        verify(tasks, never()).registerScheduledMethods(any(UltiToolsPlugin.class), any());
+        verify(tasks, never()).registerScheduledMethods(any(ConfigOwner.class), any());
     }
 
     static Stream<Arguments> attachmentCheckpoints() {
