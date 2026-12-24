@@ -904,6 +904,23 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.9)
 
+As of 7.9.0, a `@UsageLimit` lock (`SENDER` or `ALL`) is released only by the command call that
+acquired it. This applies to modules and connected external plugins without a code change.
+Previously a lock was matched by player and method. If a player quit while an asynchronous
+body was running, reconnected and ran the command again, the first body released the second
+call's lock when it finished, and a third call could run beside the second. Now the third
+call gets the ordinary lock message until the second body finishes. Quitting still clears
+the player's locks and does not stop a running body, so the first and second bodies can still
+overlap. If they must not, keep your own guard for as long as the body runs.
+
+As of 7.9.0, code that calls `UsageLockValidator` directly must release a lock with the
+`CommandContext` that acquired it or one derived from it through `toBuilder()`,
+`withParsedParams` or `withMatchedMethod`. Two cases differ from before. A context that was
+refused the lock no longer releases the holder's lock, and neither does a context whose own
+lock was cleared by `clearPlayerLocks` or `clearAllLocks`. To free a player's locks whoever
+holds them, call `clearPlayerLocks(playerId)`. A context that never asked the validator for a
+lock still releases the lock its player holds on that method, as in earlier versions.
+
 ### User interfaces and shutdown messages (7.9)
 
 ### Module loading (7.9)
