@@ -41,7 +41,10 @@ public interface RecipeService {
      *
      * <p>If a data pack brings a recipe with the same key during a reload, the data pack's recipe
      * stays and a warning is logged. The registered recipe returns with the first reload that finds
-     * its key free.
+     * its key free. During a server start the data pack comes first: this method then throws because
+     * the key is in use, and an uncaught exception fails the module's loading or the external plugin's
+     * connection. The same happens when a newer copy of the module loads. Catch the exception if the
+     * owner can work without the recipe.
      *
      * @param recipe the recipe to add
      * @throws IllegalArgumentException if the recipe has no key or the server does not accept it
@@ -52,7 +55,8 @@ public interface RecipeService {
 
     /**
      * Removes a recipe that this owner registered. Recipes of the server, of data packs and of other
-     * owners are never removed.
+     * owners are not removed, with one exception: if other code has removed this owner's recipe and
+     * added its own under the same key, that recipe is removed here and when the owner is unloaded.
      *
      * @param key the key of the recipe
      * @return whether this owner had registered a recipe with that key

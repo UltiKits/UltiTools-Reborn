@@ -54,7 +54,7 @@ final class RecipeManager implements Listener {
         hosts.values().forEach(HostRecipes::onTableReplaced);
     }
 
-    private final class HostRecipes implements RecipeService {
+    private static final class HostRecipes implements RecipeService {
         private final String owner;
         private final Map<NamespacedKey, Recipe> recipes = new LinkedHashMap<>();
         /** The keys that currently hold this host's recipe; the others belong to somebody else. */
