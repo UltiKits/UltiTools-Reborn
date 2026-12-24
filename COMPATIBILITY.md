@@ -1140,6 +1140,20 @@ if a limit must survive a reconnect or a restart. No existing behavior changes.
   `com.ultikits.ultitools.testkit.doubles`: a `Scheduler` with a clock that the test advances, for
   unit tests that start neither UltiTools nor a server. Module authors and external plugin developers
   can use it alike. Existing tests do not change.
+- As of 7.10.0, module authors and external plugin developers can join a player in an `@UltiToolsServerTest` with
+  `RealServer.join(name)` (#1901). The returned `TestPlayer` runs commands, waits for a screen, clicks, disconnects and
+  reports whether its command tree offers a command. `clickAndDisconnect` has the server handle the click and remove
+  the player in the same tick, so work the click defers, even with `runTask`, finds the player gone. Separate `click`
+  and `disconnect` calls never share a tick. No dependency is added.
+- Test players are experimental and use Paper's internal classes. When the framework moves to another Paper version,
+  `join` may return one release later than the rest of the test kit. Until then it fails with `ULTI-TEST-SERVER-025`,
+  naming the Paper version and every missing server member. Server tests that do not call `join` are unaffected.
+- Paper 26.3 turns the server whitelist on by default. The test kit now starts every test server with
+  `white-list=false`, so test players can join, unless a seeded `server.properties` sets `white-list`. The server
+  still listens on the loopback address only.
+- Test players do not cover the real network, encryption, compression, account verification or client rendering. They do
+  not move, acknowledge teleports or answer resource pack requests, and messages sent to them are not captured.
+  Keep testing those with a real client.
 
 ## 7.9
 

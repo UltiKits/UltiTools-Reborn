@@ -65,7 +65,10 @@ public final class RealServer {
             ProbeJar.write(plugins);
             artifacts.stageAdditional(plugins);
             // Only write a new file in the isolated test directory. Never change an existing configuration.
+            // Later lines win: the seed can change the default, but not the address and port.
             try (var properties = Files.newOutputStream(directory.resolve("server.properties"), CREATE_NEW, WRITE)) {
+                // Paper 26.3 turns the whitelist on by default, which would refuse every test player.
+                properties.write("white-list=false\n".getBytes(StandardCharsets.UTF_8));
                 seed.writeServerProperties(properties);
                 properties.write("server-ip=127.0.0.1\nserver-port=0\n".getBytes(StandardCharsets.UTF_8));
             }
@@ -196,7 +199,31 @@ public final class RealServer {
         return decode(query("console", line, ServerDiagnostic.CONSOLE_COMMAND));
     }
 
-    private static String stripLeadingSlash(String text, String label) {
+    /**
+     * Joins a test player and returns once it is in the world and has received its command tree.
+     *
+     * <p>The player uses the server's in-memory connection: login events, commands, clicks and disconnects take the
+     * same path as a network client's, but encryption, compression, account verification and rendering are not
+     * covered. The server treats it as an offline-mode player, so its UUID is derived from the name, and its address
+     * is the loopback address. It does not move, acknowledge teleports or answer resource pack requests.
+     *
+     * <p>Test players use Paper's internal classes. After a framework release moves to another Paper version,
+     * {@code join} may return one release later than the rest of the real-server test kit; until then it fails with a
+     * list of the missing server members. Tests that do not call it are unaffected.
+     *
+     * @param name 1 to 16 letters, digits or underscores; must not be online yet
+     * @throws IllegalStateException if the player cannot join, for example because a login listener refuses it
+     * @since 7.10.0
+     */
+    public TestPlayer join(String name) {
+        return TestPlayer.join(this, name);
+    }
+
+    String playerOperation(String operation, String value) {
+        return decode(query("player-" + operation, value, ServerDiagnostic.PLAYER));
+    }
+
+    static String stripLeadingSlash(String text, String label) {
         return text.startsWith("/") ? requireText(text.substring(1), label) : text;
     }
 
@@ -230,7 +257,7 @@ public final class RealServer {
         return requireText(text, "Allowed error substring");
     }
 
-    private static String requireText(String text, String label) {
+    static String requireText(String text, String label) {
         if (text == null || text.isBlank() || text.indexOf('\r') >= 0 || text.indexOf('\n') >= 0) {
             throw ServerDiagnostic.CONFIGURATION.failure(label + " must not be blank or contain a line break.");
         }
