@@ -910,8 +910,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   on it. `insert` is unchanged: for an existing id it still throws on SQLite and MySQL and does nothing on JSON.
 - As of 7.10.0, `DataOperator#updateCounted(column, value, id)` and `DataOperator#deleteById(id)` report whether
   a row was written or removed (#1843). `update(column, value, id)` and `delById` still return nothing.
-  Third-party `DataOperator` implementations keep working. They inherit defaults that check whether the row
-  exists before and after the call. Override both methods to report the backend's own count, and implement
+  Third-party `DataOperator` implementations keep working. They inherit defaults that check separately whether
+  the row exists, so concurrent writes can be miscounted. Override both methods to report the backend's own count, and implement
   `insertIfAbsent`, whose default throws `UnsupportedOperationException`.
 
 ### Commands (7.10)
