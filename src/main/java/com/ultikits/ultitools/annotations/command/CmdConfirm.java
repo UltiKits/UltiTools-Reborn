@@ -33,6 +33,11 @@ import java.lang.annotation.Target;
  * This guards against mistakes, not against automation: anything that runs commands as the console and
  * repeats them, such as a data pack function or a scheduled task, confirms by repeating.
  *
+ * <p>
+ * <b>UltiTools 7.9 and earlier ignore this annotation and run the command without asking.</b> A module
+ * that uses it must declare {@code api-version: 71000}; an external plugin must not register the
+ * command on an older UltiTools.
+ *
  * <pre>{@code
  * @CmdConfirm(seconds = 30, message = "my-module:world.delete.confirm")
  * @CmdMapping(format = "delete <world>")
