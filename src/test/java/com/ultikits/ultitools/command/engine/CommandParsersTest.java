@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.logging.Logger;
@@ -133,6 +134,22 @@ class CommandParsersTest {
         } finally {
             TypeParserRegistry.getInstance().unregister(shared);
         }
+    }
+
+    @Test void aDurationParserComponentReplacesTheBuiltInSyntaxOnlyInItsOwnersCommands() throws Exception {
+        var owned = new TimerProbe();
+        var dispatcher = dispatcher(owned, new SecondsParser());
+        dispatcher.execute("timer wait 30", source);
+        assertThat(owned.value).isEqualTo(Duration.ofSeconds(30));
+        dispatcher.execute("timer steps 30 5", source);
+        assertThat((Duration[]) owned.value).containsExactly(Duration.ofSeconds(30), Duration.ofSeconds(5));
+
+        var other = new TimerProbe();
+        dispatcher = dispatcher(other);
+        dispatcher.execute("timer wait 30", source);
+        assertThat(other.value).isNull();
+        dispatcher.execute("timer steps 30m 5s", source);
+        assertThat((Duration[]) other.value).containsExactly(Duration.ofMinutes(30), Duration.ofSeconds(5));
     }
 
     @Test void anExactSharedParserComesBeforeTheOwnersParserForASupertype() throws Exception {
@@ -290,6 +307,20 @@ class CommandParsersTest {
         @CmdMapping(format = "twin <twin>") public void twin(@CmdParam("twin") Twin twin) { value = twin; }
         public List<String> easyOnly() { return List.of("easy"); }
         @Override protected void handleHelp(CommandSender sender) { /* Not used. */ }
+    }
+
+    @CmdExecutor(alias = "timer") static class TimerProbe extends BaseCommandExecutor {
+        Object value;
+        TimerProbe() { super(ValidatorChain.builder().build()); }
+        @CmdMapping(format = "wait <time>") public void once(@CmdParam("time") Duration time) { value = time; }
+        @CmdMapping(format = "steps <times...>") public void steps(@CmdParam("times") Duration[] times) { value = times; }
+        @Override protected void handleHelp(CommandSender sender) { /* Not used. */ }
+    }
+
+    static class SecondsParser implements TypeParser<Duration> {
+        @Override public Class<Duration> getPrimaryType() { return Duration.class; }
+        @Override public List<Class<?>> getSupportedTypes() { return List.of(Duration.class); }
+        @Override public Duration parse(String value) { return Duration.ofSeconds(Long.parseLong(value)); }
     }
 
     /** Separate from {@link Probe}, because its command needs a parser to register at all. */

@@ -34,6 +34,8 @@ final class TypeParserArgumentType<T> implements CustomArgumentType<T, String> {
         try { return parser.parse(value); }
         catch (WorldNameParser.UnknownWorld error) {
             throw new ParserFailure(error.reply()).createWithContext(reader);
+        } catch (DurationTypeParser.Rejected error) {
+            throw new ParserFailure(error.reply()).createWithContext(reader);
         } catch (TypeParseException error) {
             Message message = error.getText() == null ? new LiteralMessage(error.getMessage())
                     : new LocalizedMessage(error.getText(), error.getMessage());

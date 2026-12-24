@@ -17,6 +17,15 @@ import java.lang.annotation.Target;
  * {@code <name...>} bound to {@code String} receives the remaining text, including any quotes.
  * A terminal {@code <name...>} bound to {@code String[]} splits that text on whitespace without
  * treating quotes as delimiters.
+ * <p>
+ * As of 7.10.0, a {@link java.time.Duration} parameter reads one token such as {@code 1d12h30m}. The units
+ * are {@code w}, {@code d}, {@code h}, {@code m} (minutes) and {@code s}, in lower case, each used at most
+ * once and largest first. The sender is told what is wrong, and the method does not run, when a number has
+ * no unit, the token contains anything else, or the length is too long: the limit is half of
+ * {@link Long#MAX_VALUE} milliseconds, so {@code System.currentTimeMillis() + time.toMillis()} cannot
+ * overflow. {@code 0s} is accepted, and there is no word for "permanent"; declare a separate literal
+ * mapping for it. A {@code TypeParser} for {@code Duration}, registered or a component of the
+ * command's owner, replaces this syntax.
  *
  * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#basic-usage">Command Executor</a>
  */

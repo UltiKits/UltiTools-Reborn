@@ -880,6 +880,7 @@ public final class ModuleFileTransactions {
                             case Arg.Unparsed value -> value.value();
                             case Arg.Numeric number -> number.value().toString();
                             case Arg.Moment moment -> moment.value().toString();
+                            case Arg.Span span -> span.value().toString();
                             case Arg.Localized text -> text.value().toString();
                         }).collect(Collectors.joining(", "));
             }

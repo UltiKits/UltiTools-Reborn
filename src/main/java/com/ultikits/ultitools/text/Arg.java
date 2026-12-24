@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.text;
 
+import java.time.Duration;
 import java.time.temporal.TemporalAccessor;
 import java.util.Objects;
 import net.kyori.adventure.text.ComponentLike;
@@ -22,7 +23,7 @@ import net.kyori.adventure.text.ComponentLike;
  *       {@link java.time.format.DateTimeFormatter} pattern applied with the render locale.
  *       An {@link java.time.Instant} is shown in the server's default zone
  *       ({@link java.time.ZoneId#systemDefault()} at render time).</li>
- *   <li>{@link #string} and {@link #text} take no format argument.</li>
+ *   <li>{@link #string}, {@link #text} and {@link #duration} take no format argument.</li>
  * </ul>
  * Quote a pattern that contains {@code :}, {@code <}, {@code >} or a quote; quoting is always allowed.
  * There is no boolean choice and no CLDR plural category in 7.0; a later minor may add argument kinds.
@@ -35,7 +36,7 @@ import net.kyori.adventure.text.ComponentLike;
  * <p>The set of permitted subtypes may grow in a 7.x minor release. Code outside the framework must
  * not switch over it exhaustively without a {@code default} branch.
  */
-public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.Localized {
+public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.Span, Arg.Localized {
     /** Returns the tag name, matching {@code [a-z0-9_-]+}. */
     String name();
 
@@ -65,6 +66,22 @@ public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.L
         return new Moment(name, value);
     }
 
+    /**
+     * Returns a length of time in words, in the render locale: {@code 1 day 12 hours 30 minutes}. Every
+     * unit that is not zero is shown, from days down to seconds; seven days are {@code 7 days}, not a week.
+     * A fraction of a second is dropped, a length under one second is {@code 0 seconds}, and a negative
+     * length starts with {@code -}. For a point in time use {@link #time(String, TemporalAccessor)}.
+     * <p>
+     * The unit names come from the framework's own messages ({@code text.duration.*}, supplied in English
+     * and Chinese). In a locale the framework has no messages for, they follow the server's fallback
+     * language even when the surrounding message is translated, unless the server owner adds that
+     * language to the framework's message overrides.
+     * @since 7.10.0
+     */
+    static Arg duration(String name, Duration value) {
+        return new Span(name, value);
+    }
+
     /** Returns deferred text, rendered in the enclosing message's locale. */
     static Arg text(String name, Text value) {
         return new Localized(name, value);
@@ -85,9 +102,10 @@ public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.L
      * built with {@link String#valueOf(Object)}, so MiniMessage tags in it are never interpreted.
      * That covers {@link java.util.Date} and {@link java.util.Calendar}, which are not
      * {@code TemporalAccessor}s and so are <em>not</em> formatted as dates, and a
+     * {@link Duration}, shown in its ISO-8601 form such as {@code PT36H}, and a
      * {@link MessageKey}, whose plain {@code namespace:path} text is shown rather than the
-     * translation it names; use {@link #time(String, TemporalAccessor)} or
-     * {@link #text(String, Text)} for those.
+     * translation it names; use {@link #time(String, TemporalAccessor)},
+     * {@link #duration(String, Duration)} or {@link #text(String, Text)} for those.
      * <p>
      * The value must be immutable, for the same reason as {@link #number(String, Number)}: a mutable
      * value such as an {@code AtomicInteger} is dispatched to {@code number} by type, then makes
@@ -149,6 +167,20 @@ public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.L
     record Moment(String name, TemporalAccessor value) implements Arg {
         /** Validates the name and rejects a null value. */
         public Moment {
+            validateName(name);
+            Objects.requireNonNull(value, "value");
+        }
+    }
+
+    /**
+     * A length-of-time argument.
+     * @param name tag name
+     * @param value length to show
+     * @since 7.10.0
+     */
+    record Span(String name, Duration value) implements Arg {
+        /** Validates the name and rejects a null value. */
+        public Span {
             validateName(name);
             Objects.requireNonNull(value, "value");
         }

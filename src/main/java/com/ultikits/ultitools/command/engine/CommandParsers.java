@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -15,8 +16,9 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Parser lookup for one command owner: the owner's own beans, then the server-wide registry, first
- * for the exact type and then for a supertype, and last the constants of an enum type. Only the
- * owner's compiled commands reference it, so its parsers are released with those commands.
+ * for the exact type and then for a supertype, and last the built-in {@code Duration} syntax or the
+ * constants of an enum type. Only the owner's compiled commands reference it, so its parsers are
+ * released with those commands.
  */
 record CommandParsers(List<TypeParser<?>> own) {
     static final CommandParsers SHARED = new CommandParsers(List.of());
@@ -47,6 +49,7 @@ record CommandParsers(List<TypeParser<?>> own) {
             if (parser.supports(type)) return parser;
         }
         if (shared != null) return shared;
+        if (type.equals(Duration.class)) return DurationTypeParser.INSTANCE;
         return type.isEnum() ? constants(type) : null;
     }
 

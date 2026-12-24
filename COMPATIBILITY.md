@@ -324,6 +324,7 @@ for the same label it routed to the native handler, not the annotation handler.
 | `Material` | Namespaced material key, checked with `Material.matchMaterial` |
 | `Location` | Paper fine position, resolved in the source's world: **`x y z`**, including relative coordinates, not the old `world,x,y,z` string |
 | Other types with a `TypeParser<T>` | One token parsed by that parser; its `TypeParseException` detail is retained. As of 7.10.0, the parser can be a component of the owner |
+| `Duration`, as of 7.10.0 | One token such as `1d12h30m`. A `TypeParser` for `Duration` takes its place |
 | Other enum types, as of 7.10.0 | One constant name, ignoring case. A `TypeParser` for the enum type takes its place |
 | Other arrays with `<name...>` | Remaining text parsed element by element using the component type's mapping |
 
@@ -990,6 +991,15 @@ revoke the listed installs with `/upm revoke`, then repeat the uninstall. The mo
 one with the same identifier, is still cancelled as before. Code does not need to change. This concerns
 module JARs only, so connected external plugins are not affected.
 
+As of 7.10.0, commands of modules and connected external plugins can declare a `java.time.Duration`
+parameter. It reads one token such as `1d12h30m`: lower-case `w`, `d`, `h`, `m` (minutes) and `s`,
+each at most once and largest first. A number without a unit, any other text, or a length above half
+of `Long.MAX_VALUE` milliseconds is refused with an explanation, and the method does not run.
+Previously such a parameter was refused at registration unless a `TypeParser<Duration>` was registered.
+A parser for `Duration`, either registered or a component of the owner, still takes precedence and no
+change is needed. The parser registry is shared, so a parser that one module registers for `Duration` also
+applies to other modules' commands registered after it. A parser component serves only its owner's commands.
+
 ### User interfaces (7.10)
 
 As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next
@@ -1011,6 +1021,12 @@ equality checks keep working. Module authors and external plugin developers need
 As of 7.10.0, `GridClick.arrivedAtNanos()` gives the time the server handled a click, and one `ClickThrottle`
 can limit a player's clicks across several screens. The chest backend's own 250 ms check on repeated left
 clicks is unchanged. Code that measured clicks with the time its action ran can use the arrival time instead.
+
+- As of 7.10.0, `Arg.duration(name, value)` shows a `java.time.Duration` in the viewer's language, such as
+  `1 day 12 hours 30 minutes`. The sealed `Arg` interface has a new subtype, `Arg.Span`. Code that
+  switches over `Arg` without a `default` branch no longer compiles, and an already compiled switch
+  throws `MatchException` when it meets the new subtype; add a `default` branch. `Arg.of` still turns
+  a `Duration` into its ISO form, such as `PT36H`.
 
 ### Configuration (7.10)
 
