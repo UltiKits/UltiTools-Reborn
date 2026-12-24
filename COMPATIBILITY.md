@@ -916,7 +916,12 @@ reported at stop, unload or disconnect as a file that `could not be written when
 Previously the message said that the file `could not be parsed`. Refused panel edits and operator saves
 also name the failed write. The file still stays protected from writes until a successful reload. Check that
 the server may write to the file and its folder, then reload or restart. Update scripts that match the old
-text for this case; the message for a file that cannot be parsed is unchanged.
+text for this case.
+
+As of 7.9.0, the stop message for a file that could not be loaded says `could not be read or parsed when it
+was last loaded` and asks to fix the file or its permissions. Previously it said `could not be parsed the
+last time it was read`, even when the server only lacked read permission. Update scripts that match the old
+text.
 
 ### Module loading (7.9)
 

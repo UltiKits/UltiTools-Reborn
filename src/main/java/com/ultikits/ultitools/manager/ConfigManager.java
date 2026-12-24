@@ -928,7 +928,7 @@ public class ConfigManager {
 
     /**
      * Logs, at server stop, that a configuration file was left alone because the framework could not
-     * parse it the last time it read it (#510) or could not write it at startup (#1812), and that any
+     * read or parse it when it last loaded it (#510) or could not write it at startup (#1812), and that any
      * in-memory change to that configuration was therefore not written.
      *
      * @param owner the configuration owner
@@ -945,9 +945,9 @@ public class ConfigManager {
             return;
         }
         UltiTools.getInstance().getLogger().log(Level.WARNING, "Configuration file "
-                + file.getAbsolutePath() + " could not be parsed the last time it was read, so it was left"
+                + file.getAbsolutePath() + " could not be read or parsed when it was last loaded, so it was left"
                 + " untouched and " + owner.kindLabel() + " " + owner.name() + "'s in-memory changes to this"
-                + " configuration were not saved. Fix the file, then reload or restart.");
+                + " configuration were not saved. Fix the file or its permissions, then reload or restart.");
     }
 
     /**

@@ -104,15 +104,20 @@ class ConfigFailedStartupWriteReportTest {
         assertThat(Files.readString(file)).isEqualTo(VALID);
     }
 
-    @Test void stopKeepsTheExistingReportForAnUnparseableFile() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void stopNamesAFileThatCouldNotBeReadOrParsed(boolean unreadable) throws Exception {
         Files.writeString(file, BROKEN);
+        if (unreadable) { Files.setPosixFilePermissions(file, Set.of()); }
         manager.register(plugin, config);
 
         manager.reportUnsavedAtStop();
 
         assertThat(stopReports()).containsExactly("Configuration file " + file.toFile().getAbsolutePath()
-                + " could not be parsed the last time it was read, so it was left untouched and module WorldsModule's"
-                + " in-memory changes to this configuration were not saved. Fix the file, then reload or restart.");
+                + " could not be read or parsed when it was last loaded, so it was left untouched and module"
+                + " WorldsModule's in-memory changes to this configuration were not saved. Fix the file or its"
+                + " permissions, then reload or restart.");
+        allowWrites();
         assertThat(Files.readString(file)).isEqualTo(BROKEN);
     }
 
@@ -125,7 +130,7 @@ class ConfigFailedStartupWriteReportTest {
 
         manager.reportUnsavedAtStop();
 
-        assertThat(stopReports()).singleElement().asString().contains("could not be parsed").doesNotContain("written");
+        assertThat(stopReports()).singleElement().asString().contains("could not be read or parsed").doesNotContain("written");
     }
 
     @Test void aReloadRefusedForItsValuesKeepsTheCause() throws Exception {
