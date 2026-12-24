@@ -433,9 +433,11 @@ public abstract class AbstractConfigEntity {
      * change. Either the file and this configuration both take all the values, or neither takes any.
      * <p>
      * The values are checked against the declared types and the {@code @Range}/{@code @NotEmpty}/{@code @Size}/
-     * {@code @Pattern} constraints and then written as {@link #saveOperatorChange(String...)} writes named settings: they
-     * replace what the file holds there, and nothing else in the file changes. Only then are the fields set. As with a
-     * panel edit, change listeners are not called.
+     * {@code @Pattern} constraints, by this configuration's own {@link #check} against the other running values, and then
+     * written as {@link #saveOperatorChange(String...)} writes named settings: they replace what the file holds there, and
+     * nothing else in the file changes. A setting whose declared default stands in for an invalid value in the file is
+     * refused as there. When the class overrides {@link #check}, the change is also refused while the file differs from
+     * what was last read. The fields are set only after the write. As with a panel edit, change listeners are not called.
      * <p>
      * <b>Pass a new value, not the held one changed.</b> The objects passed become the configuration's values, so do not
      * change them afterwards. To change a list or map, change a copy of it, including any element you change, and pass the
@@ -1138,13 +1140,14 @@ public abstract class AbstractConfigEntity {
      * Checks the settings against each other, for example that the default channel is one of the declared channels.
      * Override it in a module's or a connected external plugin's configuration class; the default accepts everything.
      * <p>
-     * The framework calls it after every load, reload and panel edit, once each value satisfies its own annotations and
-     * before the values take effect. {@link ConfigProblems#refuse(String)} has the outcome of a violated {@code @Range};
+     * The framework calls it after every load, reload and panel edit, and in {@link #changeAndSave(Map)},
+     * {@link #putOperatorEntry(String, String, Object)} and {@link #removeOperatorEntry(String, String)}, once each value
+     * satisfies its own annotations and before the values take effect. {@link ConfigProblems#refuse(String)} has the outcome of a violated {@code @Range};
      * {@link ConfigProblems#warn(String)} accepts the values and tells the operator. An exception thrown here also ends
      * the load, reload or edit. A panel edit may call it several times with candidate values that are then discarded, and
      * its warnings are logged only when the edit is applied. {@link #save()} and {@link #saveOperatorChange(String...)}
      * do not call it. An edit is checked against the running values, so a class that overrides this method refuses panel
-     * edits while its file differs from what was last read, until it is reloaded.
+     * edits and those three calls while its file differs from what was last read, until it is reloaded.
      * <p>
      * Only read this configuration's settings here. Do not change, save or reload them: a field changed here counts as a
      * module change that a later {@link #save()} may write over the operator's value. Do not depend on other
@@ -1157,7 +1160,7 @@ public abstract class AbstractConfigEntity {
         // Accepts every configuration unless a subclass checks more.
     }
 
-    private void warnEdited(List<String> warnings) {
+    void warnEdited(List<String> warnings) {
         for (String warning : warnings) { configValidation().warn(ErrorCode.CONFIG_VALIDATION_FAILED, warning); }
     }
 

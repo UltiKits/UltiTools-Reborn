@@ -1134,8 +1134,8 @@ and satisfy the field's constraints, or the configuration class is refused at lo
 for money and permissions, where running on another value can do more harm than not loading.
 
 While the default stands in for an invalid value on such a setting, the running value cannot be
-written over it. `saveOperatorChange` and `saveOperatorMapEntry` throw `ConfigWriteRefusedException`,
-whose reason names the key, and `save()` leaves the setting out and logs that. Show the reason in your
+written over it. `saveOperatorChange`, `saveOperatorMapEntry`, `changeAndSave`, `putOperatorEntry` and
+`removeOperatorEntry` throw `ConfigWriteRefusedException`, whose reason names the key, and `save()` leaves the setting out and logs that. Show the reason in your
 command: the operator corrects the file and reloads, or sets the whole setting to a valid value in
 the panel. A setting without `USE_DEFAULT` is written as before, including one whose value could not
 be read or whose `@NotEmpty` container is empty.
@@ -1147,12 +1147,13 @@ unsaved changes. If the file holds a valid map and your code added entries in me
 As of 7.10.0, a configuration class can override `check(ConfigProblems)` to compare its settings after
 a load, a reload or a panel edit (#1855). `refuse` has the outcome of a violated constraint, and `warn`
 accepts the values and lists the text in the reload report. `save()`, `saveOperatorChange` and
-`saveOperatorMapEntry` do not run it. Do not change fields in `check`: a later `save()` may write such
+`saveOperatorMapEntry` do not run it; `changeAndSave`, `putOperatorEntry` and `removeOperatorEntry` do. Do not change fields in `check`: a later `save()` may write such
 a change to the file. When one panel edit changes several settings, they are now judged together, so a
 combination that is only valid as a whole is accepted, and one that is only invalid as a whole is
 refused before the file is written. The edit is judged with the running values. If the file changed
 since it was last read, a panel edit of a class that overrides `check` is therefore refused until the
-configuration is reloaded; other classes accept such an edit as before. The server log now names the
+configuration is reloaded, and so are those three methods, with `ConfigWriteRefusedException`; other
+classes accept such an edit as before. The server log now names the
 full reason when a panel edit is refused by validation; the panel still shows only the kind of rule.
 
 - As of 7.10.0, singleton beans of modules and connected external plugins can declare `@OnReload` and

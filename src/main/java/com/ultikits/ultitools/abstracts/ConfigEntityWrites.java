@@ -473,6 +473,7 @@ final class ConfigEntityWrites {
                 refuseChangedInPlace(field, ReflectionUtil.getFieldValue(entity, field), value);
                 proposed.put(field, value);
             });
+            for (Field field : proposed.keySet()) { refuseInvalidInFile(field); }
             writeThenApply(proposed, () -> wholeSettings(proposed.keySet()));
         }
     }
@@ -515,15 +516,20 @@ final class ConfigEntityWrites {
      * fields: a named setting takes the value it left, which is the one written, and every other field is put back.
      */
     private void writeThenApply(Map<Field, Object> proposed, ProposedChanges changes) throws IOException {
+        if (entity.configPanel().checksAgainstStaleValues()) {
+            throw refused("the file changed since it was last read and this configuration checks its settings together; reload it first");
+        }
         Map<Field, Object> previous = new LinkedHashMap<>();
         for (Field field : entity.configSettings().configEntryFields()) {
             previous.put(field, ReflectionUtil.getFieldValue(entity, field));
         }
         Map<Field, Object> accepted = new LinkedHashMap<>();
         List<ModuleChange> prepared;
+        List<String> warnings;
         try {
             proposed.forEach(this::propose);
             entity.configPanel().validateEdit(new ArrayList<>(proposed.keySet()));
+            warnings = entity.editWarnings;
             prepared = changes.read();
             for (Field field : proposed.keySet()) { accepted.put(field, ReflectionUtil.getFieldValue(entity, field)); }
         } finally {
@@ -531,6 +537,7 @@ final class ConfigEntityWrites {
         }
         writeOperatorChanges(prepared);
         accepted.forEach((field, value) -> ReflectionUtil.setFieldValue(entity, field, value));
+        entity.warnEdited(warnings);
     }
 
     private void propose(Field field, Object value) {

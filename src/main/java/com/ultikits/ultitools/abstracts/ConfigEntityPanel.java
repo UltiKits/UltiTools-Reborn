@@ -56,8 +56,7 @@ final class ConfigEntityPanel {
                             ? "': it could not be written when it was last loaded"
                             : "': its last load was unreadable or unparseable")));
         }
-        if (entity.configValidation().overridesCheck() && entity.isFileModifiedSinceSnapshot()) {
-            // The class's own check would compare the edit with values the file no longer holds.
+        if (checksAgainstStaleValues()) {
             ErrorCode code = ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD;
             throw new ConfigurationException(code, ConfigEntityValidation.configDiagnostic(code, "Edit refused for file '"
                     + entity.configFilePath + "': the file changed since it was last read; reload it first"));
@@ -154,6 +153,11 @@ final class ConfigEntityPanel {
         }
         validateEdit(touchedFieldsOut);
         return leaves;
+    }
+
+    /** Whether the class's own check would compare an edit with values the file no longer holds. */
+    boolean checksAgainstStaleValues() {
+        return entity.configValidation().overridesCheck() && entity.isFileModifiedSinceSnapshot();
     }
 
     /** Validates the entity as an edit left it, wording a refusal for the one who proposed the values of {@code touched}. */
