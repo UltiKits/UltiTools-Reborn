@@ -907,8 +907,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 ### Commands (7.10)
 
 - As of 7.10.0, `@CmdConfirm` makes the sender confirm before a mapping runs (#1839). A player answers a
-  dialog; the server console, remote console and panel repeat the same command in time; every other sender,
-  such as a command block, is refused. Mappings without the annotation are unchanged. If you replace your own
+  dialog; the server console, remote console and panel repeat the same command in time, in a later server
+  tick; every other sender, such as a command block, is refused. Mappings without the annotation are unchanged. If you replace your own
   "repeat the command" step with it, keep the method's own checks, because the state can change before the
   sender confirms. UltiTools 7.9 and earlier ignore the annotation and run the command without asking, so
   module authors must declare `api-version: 71000`, and external plugin developers must refuse to register such

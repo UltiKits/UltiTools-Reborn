@@ -32,10 +32,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandContext;
@@ -79,9 +81,11 @@ class CmdConfirmTest {
     private MockedStatic<UltiTools> plugin;
     private CommandEngine engine;
     private CommandDispatcher<CommandSourceStack> dispatcher;
+    private int tick;
 
     @BeforeEach void register() {
         bukkit = mockStatic(Bukkit.class);
+        bukkit.when(Bukkit::getCurrentTick).thenAnswer(call -> tick);
         plugin = mockStatic(UltiTools.class);
         plugin.when(UltiTools::getInstance).thenReturn(framework);
         when(framework.isEnabled()).thenReturn(true);
@@ -111,8 +115,18 @@ class CmdConfirmTest {
         bukkit.close();
     }
 
+    /** One input in a server tick of its own. */
     private void dispatch(CommandSender sender, String input) throws Exception {
+        tick++;
         assertThat(dispatcher.execute(input, CommandTestSupport.source(sender))).isOne();
+    }
+
+    /** One input that runs the command twice, as {@code execute as} does for two targets. */
+    private void dispatchTwice(CommandSender sender, String input) throws Exception {
+        tick++;
+        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("twice")
+                .fork(dispatcher.getRoot(), call -> List.of(call.getSource(), call.getSource())));
+        assertThat(dispatcher.execute("twice " + input, CommandTestSupport.source(sender))).isEqualTo(2);
     }
 
     private static List<String> sentTo(CommandSender sender) {
@@ -130,6 +144,30 @@ class CmdConfirmTest {
         // One confirmation covers one run.
         dispatch(console, "world delete alpha");
         assertThat(world.deleted).containsExactly("alpha");
+    }
+
+    @ParameterizedTest @ValueSource(classes = {ConsoleCommandSender.class, RemoteConsoleCommandSender.class})
+    void oneInputCannotAskAndConfirm(Class<? extends CommandSender> type) throws Exception {
+        var sender = mock(type);
+        when(sender.hasPermission("world.admin")).thenReturn(true);
+        dispatchTwice(sender, "world delete alpha");
+        assertThat(world.deleted).isEmpty();
+        assertThat(sentTo(sender)).containsExactly(QUESTION, REPEAT, QUESTION, REPEAT);
+        dispatch(sender, "world delete alpha");
+        assertThat(world.deleted).containsExactly("alpha");
+    }
+
+    @Test void onePanelRequestCannotAskAndConfirm() throws Exception {
+        try (var panel = mockStatic(CommandExecutionManager.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(mock(org.bukkit.Server.class, org.mockito.Answers.RETURNS_DEEP_STUBS));
+            panel.when(CommandExecutionManager::isPanelDispatch).thenReturn(true);
+            var sender = mock(CommandSender.class);
+            when(sender.hasPermission("world.admin")).thenReturn(true);
+            dispatchTwice(sender, "world delete alpha");
+            assertThat(world.deleted).isEmpty();
+            dispatch(sender, "world delete alpha");
+            assertThat(world.deleted).containsExactly("alpha");
+        }
     }
 
     @Test void differentArgumentsOrMappingAskAgain() throws Exception {
@@ -191,12 +229,16 @@ class CmdConfirmTest {
     }
 
     private void call(long timestamp, Object value) throws Exception {
+        call(timestamp, value, ++tick);
+    }
+
+    private void call(long timestamp, Object value, int arrivedIn) throws Exception {
         var method = World.class.getMethod("delete", String.class);
         CommandRuntime.invoke(world, CommandContext.builder().sender(console).commandName("world").alias("world")
                 .rawArgs(new String[]{"delete", "x"}).matchedMethod(method).matchedFormat("delete <name>")
                 .parsedParams(java.util.Map.of("name", "x", "target", value)).executorClass(World.class)
                 .executor(world).timestamp(timestamp).build(), java.util.Map.of(),
-                new CommandOrigin(() -> true, () -> true, () -> null, false));
+                new CommandOrigin(() -> true, () -> true, () -> null, false, arrivedIn));
     }
 
     @Test void repeatingTooLateAsksAgain() throws Exception {
@@ -208,6 +250,17 @@ class CmdConfirmTest {
         // A clock set back must not extend the window.
         call(100_000, "x");
         call(99_999, "x");
+        assertThat(world.deleted).containsExactly("x");
+    }
+
+    @Test void aCallThatArrivedBeforeTheQuestionDoesNotConfirmIt() throws Exception {
+        // Two calls from one input reach the question several ticks later, after their player lookups.
+        tick = 5;
+        call(1, "x", 1);
+        tick = 6;
+        call(1, "x", 1);
+        assertThat(world.deleted).isEmpty();
+        call(2, "x", 7);
         assertThat(world.deleted).containsExactly("x");
     }
 

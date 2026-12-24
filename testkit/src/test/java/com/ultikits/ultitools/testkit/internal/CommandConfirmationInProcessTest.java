@@ -30,6 +30,8 @@ class CommandConfirmationInProcessTest {
         assertThat(console.nextMessage()).contains(question);
         assertThat(console.nextMessage()).contains("Repeat the same command within 30 seconds");
         assertThat(console.nextMessage()).isNull();
+        // A repeat in the same tick would only ask again.
+        server.getScheduler().performOneTick();
         assertThat(server.dispatchCommand(console, command)).isTrue();
         assertThat(console.nextMessage()).isEqualTo(done);
         assertThat(console.nextMessage()).isNull();

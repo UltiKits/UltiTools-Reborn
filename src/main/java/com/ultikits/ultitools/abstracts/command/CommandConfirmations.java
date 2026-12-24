@@ -20,6 +20,7 @@ import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
+import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
@@ -46,15 +47,19 @@ final class CommandConfirmations {
         }
     }
 
-    private record Asked(Request request, long at) { }
+    private record Asked(Request request, long at, int tick) { }
 
     private final Map<Repeater, Asked> waiting = new ConcurrentHashMap<>();
 
-    /** Whether this call repeats the sender's waiting one in time. Uses that one up either way. */
+    /**
+     * Whether this call repeats the sender's waiting one in time. Uses that one up either way, unless this
+     * call arrived no later than the question's tick: one input can run a command many times, for example
+     * {@code execute as} with several targets, and those calls neither confirm nor use up anything.
+     */
     boolean confirmedByRepeating(CommandContext context, CmdConfirm confirm, CommandOrigin origin) {
         Repeater repeater = repeater(context.getSender(), origin);
-        Asked asked = repeater == null ? null : waiting.remove(repeater);
-        if (asked == null) return false;
+        Asked asked = repeater == null ? null : waiting.get(repeater);
+        if (asked == null || origin.tick() <= asked.tick() || !waiting.remove(repeater, asked)) return false;
         long elapsed = context.getTimestamp() - asked.at();
         return elapsed >= 0 && elapsed <= Duration.ofSeconds(confirm.seconds()).toMillis()
                 && asked.request().equals(Request.of(context));
@@ -75,7 +80,7 @@ final class CommandConfirmations {
         CommandRuntime.messages().send(context.getSender(), question);
         CommandRuntime.messages().send(context.getSender(),
                 Text.of(CommandKeys.CONFIRM_REPEAT, Arg.number("seconds", confirm.seconds())));
-        waiting.put(repeater, new Asked(Request.of(context), context.getTimestamp()));
+        waiting.put(repeater, new Asked(Request.of(context), context.getTimestamp(), Bukkit.getCurrentTick()));
     }
 
     private static void askPlayer(BaseCommandExecutor executor, CommandContext context, Text question, int seconds,

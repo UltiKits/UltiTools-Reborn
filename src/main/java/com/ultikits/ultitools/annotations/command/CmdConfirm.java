@@ -14,9 +14,11 @@ import java.lang.annotation.Target;
  *   <li><b>Player:</b> a yes/no dialog. The command runs only if the player chooses yes in time.</li>
  *   <li><b>Server console, remote console (RCON) and UltiCloud panel:</b> the first call only prints
  *       the question. The command runs when the same mapping is called again with the same arguments
- *       in time. Each of the three keeps one waiting call per executor, so another confirmable call
- *       replaces it, and everyone using the same one of the three shares it. Text arguments must match
- *       exactly; a player selector such as {@code @r} must also resolve to the same player.</li>
+ *       in time, in a later server tick: one input that runs the command several times, such as
+ *       {@code execute as} with several targets, only asks. Each of the three keeps one waiting call per
+ *       executor, so another confirmable call replaces it, and everyone using the same one of the three
+ *       shares it. Text arguments must match exactly; a player selector such as {@code @r} must also
+ *       resolve to the same player.</li>
  *   <li><b>Every other sender</b> (command blocks, command minecarts, other entities): refused.</li>
  * </ul>
  * <p>
@@ -30,8 +32,8 @@ import java.lang.annotation.Target;
  * before the question and again before the confirmed call. An unconfirmed call holds no usage lock and
  * starts no cooldown. Unloading the module or disconnecting the plugin drops waiting confirmations.
  * <p>
- * This guards against mistakes, not against automation: anything that runs commands as the console and
- * repeats them, such as a data pack function or a scheduled task, confirms by repeating.
+ * This guards against mistakes, not against automation: anything that runs the command as the console
+ * again in a later tick, such as a scheduled task, confirms by repeating.
  *
  * <p>
  * <b>UltiTools 7.9 and earlier ignore this annotation and run the command without asking.</b> A module

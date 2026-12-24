@@ -15,6 +15,7 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandOrigin;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.annotations.command.CmdConfirm;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.SimpleContainer;
@@ -50,18 +51,20 @@ final class CommandInvocation {
                     names.put(key, Arrays.stream(players).map(ArgumentMapping.PlayerName::name).toArray(String[]::new));
                 } else typed.put(key, value);
             });
-            CommandRuntime.invoke(executor, matched.withParsedParams(typed), names, origin(context.getSource()));
+            CommandRuntime.invoke(executor, matched.withParsedParams(typed), names,
+                    origin(context.getSource(), method));
         }
         return Command.SINGLE_SUCCESS;
     }
 
-    private CommandOrigin origin(CommandSourceStack source) {
+    private CommandOrigin origin(CommandSourceStack source, Method method) {
         boolean panel = CommandExecutionManager.isPanelDispatch();
         var registration = bindings == null ? null : bindings.find(commandName);
         BooleanSupplier active = currentRegistration(registration);
         return new CommandOrigin(active, () -> active.getAsBoolean()
                 && (registration == null || registration.command().tree().canUse(source)),
-                () -> ui(registration), panel);
+                () -> ui(registration), panel,
+                method.isAnnotationPresent(CmdConfirm.class) ? Bukkit.getCurrentTick() : CommandOrigin.UNKNOWN_TICK);
     }
 
     private static UiService ui(CommandBindings.Binding registration) {
