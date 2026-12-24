@@ -24,6 +24,10 @@ import java.lang.annotation.Target;
  * ({@code AbstractPlatformTransactionManager}, {@code globalRollbackOnParticipationFailure = true}),
  * and it applies on every backend (SQLite, MySQL and JSON).
  * <p>
+ * If the commit itself fails on SQLite or MySQL, the caller of the method that began the transaction
+ * gets a {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException}. The writes may be
+ * stored, so read that class before running the method again.
+ * <p>
  * Usage examples:
  * <pre>{@code
  * // Basic usage - starts a new transaction or joins existing one

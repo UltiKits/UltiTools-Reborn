@@ -79,16 +79,17 @@ public enum ErrorCode {
                     + "make sure the backend can supply a connection."),
     TRANSACTION_FAILED(3006, "Transaction failed",
             "Use a writable transaction for writes, and fix the reported database, lock, deadline, or JSON "
-                    + "journal failure. If a SQLite or MySQL commit fails, the outcome is unknown. The database "
-                    + "may have applied the commit. To avoid duplicate writes, re-read the affected data or switch "
-                    + "to a conditional write before retrying. If a retry is safe and still needed, "
+                    + "journal failure. If a SQLite or MySQL commit fails (CommitOutcomeUnknownException), the outcome "
+                    + "is unknown. The database may have applied the commit. To avoid duplicate writes, re-read "
+                    + "the affected data or switch to a conditional write before retrying. If a retry is safe and still needed, "
                     + "retry the whole unit of work in a new transaction."),
     DATA_ENTITY_INVALID(3007, "Data entity invalid",
             "Correct the reported entity mapping, identifier, or condition; use mapped columns, valid IDs, "
                     + "and an explicit condition for deletes."),
     DATA_OPERATION_FAILED(3008, "Data operation failed",
             "Use the underlying exception to fix the entity copy, table schema, or failed store operation; "
-                    + "check batch outcomes before retrying a write."),
+                    + "check batch outcomes before retrying a write. After a lost connection, the write may be stored, "
+                    + "so re-read the data first."),
     TRANSACTION_ROLLBACK_ONLY(3009, "Transaction was marked rollback-only by a nested scope",
             "Fix or propagate the nested failure; if the work should commit independently, put it in an "
                     + "intentional REQUIRES_NEW transaction boundary."),

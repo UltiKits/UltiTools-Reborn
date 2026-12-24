@@ -924,6 +924,14 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     that then returns normally still commits what it wrote before. To start over, throw an exception so that
     the transaction rolls back, and then run all of it again. On SQLite that result can also come from another
     connection that has written a different row since the transaction's first read, or is writing one now.
+- As of 7.10.0, a failed SQLite or MySQL commit throws `CommitOutcomeUnknownException` (#1847). Previously it
+  threw a plain `DataAccessException`, like other transaction failures. The new class extends it and keeps
+  the error code `TRANSACTION_FAILED` and the message, so existing `catch` blocks work unchanged. Only code
+  that compares the exact class needs a change. The writes may be stored: read the data again, or repeat
+  the work under an id that `insertIfAbsent` stores in the same transaction.
+  - Any other exception does not mean "not written". A single write outside a transaction that loses its
+    connection still throws a plain `DataAccessException`, although the database may have stored the row.
+  - A failed JSON commit is unchanged: it throws a plain `DataAccessException` and stores nothing.
 
 ### Commands (7.10)
 
