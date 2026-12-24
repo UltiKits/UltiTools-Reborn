@@ -1223,6 +1223,15 @@ Paper owns the move. Allow time for completion before reading history. A success
 completion records the pre-move position and signals success only for a still-online player
 while the framework is enabled. Immediate teleports remain synchronous.
 
+As of 7.8.1, a server linked to UltiCloud also keeps the console lines of the log stream in
+`.ultikits/history` on its own disk, with player joins and leaves and one reading per minute.
+The arguments of registered sensitive commands are replaced before a line is stored. Module authors
+and external plugin developers should therefore register sensitive commands while enabling, because
+start-up lines are redacted with the commands registered when the server has loaded, or when the
+connection opens if that is earlier. Every line is recorded, so the stack trace of a line over the
+upload limit is now rendered too, on a background thread. An unlinked server records nothing.
+The panel's file manager also refuses `velocity.toml` and `forwarding.secret`.
+
 ### Module loading (7.8)
 
 As of 7.8.0, entity discovery still covers the whole JAR of a module or connected external

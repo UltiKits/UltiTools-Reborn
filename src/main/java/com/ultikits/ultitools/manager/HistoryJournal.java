@@ -109,6 +109,8 @@ final class HistoryJournal {
     private final TreeMap<Long, Entry> entries = new TreeMap<>();
     private ArrayDeque<Entry> unwritten = new ArrayDeque<>();
     private long nextSeq;
+    /** The highest number given to an entry, in this run or an earlier one; 0 before the first. */
+    private long newest;
     private int left;
 
     // History thread only.
@@ -138,6 +140,7 @@ final class HistoryJournal {
     /** Gives the next number to a new entry. @return the number */
     synchronized long append(LongFunction<Entry> entry) {
         long seq = nextSeq++;
+        newest = seq;
         put(entry.apply(seq));
         return seq;
     }
@@ -160,7 +163,7 @@ final class HistoryJournal {
         return new ArrayList<>(entries.values());
     }
 
-    /** @return the last number given out, or one less than the first number of this run */
+    /** @return a number that every entry added later exceeds */
     synchronized long lastSeq() {
         return nextSeq - 1;
     }
@@ -189,6 +192,7 @@ final class HistoryJournal {
         retryAt = System.nanoTime();
         long last = file != null && Files.exists(file, LinkOption.NOFOLLOW_LINKS) ? read() : 0L;
         synchronized (this) {
+            newest = Math.max(newest, last);
             nextSeq = Math.max(nextSeq, Math.max(last + 1, firstSeq));
             prune();
             // The header is written again when anything was dropped, so it still names the last number.
@@ -266,7 +270,7 @@ final class HistoryJournal {
             rewrite |= left >= maxEntries || (left > 0 && System.nanoTime() - rewrittenAt >= REWRITE_PERIOD_NANOS);
             batch = new ArrayList<>(rewrite ? entries.values() : unwritten);
             unwritten = new ArrayDeque<>();
-            lastSeq = nextSeq - 1;
+            lastSeq = newest;
             if (rewrite) {
                 left = 0;
             }

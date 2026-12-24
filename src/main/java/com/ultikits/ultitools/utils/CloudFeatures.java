@@ -218,7 +218,13 @@ public final class CloudFeatures {
             directory = null;
         }
         outbound.historyOpened(directory, serverId);
-        startMainTimer();
+        try {
+            startMainTimer();
+        } catch (RuntimeException failure) {
+            // The next connection starts the timer again; recording must not make a login fail.
+            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the per-minute history starts with the next connection ("
+                    + failure.getClass().getSimpleName() + ").");
+        }
     }
 
     /** The server is no longer linked: the local history is deleted. */

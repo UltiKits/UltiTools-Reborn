@@ -111,7 +111,7 @@ class LocalHistoryTest {
         LocalHistory third = open();
         third.player("join", player("Notch"), now.get());
         settle(third);
-        assertThat(third.events().getFirst().key()).isEqualTo((START + 8 * DAY) * 1000);
+        assertThat(third.events().getFirst().key()).isEqualTo(START * 1000 + 1);
     }
 
     @Test
