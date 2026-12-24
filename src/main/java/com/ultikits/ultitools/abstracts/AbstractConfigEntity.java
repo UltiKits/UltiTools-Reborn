@@ -132,6 +132,10 @@ public abstract class AbstractConfigEntity {
     @Getter(AccessLevel.NONE)
     final Set<Field> invalidInFile = new LinkedHashSet<>();
 
+    /** Where the file holds each record the load in progress built, by identity; empty at any other time (#1852). */
+    @Getter(AccessLevel.NONE)
+    final Map<Object, List<String>> recordLocations = new java.util.IdentityHashMap<>();
+
     /** The {@link #check} warnings of the panel edit being applied, logged only once that edit takes effect. */
     @Getter(AccessLevel.NONE)
     List<String> editWarnings = List.of();

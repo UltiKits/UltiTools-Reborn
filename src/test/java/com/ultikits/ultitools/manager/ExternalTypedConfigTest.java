@@ -32,6 +32,7 @@ import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
+import com.ultikits.testfixtures.externalconfig.ProbeRecords;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.ultitools.UltiTools;
@@ -811,6 +812,24 @@ class ExternalTypedConfigTest {
 
         writeSettings(folder, 6);
         assertThat(UltiToolsAPI.reload(plugin).isPartial()).as("a corrected file leaves nothing to report").isFalse();
+    }
+
+    @Test
+    void recordsInAnExternalPluginsConfigurationAreReadAndReported() throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("records.yml"), "warps:\n  shop:\n    cost: 5\n");
+        loadProbe(List.of(ProbeRecords.class, ProbeRecords.Warp.class));
+        UltiToolsAPI.connect(plugin);
+        var type = loader.loadClass(ProbeRecords.class.getName()).asSubclass(AbstractConfigEntity.class);
+        var settings = connectedAdapter().getContext().getBean(type);
+        var warps = type.getField("warps");
+        assertThat(warps.get(settings)).as("an absent @Nullable component").hasToString("{shop=Warp[cost=5, permission=null]}");
+
+        Files.writeString(folder.resolve("records.yml"), "warps:\n  shop:\n    cost: 2.5\n  mine:\n    cost: 1\n");
+        assertThat(UltiToolsAPI.reload(plugin).getPartialReasons()).singleElement().asString()
+                .contains("File 'records.yml', key 'warps.shop.cost', declared as int: found Double 2.5",
+                        "the whole entry 'warps.shop' is left out");
+        assertThat(warps.get(settings)).hasToString("{mine=Warp[cost=1, permission=null]}");
     }
 
     @Test

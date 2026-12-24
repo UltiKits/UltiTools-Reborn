@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,6 +43,7 @@ import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
+import com.ultikits.ultitools.config.convert.builtin.RecordConverter;
 import com.ultikits.ultitools.config.convert.builtin.ScalarConverter;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -109,7 +111,7 @@ public final class ConverterRegistry {
     }
 
     /**
-     * Resolves local hierarchy first, then parent hierarchy, then generic and serializable hooks.
+     * Resolves local hierarchy first, then parent hierarchy, then generic and serializable hooks, then records.
      * @param type the full declared type
      * @return the converter, or null if no supported conversion exists
      */
@@ -119,7 +121,40 @@ public final class ConverterRegistry {
         if (found != null) { return found; }
         ConfigConverter<?> generic = GenericConverters.resolve(type);
         if (generic != null) { return generic; }
-        return ConfigurationSerializable.class.isAssignableFrom(raw) ? BukkitConverters.SERIALIZABLE : null;
+        return ConfigurationSerializable.class.isAssignableFrom(raw) ? BukkitConverters.SERIALIZABLE : RecordConverter.resolve(type);
+    }
+
+    /**
+     * @param type a declared type
+     * @return whether the framework converts it as a record; {@code false} for a record with a converter of its own
+     */
+    public boolean isRecord(Type type) { return resolve(type) instanceof RecordConverter; }
+
+    /**
+     * @param type a declared type
+     * @return whether a registered converter, not a built-in container, reads and writes it
+     */
+    public boolean hasRegisteredConverter(Type type) { return registered(rawClass(type)) != null; }
+
+    /**
+     * Every record type the framework converts at or below {@code type}, following containers and record components.
+     * @param type a declared type
+     * @return the record types, outermost first
+     */
+    public Set<Type> recordTypes(Type type) {
+        Set<Type> found = new LinkedHashSet<>();
+        collectRecordTypes(type, found);
+        return found;
+    }
+
+    private void collectRecordTypes(Type type, Set<Type> found) {
+        if (hasRegisteredConverter(type)) { return; }
+        Class<?> raw = rawClass(type);
+        if (isRecord(type)) {
+            if (found.add(type)) { RecordConverter.components(type).forEach(component -> collectRecordTypes(component.type(), found)); }
+        } else if (Map.class.isAssignableFrom(raw)) { collectRecordTypes(ConversionTypes.argument(type, Map.class, 1), found); }
+        else if (Collection.class.isAssignableFrom(raw)) { collectRecordTypes(ConversionTypes.argument(type, Collection.class, 0), found); }
+        else if (raw.isArray()) { collectRecordTypes(ConversionTypes.component(type), found); }
     }
 
     @SuppressWarnings("PMD.NPathComplexity") // Exact, superclass, interface and parent lookup precedence is deliberately explicit.
@@ -315,14 +350,15 @@ public final class ConverterRegistry {
                 if (entry == null) { continue; }
                 Type declared = TypeToken.of(entity).resolveType(field.getGenericType()).getType();
                 Type missing = missingType(declared, new HashSet<>());
-                if (missing == null) { continue; }
-                Class<?> missingClass = rawClass(missing);
+                String problem = missing != null ? "no config converter for " + rawClass(missing).getName()
+                        : String.join("; ", recordTypes(declared).stream().map(RecordConverter::declarationProblems)
+                                .flatMap(List::stream).toList());
+                if (problem.isEmpty()) { continue; }
                 String key = entry.path().isEmpty() ? field.getName() : entry.path();
-                ErrorCode code = ErrorCode.CONFIG_CONVERTER_MISSING;
+                ErrorCode code = missing != null ? ErrorCode.CONFIG_CONVERTER_MISSING : ErrorCode.CONFIG_VALIDATION_FAILED;
                 throw new ConfigurationException(code, new Diagnostic(code, ownerLabel + ", file '" + file
                         + "', key '" + key + "' (" + field.getDeclaringClass().getName() + "#" + field.getName()
-                        + "): no config converter for " + missingClass.getName() + " (declared as "
-                        + describe(declared) + ")").render());
+                        + "): " + problem + " (declared as " + describe(declared) + ")").render());
             }
         }
     }
@@ -355,8 +391,16 @@ public final class ConverterRegistry {
                         Type missing = missingType(ConversionTypes.argument(type, Collection.class, 0), visiting);
                         if (missing != null) { return missing; }
                     } else if (Map.class.isAssignableFrom(raw)) {
+                        // A record is stored as a map, which cannot be the text of a key.
+                        Type key = ConversionTypes.argument(type, Map.class, 0);
+                        if (isRecord(key)) { return key; }
                         for (int index = 0; index < 2; index++) {
                             Type missing = missingType(ConversionTypes.argument(type, Map.class, index), visiting);
+                            if (missing != null) { return missing; }
+                        }
+                    } else if (selected instanceof RecordConverter) {
+                        for (RecordConverter.Component component : RecordConverter.components(type)) {
+                            Type missing = missingType(component.type(), visiting);
                             if (missing != null) { return missing; }
                         }
                     }
@@ -483,10 +527,9 @@ public final class ConverterRegistry {
     @ApiStatus.Internal
     public ConversionResult<Object> toPlainResult(Object value, Type type, String file, List<String> path, ConfigEntry entry,
                                                   Object fileValue) throws ConversionException {
-        List<ConversionFailure> failures = new ArrayList<>();
-        Context ctx = new Context(this, file, path, type, failures, fileValue);
-        Object plain = write(value, ctx);
-        return new ConversionResult<>(plain, failures);
+        Trace trace = new Trace();
+        Object plain = write(value, new Context(this, file, path, type, trace, fileValue));
+        return new ConversionResult<>(plain, trace.failures, trace.records);
     }
 
     /**
@@ -509,38 +552,65 @@ public final class ConverterRegistry {
     @ApiStatus.Internal
     public List<List<String>> ambiguousFileKeys(Type type, Object fileValue, String file, List<String> path) {
         List<List<String>> found = new ArrayList<>();
-        scanFileKeys(new Context(this, file, path, type, new ArrayList<>(), fileValue), found);
+        scanFileKeys(new Context(this, file, path, type, new Trace(), fileValue), found, new ArrayList<>());
         return Collections.unmodifiableList(found);
     }
 
-    /** Descends where the writer descends: only through declared types the generic converter writes. */
-    private void scanFileKeys(Context ctx, List<List<String>> found) {
+    /**
+     * Finds the keys of the file's records that no component has, on the same descent as {@link #ambiguousFileKeys}.
+     *
+     * @param type declared type of the setting
+     * @param fileValue the plain value the file holds at {@code path}
+     * @param file configuration file, for location
+     * @param path whole keys of the setting, for location
+     * @return the located path of every such key; key paths only, never a value
+     */
+    public List<List<String>> unknownRecordKeys(Type type, Object fileValue, String file, List<String> path) {
+        List<List<String>> unknown = new ArrayList<>();
+        scanFileKeys(new Context(this, file, path, type, new Trace(), fileValue), new ArrayList<>(), unknown);
+        return Collections.unmodifiableList(unknown);
+    }
+
+    /** Descends where the writer descends: only through declared types the generic converter writes, and records. */
+    private void scanFileKeys(Context ctx, List<List<String>> found, List<List<String>> unknown) {
         Class<?> raw = rawClass(ctx.declaredType());
-        if (registered(raw) != null || GenericConverters.resolveWrite(ctx.declaredType()) == null) { return; }
-        if (ctx.fileValue instanceof Map<?, ?> && Map.class.isAssignableFrom(raw)) { scanFileMap(ctx, found); }
-        else if (ctx.fileValue instanceof List<?>) { scanFileList(ctx, raw, found); }
+        if (registered(raw) != null) { return; }
+        if (isRecord(ctx.declaredType())) {
+            if (!(ctx.fileValue instanceof Map<?, ?> held)) { return; }
+            Map<String, Type> components = new HashMap<>();
+            RecordConverter.components(ctx.declaredType()).forEach(component -> components.put(component.key(), component.type()));
+            for (Object key : held.keySet()) {
+                Type component = components.get(String.valueOf(key));
+                if (component == null) { unknown.add(ctx.child(String.valueOf(key), Object.class).path()); }
+                else { scanFileKeys(ctx.child(String.valueOf(key), component), found, unknown); }
+            }
+            return;
+        }
+        if (GenericConverters.resolveWrite(ctx.declaredType()) == null) { return; }
+        if (ctx.fileValue instanceof Map<?, ?> && Map.class.isAssignableFrom(raw)) { scanFileMap(ctx, found, unknown); }
+        else if (ctx.fileValue instanceof List<?>) { scanFileList(ctx, raw, found, unknown); }
     }
 
     /** Scans each list element by its index, where the declared type is an array or a collection. */
-    private void scanFileList(Context ctx, Class<?> raw, List<List<String>> found) {
+    private void scanFileList(Context ctx, Class<?> raw, List<List<String>> found, List<List<String>> unknown) {
         Type element;
         if (raw.isArray()) { element = ConversionTypes.component(ctx.declaredType()); }
         else if (Collection.class.isAssignableFrom(raw)) { element = ConversionTypes.argument(ctx.declaredType(), Collection.class, 0); }
         else { return; }
         for (int index = 0; index < ((List<?>) ctx.fileValue).size(); index++) {
-            scanFileKeys(ctx.child(Integer.toString(index), element), found);
+            scanFileKeys(ctx.child(Integer.toString(index), element), found, unknown);
         }
     }
 
     /** Reports this map level's ambiguous typed keys, then scans every entry's value by its file key text. */
-    private void scanFileMap(Context ctx, List<List<String>> found) {
+    private void scanFileMap(Context ctx, List<List<String>> found, List<List<String>> unknown) {
         Type keyType = ConversionTypes.argument(ctx.declaredType(), Map.class, 0);
         Type valueType = ConversionTypes.argument(ctx.declaredType(), Map.class, 1);
         for (List<String> spellings : GenericConverters.fileKeyIndex(ctx, keyType).values()) {
             if (heldInSeveralSpellings(spellings)) { found.add(ctx.child(spellings.get(0), keyType).path()); }
         }
         for (Object fileKey : ((Map<?, ?>) ctx.fileValue).keySet()) {
-            scanFileKeys(ctx.child(String.valueOf(fileKey), valueType), found);
+            scanFileKeys(ctx.child(String.valueOf(fileKey), valueType), found, unknown);
         }
     }
 
@@ -559,10 +629,9 @@ public final class ConverterRegistry {
      */
     public <T> ConversionResult<T> fromPlainResult(Object plain, Type type, String file, List<String> path, ConfigEntry entry)
             throws ConversionException {
-        List<ConversionFailure> failures = new ArrayList<>();
-        Context ctx = new Context(this, file, path, type, failures, null);
-        T value = read(plain, ctx);
-        return new ConversionResult<>(value, failures);
+        Trace trace = new Trace();
+        T value = read(plain, new Context(this, file, path, type, trace, null));
+        return new ConversionResult<>(value, trace.failures, trace.records);
     }
 
     @SuppressWarnings({"unchecked", "PMD.NPathComplexity"})
@@ -615,7 +684,7 @@ public final class ConverterRegistry {
             throws ConversionException {
         ConfigConverter<?> custom = registered(factory);
         Type declared = custom == null ? ConfigurationSerializable.class : factory;
-        Context located = new Context(this, ctx.file, ctx.path, declared, ctx.failures, null);
+        Context located = new Context(this, ctx.file, ctx.path, declared, ctx.trace, null);
         return invokeRead(custom == null ? BukkitConverters.SERIALIZABLE : custom, plain, located);
     }
 
@@ -659,6 +728,25 @@ public final class ConverterRegistry {
         public boolean succeeded() { return succeeded; }
         /** @return the value read; {@code null} when the probe failed */
         public Object value() { return value; }
+        private boolean holds(Object other) { return succeeded && Objects.equals(value, other); }
+    }
+
+    /** What one conversion collects, shared by every nested context of it. */
+    private static final class Trace {
+        private final List<ConversionFailure> failures = new ArrayList<>();
+        /** Where each record this conversion built was read from, by identity. */
+        private final Map<Object, List<String>> records;
+        /** Read from class files, so once per record class and conversion; never kept longer. */
+        private final Map<Class<?>, Set<String>> nullableFields;
+        private Trace() {
+            records = new IdentityHashMap<>();
+            nullableFields = new HashMap<>();
+        }
+        /** A trace of its own failures inside {@code outer}. */
+        private Trace(Trace outer) {
+            records = outer.records;
+            nullableFields = outer.nullableFields;
+        }
     }
 
     @ApiStatus.Internal
@@ -667,7 +755,7 @@ public final class ConverterRegistry {
         private final String file;
         private final List<String> path;
         private final Type type;
-        private final List<ConversionFailure> failures;
+        private final Trace trace;
         /**
          * The plain value the file holds at {@link #path}, or {@code null} when unknown. Writes carry it so a typed
          * map key can be written under the file's own key text; reads never use it.
@@ -680,12 +768,12 @@ public final class ConverterRegistry {
          */
         private Map<String, Object> fileEntriesByText;
         private Context(ConverterRegistry registry, String file, List<String> path, Type type,
-                        List<ConversionFailure> failures, Object fileValue) {
+                        Trace trace, Object fileValue) {
             this.registry = registry;
             this.file = file;
             this.path = Collections.unmodifiableList(new ArrayList<>(path));
             this.type = type;
-            this.failures = failures;
+            this.trace = trace;
             this.fileValue = fileValue;
         }
         /**
@@ -705,10 +793,10 @@ public final class ConverterRegistry {
         @Override public Type declaredType() { return type; }
         @Override public Object toPlain(Object nested) throws ConversionException {
             return registry.write(nested, new Context(registry, file, path,
-                    nested == null ? Object.class : nested.getClass(), failures, fileValue));
+                    nested == null ? Object.class : nested.getClass(), trace, fileValue));
         }
         @Override public <V> V fromPlain(Object nested, Type declared) throws ConversionException {
-            return registry.read(nested, new Context(registry, file, path, declared, failures, null));
+            return registry.read(nested, new Context(registry, file, path, declared, trace, null));
         }
         /**
          * @param value nested Java value
@@ -717,7 +805,7 @@ public final class ConverterRegistry {
          * @throws ConversionException on failure
          */
         public Object writeTyped(Object value, Type declared) throws ConversionException {
-            return registry.write(value, new Context(registry, file, path, declared, failures, fileValue));
+            return registry.write(value, new Context(registry, file, path, declared, trace, fileValue));
         }
         /**
          * @param value nested plain value
@@ -727,7 +815,7 @@ public final class ConverterRegistry {
          * @throws ConversionException on failure
          */
         public <V> V readTyped(Object value, Type declared) throws ConversionException {
-            return registry.read(value, new Context(registry, file, path, declared, failures, null));
+            return registry.read(value, new Context(registry, file, path, declared, trace, null));
         }
         /**
          * The nested context carries the file's value at the nested location: the entry under {@code segment} when
@@ -740,7 +828,7 @@ public final class ConverterRegistry {
         public Context child(String segment, Type declared) {
             List<String> childPath = new ArrayList<>(path);
             childPath.add(segment);
-            return new Context(registry, file, childPath, declared, failures, fileEntry(segment));
+            return new Context(registry, file, childPath, declared, trace, fileEntry(segment));
         }
         /**
          * @return the plain value the file holds at this context's location, or {@code null} when unknown; a probe and
@@ -760,10 +848,10 @@ public final class ConverterRegistry {
          */
         @ApiStatus.Internal
         public Probe probe(Object plain, Type declared) {
-            List<ConversionFailure> discarded = new ArrayList<>();
+            Trace discarded = new Trace(trace);
             try {
                 Object value = registry.read(plain, new Context(registry, file, path, declared, discarded, null));
-                return discarded.isEmpty() ? Probe.read(value) : Probe.FAILED;
+                return discarded.failures.isEmpty() ? Probe.read(value) : Probe.FAILED;
             } catch (ConversionException | RuntimeException refused) {
                 return Probe.FAILED;
             }
@@ -772,7 +860,79 @@ public final class ConverterRegistry {
          * @param raw refused input
          * @param cause failure at its original nested location
          */
-        public void record(Object raw, ConversionException cause) { failures.add(new ConversionFailure(raw, cause)); }
+        public void record(Object raw, ConversionException cause) { trace.failures.add(new ConversionFailure(raw, cause, path)); }
+        /**
+         * Reads the value here for a record: anything that would be left out below it fails the whole value instead.
+         * @param value plain value of the declared type
+         * @return converted value
+         * @throws ConversionException on the first failure at or below this location
+         */
+        public Object readWhole(Object value) throws ConversionException {
+            Trace whole = new Trace(trace);
+            Object converted = registry.read(value, new Context(registry, file, path, type, whole, null));
+            if (!whole.failures.isEmpty()) { throw whole.failures.getFirst().cause(); }
+            return converted;
+        }
+        /**
+         * Writes the value here for a record; a null element below it fails the whole value instead of being omitted.
+         * @param value Java value of the declared type
+         * @return plain data
+         * @throws ConversionException on the first failure at or below this location
+         */
+        public Object writeWhole(Object value) throws ConversionException {
+            Trace whole = new Trace(trace);
+            Object plain = registry.write(value, new Context(registry, file, path, type, whole, fileValue));
+            if (!whole.failures.isEmpty()) {
+                ConversionException omitted = whole.failures.getFirst().cause();
+                throw new ConversionException("a list inside a record cannot hold null", file, omitted.path(), omitted.declaredType());
+            }
+            return plain;
+        }
+        /** @param built a record just read from this location */
+        public void located(Object built) { trace.records.put(built, path); }
+        /**
+         * @param record a record class
+         * @return the names of its fields declared nullable
+         */
+        public Set<String> nullableFields(Class<?> record) {
+            return trace.nullableFields.computeIfAbsent(record, RecordConverter::nullableFields);
+        }
+        /**
+         * The contexts to write a list's elements in. Elements that hold records are matched with the file's elements, so
+         * the keys no component has stay with their own element: first an equal one, at the same place if possible; then,
+         * if the list kept its length and the file's elements were all readable, the one at the same place. Any other
+         * element is new. Elements of other types keep their index.
+         * @param values the elements to write
+         * @param element their declared type
+         * @return one context per element
+         */
+        public List<Context> elements(List<?> values, Type element) {
+            List<Context> contexts = new ArrayList<>();
+            for (int index = 0; index < values.size(); index++) { contexts.add(child(Integer.toString(index), element)); }
+            if (!(fileValue instanceof List<?> held) || registry.recordTypes(element).isEmpty()) { return contexts; }
+            List<Probe> read = new ArrayList<>();
+            for (int index = 0; index < held.size(); index++) {
+                read.add(child(Integer.toString(index), element).probe(held.get(index), element));
+            }
+            boolean sameElements = values.size() == held.size() && read.stream().allMatch(Probe::succeeded);
+            int[] from = new int[values.size()];
+            Arrays.fill(from, -1);
+            Set<Integer> free = new LinkedHashSet<>();
+            for (int index = 0; index < read.size(); index++) {
+                if (index < from.length && read.get(index).holds(values.get(index))) { from[index] = index; } else { free.add(index); }
+            }
+            for (int index = 0; index < from.length; index++) {
+                Object value = values.get(index);
+                if (from[index] < 0) { from[index] = free.stream().filter(at -> read.get(at).holds(value)).findFirst().orElse(-1); }
+                free.remove(from[index]);
+            }
+            for (int index = 0; index < from.length; index++) {
+                if (from[index] < 0 && sameElements && free.contains(index)) { from[index] = index; }
+                contexts.set(index, new Context(registry, file, contexts.get(index).path, element, trace,
+                        from[index] < 0 ? null : held.get(from[index])));
+            }
+            return contexts;
+        }
         /**
          * @param reason failure description
          * @param cause underlying failure

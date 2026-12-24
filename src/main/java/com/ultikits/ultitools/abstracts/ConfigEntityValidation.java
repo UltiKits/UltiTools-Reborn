@@ -19,7 +19,9 @@ import java.util.logging.Logger;
 
 import com.ultikits.ultitools.config.ConfigProblems;
 import com.ultikits.ultitools.config.convert.ConversionException;
+import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
+import com.ultikits.ultitools.config.convert.builtin.RecordConverter;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.NotEmpty;
 import com.ultikits.ultitools.annotations.config.OnViolation;
@@ -153,10 +155,7 @@ final class ConfigEntityValidation {
         for (Field field : configFields) {
             field.setAccessible(true);
             try {
-                String violation = validateSingleField(field);
-                if (violation != null) {
-                    violations.add(violation);
-                }
+                violations.addAll(validateSingleField(field));
             } catch (IllegalAccessException e) {
                 logger.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
                         "Could not validate field '" + field.getDeclaringClass().getName() + "#" + field.getName()
@@ -263,18 +262,73 @@ final class ConfigEntityValidation {
     private record Violation(OnViolation outcome, String problem) { }
 
     /**
-     * Describes the first validation constraint {@code field} violates, if any.
+     * Describes the first validation constraint {@code field} violates, if any, and those the components of records in
+     * its value violate.
      *
      * @param field the field to check, already made accessible
-     * @return a violation description naming the field, its actual value (redacted for
+     * @return violation descriptions naming the field, its actual value (redacted for
      *         {@code @Pattern} on a secret-shaped field name, T-04-04) and the broken constraint,
-     *         or {@code null} if the field's value satisfies its annotations
+     *         empty if the field's value satisfies its annotations
      */
-    private String validateSingleField(Field field) throws IllegalAccessException {
+    private List<String> validateSingleField(Field field) throws IllegalAccessException {
         boolean hideText = isSecretShapedFieldName(field.getName()) || entity.validatingEdit && secretSetting(field);
         // An edit's refusal reaches the server log and the panel, so a number under a secret-shaped key is hidden as well.
         List<Violation> violations = violations(field, field.get(entity), entity.validatingEdit && secretSetting(field), hideText);
-        return violations.isEmpty() ? null : validationLocation(field) + " " + violations.getFirst().problem();
+        List<String> described = new ArrayList<>(recordViolations(field, field.get(entity)).stream().map(Violation::problem).toList());
+        if (!violations.isEmpty()) { described.addFirst(validationLocation(field) + " " + violations.getFirst().problem()); }
+        return described;
+    }
+
+    /** Whether the declared type of {@code field} holds records the framework converts itself. */
+    boolean holdsRecords(Field field) { return !recordTypes(field).isEmpty(); }
+
+    private Set<Type> recordTypes(Field field) {
+        return entity.configSettings().registry().recordTypes(entity.configSettings().declaredType(field));
+    }
+
+    /** Every constraint the components of the records in {@code value} violate, each problem naming its key (#1852). */
+    private List<Violation> recordViolations(Field field, Object value) {
+        List<Violation> violations = new ArrayList<>();
+        if (holdsRecords(field)) {
+            collectRecordViolations(field, entity.configSettings().declaredType(field), value, List.of(), violations);
+        }
+        return violations;
+    }
+
+    private void collectRecordViolations(Field field, Type type, Object value, List<String> leaf, List<Violation> found) {
+        ConverterRegistry registry = entity.configSettings().registry();
+        if (value == null || registry.hasRegisteredConverter(type)) { return; }
+        if (registry.isRecord(type)) {
+            // The place in the file, not in memory: an element that could not be read shifts the ones after it.
+            List<String> read = entity.recordLocations.get(value);
+            List<String> at = read == null ? leaf : read.subList(entity.configSettings().keys(field).size(), read.size());
+            for (RecordConverter.Component component : RecordConverter.components(type)) {
+                component.field().setAccessible(true);
+                Object held = ReflectionUtil.getFieldValue(value, component.field());
+                if (held == null) { continue; }
+                List<String> key = below(at, component.key());
+                boolean secret = secretPath(field, key);
+                violations(component.field(), held, secret, secret).forEach(violation -> found.add(new Violation(violation.outcome(),
+                        "key " + describeKey(field, key) + ": " + violation.problem())));
+                collectRecordViolations(field, component.type(), held, key, found);
+            }
+        } else if (value instanceof Map<?, ?> map) {
+            Type valueType = ConversionTypes.argument(type, Map.class, 1);
+            map.forEach((key, held) -> collectRecordViolations(field, valueType, held, below(leaf, String.valueOf(key)), found));
+        } else if (value instanceof java.util.Collection<?> || value instanceof Object[]) {
+            Type element = value instanceof Object[] ? ConversionTypes.component(type)
+                    : ConversionTypes.argument(type, java.util.Collection.class, 0);
+            int index = 0;
+            for (Object held : value instanceof Object[] array ? Arrays.asList(array) : (java.util.Collection<?>) value) {
+                collectRecordViolations(field, element, held, below(leaf, Integer.toString(index++)), found);
+            }
+        }
+    }
+
+    private static List<String> below(List<String> leaf, String key) {
+        List<String> path = new ArrayList<>(leaf);
+        path.add(key);
+        return path;
     }
 
     /** Every constraint of {@code field} that {@code value} violates; a kind an annotation cannot read comes first. */
@@ -467,6 +521,7 @@ final class ConfigEntityValidation {
         Object declared = entity.declaredDefaults.get(field);
         boolean secret = secretSetting(field) || containsSecret(declared);
         List<Violation> violations = violations(field, ReflectionUtil.getFieldValue(entity, field), secret, secret);
+        violations.addAll(recordViolations(field, ReflectionUtil.getFieldValue(entity, field)));
         if (violations.isEmpty() || violations.stream().anyMatch(violation -> violation.outcome() == OnViolation.REFUSE)) {
             return;
         }
@@ -499,7 +554,13 @@ final class ConfigEntityValidation {
         return false;
     }
 
-    static boolean usesDefaultOnViolation(Field field) {
+    /** Whether a constraint on {@code field}, or on a component of a record it holds, falls back to the declared default. */
+    boolean usesDefaultOnViolation(Field field) {
+        return declaresDefaultOnViolation(field) || recordTypes(field).stream().map(RecordConverter::components)
+                .flatMap(List::stream).anyMatch(component -> declaresDefaultOnViolation(component.field()));
+    }
+
+    private static boolean declaresDefaultOnViolation(Field field) {
         return field.getAnnotation(Range.class) instanceof Range range && range.onViolation() == OnViolation.USE_DEFAULT
                 || field.getAnnotation(Size.class) instanceof Size size && size.onViolation() == OnViolation.USE_DEFAULT
                 || field.getAnnotation(Pattern.class) instanceof Pattern pattern && pattern.onViolation() == OnViolation.USE_DEFAULT;
@@ -535,10 +596,10 @@ final class ConfigEntityValidation {
      *   <li>an {@link OnViolation#USE_DEFAULT} constraint on a field whose declared default is missing or breaks the
      *       field's own constraints (#1855).</li>
      * </ul>
-     * Only this class's own fields are read, each by its declared type through {@link ConversionTypes#raw}: the check never
-     * walks into a setting's value type (maintainer decision of 2026-10-06, the simplest route). A constraint annotation
-     * on a field of a value type, a nested class or anything a converter produces is never checked and not reported - the
-     * documented limit (COMPATIBILITY.md); a module validates such fields in its converter.
+     * Only this class's own fields are read, each by its declared type through {@link ConversionTypes#raw}, and the
+     * components of records the framework converts itself (#1852). A constraint annotation on a field of any other value
+     * type, a nested class or anything a converter produces is never checked and not reported - the documented limit
+     * (COMPATIBILITY.md); a module validates such fields in its converter.
      */
     void checkConstraintDeclarations() {
         List<String> errors = new ArrayList<>();
@@ -562,14 +623,23 @@ final class ConfigEntityValidation {
                             + " - " + unsupported + ", so the framework cannot check it there");
                 }
             }
-            String kind = containerKind(field);
-            if (field.getAnnotation(NotEmpty.class) != null && kind != null) {
-                String defaultError = defaultCannotStandIn(field, kind);
-                if (defaultError != null) { errors.add(setting + ": " + defaultError); }
-            } else if (checkable && usesDefaultOnViolation(field)) {
-                String defaultError = defaultCannotReplace(field);
-                if (defaultError != null) { errors.add(setting + ": " + defaultError); }
+            for (Type record : recordTypes(field)) {
+                for (RecordConverter.Component component : RecordConverter.components(record)) {
+                    Class<?> held = ConversionTypes.raw(component.type());
+                    for (java.lang.annotation.Annotation constraint : constraintsOn(component.field())) {
+                        String unsupported = unsupportedBy(constraint, held);
+                        if (unsupported == null) { continue; }
+                        checkable = false;
+                        errors.add(setting + ", component '" + component.field().getName() + "' of " + ConversionTypes.raw(record).getSimpleName()
+                                + ": @" + constraint.annotationType().getSimpleName() + " on " + held.getSimpleName() + " - " + unsupported
+                                + ", so the framework cannot check it there");
+                    }
+                }
             }
+            String kind = containerKind(field);
+            String defaultError = field.getAnnotation(NotEmpty.class) != null && kind != null ? defaultCannotStandIn(field, kind) : null;
+            if (defaultError == null && checkable && usesDefaultOnViolation(field)) { defaultError = defaultCannotReplace(field); }
+            if (defaultError != null) { errors.add(setting + ": " + defaultError); }
         }
         if (!errors.isEmpty()) {
             throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, ownerLabel()
@@ -611,6 +681,7 @@ final class ConfigEntityValidation {
         }
         boolean secret = secretSetting(field);
         List<Violation> violations = violations(field, value, secret, secret);
+        violations.addAll(recordViolations(field, value));
         return violations.isEmpty() ? null : "the declared default breaks the field's own constraint ("
                 + violations.getFirst().problem() + "), so it cannot replace an invalid value (onViolation = USE_DEFAULT)";
     }

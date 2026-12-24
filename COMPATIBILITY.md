@@ -949,6 +949,35 @@ since it was last read, a panel edit of a class that overrides `check` is theref
 configuration is reloaded; other classes accept such an edit as before. The server log now names the
 full reason when a panel edit is refused by validation; the panel still shows only the kind of rule.
 
+As of 7.10.0, a record is a supported configuration type without a converter: as a setting, a list
+element, a map value or a component of another record, in modules and in connected external plugins
+(#1852). Previously such a class was refused at load with `ULTI-5007`. A converter you registered for
+the record, or its Bukkit serialization, still comes first, so a class that loaded before reads and
+writes as it did. Ordinary classes still need a converter. The rules are strict:
+
+- The key is the component's name; `@ConfigEntry(path = "...")` on the component gives another one.
+- Every key is required and must have a value, unless the component is `@Nullable` (from any package).
+- A record with a missing key or an unreadable component, at any depth, is refused whole. A map value or
+  list element is left out, and a setting that is itself a record runs on its declared default. The log
+  and the reload report name the file, the component and the entry. The file is not changed.
+- Numbers are exact: `2.5` is refused for an `int` instead of becoming `2`.
+- Unknown keys are reported at every load and reload. A save keeps them with their comment and place.
+
+As of 7.10.0, `@Range`, `@Size`, `@Pattern` and `@NotEmpty` on a component of such a record are checked
+at any depth, with the outcome they have on a setting; `USE_DEFAULT` replaces the whole setting. This
+applies to records only. On the fields of other value types, and on records that have a converter or
+Bukkit serialization, the annotations are still not checked, so validate those in the converter.
+
+While the file holds a record that could not be read, `save()` keeps it, and `saveOperatorChange` on
+that setting throws `ConfigWriteRefusedException`, because writing the setting would delete it.
+`saveOperatorMapEntry` still writes the other entries of a map. Show the reason in your command: the
+operator corrects the file and reloads. A `null` in a component that is not `@Nullable` is refused when
+your code saves it.
+
+Known limitations: a record cannot be a map key. An unknown key whose value could not be written back,
+such as an unquoted date, refuses the record. A panel edit cannot add a component that is missing from
+the file; add it in the file.
+
 ### Scheduling (7.10)
 
 ### Events and panel (7.10)
@@ -4399,7 +4428,8 @@ Each such change must identify the affected version, explain the risk and tell c
     class.** An annotation on a field of a value type, a nested class, or anything a converter produces - for example
     `@NotEmpty` on a field of the class a `Map<String, Item>` setting holds - is never checked and not reported; the
     framework does not walk into value types ([#633](https://github.com/UltiKits/UltiTools-Reborn/issues/633)). Validate such fields in the module's converter (skip or refuse the entry
-    there).
+    there). As of 7.10.0 the components of a record without a converter are checked (see
+    [Configuration (7.10)](#configuration-710)).
 
 - **Declarative GUI: one frame runs only the work queued when it starts**. A rebuild
   requested during a frame runs on the next one. **Known limitation:** such a broken page is still retried once

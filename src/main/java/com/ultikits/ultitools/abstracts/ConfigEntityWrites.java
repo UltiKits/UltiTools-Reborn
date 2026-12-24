@@ -32,6 +32,7 @@ import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.config.convert.ConversionResult;
 import com.ultikits.ultitools.config.convert.ConversionException;
+import com.ultikits.ultitools.config.convert.ConversionFailure;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.annotations.ConfigEntry;
@@ -432,7 +433,7 @@ final class ConfigEntityWrites {
                 Field field = declaredEntry(entryPath);
                 if (!named.contains(field)) { named.add(field); }
             }
-            for (Field field : named) { refuseInvalidInFile(field); }
+            for (Field field : named) { refuseInvalidInFile(field); refuseLeftOutRecords(field); }
             List<ModuleChange> changes = new ArrayList<>();
             for (Field field : named) {
                 changes.add(new ModuleChange(field, Collections.<String>emptyList(), entity.configSettings().keys(field), entity.configSettings().plainValue(field, true),
@@ -604,6 +605,23 @@ final class ConfigEntityWrites {
     /** The running default was never in the file, so an operator's command must not write it over what the file holds (#1855). */
     private void refuseInvalidInFile(Field field) throws ConfigWriteRefusedException {
         if (entity.invalidInFile.contains(field)) { throw refused(entity.configValidation().invalidInFileReason(field)); }
+    }
+
+    /** Writing a whole setting would delete the records in it that could not be read, which the operator still has to correct (#1852). */
+    private void refuseLeftOutRecords(Field field) throws ConfigWriteRefusedException {
+        AbstractConfigEntity.RawEntry read = entity.acknowledgedRaw.get(field);
+        if (read == null || !read.present || !entity.configValidation().holdsRecords(field)) { return; }
+        List<ConversionFailure> failures;
+        try {
+            failures = entity.configSettings().registry().fromPlainResult(PlainData.copy(read.value), entity.configSettings().declaredType(field),
+                    entity.configFilePath, entity.configSettings().keys(field)).failures();
+        } catch (ConversionException unreadable) {
+            return; // The whole value: invalidInFile.
+        }
+        if (!failures.isEmpty()) {
+            throw refused(entity.configPanel().describeFailure(field, failures.getFirst().omitted())
+                    + " in the file is invalid, and writing the setting would delete it; correct the file and reload it first");
+        }
     }
 
     private void requireOperatorWriteThread(String operation) {
