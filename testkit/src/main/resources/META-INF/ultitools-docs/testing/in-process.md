@@ -129,6 +129,41 @@ inbox entry. A translation found via the catalogue fallback chain still works.
 For a connected external plugin, put `messages/<locale>.yml` in its own JAR or
 compiled class directory, as described under [External plugins](#external-plugins).
 
+## Check that message files agree
+
+As of v7.10.0, `CatalogueAssertions` compares the bundled `messages/<locale>.yml` files
+of a module or of an external plugin. It needs no server, so use it in a plain JUnit
+test without `@UltiToolsTest`:
+
+```java
+import com.ultikits.ultitools.testkit.text.CatalogueAssertions;
+
+class MessageFilesTest {
+    @Test void messageFilesAgree() {
+        CatalogueAssertions.of(MyModule.class).requireLocales("en", "zh")
+                .sameKeysInEveryLocale().sameArgumentsInEveryLocale().everyValueParses();
+    }
+}
+```
+
+Pass the module's main class or the `JavaPlugin` main class. `of` fails if there are no
+messages or if UltiTools would log a warning for a file, for example malformed YAML or a
+`zh_TW.yml` without `zh.yml`. Each check lists every problem it finds.
+
+- `requireLocales` fails if a named file is missing. Call it, because the other checks
+  compare only the files that exist: a single file always agrees with itself.
+- `sameKeysInEveryLocale` lets a regional file omit keys that its base language defines.
+- `sameArgumentsInEveryLocale` compares argument names, including those in hover text and
+  in the branches of a `choice` format, but not their formats. A tag that MiniMessage does
+  not know counts as an argument, so escape literal text as `\<name>`. An argument named
+  after a built-in tag that works on its own, such as `<gold>` or `<newline>`, looks like
+  that tag and is not compared.
+- `everyValueParses` renders each value with the framework's renderer and reports a legacy
+  code such as `§a` or a format that is valid neither for a number nor for a date and time.
+  MiniMessage accepts unclosed tags, so they are not reported.
+
+Source code is not read: a key that your code uses but no file defines is not reported.
+
 ## Advance server ticks
 
 `new TestTime(server).advanceTicks(20)` drives the tick callbacks through
