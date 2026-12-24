@@ -440,7 +440,16 @@ public class CommandExecutionManager {
         return registry.redactCommandLine(canonical);
     }
 
-    /** Extracts a lower-case, namespace-free name from an already canonical command line. */
+    /**
+     * The name of an already canonical command line for a log line. Unlike {@link #baseCommandName(String)} it also
+     * ends at characters the server does not split a command at, so no argument can be taken for part of the name.
+     */
+    private static String loggedName(String canonical) {
+        // The canonical form has lost its one optional slash; commandName would strip another.
+        return SensitiveCommandRegistry.commandName("/" + canonical);
+    }
+
+    /** The lower-case, namespace-free name of a canonical command line as the server's dispatch splits it. */
     private static String baseCommandName(String commandLine) {
         int separator = commandLine.indexOf(' ');
         String name = (separator < 0 ? commandLine : commandLine.substring(0, separator)).toLowerCase(Locale.ROOT);
@@ -503,7 +512,7 @@ public class CommandExecutionManager {
         String shown = loggedCommandLine(commandLine, canonical);
         manager.recordCommandDecision(shown, "panel", decision.getMessage());
         frameworkLogger().log(Level.WARNING,
-                "[Remote command] Blocked a nested panel command: " + baseCommandName(canonical));
+                "[Remote command] Blocked a nested panel command: " + loggedName(canonical));
         sender.sendMessage(resultMessage(decision.getMessage()));
         return true;
     }
@@ -565,7 +574,7 @@ public class CommandExecutionManager {
         // arrive at the feedback object, which splits a component into one entry per printed line.
         // That sender never echoes to the console, so the feedback object writes whatever arrives
         // after the result was taken to the console itself.
-        CapturedFeedback feedback = new CapturedFeedback(baseCommandName(commandLine),
+        CapturedFeedback feedback = new CapturedFeedback(loggedName(commandLine),
                 LATE_OUTPUT_WINDOW_NANOS, System::nanoTime, CommandExecutionManager::writeToConsole);
         CommandSender sender = Bukkit.getServer().createCommandSender(feedback);
         long started = System.nanoTime();
@@ -700,7 +709,7 @@ public class CommandExecutionManager {
         feedback.take();
         // The panel receives only the message. Keep the stack locally, without command arguments.
         frameworkLogger().log(Level.WARNING,
-                FrameworkMessages.plain(ManagerKeys.REMOTE_COMMAND_FAILED, Arg.string("command", String.valueOf(baseCommandName(commandLine)))), failure);
+                FrameworkMessages.plain(ManagerKeys.REMOTE_COMMAND_FAILED, Arg.string("command", loggedName(commandLine))), failure);
         sink.failed(resultMessage(failure.getMessage()));
     }
 

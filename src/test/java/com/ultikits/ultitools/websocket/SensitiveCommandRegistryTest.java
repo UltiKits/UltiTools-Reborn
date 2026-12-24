@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Pins the matching, normalisation and redaction rules of {@link SensitiveCommandRegistry}.
@@ -276,6 +278,105 @@ class SensitiveCommandRegistryTest {
             assertThat(SensitiveCommandRegistry.commandName("/MSG Alex hi")).isEqualTo("msg");
             assertThat(SensitiveCommandRegistry.commandName(null)).isEmpty();
             assertThat(SensitiveCommandRegistry.commandName("   ")).isEmpty();
+        }
+    }
+
+    /**
+     * Minecraft lets every character a player can put in the chat box through to the server except those below U+0020,
+     * U+007F and the section sign, so each of these can stand between a command and its arguments.
+     */
+    @Nested
+    @DisplayName("separators other than an ASCII space")
+    class Separators {
+
+        @BeforeEach
+        void register() {
+            registry.register("login", "l");
+        }
+
+        @ParameterizedTest(name = "U+{0}")
+        @ValueSource(strings = {
+                // whitespace, no-break and typographic spaces, line and paragraph separators
+                "20", "9", "3000", "2003", "2028", "2029", "A0", "2007", "202F",
+                // control and format characters, a supplementary one included
+                "85", "9F", "AD", "180E", "200B", "200C", "200D", "200E", "202E", "2060", "FEFF", "E0020",
+                // characters of other categories that are drawn blank or not at all
+                "34F", "115F", "1160", "17B4", "180B", "2800", "3164", "FE0F", "FFA0", "E0100"})
+        void hideNeitherTheCommandNorItsArguments(String hex) {
+            String s = Character.toString(Integer.parseInt(hex, 16));
+            String issued = "Steve issued server command: ";
+
+            // after the name
+            assertThat(registry.redactText(issued + "/login" + s + "pw" + s + "pw"))
+                    .isEqualTo(issued + "/login ***");
+            assertThat(registry.redactCommandLine("example:LOGIN" + s + "pw")).isEqualTo("example:LOGIN ***");
+            assertThat(registry.isSensitive("/login" + s + "pw")).isTrue();
+            assertThat(SensitiveCommandRegistry.commandName("/login" + s + "pw")).isEqualTo("login");
+            // between the slash and the name
+            assertThat(registry.redactText(issued + "/" + s + "login pw")).isEqualTo(issued + "/" + s + "login ***");
+            assertThat(registry.redactCommandLine("/" + s + "login pw")).isEqualTo("/" + s + "login ***");
+            assertThat(SensitiveCommandRegistry.commandName("/" + s + "login pw")).isEqualTo("login");
+            // before the slash
+            assertThat(registry.redactText("said" + s + "/login pw")).isEqualTo("said" + s + "/login ***");
+            assertThat(registry.redactCommandLine(s + "/login pw")).isEqualTo(s + "/login ***");
+            // alone after the name: only whitespace is certainly no argument
+            boolean kept = Character.isWhitespace(s.codePointAt(0));
+            assertThat(registry.redactText(issued + "/login" + s)).isEqualTo(issued + "/login" + (kept ? s : " ***"));
+            assertThat(registry.redactCommandLine("/login" + s)).isEqualTo("/login" + (kept ? s : " ***"));
+        }
+
+        @ParameterizedTest(name = "U+{0}")
+        @ValueSource(strings = {"A0", "85", "AD", "200B", "3164", "FEFF", "E0020"})
+        void insideTheNameDoNotHideIt(String hex) {
+            String s = Character.toString(Integer.parseInt(hex, 16));
+
+            assertThat(registry.redactText("x /lo" + s + "gin pw")).isEqualTo("x /lo" + s + "gin ***");
+            assertThat(registry.redactText("x /lo" + s + "gin" + s + "pw")).isEqualTo("x /lo" + s + "gin ***");
+            assertThat(registry.isSensitive("/example" + s + ":" + s + "lo" + s + "gin pw")).isTrue();
+        }
+
+        @Test
+        @DisplayName("a registered name that holds such a character still matches")
+        void registeredNameWithAnInvisibleCharacter() {
+            registry.register("si\u200Cgn", "pass\u00A0word", "\u200B/pin\u00A0");
+
+            assertThat(registry.redactText("x /si\u200Cgn pw")).isEqualTo("x /si\u200Cgn ***");
+            assertThat(registry.redactText("x /sign\u200Bpw")).isEqualTo("x /sign ***");
+            assertThat(registry.redactText("x /pass\u00A0word pw")).isEqualTo("x /pass\u00A0word ***");
+            assertThat(registry.redactText("x /pin 1")).isEqualTo("x /pin ***");
+            assertThat(registry.registeredNames()).containsExactly("l", "login", "password", "pin", "sign");
+        }
+
+        @Test
+        @DisplayName("a quote character ends the name in a command line as it does in text")
+        void quoteEndsTheName() {
+            assertThat(registry.redactText("x /login\"pw\"")).isEqualTo("x /login ***");
+            assertThat(registry.redactCommandLine("/login\"pw\"")).isEqualTo("/login ***");
+            assertThat(SensitiveCommandRegistry.commandName("/login'pw")).isEqualTo("login");
+            registry.register("l'aide");
+            assertThat(registry.redactCommandLine("/l'aide pw")).startsWith("/l").doesNotContain("pw");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/loginfo pw", "/login2 pw", "/login-info pw", "/login_info pw", "/login.info pw",
+                "/logi pw", "/list pw", "/log in", "/login\u00E9 pw", "/login\u4E2D pw", "/login\uD83D\uDE00 pw",
+                "//login pw", "/login:info pw", "/home\u00A0login pw", "/home\u200Blogin pw"})
+        void anotherCommandIsNotRedacted(String command) {
+            String text = "Steve issued server command: " + command;
+
+            assertThat(registry.redactText(text)).isSameAs(text);
+            assertThat(registry.redactCommandLine(command)).isSameAs(command);
+            assertThat(registry.isSensitive(command)).isFalse();
+        }
+
+        @Test
+        @DisplayName("a long run of such characters is scanned in one pass")
+        void longRunsStayLinear() {
+            String text = "/\u200Ba".repeat(200_000) + " /a\u200B".repeat(200_000) + "/\u200B".repeat(200_000)
+                    + "/" + "b\u200B".repeat(400_000);
+
+            org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5),
+                    () -> assertThat(registry.redactText(text)).isSameAs(text));
         }
     }
 

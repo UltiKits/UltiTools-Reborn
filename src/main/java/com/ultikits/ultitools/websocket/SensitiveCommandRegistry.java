@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The table of commands whose arguments must never reach UltiCloud, and the redaction rule that
@@ -35,6 +36,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@code login} registered, all of {@code /login}, {@code /LOGIN}, {@code example:login} and
  * {@code /example:Login} match. Names are stored in that normalised form, so registering
  * {@code example:login} registers {@code login}.
+ * <p>
+ * <b>Separators.</b> Players can type characters the server does not split a command at. As of 7.9.0 every
+ * whitespace, control, format or otherwise blank character is treated as a separator (see {@code isBlank}): it may
+ * stand before or after the slash, after the name, or inside it without hiding a registered command. A quote
+ * character ends the name too. Any other character is part of the name, so with {@code login} registered
+ * {@code /loginfo} and {@code /login-info} stay different commands.
  * <p>
  * <b>The table starts empty</b> when constructed. The framework's own registry
  * ({@code UltiTools#getSensitiveCommandRegistry()}) is built by {@link #withFrameworkCommands()} and, as of 6.4.0,
@@ -68,6 +75,9 @@ public final class SensitiveCommandRegistry {
 
     /** The registered names, normalised by {@link #normalize(String)}. */
     private final Set<String> names = ConcurrentHashMap.newKeySet();
+
+    /** The length of the longest name ever registered; no longer text needs looking up. */
+    private final AtomicInteger longestName = new AtomicInteger();
 
     /**
      * Creates an empty registry.
@@ -106,6 +116,7 @@ public final class SensitiveCommandRegistry {
         for (String name : commandNames) {
             String normalized = normalize(name);
             if (!normalized.isEmpty()) {
+                longestName.accumulateAndGet(normalized.length(), Math::max);
                 names.add(normalized);
             }
         }
@@ -115,16 +126,16 @@ public final class SensitiveCommandRegistry {
      * Whether a command line starts with a registered command.
      *
      * @param commandLine a command line as typed, with or without the leading {@code /}
-     * @return {@code true} if the line's {@link #commandName(String) command name} is registered
+     * @return {@code true} if the line's command is registered
      */
     public boolean isSensitive(String commandLine) {
-        String name = commandName(commandLine);
-        return !name.isEmpty() && names.contains(name);
+        return commandLine != null
+                && registeredEnd(commandLine, nameStart(commandLine), commandLine.length()) >= 0;
     }
 
     /**
-     * Normalises one command token: strips one leading {@code /} and a {@code namespace:} prefix,
-     * and lower-cases the rest with {@link Locale#ROOT}.
+     * Normalises one command token: drops every whitespace and invisible character, strips one leading
+     * {@code /} and a {@code namespace:} prefix, and lower-cases the rest with {@link Locale#ROOT}.
      * <p>
      * {@code "/login"} and {@code "/Example:LOGIN"} give {@code "login"}; {@code "//login"} gives
      * {@code "/login"} (only one slash is stripped, so a {@code //} command stays distinct);
@@ -137,20 +148,19 @@ public final class SensitiveCommandRegistry {
         if (commandToken == null) {
             return "";
         }
-        String token = commandToken.trim();
-        if (token.startsWith("/")) {
-            token = token.substring(1);
-        }
-        int colon = token.lastIndexOf(':');
-        if (colon >= 0) {
-            token = token.substring(colon + 1);
-        }
-        return token.toLowerCase(Locale.ROOT);
+        StringBuilder visible = new StringBuilder(commandToken.length());
+        commandToken.codePoints().filter(c -> !isBlank(c)).forEach(visible::appendCodePoint);
+        return bareName(visible.substring(visible.indexOf("/") == 0 ? 1 : 0));
+    }
+
+    /** Strips the {@code namespace:} prefix of a name without its slash, and lower-cases the rest. */
+    private static String bareName(String name) {
+        return name.substring(name.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT);
     }
 
     /**
-     * The normalised name of a command line's command: its first whitespace-delimited token,
-     * passed through {@link #normalize(String)}.
+     * The normalised name of a command line's command: what follows its optional slash, up to the first
+     * whitespace, invisible or quote character, in the form {@link #normalize(String)} gives it.
      * <p>
      * {@code "/example:Login pw"} gives {@code "login"}, {@code "  /spawn"} gives
      * {@code "spawn"}, {@code "/MSG Alex hi"} gives {@code "msg"}. This is the only part of a
@@ -163,12 +173,12 @@ public final class SensitiveCommandRegistry {
         if (commandLine == null) {
             return "";
         }
-        int start = skipWhitespace(commandLine, 0, commandLine.length());
+        int start = nameStart(commandLine);
         int end = start;
-        while (end < commandLine.length() && !Character.isWhitespace(commandLine.charAt(end))) {
-            end++;
+        while (end < commandLine.length() && !isSeparator(commandLine.codePointAt(end))) {
+            end += Character.charCount(commandLine.codePointAt(end));
         }
-        return normalize(commandLine.substring(start, end));
+        return bareName(commandLine.substring(start, end));
     }
 
     /**
@@ -186,13 +196,8 @@ public final class SensitiveCommandRegistry {
         if (commandLine == null || names.isEmpty()) {
             return commandLine;
         }
-        int start = skipWhitespace(commandLine, 0, commandLine.length());
-        int end = start;
-        while (end < commandLine.length() && !Character.isWhitespace(commandLine.charAt(end))) {
-            end++;
-        }
-        if (names.contains(normalize(commandLine.substring(start, end)))
-                && hasArgument(commandLine, end, commandLine.length())) {
+        int end = registeredEnd(commandLine, nameStart(commandLine), commandLine.length());
+        if (end >= 0 && hasArgument(commandLine, end, commandLine.length())) {
             return commandLine.substring(0, end) + REDACTED;
         }
         return commandLine;
@@ -203,9 +208,10 @@ public final class SensitiveCommandRegistry {
      * sent to UltiCloud.
      * <p>
      * Each line ({@code \n}, {@code \r\n} or {@code \r} separated; the separators are kept) is
-     * handled on its own. A command starts at a {@code /} that opens the line or follows
-     * whitespace or a quote character ({@code "}, {@code '} or {@code `}), and runs to the next
-     * whitespace or quote character. At the first such command on the line whose
+     * handled on its own. A command starts at a {@code /} that opens the line or follows a
+     * separator: a whitespace or invisible character, or a quote character ({@code "}, {@code '} or
+     * {@code `}). Its name may follow the slash after further whitespace or invisible characters, and
+     * runs to the next separator. At the first such command on the line whose
      * {@link #normalize(String) normalised} form is registered, and that is followed by an
      * argument (anything other than whitespace and quote characters), the command is kept and the
      * rest of the line is replaced with {@code ***}. For example, with {@code login} and
@@ -271,49 +277,112 @@ public final class SensitiveCommandRegistry {
      * by an argument, or {@code -1} when the line needs no redaction.
      */
     private int findRedactionPoint(String text, int lineStart, int lineEnd) {
-        int i = lineStart;
-        while (i < lineEnd) {
-            if (text.charAt(i) == '/' && (i == lineStart || isBoundary(text.charAt(i - 1)))) {
-                int end = i + 1;
-                while (end < lineEnd && !isBoundary(text.charAt(end))) {
-                    end++;
-                }
-                if (names.contains(normalize(text.substring(i, end))) && hasArgument(text, end, lineEnd)) {
+        for (int i = lineStart; i < lineEnd; i++) {
+            if (text.charAt(i) == '/' && (i == lineStart || isSeparator(text.codePointBefore(i)))) {
+                int end = registeredEnd(text, skipBlank(text, i + 1, lineEnd), lineEnd);
+                if (end >= 0 && hasArgument(text, end, lineEnd)) {
                     return end;
                 }
-                // Positions inside the token cannot start a command (none follows a boundary), so
-                // skipping past it keeps the scan linear.
-                i = end;
-            } else {
-                i++;
             }
         }
         return -1;
     }
 
+    /** Where the command name of a command line starts: after its optional slash and any blank around that. */
+    private static int nameStart(String commandLine) {
+        int start = skipBlank(commandLine, 0, commandLine.length());
+        return commandLine.startsWith("/", start) ? skipBlank(commandLine, start + 1, commandLine.length()) : start;
+    }
+
+    /**
+     * Where the registered command name that starts at {@code from} ends, or {@code -1} when there is none.
+     * <p>
+     * Only whitespace certainly ends a name. An invisible or a quote character may end it or belong to it, so the
+     * name is looked up at each of them and, failing that, the scan goes on; invisible characters are left out of the
+     * name as {@link #normalize(String)} leaves them out of a registered one. The scan stops at a slash after such a
+     * character, because the caller treats that as the start of another command; this keeps it linear.
+     */
+    private int registeredEnd(String text, int from, int to) {
+        StringBuilder name = new StringBuilder();
+        boolean afterSeparator = false;
+        int i = from;
+        while (i < to && !Character.isWhitespace(text.codePointAt(i))) {
+            int c = text.codePointAt(i);
+            boolean separator = isSeparator(c);
+            if (separator && isRegistered(name)) {
+                return i;
+            }
+            if (c == '/' && afterSeparator) {
+                return -1;
+            }
+            if (c == ':') {
+                name.setLength(0);
+            } else if (!isBlank(c)) {
+                name.appendCodePoint(c);
+            }
+            afterSeparator = separator;
+            i += Character.charCount(c);
+        }
+        return isRegistered(name) ? i : -1;
+    }
+
+    private boolean isRegistered(StringBuilder name) {
+        return name.length() <= longestName.get() && names.contains(name.toString().toLowerCase(Locale.ROOT));
+    }
+
     /**
      * Whether an argument lies in {@code [from, to)}: any character other than whitespace and
-     * quote characters, so a closing quote alone is not an argument.
+     * quote characters, so a closing quote alone is not an argument. An invisible character counts,
+     * because leaving one in the text could leave a secret in it.
      */
     private static boolean hasArgument(String text, int from, int to) {
         for (int i = from; i < to; i++) {
-            if (!isBoundary(text.charAt(i))) {
+            char c = text.charAt(i);
+            if (!Character.isWhitespace(c) && !isQuote(c)) {
                 return true;
             }
         }
         return false;
     }
 
-    /** Whitespace or a quote character: what may precede a command in text and ends its token. */
-    private static boolean isBoundary(char c) {
-        return Character.isWhitespace(c) || c == '"' || c == '\'' || c == '`';
-    }
-
-    private static int skipWhitespace(String text, int from, int to) {
+    private static int skipBlank(String text, int from, int to) {
         int i = from;
-        while (i < to && Character.isWhitespace(text.charAt(i))) {
-            i++;
+        while (i < to && isBlank(text.codePointAt(i))) {
+            i += Character.charCount(text.codePointAt(i));
         }
         return i;
+    }
+
+    /** A blank or a quote character: what may precede a command in text and end its name. */
+    private static boolean isSeparator(int c) {
+        return isQuote(c) || isBlank(c);
+    }
+
+    private static boolean isQuote(int c) {
+        return c == '"' || c == '\'' || c == '`';
+    }
+
+    /**
+     * Whether a character shows nothing where a player types it. This covers {@link Character#isWhitespace(int)},
+     * the no-break and other spaces it leaves out, control and format characters (zero-width spaces and joiners,
+     * direction marks, the byte order mark), and the characters of other categories that Unicode marks
+     * {@code Default_Ignorable_Code_Point}, plus the blank Braille pattern. Java has no property for the last group.
+     */
+    private static boolean isBlank(int c) {
+        if (c < 0x80) {
+            return c <= ' ' || c == 0x7F;
+        }
+        return Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)
+                || Character.getType(c) == Character.FORMAT
+                || c == 0x034F                      // combining grapheme joiner
+                || c == 0x115F || c == 0x1160       // Hangul jamo fillers
+                || c == 0x17B4 || c == 0x17B5       // Khmer inherent vowels
+                || c >= 0x180B && c <= 0x180F       // Mongolian variation selectors
+                || c == 0x2065
+                || c == 0x2800                      // blank Braille pattern
+                || c == 0x3164 || c == 0xFFA0       // Hangul fillers
+                || c >= 0xFE00 && c <= 0xFE0F       // variation selectors
+                || c >= 0xFFF0 && c <= 0xFFF8
+                || c >= 0xE0000 && c <= 0xE0FFF;    // tags and supplementary variation selectors
     }
 }

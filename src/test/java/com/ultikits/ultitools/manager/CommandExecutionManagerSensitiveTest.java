@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -106,6 +107,9 @@ class CommandExecutionManagerSensitiveTest {
             "/ultilogin:LogAdmin reset Steve " + SECRET + " | ultilogin:LogAdmin ***",
             "/ logadmin reset Steve " + SECRET + " | logadmin ***",
             "logadmin\u00a0reset Steve " + SECRET + " | logadmin ***",
+            "logadmin\u2007" + SECRET + " | logadmin ***",
+            "/logadmin\u200b" + SECRET + " | logadmin ***",
+            "\u200b/\u200blogadmin reset Steve " + SECRET + " | '\u200b/\u200blogadmin ***'",
     })
     void theEchoLineShowsOnlyTheCommandName(String commandLine, String shown) {
         execute(commandLine);
@@ -212,6 +216,23 @@ class CommandExecutionManagerSensitiveTest {
         assertThat(loggedLines()).isNotEmpty().noneMatch(line -> line.contains(SECRET));
         assertThat(loggedLines()).contains("[远程命令] > logadmin ***");
         assertThat(loggedLines()).contains("[远程命令] 命令执行异常: logadmin");
+        ArgumentCaptor<RemoteActionLog.Entry> entry = ArgumentCaptor.forClass(RemoteActionLog.Entry.class);
+        verify(actionLog, atLeastOnce()).record(entry.capture());
+        assertThat(entry.getAllValues()).extracting(RemoteActionLog.Entry::getTarget).containsOnly("logadmin ***");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "\u00a0", "\u2007", "\u202f", "\u200b", "\u3164"})
+    void aDispatchFailureNamesTheCommandWithoutItsArgumentsForEverySeparator(String separator) {
+        // The server resolves none but the first two to a command, so the failure comes from the dispatch itself.
+        doAnswer(invocation -> {
+            throw new IllegalStateException("dispatch failed");
+        }).when(server).dispatchCommand(any(), any());
+
+        execute("/logadmin" + separator + SECRET);
+
+        assertThat(loggedLines()).noneMatch(line -> line.contains(SECRET));
+        assertThat(loggedLines()).contains("[远程命令] > logadmin ***", "[远程命令] 命令执行异常: logadmin");
         ArgumentCaptor<RemoteActionLog.Entry> entry = ArgumentCaptor.forClass(RemoteActionLog.Entry.class);
         verify(actionLog, atLeastOnce()).record(entry.capture());
         assertThat(entry.getAllValues()).extracting(RemoteActionLog.Entry::getTarget).containsOnly("logadmin ***");

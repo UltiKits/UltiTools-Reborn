@@ -170,6 +170,17 @@ class SensitiveLogRedactionEndToEndTest {
                 .doesNotContain(REDACTED_LOG_MESSAGE);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"\u00A0", "\u2007", "\u202F", "\u200B", "\u3164"})
+    void everySeparatorAPlayerCanTypeIsRedactedOnTheWire(String separator) {
+        registerLoginLikeAModule();
+        startStream();
+        String line = "Steve issued server command: /login" + separator + "hunter2";
+
+        assertThat(publishAndCapture(line)).isEqualTo(REDACTED_LOG_MESSAGE);
+        assertThat(localCapture.messages()).contains(line);
+    }
+
     @Test
     @DisplayName("positive control: with nothing registered the record is forwarded verbatim (the table starts empty)")
     void nothingRegistered_forwardedVerbatim() {
