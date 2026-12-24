@@ -3,6 +3,7 @@ package com.ultikits.ultitools.testkit.server;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -36,14 +37,14 @@ public final class RealServer {
 
     // The extension calls this only after an explicit EULA opt-in.
     static RealServer start(Path directory, ServerArtifacts artifacts, Path paper, Duration timeout) {
-        return start(directory, artifacts, paper, timeout, List.of(), ServerProperties.probeTimeoutSeconds());
+        return start(directory, artifacts, paper, timeout, List.of(), ServerProperties.probeTimeoutSeconds(), ServerSeed.NONE);
     }
 
     static RealServer start(Path directory, ServerArtifacts artifacts, Path paper, Duration timeout,
-                            List<String> allowedErrors, int probeTimeoutSeconds) {
+                            List<String> allowedErrors, int probeTimeoutSeconds, ServerSeed seed) {
         List<String> rules = List.copyOf(allowedErrors);
         rules.forEach(RealServer::requireAllowedError);
-        stage(directory, artifacts);
+        stage(directory, artifacts, seed);
         Path log = directory.resolve("console.log");
         List<String> command = javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
                 "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
@@ -55,15 +56,19 @@ public final class RealServer {
         return new RealServer(directory, log, ServerProcess.start(builder, log, timeout, probeTimeoutSeconds), rules, artifacts);
     }
 
-    static void stage(Path directory, ServerArtifacts artifacts) {
+    static void stage(Path directory, ServerArtifacts artifacts, ServerSeed seed) {
         try {
+            seed.copyTo(directory);
             Path plugins = Files.createDirectories(directory.resolve("plugins"));
             Files.copy(artifacts.framework(), plugins.resolve(ServerArtifacts.FRAMEWORK_JAR_NAME));
             artifacts.stageProject(plugins);
             ProbeJar.write(plugins);
             artifacts.stageAdditional(plugins);
             // Only write a new file in the isolated test directory. Never change an existing configuration.
-            Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
+            try (var properties = Files.newOutputStream(directory.resolve("server.properties"), CREATE_NEW, WRITE)) {
+                seed.writeServerProperties(properties);
+                properties.write("server-ip=127.0.0.1\nserver-port=0\n".getBytes(StandardCharsets.UTF_8));
+            }
         } catch (IOException failure) {
             throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
         }

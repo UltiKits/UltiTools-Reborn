@@ -1,5 +1,8 @@
 package fixture.splitexternal.features;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -37,6 +40,7 @@ public class Activity {
     @Autowired public Messages messages;
     @Autowired public Greeting greeting;
     @Autowired public Recovery recovery;
+    @Autowired public Clock clock;
     public int ticks;
 
     public Activity(JavaPlugin owner, SplitExternalPlugin main) {
@@ -66,6 +70,11 @@ public class Activity {
         @Bean
         public Greeting greeting() {
             return new Greeting("From the factory");
+        }
+
+        @Bean
+        public Clock clock() {
+            return Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
         }
     }
 

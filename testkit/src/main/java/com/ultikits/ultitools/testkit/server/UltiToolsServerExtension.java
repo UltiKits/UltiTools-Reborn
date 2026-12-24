@@ -98,13 +98,15 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
     private static RealServer startServer(Path projectDirectory, Path runDirectory, Class<?> testClass, Duration startup,
                                           int probeTimeoutSeconds, Path paperCacheDirectory) {
         var options = AnnotationSupport.findAnnotation(testClass, UltiToolsServerTest.class);
+        // Reject an unusable seed before anything is downloaded.
+        var seed = ServerSeed.resolve(projectDirectory, runDirectory, options.map(UltiToolsServerTest::seed).orElse(""));
         var kind = options.map(UltiToolsServerTest::projectKind).orElse(UltiToolsServerTest.ProjectKind.MODULE);
         var artifacts = ServerArtifacts.resolve(testClass.getClassLoader(), projectDirectory,
                 System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY), kind,
                 options.map(annotation -> List.of(annotation.alsoInstall())).orElseGet(List::of));
         var allowedErrors = options.map(annotation -> List.of(annotation.allowedErrors())).orElseGet(List::of);
         Path paper = PaperDownload.defaults(paperCacheDirectory).resolve();
-        return RealServer.start(runDirectory, artifacts, paper, startup, allowedErrors, probeTimeoutSeconds);
+        return RealServer.start(runDirectory, artifacts, paper, startup, allowedErrors, probeTimeoutSeconds, seed);
     }
 
     @Override

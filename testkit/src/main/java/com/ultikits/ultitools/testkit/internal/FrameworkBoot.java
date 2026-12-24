@@ -9,6 +9,9 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -106,6 +109,9 @@ final class FrameworkBoot implements AutoCloseable {
                 throw InProcessDiagnostic.BOOT.failure("MockBukkit used the plugin data folder " + actualDataFolder
                         + " instead of the prepared directory " + expectedDataFolder + ".", null);
             }
+            // Replace the framework's system clock before any module or external plugin can receive it.
+            boot.framework.getDependenceManagers().getContext().registerType(Clock.class,
+                    new TickClock(boot.server.getScheduler()::getCurrentTick, Instant.now(), ZoneId.systemDefault()));
             ConfigOverrides.stage(actualDataFolder, defaults, overrides);
             return boot;
         } catch (TestAbortedException | InProcessDiagnostic.Failure failure) {

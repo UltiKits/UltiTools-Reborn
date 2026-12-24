@@ -80,10 +80,26 @@ public @interface UltiToolsServerTest {
 
     /**
      * Additional JARs to stage before startup: {@code groupId:artifactId} on the test classpath,
-     * or a JAR path resolved against the project directory. The JAR descriptor determines the
-     * destination; UltiTools and Paper still decide load order.
+     * a JAR path resolved against the project directory or, as of 7.10.0, an HTTP(S) URL followed by the
+     * JAR's checksum: {@code https://host/plugin.jar#sha256=<64 hex digits>}. A downloaded JAR is kept in
+     * {@code also-install} below the Paper cache directory and reused without a network request while its
+     * SHA-256 matches. The JAR descriptor determines the destination; UltiTools and Paper still decide load order.
      */
     String[] alsoInstall() default {};
+
+    /**
+     * A directory whose contents are copied into the new server directory before Paper starts, for example
+     * {@code plugins/} data and a {@code world/} saved with an earlier release. Resolved against the project
+     * directory, like {@link #alsoInstall()} paths; empty means none. The run works on a copy, so the originals
+     * do not change.
+     *
+     * <p>The directory must not contain JARs directly in {@code plugins/}, {@code plugins/update/} or
+     * {@code plugins/UltiTools/plugins/}: only the project, UltiTools and {@code alsoInstall} are loaded. Settings in
+     * its {@code server.properties} are used, except that the kit always sets {@code server-ip} and {@code server-port}.
+     *
+     * @since 7.10.0
+     */
+    String seed() default "";
 
     /**
      * Maximum time to wait for the Paper readiness line, including resolution of the framework's runtime

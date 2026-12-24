@@ -918,7 +918,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Services and helpers (7.10)
 
+- As of 7.10.0, managed beans of modules and of connected external plugins can inject a `java.time.Clock`. It is
+  `Clock.systemDefaultZone()`, the same time that `Instant.now()` and `LocalDateTime.now()` read. Before 7.10.0
+  a required injection of `Clock` failed unless your own container had one, and `@Autowired(required = false)` left
+  the field unchanged; an optional field now receives the system clock. A `Clock` bean in your own container is
+  still used first, so nothing changes if you declare one.
+
 ### Test kit (7.10)
+
+- As of 7.10.0, the `Clock` that the framework provides follows the mock server's ticks in an in-process test: it
+  starts at the system time of the server start and moves 50 ms per tick, also through `TestTime`. Earlier versions
+  provided no `Clock`. A `Clock` declared by the module or external plugin itself is still used and is not moved.
 
 ## 7.9
 
