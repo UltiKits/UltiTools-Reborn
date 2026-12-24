@@ -68,6 +68,7 @@ COORD_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 GITHUB_URL = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 RELEASE_READMES = ("README.md", "README.zh-CN.md")
 RELEASE_README_ALLOWLIST = {}
+RELEASE_AGENT_DOCS = "src/main/agent-docs"  # packaged in the framework JAR
 # Match version-bearing references, leaving historical prose and third-party dependencies alone.
 README_ARTIFACT = "(?:" + "|".join(re.escape(name) for _, name in RELEASE_PROJECTS.values()) + ")"
 # For intentional links to older release notes, add the exact line to RELEASE_README_ALLOWLIST for that file.
@@ -76,6 +77,8 @@ README_VERSION = re.compile(
     rf"|(?<![\w.-])com\.ultikits:{README_ARTIFACT}:"
     rf"|central\.sonatype\.com/artifact/com\.ultikits/{README_ARTIFACT}/"
     r"|github\.com/UltiKits/UltiTools-Reborn/releases/(?:tag|download)/v?"
+    r"|(?:github\.com/UltiKits/UltiTools-Reborn/(?:blob|tree|raw)|raw\.githubusercontent\.com/UltiKits/UltiTools-Reborn)"
+    r"/(?:refs/tags/)?v"
     r"|dev\.ultikits\.com/(?:zh/)?(?:api|guide/release-notes)/)"
     r"(\d+\.\d+\.\d+(?:[.+-][a-z0-9_-]+)*)"
     r"|(?<![\w.-])UltiTools-API-(\d+\.\d+\.\d+)\.jar\b"
@@ -241,8 +244,14 @@ def origin_repo(checkout):
 # ------------------------------------------------------------------- content checks
 
 def check_release_readmes(checkout, version, problems):
-    """Allow only exact, intentional lines listed for each README."""
-    for filename in RELEASE_READMES:
+    """Check the READMEs and packaged agent docs, allowing only exact, intentional lines listed for each file."""
+    checkout = Path(checkout)
+    # The build leaves dot files, such as .DS_Store, out of the JAR.
+    agent_docs = sorted(path.relative_to(checkout).as_posix()
+                        for path in (checkout / RELEASE_AGENT_DOCS).rglob("*")
+                        if not path.is_dir() and not path.name.startswith("."))
+    for filename in (*RELEASE_READMES, *agent_docs):
+        code = "readme_version" if filename in RELEASE_READMES else "agent_docs_version"
         allowed = RELEASE_README_ALLOWLIST.get(filename, ())
         raw = read_regular(checkout / filename, problems, filename)
         if raw is None:
@@ -260,7 +269,9 @@ def check_release_readmes(checkout, version, problems):
                 number = text.count("\n", 0, match.start(match.lastindex)) + 1
                 if lines[number - 1] not in allowed and (number, actual) not in reported:
                     reported.add((number, actual))
-                    problems.add("readme_version", f"{filename}:{number}: expected {version}, found {actual}")
+                    problems.add(code, f"{filename}:{number}: expected {version}, found {actual}")
+        if filename not in RELEASE_READMES:
+            continue  # Agent docs may describe snapshots; only their versioned references are pinned.
         for number, line in enumerate(lines, 1):
             if line in allowed:
                 continue
