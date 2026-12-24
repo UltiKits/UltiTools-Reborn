@@ -1304,6 +1304,19 @@ existing changes, and code that already does the same can stay.
   the old name, as with the name-based methods. A refusal by such a service is always reported as `REFUSED`. Mail
   service authors should override both methods to store mail under the UUID and report the actual reason.
 
+- As of 7.10.0, modules and connected external plugins can inject `OwedItems` (#1877). It stores items owed to a
+  player and hands them over now, on the next join or after a respawn. `UiService#deliver` and existing
+  undelivered handlers are unchanged. Pass `owed.handler(reason)` to `ContainerSpec` to keep what a container
+  could not return.
+  - The first module or plugin that injects it creates one framework table, `ultitools_owed_items`: on MySQL in
+    the shared database, on SQLite in `sqliteDB/UltiTools.db`, on JSON in `data/UltiTools`. Later 7.x and 8.x
+    versions keep reading its rows. Finished records are deleted after 30 days, when a server starts.
+  - A delivery that a crash cut off is never repeated automatically, because the player may already have the
+    items. Its record stays `DELIVERING`.
+  - Servers that share one MySQL database share the records. The next server that the player joins hands over the
+    items, which is not necessarily the server that owes them. Do not share the database between servers whose
+    inventories are separate.
+
 ### Test kit (7.10)
 
 - As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs

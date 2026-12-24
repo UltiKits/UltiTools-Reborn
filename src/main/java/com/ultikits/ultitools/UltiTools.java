@@ -1018,6 +1018,9 @@ public class UltiTools extends JavaPlugin {
         if (dependenceManagers != null) {
             steps.run("close the root container", dependenceManagers::closeContext);
         }
+        if (pluginManager != null) {
+            steps.run("store items owed to players", pluginManager::finishOwedItems);
+        }
         steps.run("close the command manager", () -> getCommandManager().close());
         steps.run("close data stores", DataStoreManager::close);
         if (configManager != null) {

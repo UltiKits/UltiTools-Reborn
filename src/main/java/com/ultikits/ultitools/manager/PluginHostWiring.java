@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.services.Cooldowns;
+import com.ultikits.ultitools.services.OwedItems;
 import com.ultikits.ultitools.services.RecipeService;
 import com.ultikits.ultitools.ui.UiService;
 
@@ -335,6 +336,9 @@ final class PluginHostWiring {
         if (manager.recipeManager != null) {
             context.registerType(RecipeService.class, manager.recipeManager.serviceFor(ownerToken, name));
         }
+        // Lazy: a server where nobody injects the service gets no table.
+        context.registerTypeSupplier(OwedItems.class,
+                () -> manager.owedItems.serviceFor(ownerToken instanceof UltiToolsPlugin, name));
     }
 
     static void recordHostServices(PluginManager manager, Object ownerToken, RegistrationLedger ledger) {
