@@ -18,6 +18,7 @@ public class FixtureConfiguredCommands extends BaseCommandExecutor {
             "/say reward for {player}",
             "testkitmissingcommand {player}",
             "minecraft:give {player} minecraft:not_an_item",
+            "testkitbrokencommand {player}",
             "minecraft:give {player} minecraft:stone",
             "say last {player}");
 
@@ -33,8 +34,8 @@ public class FixtureConfiguredCommands extends BaseCommandExecutor {
         last = "pending";
         ConfiguredCommands.of(CONFIGURED).with("player", player).runAsConsole(scheduler)
                 .thenAccept(report -> last = "accepted=" + report.accepted().size() + " notRun=" + report.notRun()
-                        .stream().map(entry -> entry.reason() + ":" + entry.command().split(" ")[0])
-                        .collect(Collectors.joining(",")));
+                        .stream().map(entry -> entry.reason() + ":" + entry.command() + " - " + entry.message())
+                        .collect(Collectors.joining("; ")));
         sender.sendMessage(last);
     }
 

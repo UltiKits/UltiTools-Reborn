@@ -39,11 +39,14 @@ class ExternalPluginServerIT {
     void configuredCommandsReportWhatPaperDidNotRun(RealServer server) throws IOException {
         // Nobody is online, yet the vanilla command that finds no player still counts as accepted.
         assertThat(server.console("testkitconfiguredcommands run Steve")).isEqualTo("pending");
-        assertThat(server.console("testkitconfiguredcommands report")).isEqualTo("accepted=3 "
-                + "notRun=NOT_ACCEPTED:testkitmissingcommand,FAILED:minecraft:give");
+        assertThat(server.console("testkitconfiguredcommands report"))
+                .startsWith("accepted=3 notRun=NOT_ACCEPTED:testkitmissingcommand {player} - ")
+                .containsPattern("; FAILED:minecraft:give \\{player} minecraft:not_an_item - it failed with .*not_an_item")
+                .endsWith("; FAILED:testkitbrokencommand {player} - "
+                        + "it failed with java.lang.IllegalStateException: no storage");
         assertThat(server.console("testkitconfiguredcommands run @a")).isEqualTo("pending");
         assertThat(server.console("testkitconfiguredcommands report")).startsWith("accepted=0 ")
-                .doesNotContain("NOT_ACCEPTED", "FAILED").contains("UNSAFE_PLACEHOLDER:/say");
+                .doesNotContain("NOT_ACCEPTED", "FAILED").contains("UNSAFE_PLACEHOLDER:/say reward for {player} - ");
     }
 
     private static void assertNoExternalPluginFiles(Path frameworkFolder) throws IOException {
