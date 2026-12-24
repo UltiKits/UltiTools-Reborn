@@ -431,8 +431,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             String declared = mapping.field.getAnnotation(Column.class).type();
             if (ColumnWidth.isNarrower(stored, declared)) {
                 LOGGER.warning("MySQL column " + tableName + "." + mapping.columnName + " is " + stored + ", but "
-                        + type.getName() + " declares " + declared + ". Values that do not fit cannot be stored. "
-                        + "UltiTools does not change the column. Stop the server and back up the table, then run: "
+                        + type.getName() + " declares " + declared + ". The column cannot hold every value the entity allows. "
+                        + "UltiTools does not change it. Stop the server and back up the table, then run: "
                         + "ALTER TABLE `" + tableName + "` MODIFY COLUMN `" + mapping.columnName + "` " + declared + ";");
             }
         }
