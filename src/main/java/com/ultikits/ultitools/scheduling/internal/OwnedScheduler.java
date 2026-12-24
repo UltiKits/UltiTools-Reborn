@@ -76,7 +76,7 @@ final class OwnedScheduler implements Scheduler {
             throw new IllegalArgumentException("queue name must not be blank");
         }
         synchronized (queues) {
-            SerialQueue queue = queues.computeIfAbsent(queueName, key -> new SerialQueue(name, key));
+            SerialQueue queue = queues.computeIfAbsent(queueName, key -> new SerialQueue(name, key, engine.serialStarter));
             if (queuesClosed) {
                 queue.close();
             }
