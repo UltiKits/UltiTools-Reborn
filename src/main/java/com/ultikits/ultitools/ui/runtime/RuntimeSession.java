@@ -37,25 +37,36 @@ class RuntimeSession<R> implements UiSession<R> {
     final UUID viewerId;
     private final ViewerLane lane;
     private final UiIntent<R> intent;
+    /** The grid that waits behind this session, if it is a question. */
+    final @Nullable RuntimeGridSession asker;
     private final CompletableFuture<UiResult<R>> completion = new CompletableFuture<>();
     @Nullable UiBackend backend;
     private @Nullable TaskHandle timeout;
     private @Nullable UiResult<R> chosen;
-    private boolean finished;
+    boolean finished;
+    /** Whether an open grid's screen is put away behind a question. */
+    boolean suspended;
 
-    RuntimeSession(RuntimeUiService service, Player viewer, UiIntent<R> intent) {
+    RuntimeSession(RuntimeUiService service, Player viewer, UiIntent<R> intent, @Nullable RuntimeGridSession asker) {
         this.service = service;
         runtime = service.runtime;
         this.viewer = viewer;
         viewerId = viewer.getUniqueId();
         lane = runtime.lane(viewer);
         this.intent = intent;
+        this.asker = asker;
     }
     @Override public Player viewer() { return viewer; }
     @Override public UiIntent<R> intent() { return intent; }
     @Override public CompletionStage<UiResult<R>> result() { return completion.minimalCompletionStage(); }
     @Override public boolean isOpen() { synchronized (runtime.lock) { return isOpenLocked(); } }
     boolean isOpenLocked() { return chosen == null; }
+    /** Why this session ended without an answer; empty while it is open or after an answer. */
+    final Optional<CloseReason> closeReason() {
+        synchronized (runtime.lock) {
+            return chosen instanceof UiResult.Closed<R> closed ? Optional.of(closed.reason()) : Optional.empty();
+        }
+    }
     @Override public void close() { requestClose(CloseReason.CLOSED_BY_CODE); }
 
     final void requestClose(CloseReason reason) { requestChoose(new UiResult.Closed<>(Objects.requireNonNull(reason, "reason"))); }
@@ -83,9 +94,10 @@ class RuntimeSession<R> implements UiSession<R> {
             finished = true;
             runtime.removeLocked(this);
             result = chosen;
-            closing = backend;
+            closing = suspended ? null : backend;
         }
         try {
+            endQuestions();
             if (closing != null) {
                 try { closing.close(this); } catch (Throwable failure) {
                     runtime.warn(service.owner(), "Backend close failed", failure);
@@ -97,7 +109,13 @@ class RuntimeSession<R> implements UiSession<R> {
                 runtime.warn(service.owner(), "Container detach failed", failure);
                 UiRuntime.rethrowFatal(failure);
             } finally {
+                // Coming back would cover the screen, or the death, that took the question away.
+                if (asker != null && result instanceof UiResult.Closed<R> closed
+                        && closed.reason() == CloseReason.INTERRUPTED) {
+                    asker.requestClose(CloseReason.INTERRUPTED);
+                }
                 completion.complete(result);
+                if (asker != null) { asker.questionEnded(); }
             }
         }
     }
@@ -116,6 +134,8 @@ class RuntimeSession<R> implements UiSession<R> {
                 requestClose(CloseReason.DISCONNECTED);
                 return;
             }
+            Optional<CloseReason> askerEnded = asker == null ? Optional.empty() : asker.closeReason();
+            if (askerEnded.isPresent()) { requestClose(askerEnded.orElseThrow()); return; }
             UiBackend selected = runtime.select(this);
             if (!isOpen()) { return; }
             if (selected == null) { requestClose(CloseReason.UNSUPPORTED); return; }
@@ -137,6 +157,7 @@ class RuntimeSession<R> implements UiSession<R> {
         }
     }
 
+    void endQuestions() { /* Only a grid can ask. */ }
     void takeBindings() { /* Non-grid intents have no bindings. */ }
     void detachBindings() { /* Non-grid intents have no bindings. */ }
     void clicked(GridSlot slot, ClickKind kind) { /* Non-grid intents have no grid actions. */ }
@@ -169,7 +190,7 @@ class RuntimeSession<R> implements UiSession<R> {
         }
     }
 
-    private UiBackend.BackendCallbacks<R> callbacks() {
+    final UiBackend.BackendCallbacks<R> callbacks() {
         return new UiBackend.BackendCallbacks<>() {
             @Override public void completed(R value) {
                 Objects.requireNonNull(value, "value");

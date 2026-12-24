@@ -908,6 +908,13 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces (7.10)
 
+As of 7.10.0, `GridSession.ask(question, options)` shows a form, choice, confirmation or notice from an open grid
+and brings the grid back when the question ends. Previously `UiService.show` was the only way to show one, and it
+ended the grid with `REPLACED`; that is unchanged for `show`. While the question is open the grid's session stays
+open, so bound `SlotContainer`s keep their items and `endWhenUnviewed(true)` does not end them. The grid does not
+come back after a death, a world change or another inventory: both sessions then end with `INTERRUPTED`. Module
+authors and external plugin developers can replace their own reopening code with it. Existing code needs no change.
+
 ### Configuration (7.10)
 
 ### Scheduling (7.10)

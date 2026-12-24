@@ -159,7 +159,8 @@ public final class ChestListener implements Listener {
     }
 
     private static boolean accepts(ChestScreen screen, InventoryView view) {
-        return screen.session().isOpen() && screen.showing(view)
+        // A grid behind a question is open without a screen: its own close must not end the session.
+        return !screen.closed() && screen.session().isOpen() && screen.showing(view)
                 && screen.session().viewer().getUniqueId().equals(view.getPlayer().getUniqueId());
     }
 

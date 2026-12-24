@@ -66,7 +66,7 @@ public interface SlotContainer {
     ItemStack get(int index);
     /** Copies of every index, length {@link #size()}. */
     List<ItemStack> contents();
-    /** Whether a session shows this container: the snapshot its backend was last given binds it, and that session has not been closed yet. */
+    /** Whether a session shows this container: the snapshot its backend was last given binds it, and that session has not been closed yet. A grid waiting behind a {@link GridSession#ask} question still shows it. */
     boolean isViewed();
     /**
      * Puts the container into or out of {@link ContainerState#READ_ONLY} (for example while both traders have

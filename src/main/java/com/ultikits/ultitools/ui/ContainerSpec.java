@@ -164,6 +164,7 @@ public final class ContainerSpec {
          * container never ends it. Opening any intent that does not bind it (a Confirm, a Form, another grid) for its
          * last viewer ends it, so a module that opens sub-screens over a container and comes back builds it with
          * {@code endWhenUnviewed(false)} and calls {@link SlotContainer#end()} or {@link SlotContainer#drain()} itself.
+         * As of 7.10.0, a question asked with {@link GridSession#ask} does not end it: the grid still shows it.
          * A container that was never shown does not end this way.
          */
         public Builder endWhenUnviewed(boolean end) { endWhenUnviewed = end; return this; }

@@ -56,11 +56,17 @@ final class RuntimeUiService implements UiService, ContainerHost {
         Objects.requireNonNull(intent, "intent");
         Objects.requireNonNull(options, "options");
         if (intent instanceof Grid grid && runtime.isServerThread()) { RuntimeGridSession.validateContainers(grid); }
-        RuntimeSession<R> session = newSession(viewer, intent);
+        return start(newSession(viewer, intent), options);
+    }
+    /**
+     * Registers a new session and queues its opening.
+     * @param <R> the answer type
+     */
+    <R> UiSession<R> start(RuntimeSession<R> session, ShowOptions options) {
         if (runtime.add(session)) {
             session.choose(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
             session.closeAndComplete();
-        } else if (!viewer.isOnline()) {
+        } else if (!session.viewer.isOnline()) {
             session.requestClose(CloseReason.DISCONNECTED);
         } else {
             session.dispatch(() -> session.openTask(options));
@@ -70,7 +76,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
     @SuppressWarnings("unchecked") // The sealed Grid intent always has Ack as its answer type.
     private <R> RuntimeSession<R> newSession(Player viewer, UiIntent<R> intent) {
         if (intent instanceof Grid grid) { return (RuntimeSession<R>) new RuntimeGridSession(this, viewer, grid); }
-        return new RuntimeSession<>(this, viewer, intent);
+        return new RuntimeSession<>(this, viewer, intent, null);
     }
     @Override public SlotContainer container(ContainerSpec spec) {
         Objects.requireNonNull(spec, "spec");
