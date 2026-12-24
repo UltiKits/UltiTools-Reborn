@@ -13,6 +13,7 @@ command:
     player_not_found: "<red>Player not found: <name>"
     world_not_found: "<red>World not found: <name>"
     execution_failed: "<red>Command execution failed: <error>"
+    invalid_choice: "<value> is not an accepted value. Accepted values: <accepted>"
   async:
     processing: "<yellow>Processing..."
     timeout: "<red>Command execution timed out; no longer waiting. The command continues running in the background."

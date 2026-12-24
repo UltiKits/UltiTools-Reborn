@@ -69,13 +69,16 @@ public @interface CmdParam {
      * {@link #raw()} arguments, {@code <name...>} placeholders and other argument types are never
      * quoted, and neither is a hint from step 4.
      *
+     * With no value, the executor's {@code suggest} hook applies, then the parameter type's own
+     * suggestions: those of its {@code TypeParser}, or, as of 7.10.0, the constants of an enum.
+     *
      * @see CmdSuggest
      * @see com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager
      */
     String suggest() default "";
 
     /**
-     * Whether a single {@code String} or custom {@code TypeParser} argument should receive one
+     * Whether a single {@code String}, enum or custom {@code TypeParser} argument should receive one
      * whitespace-delimited token as typed, without interpreting quotes or backslashes. Quotes
      * cannot group spaces when this option is enabled. Other argument types and greedy
      * {@code <name...>} placeholders keep their existing parsing rules.

@@ -42,14 +42,14 @@ class ArgumentMappingTest {
                 Enchantment.class, Material.class, Location.class);
     }
     @ParameterizedTest @MethodSource("primitiveTypes") void mapsEveryBasicType(Class<?> type) {
-        assertThat(ArgumentMapping.of(type, false, false, new StringNativeArgumentTypes()).type()).isNotNull();
+        assertThat(ArgumentMapping.of(type, false, false, new StringNativeArgumentTypes(), CommandParsers.SHARED).type()).isNotNull();
     }
     @ParameterizedTest @MethodSource("nativeTypes") void delegatesEachPlatformType(Class<?> type) {
-        assertThat(ArgumentMapping.of(type, false, false, new StringNativeArgumentTypes()).type())
+        assertThat(ArgumentMapping.of(type, false, false, new StringNativeArgumentTypes(), CommandParsers.SHARED).type())
                 .isInstanceOf(StringArgumentType.class);
     }
     @Test void shortRangeIsEnforcedByBrigadier() {
-        var mapping = ArgumentMapping.of(short.class, false, false, new StringNativeArgumentTypes());
+        var mapping = ArgumentMapping.of(short.class, false, false, new StringNativeArgumentTypes(), CommandParsers.SHARED);
         assertThatThrownBy(() -> mapping.type().parse(new StringReader("32768")))
                 .isInstanceOf(CommandSyntaxException.class);
         assertThat(mapping.type()).isInstanceOf(IntegerArgumentType.class);
@@ -66,7 +66,7 @@ class ArgumentMappingTest {
                 .isInstanceOf(CommandSyntaxException.class).hasMessageContaining("custom failure detail");
     }
     @Test void greedyArrayReadsTypedValuesAndEmptyArray() throws Exception {
-        var mapping = ArgumentMapping.of(short[].class, true, false, new StringNativeArgumentTypes());
+        var mapping = ArgumentMapping.of(short[].class, true, false, new StringNativeArgumentTypes(), CommandParsers.SHARED);
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("array")
                 .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("items", StringArgumentType.greedyString())

@@ -11,6 +11,7 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParseException;
+import com.ultikits.ultitools.text.Text;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 import java.util.concurrent.CompletableFuture;
 
@@ -38,7 +39,9 @@ final class TypeParserArgumentType<T> implements CustomArgumentType<T, String> {
         catch (WorldNameParser.UnknownWorld error) {
             throw new ParserFailure(error.reply()).createWithContext(reader);
         } catch (TypeParseException error) {
-            throw new ParserFailure(error.getMessage()).createWithContext(reader);
+            Message message = error.getText() == null ? new LiteralMessage(error.getMessage())
+                    : new LocalizedMessage(error.getText(), error.getMessage());
+            throw new ParserFailure(message).createWithContext(reader);
         }
     }
     @Override public ArgumentType<String> getNativeType() { return tokenType.getNativeType(); }
@@ -52,5 +55,10 @@ final class TypeParserArgumentType<T> implements CustomArgumentType<T, String> {
     static final class ParserFailure extends SimpleCommandExceptionType {
         ParserFailure(String message) { this(new LiteralMessage(message)); }
         ParserFailure(Message message) { super(message); }
+    }
+
+    /** Carries deferred text through Brigadier until the reply knows its recipient. */
+    record LocalizedMessage(Text text, String plain) implements Message {
+        @Override public String getString() { return plain; }
     }
 }

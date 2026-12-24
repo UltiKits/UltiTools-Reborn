@@ -40,9 +40,13 @@ import org.jetbrains.annotations.Nullable;
 /** Compiles the annotation model once, never matching strings during normal dispatch. */
 final class CommandTreeCompiler {
     private final NativeArgumentTypes nativeTypes;
+    private final CommandParsers parsers;
 
-    CommandTreeCompiler(NativeArgumentTypes nativeTypes) {
+    CommandTreeCompiler(NativeArgumentTypes nativeTypes) { this(nativeTypes, CommandParsers.SHARED); }
+
+    CommandTreeCompiler(NativeArgumentTypes nativeTypes, CommandParsers parsers) {
         this.nativeTypes = nativeTypes;
+        this.parsers = parsers;
     }
 
     // Paper needs confirmation metadata on the final proxy, independently of sender eligibility.
@@ -223,7 +227,7 @@ final class CommandTreeCompiler {
         ArgumentMapping argument;
         try {
             argument = binding.byName() ? ArgumentMapping.worldByName(rawRequested, nativeTypes)
-                    : ArgumentMapping.of(parameter.getType(), greedy, rawRequested, nativeTypes);
+                    : ArgumentMapping.of(parameter.getType(), greedy, rawRequested, nativeTypes, parsers);
         } catch (CommandCompilationException failure) {
             var diagnostic = failure.diagnostic();
             throw invalid(diagnostic == null ? ErrorCode.COMMAND_ARGUMENT_TYPE_UNMAPPED : diagnostic.code(),
@@ -233,7 +237,7 @@ final class CommandTreeCompiler {
             String reason = greedy ? "it is greedy" : parameter.getType().getTypeName() + " does not use single-token text parsing";
             warn.accept(method.getDeclaringClass().getName() + "#" + method.getName() + " parameter " + part
                     + " ignores @CmdParam(raw = true) because " + reason + ". Remove raw = true, or use a non-greedy"
-                    + " String or custom TypeParser argument for verbatim input.");
+                    + " String, enum or custom TypeParser argument for verbatim input.");
         }
         return child(parent, name, argument, owner, method, format);
     }

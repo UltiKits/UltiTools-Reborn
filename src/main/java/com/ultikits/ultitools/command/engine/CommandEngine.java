@@ -16,7 +16,7 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 @ApiStatus.Internal
 public final class CommandEngine {
     private final CommandBindings bindings;
-    private final CommandTreeCompiler compiler;
+    private final NativeArgumentTypes types;
     private final LifecycleCommandInstaller installer;
     private final Logger logger;
     private boolean listenerInstalled;
@@ -29,7 +29,7 @@ public final class CommandEngine {
     CommandEngine(NativeArgumentTypes types, Logger logger) {
         this.logger = logger;
         bindings = new CommandBindings(logger, () -> Bukkit.getOnlinePlayers().forEach(player -> player.updateCommands()));
-        compiler = new CommandTreeCompiler(types);
+        this.types = types;
         installer = new LifecycleCommandInstaller(() -> UltiTools.getInstance().getLifecycleManager(), bindings, logger);
     }
 
@@ -57,6 +57,7 @@ public final class CommandEngine {
         }
         String label = labels.getFirst().toLowerCase(Locale.ROOT);
         var invocation = new CommandInvocation(executor, label, bindings);
+        var compiler = new CommandTreeCompiler(types, CommandParsers.of(owner));
         var command = compiler.compile(executor, description, labels, permission, requireOp, invocation::run,
                 invocation::help, warning -> logger.warning(() -> "Command owner '" + ownerName + "': " + warning));
         var replies = new FrameworkReplies(executor, command.tree(),

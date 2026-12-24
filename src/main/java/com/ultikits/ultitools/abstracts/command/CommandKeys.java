@@ -18,6 +18,8 @@ public final class CommandKeys {
     static final MessageKey PLAYER_NOT_FOUND = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.player_not_found");
     public static final MessageKey WORLD_NOT_FOUND = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.world_not_found");
     public static final MessageKey EXECUTION_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.execution_failed");
+    /** Refusal of an enum argument. @since 7.10.0 */
+    public static final MessageKey INVALID_CHOICE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.invalid_choice");
     public static final MessageKey PROCESSING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.async.processing");
     public static final MessageKey TIMEOUT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.async.timeout");
     public static final MessageKey UNKNOWN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.unknown");

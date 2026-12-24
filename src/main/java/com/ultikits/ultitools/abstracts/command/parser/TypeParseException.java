@@ -1,5 +1,10 @@
 package com.ultikits.ultitools.abstracts.command.parser;
 
+import com.ultikits.ultitools.text.Text;
+import java.util.Objects;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.jetbrains.annotations.Nullable;
+
 /**
  * Exception thrown when type parsing fails.
  *
@@ -13,6 +18,8 @@ public class TypeParseException extends RuntimeException {
 
     private final String inputValue;
     private final Class<?> targetType;
+    // Text is not serializable; a deserialized exception keeps the plain message.
+    private final transient Text text;
 
     /**
      * Constructs a new TypeParseException with just a message.
@@ -23,6 +30,7 @@ public class TypeParseException extends RuntimeException {
         super(message);
         this.inputValue = null;
         this.targetType = null;
+        this.text = null;
     }
 
     /**
@@ -35,6 +43,7 @@ public class TypeParseException extends RuntimeException {
         super(message, cause);
         this.inputValue = null;
         this.targetType = null;
+        this.text = null;
     }
 
     /**
@@ -48,6 +57,7 @@ public class TypeParseException extends RuntimeException {
         super(message);
         this.inputValue = inputValue;
         this.targetType = targetType;
+        this.text = null;
     }
 
     /**
@@ -62,6 +72,42 @@ public class TypeParseException extends RuntimeException {
         super(message, cause);
         this.inputValue = inputValue;
         this.targetType = targetType;
+        this.text = null;
+    }
+
+    private TypeParseException(Text text) {
+        super(text instanceof Text.Literal literal
+                ? PlainTextComponentSerializer.plainText().serialize(literal.component())
+                : ((Text.Translated) text).key().toString());
+        this.inputValue = null;
+        this.targetType = null;
+        this.text = text;
+    }
+
+    /**
+     * Creates a TypeParseException whose text is rendered in the locale of the sender who typed the
+     * argument. A translated {@link Text} may use a key of any published catalogue, for example
+     * {@code TypeParseException.localized(messages.text("currency.not_found", Arg.string("name", value)))}
+     * with an injected {@link com.ultikits.ultitools.text.Messages}.
+     * {@link #getMessage()} returns the plain text of a literal, or the key of a translated text.
+     *
+     * @param text the reply shown to the sender
+     * @return a new TypeParseException
+     * @since 7.10.0
+     */
+    public static TypeParseException localized(Text text) {
+        return new TypeParseException(Objects.requireNonNull(text, "text"));
+    }
+
+    /**
+     * Gets the text rendered for the sender.
+     *
+     * @return the text, or null if this exception carries only a plain message
+     * @since 7.10.0
+     */
+    @Nullable
+    public Text getText() {
+        return text;
     }
 
     /**

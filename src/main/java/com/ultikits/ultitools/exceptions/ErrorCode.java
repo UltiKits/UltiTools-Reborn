@@ -220,8 +220,8 @@ public enum ErrorCode {
             "Bind the greedy placeholder to String or an array with a supported element type, or "
                     + "remove the ellipsis for a single value."),
     COMMAND_ARGUMENT_TYPE_UNMAPPED(4015, "Command parameter has no argument mapping",
-            "Use a supported command parameter type, or register a type parser for the custom type "
-                    + "before compiling the command."),
+            "Use a supported command parameter type, or add a TypeParser component for the custom type "
+                    + "to the module or plugin that declares the command."),
     COMMAND_MAPPING_NODE_CONFLICT(4016, "Command mappings define conflicting sibling nodes",
             "Use distinct literal prefixes or one consistent parameter name and type for competing "
                     + "parameters. If a placeholder and a sibling literal share a name, rename one of them."),
