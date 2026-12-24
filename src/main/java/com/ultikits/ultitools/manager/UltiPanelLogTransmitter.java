@@ -202,10 +202,13 @@ public class UltiPanelLogTransmitter {
         return registry == null ? text : registry.redactText(text);
     }
 
-    /** Replaces the arguments of a registered sensitive command typed in the panel with {@code ***}. */
+    /**
+     * Redacts a command line sent from the panel: as the framework's own records show it, and then like every other
+     * line, for a registered command further on in the text.
+     */
     static String redactCommand(String command) {
-        SensitiveCommandRegistry registry = commandRegistry();
-        return registry == null ? command : registry.redactCommandLine(command);
+        return redact(commandRegistry(), CommandExecutionManager.loggedCommandLine(command,
+                CommandExecutionManager.canonicalCommandLine(command)));
     }
 
     /**

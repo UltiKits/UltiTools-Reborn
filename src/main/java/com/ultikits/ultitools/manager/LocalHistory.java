@@ -224,14 +224,24 @@ final class LocalHistory {
         return events.after(seq, MAX_PLAYER_EVENTS);
     }
 
-    /** @return a number that every later console line exceeds; the next line has the number after it */
+    /** @return a number that every later console line exceeds, or -1 while the files are still being read */
     long lastLineSeq() {
         return lines.lastSeq();
     }
 
-    /** @return a number that every later join or leave exceeds */
+    /** @return a number that every later join or leave exceeds, or -1 while the files are still being read */
     long lastEventSeq() {
         return events.lastSeq();
+    }
+
+    /** @return the number every line since the files were read exceeds, or -1 while they are still being read */
+    long loadedLineSeq() {
+        return lines.loadedSeq();
+    }
+
+    /** @return as {@link #loadedLineSeq()}, for joins and leaves */
+    long loadedEventSeq() {
+        return events.loadedSeq();
     }
 
     /** @return the lowest number a line of this run can have */

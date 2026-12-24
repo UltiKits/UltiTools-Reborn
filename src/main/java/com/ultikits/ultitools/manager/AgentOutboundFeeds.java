@@ -332,6 +332,12 @@ public final class AgentOutboundFeeds {
         }
     }
 
+    /** @return whether {@code player.command} may be sent: always, or on demand only while player events are watched */
+    public boolean wantsPlayerCommands() {
+        LiveConnection connection = live;
+        return connection == null || connection.onDemand() == null || connection.onDemand().watchesPlayerEvents();
+    }
+
     /** Uploads a full batch at once on a connection that is being watched live. */
     private void flushFullBatch(long seq) {
         LiveConnection connection = live;

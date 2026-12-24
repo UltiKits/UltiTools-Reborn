@@ -62,6 +62,8 @@ final class HistoryJournal {
     private final TreeMap<Long, Entry> entries = new TreeMap<>();
     private ArrayDeque<Entry> unwritten = new ArrayDeque<>();
     private long nextSeq;
+    /** The highest number that can be older than the last {@link #load}; -1 before it. */
+    private long loadedSeq = -1L;
     /** The highest number given to an entry, in this run or an earlier one; 0 before the first. */
     private long newest;
     private int left;
@@ -193,6 +195,11 @@ final class HistoryJournal {
         return nextSeq - 1;
     }
 
+    /** @return the number every entry added since the file was read exceeds, or -1 while it has not been read */
+    synchronized long loadedSeq() {
+        return loadedSeq;
+    }
+
     private void prune() {
         long oldest = clock.getAsLong() - maxAgeMs;
         while (!entries.isEmpty()
@@ -219,6 +226,7 @@ final class HistoryJournal {
         synchronized (this) {
             newest = Math.max(newest, last);
             nextSeq = Math.max(nextSeq, Math.max(last + 1, firstSeq));
+            loadedSeq = nextSeq - 1;
             prune();
             // The header is written again when anything was dropped, so it still names the last number.
             rewrite = file != null && (left > 0 || !Files.exists(file));
