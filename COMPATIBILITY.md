@@ -36,6 +36,7 @@ As of `7.7.3-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.2` from Mave
 As of `7.7.4-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.3` from Maven Central.
 As of `7.8.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.4` from Maven Central.
 As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Maven Central.
+As of `7.9.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -1011,7 +1012,11 @@ As of 7.9.0, a server connected to an UltiCloud that supports it uploads status,
 player joins and leaves only while someone is watching in the panel, and answers history requests from
 the files above. A command sent from the panel is stored in the history as `> <command>`. No module or
 external plugin needs to change: responders, panel commands, settings and error reports are answered
-and sent as before. With an UltiCloud that does not support it, uploads stay continuous.
+and sent as before. The `player.command` event, which carries only a command's name, is also sent only
+while someone is watching player events, and it is not added to the stored joins and leaves. The console
+line that Paper prints for a player's command is part of the console lines above: it is stored and
+uploaded with them, with its arguments unless the command is registered as sensitive. With an UltiCloud
+that does not support on-demand uploads, data is uploaded continuously as before.
 
 ### Module loading (7.9)
 
