@@ -743,8 +743,9 @@ off-thread safety for item and registry APIs.
 #### Stored-item limitations and backups
 
 - `deserializeItem` returns `null` both for a successfully read empty item and for a read failure.
-  Do not use that result alone to decide whether a saved value was corrupt; check the conversion log or
-  use the array result from `deserializeItems` when the distinction matters.
+  Do not use that result alone to decide whether a saved value was corrupt. As of 7.10.0, use
+  [`deserializeItemOrThrow`](#services-and-helpers-710) when the distinction matters; on earlier versions check
+  the conversion log or use the array result from `deserializeItems`.
 - Back up stored inventories and item strings **before upgrading**. A downgrade to an older game version
   cannot read item data written by a newer version. If a caller then saves its current or empty inventory
   normally, it can overwrite the unreadable original. Restore a matching backup when rolling back, and
@@ -967,6 +968,27 @@ Modules and external plugins that listen for `PlayerKickEvent`, or cancel it, ne
 ### Module loading and components (7.10)
 
 ### Services and helpers (7.10)
+
+As of 7.10.0, `EconomyUtils.format` returns the plain two-decimal text used without Vault when the economy
+plugin's own formatting returns `null` or throws, and logs one warning per provider and server session.
+Previously the `null` or the exception reached the caller, often after the money was taken. Errors from
+balance, deposit and withdrawal calls still reach the caller. Module authors and external plugin developers
+need no code change; a fallback of your own around `format` can stay.
+
+As of 7.10.0, `ItemStackUtils` has `serializeItemsOrThrow`, `deserializeItemsOrThrow`, `serializeItemOrThrow`
+and `deserializeItemOrThrow` for modules and connected external plugins. They throw a checked
+`ItemSerializationException`, which names the slot when it is known, instead of logging and returning `null`.
+`deserializeItemsOrThrow` returns `null` only for null or empty input. It reads the same formats as
+`deserializeItems`, but also reports damage that the older method can accept: characters that are neither
+Base64 nor whitespace, data left over after the last slot, and an item whose bytes no longer match their
+checksum or hold no item. Strings in the 6.x format have no checksum, so a change that still decodes is not
+noticed there. The older methods return the same values as before. For a
+damaged 6.x string, the exception they log is now an `ItemSerializationException` with the original failure as
+its cause. If you replace an inventory with stored items, read them with `deserializeItemsOrThrow` first and
+change the inventory only after it returns.
+
+As of 7.10.0, `Messages.plain(Text)` returns a text in the server's fallback language without styles, for log
+lines of modules and connected external plugins. Existing methods are unchanged.
 
 ### Test kit (7.10)
 

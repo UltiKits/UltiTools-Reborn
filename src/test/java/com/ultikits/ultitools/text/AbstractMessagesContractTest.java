@@ -233,6 +233,27 @@ public abstract class AbstractMessagesContractTest {
     }
 
     @Test
+    void plain_usesTheFallbackLanguageInAutoAndForcedMode() {
+        MessageKey number = MessageKey.of("sample", "plain_number");
+        for (Messages service : List.of(messages, configuredFixture(Optional.of(Locale.US)).messages())) {
+            assertThat(service.plain(Text.of(GREETING))).isEqualTo("你好");
+            assertThat(service.plain(service.text("greeting"))).isEqualTo("你好");
+            assertThat(service.plain(Text.of(number))).isEqualTo(number.translationKey());
+            assertThatNullPointerException().isThrownBy(() -> service.plain(null));
+        }
+    }
+
+    @Test
+    void plain_dropsStylesAndEventsButKeepsArgumentsAndLineBreaks() {
+        MessageKey key = MessageKey.of("sample", "plain_styled");
+        fixture.put(key, Locale.CHINESE,
+                "<red><bold>已加载</bold> <name></red><newline><click:run_command:'/help'><hover:show_text:'隐藏'>帮助</hover></click>");
+        assertThat(messages.plain(Text.of(key, Arg.string("name", "<b>Shop"))))
+                .isEqualTo("已加载 <b>Shop\n帮助");
+        assertThat(messages.plain(Text.literal(Component.text("fixed", NamedTextColor.RED)))).isEqualTo("fixed");
+    }
+
+    @Test
     void shared_autoMode_returnsTranslatable() {
         Component rendered = messages.shared(Text.of(GREETING));
         assertThat(rendered).isInstanceOfSatisfying(TranslatableComponent.class, translatable -> {
