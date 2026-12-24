@@ -19,10 +19,13 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.BiConsumer;
+import java.util.function.IntConsumer;
 import java.util.logging.LogRecord;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.jetbrains.annotations.ApiStatus;
@@ -102,6 +105,27 @@ final class RuntimeUiService implements UiService, ContainerHost {
         return delivery.result.minimalCompletionStage();
     }
 
+    @Override public boolean canDeliver(Player player, List<ItemStack> items) {
+        Objects.requireNonNull(player, "player");
+        List<ItemStack> stacks = ContainerHost.deliveryStacks(items);
+        runtime.checkThread();
+        List<PendingDelivery> earlier;
+        synchronized (runtime.lock) {
+            if (unloaded) { return false; }
+            earlier = pendingDeliveries.stream()
+                    .filter(delivery -> delivery.player.getUniqueId().equals(player.getUniqueId())).toList();
+        }
+        if (!player.isOnline() || runtime.lane(player).isRetired()) { return false; }
+        ItemStack[] storage = player.getInventory().getStorageContents();
+        earlier.forEach(delivery -> new DeliveryWork(player, delivery.items).fits(storage));
+        return new DeliveryWork(player, stacks).fits(storage);
+    }
+
+    @Override public boolean owns(Inventory inventory) {
+        return Objects.requireNonNull(inventory, "inventory").getHolder(false) instanceof SessionScreen screen
+                && screen.session() instanceof RuntimeSession<?> session && session.service.equals(this);
+    }
+
     void flushDeliveries() {
         List<PendingDelivery> pending;
         synchronized (runtime.lock) { pending = List.copyOf(pendingDeliveries); }
@@ -177,14 +201,21 @@ final class RuntimeUiService implements UiService, ContainerHost {
         }
         void give() {
             PlayerInventory inventory = player.getInventory();
-            ItemStack[] storage = inventory.getStorageContents();
+            place(inventory.getStorageContents(), inventory::setItem, this::drop);
+        }
+        /** Places the items in {@code storage} only, a copy that then holds them; tells whether nothing was left over. */
+        boolean fits(ItemStack[] storage) {
+            place(storage, (slot, item) -> { /* The copy is the only target. */ }, index -> { /* Nothing drops. */ });
+            return remaining.stream().allMatch(ItemStack::isEmpty);
+        }
+        private void place(ItemStack[] storage, BiConsumer<Integer, ItemStack> write, IntConsumer overflow) {
             for (int index = 0; index < items.size(); index++) {
-                insert(inventory, storage, index, false);
-                insert(inventory, storage, index, true);
-                drop(index);
+                insert(write, storage, index, false);
+                insert(write, storage, index, true);
+                overflow.accept(index);
             }
         }
-        private void insert(PlayerInventory inventory, ItemStack[] storage, int source, boolean empty) {
+        private void insert(BiConsumer<Integer, ItemStack> write, ItemStack[] storage, int source, boolean empty) {
             ItemStack original = items.get(source);
             if (original.isEmpty()) { return; }
             for (int slot = 0; slot < storage.length && !remaining.get(source).isEmpty(); slot++) {
@@ -194,7 +225,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
                 if (moved <= 0) { continue; }
                 int base = previous.isEmpty() ? 0 : previous.getAmount();
                 ItemStack next = amount(original, base + moved);
-                inventory.setItem(slot, next.clone());
+                write.accept(slot, next.clone());
                 storage[slot] = next;
                 int rest = remaining.get(source).getAmount() - moved;
                 remaining.set(source, amount(original, rest));

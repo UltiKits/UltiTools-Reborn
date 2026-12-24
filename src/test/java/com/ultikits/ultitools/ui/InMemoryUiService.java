@@ -103,15 +103,41 @@ class InMemoryUiService implements UiService {
         List.copyOf(pendingDeliveries).forEach(PendingDelivery::run);
     }
 
-    private Delivery give(Player player, List<ItemStack> items) {
-        if (!player.isOnline()) {
-            return new Delivery(List.of(), List.of(), items);
+    @Override public boolean canDeliver(Player player, List<ItemStack> items) {
+        registry.checkThread();
+        synchronized (registry) {
+            if (unloaded || !player.isOnline()) { return false; }
+            InMemoryViewerItems side = side(player);
+            pendingDeliveries.stream().filter(delivery -> delivery.player.equals(player))
+                    .forEach(delivery -> insertAll(side, delivery.items));
+            return insertAll(side, UiTestItems.copies(items));
         }
+    }
+
+    private static boolean insertAll(InMemoryViewerItems side, List<ItemStack> items) {
+        boolean all = true;
+        for (ItemStack item : items) {
+            int fits = UiTestItems.fit(side, item);
+            UiTestItems.insert(side, item, fits);
+            all &= fits == UiTestItems.count(item);
+        }
+        return all;
+    }
+
+    private static InMemoryViewerItems side(Player player) {
         ItemStack[] storage = player.getInventory().getStorageContents();
         InMemoryViewerItems side = new InMemoryViewerItems(storage.length);
         for (int i = 0; i < storage.length; i++) {
             side.slot(i, storage[i] == null ? ItemStack.empty() : storage[i]);
         }
+        return side;
+    }
+
+    private Delivery give(Player player, List<ItemStack> items) {
+        if (!player.isOnline()) {
+            return new Delivery(List.of(), List.of(), items);
+        }
+        InMemoryViewerItems side = side(player);
         List<ItemStack> given = new ArrayList<>();
         List<ItemStack> dropped = new ArrayList<>();
         for (ItemStack item : items) {
@@ -129,7 +155,7 @@ class InMemoryUiService implements UiService {
                 }
             }
         }
-        for (int i = 0; i < storage.length; i++) {
+        for (int i = 0; i < side.inventorySize(); i++) {
             player.getInventory().setItem(i, side.slot(i));
         }
         return new Delivery(given, dropped, List.of());

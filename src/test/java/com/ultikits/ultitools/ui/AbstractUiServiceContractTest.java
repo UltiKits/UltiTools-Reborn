@@ -26,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.logging.Level;
+import org.bukkit.Material;
 import org.bukkit.entity.Item;
 import org.bukkit.inventory.ItemStack;
 import java.util.concurrent.CompletableFuture;
@@ -1230,6 +1231,79 @@ public abstract class AbstractUiServiceContractTest {
         assertThat(delivery.dropped()).containsExactly(UiTestItems.stone(5));
         assertThat(viewer.getInventory().getArmorContents()).allSatisfy(item -> assertThat(item == null || item.isEmpty()).isTrue());
         assertThat(viewer.getInventory().getItemInOffHand().isEmpty()).isTrue();
+    }
+
+    /** Each scenario must predict what deliver then really does. */
+    private void assertPrediction(boolean fits, List<ItemStack> items) {
+        ItemStack[] before = viewer.getInventory().getContents();
+        assertThat(service.canDeliver(viewer, items)).isEqualTo(fits);
+        assertThat(viewer.getInventory().getContents()).isEqualTo(before);
+        CompletionStage<Delivery> result = service.deliver(viewer, items);
+        settle();
+        Delivery delivery = EditableContractSupport.completed(result);
+        assertThat(delivery.dropped().isEmpty() && delivery.undelivered().isEmpty()).isEqualTo(fits);
+    }
+    private void fillExcept(int... free) {
+        for (int i = 0; i < 36; i++) { viewer.getInventory().setItem(i, UiTestItems.dirt(64)); }
+        for (int slot : free) { viewer.getInventory().setItem(slot, null); }
+    }
+    @Test
+    void canDeliver_partialStacksAndEmptySlots() {
+        fillExcept(3);
+        viewer.getInventory().setItem(5, UiTestItems.stone(62));
+        assertPrediction(true, List.of(UiTestItems.stone(64), UiTestItems.stone(2)));
+    }
+    @Test
+    void canDeliver_itemsCompeteForOneSlot() {
+        fillExcept(3);
+        assertPrediction(false, List.of(UiTestItems.stone(1), new ItemStack(Material.SAND)));
+    }
+    @Test
+    void canDeliver_unstackableItemsNeedOneSlotEach() {
+        fillExcept(3);
+        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+        assertPrediction(false, List.of(sword, sword));
+    }
+    @Test
+    void canDeliver_oversizedStackIsSplit() {
+        fillExcept(3, 4);
+        assertPrediction(true, List.of(UiTestItems.stone(128)));
+        fillExcept(3, 4);
+        assertPrediction(false, List.of(UiTestItems.stone(129)));
+    }
+    @Test
+    void canDeliver_ignoresArmourAndOffHand() {
+        fillExcept();
+        assertPrediction(false, List.of(UiTestItems.stone(1)));
+    }
+    @Test
+    void canDeliver_nothingFits() {
+        fillExcept();
+        assertPrediction(true, List.of());
+    }
+    @Test
+    void canDeliver_countsDeliveriesStillWaiting() {
+        fillExcept(3);
+        CompletionStage<Delivery> first = service.deliver(viewer, List.of(UiTestItems.stone(60)));
+        assertThat(service.canDeliver(viewer, List.of(UiTestItems.stone(4)))).isTrue();
+        assertThat(service.canDeliver(viewer, List.of(UiTestItems.stone(5)))).isFalse();
+        settle();
+        assertThat(EditableContractSupport.completed(first).given()).containsExactly(UiTestItems.stone(60));
+        assertThat(service.canDeliver(viewer, List.of(UiTestItems.stone(4)))).isTrue();
+    }
+    @Test
+    void canDeliver_offlineOrUnloaded_isFalse() {
+        PlayerMock other = server.addPlayer();
+        assertThat(service.canDeliver(other, List.of(UiTestItems.stone(1)))).isTrue();
+        fixture.disconnect(other);
+        assertThat(service.canDeliver(other, List.of(UiTestItems.stone(1)))).isFalse();
+        fixture.unload(service.owner());
+        assertThat(service.canDeliver(viewer, List.of(UiTestItems.stone(1)))).isFalse();
+    }
+    @Test
+    void canDeliver_offServerThread_throws() throws Throwable {
+        onFreshThread(() -> assertThatThrownBy(() -> service.canDeliver(viewer, List.of()))
+                .isInstanceOf(IllegalStateException.class));
     }
 
     private Optional<RecordingScheduler.Scope> entityScope() {

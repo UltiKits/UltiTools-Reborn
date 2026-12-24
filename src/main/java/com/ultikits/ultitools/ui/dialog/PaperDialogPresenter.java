@@ -15,6 +15,7 @@ import java.util.List;
 import net.kyori.adventure.text.event.ClickCallback;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * The only adapter that constructs server-owned Paper dialog registry objects.
@@ -23,6 +24,11 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Internal
 public final class PaperDialogPresenter implements DialogPresenter {
+    private static final int LONG_TEXT_LINES = 16;
+    /** The client's own values for a box without an explicit height. */
+    private static final int LINE_HEIGHT = 9;
+    private static final int BOX_PADDING = 8;
+
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
         DialogBase base = DialogBase.builder(model.title())
@@ -77,9 +83,18 @@ public final class PaperDialogPresenter implements DialogPresenter {
         TextDialogInput.Builder builder = DialogInput.text(text.key(), text.label())
                 .initial(text.initial()).maxLength(text.maxLength());
         if (text.maxLines() > 1) {
-            builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), null));
+            builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), boxHeight(text)));
         }
         return builder.build();
+    }
+
+    /**
+     * Limits the box of a long text to 16 lines, inside which it scrolls with the cursor. By default the client makes
+     * the box as high as all its lines, up to 512 pixels; most windows are lower, so the cursor would leave the screen.
+     */
+    static @Nullable Integer boxHeight(DialogModel.Text text) {
+        return text.maxLength() > 256 && text.maxLines() > LONG_TEXT_LINES
+                ? LONG_TEXT_LINES * LINE_HEIGHT + BOX_PADDING : null;
     }
 
     @Override public void dismiss(Player viewer) { viewer.closeDialog(); }

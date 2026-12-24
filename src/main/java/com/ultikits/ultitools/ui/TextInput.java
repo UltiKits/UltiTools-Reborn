@@ -6,8 +6,14 @@ import org.jetbrains.annotations.Nullable;
 
 /** Free text. Value: the entered string (possibly empty). */
 public final class TextInput implements FormInput<String> {
-    /** Maximum supported text length. */
-    public static final int MAX_LENGTH = 256;
+    /**
+     * Maximum supported text length, 8192 as of 7.10.0 (256 before). The server disconnects a player whose submitted
+     * form holds more than about 16,000 characters, so a form with an input longer than 256 also may not have text
+     * inputs that together allow more than this; see {@link Form.Builder#build()}.
+     */
+    public static final int MAX_LENGTH = 8192;
+    /** Inputs up to this length never limit the other inputs of their form. */
+    static final int UNRESTRICTED_LENGTH = 256;
     private final String key;
     private final Text label;
     private final String initial;
@@ -33,7 +39,12 @@ public final class TextInput implements FormInput<String> {
     public String initial() { return initial; }
     /** Maximum length, 1..{@value #MAX_LENGTH}; default 32. */
     public int maxLength() { return maxLength; }
-    /** 1 for single-line; more for a multi-line box. */
+    /**
+     * 1 for single-line; more for a multi-line box. The client counts the lines it displays, and it wraps text at
+     * the width of the box (about 200 pixels). It accepts no more typing once the lines are full, even below
+     * {@link #maxLength()}, and shows an empty box if the initial text needs more lines. Allow one line for about
+     * every 20 characters of {@link #maxLength()}.
+     */
     public int maxLines() { return maxLines; }
 
     @Override
@@ -67,7 +78,10 @@ public final class TextInput implements FormInput<String> {
             return this;
         }
 
-        /** @throws IllegalArgumentException if less than one */
+        /**
+         * Sets the number of displayed lines, wrapped lines included; see {@link TextInput#maxLines()}.
+         * @throws IllegalArgumentException if less than one
+         */
         public Builder maxLines(int maxLines) {
             if (maxLines < 1) {
                 throw new IllegalArgumentException("maxLines must be at least one");
