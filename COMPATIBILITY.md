@@ -319,7 +319,7 @@ for the same label it routed to the native handler, not the annotation handler.
 | `short` / `Short`, `byte` / `Byte` | Integer argument restricted to the Java type's range, then narrowed |
 | `Player` | Paper player selector resolved against the command source |
 | `OfflinePlayer` | Player-name token with online-name suggestions. As of 7.8.0, synchronous mappings require an online or cached name (see [Commands](#commands-78)). |
-| `World`, `GameMode`, `UUID` | Paper's native world, game-mode and UUID arguments |
+| `World`, `GameMode`, `UUID` | Paper's native world, game-mode and UUID arguments. As of 7.10.0, `@CmdParam(byName = true)` reads a `World` by name (see [Commands](#commands-710)). |
 | `Enchantment` | Paper's enchantment registry-resource argument |
 | `Material` | Namespaced material key, checked with `Material.matchMaterial` |
 | `Location` | Paper fine position, resolved in the source's world: **`x y z`**, including relative coordinates, not the old `world,x,y,z` string |
@@ -951,6 +951,10 @@ arguments, and typing `my` did not find a value returned as `"my shop"`.
 - **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
   arguments at whitespace, so an index into it shifts after such an argument. Paper's console dispatch and
   the panel also collapse repeated whitespace inside the quotes before the command is parsed.
+
+- As of 7.10.0, a mapping format can end in an optional parameter, such as `<amount> [currency]`. Before, a bracketed parameter was refused with `ULTI-4012`. The method now runs with or without that argument and receives `null` when it is omitted. The parameter must be last and cannot be primitive or greedy, and no other mapping may use a literal at that position. A bracketed word without a matching `@CmdParam` stays a literal. If a format uses `[name]` or `[name...]` as a literal and also has a `<name>` parameter, rename the literal; registration now refuses that format.
+- As of 7.10.0, `@CmdParam(value = "world", byName = true) World world` accepts the name of a loaded world, ignoring case, or its key. Before, a `World` parameter accepted only a resource key; that remains the default. An unknown world gets one framework reply (`command.error.world_not_found`). The option is refused on any other type, including `World[]`. Classes that implement the `CmdParam` interface directly must add `byName()` to recompile; annotation uses need no change.
+- Known limitation: on UltiTools before 7.10.0, a module or external plugin that uses `byName = true` still loads, but the option is ignored and the argument is read as a key. A format with an optional parameter is refused there with `ULTI-4012`.
 
 ### User interfaces (7.10)
 

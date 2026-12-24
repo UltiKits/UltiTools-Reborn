@@ -4,6 +4,8 @@ import static com.ultikits.ultitools.testkit.UltiToolsTestAssertions.assertExter
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -17,11 +19,31 @@ import fixture.external.ExternalEntry;
 import fixture.external.ExternalFixturePlugin;
 import fixture.inprocess.FixtureModule;
 import fixture.inprocess.GreetingService;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 
 @UltiToolsTest(value = FixtureModule.class, externalPlugins = ExternalFixturePlugin.class)
 class MixedPluginsInProcessTest {
     @Autowired private FixtureModule module;
     @Autowired private GreetingService service;
+
+    @Test
+    void bothKindsOfAuthorUseOptionalParametersAndWorldNames(ServerMock server) {
+        server.addSimpleWorld("Lobby");
+        var player = server.addPlayer();
+        for (String label : List.of("kitfixture", "kitexternal")) {
+            server.dispatchCommand(player, label + " deposit 5");
+            player.assertSaid("deposit 5 null");
+            server.dispatchCommand(player, label + " deposit 5 gold");
+            player.assertSaid("deposit 5 gold");
+            server.dispatchCommand(player, label + " visit LOBBY");
+            player.assertSaid("visit Lobby");
+            server.dispatchCommand(player, label + " visit missing");
+            assertThat(player.nextComponentMessage())
+                    .isEqualTo(Component.text("World not found: missing", NamedTextColor.RED));
+            player.assertNoMoreSaid();
+        }
+    }
 
     @Test
     void keepsEachPluginsEntitiesSeparateInOneClassDirectory(ServerMock server) {

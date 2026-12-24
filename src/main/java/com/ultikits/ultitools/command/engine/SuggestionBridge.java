@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import com.mojang.brigadier.arguments.ArgumentType;
@@ -105,9 +106,14 @@ final class SuggestionBridge {
             int start, Predicate<String> singleElement, ArgumentType<?> nativeType, boolean quotable) {
         var input = CommandInput.from(context);
         if (quotable) {
-            // Neither String nor a TypeParser has native suggestions to use when the hook returns null.
-            return completeQuotable(builder, input.rawArgs(), (tokens, partial) ->
-                    executor.suggestions(context.getSource().getSender(), input.completionLabel(), tokens));
+            var answered = new AtomicBoolean();
+            var values = completeQuotable(builder, input.rawArgs(), (tokens, partial) -> {
+                List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), tokens);
+                if (custom != null) answered.set(true);
+                return custom;
+            });
+            // Of the quotable types only a world by name has suggestions of its own, which it quotes itself.
+            return answered.get() ? values : nativeType.listSuggestions(context, builder);
         }
         List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), input.rawArgs());
         if (custom != null) return complete(custom, builder, start, singleElement);

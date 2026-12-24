@@ -95,4 +95,23 @@ public @interface CmdParam {
      * @since 7.4.0
      */
     boolean raw() default false;
+
+    /**
+     * Whether a single {@code World} argument is read as the name players know instead of Paper's
+     * resource key. The argument then accepts the name of a loaded world, ignoring case, or its key
+     * ({@code minecraft:the_nether}, or {@code the_nether} for the {@code minecraft} namespace). A name
+     * wins over a key. Tab offers the names of loaded worlds, quoted when they contain whitespace,
+     * unless {@link #suggest()} names another source. An unknown world is refused with one framework
+     * message in the sender's language and the mapping does not run.
+     * <p>
+     * When more nodes follow the world, the client sees a quotable string and may mark a key red
+     * because of its {@code ':'}. The vanilla client can still submit the command.
+     * <p>
+     * Only loaded worlds match; a command that acts on unloaded worlds still needs a {@code String}.
+     * The command is refused when it is compiled if the parameter is not a single {@code World}.
+     *
+     * @return whether to read a world by its name
+     * @since 7.10.0
+     */
+    boolean byName() default false;
 }

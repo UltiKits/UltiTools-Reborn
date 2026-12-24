@@ -11,6 +11,7 @@ command:
     player_lookup_busy: "<red>Too many player lookups. Try again shortly."
     player_lookup_failed: "<red>Player lookup failed. Try again later."
     player_not_found: "<red>Player not found: <name>"
+    world_not_found: "<red>World not found: <name>"
     execution_failed: "<red>Command execution failed: <error>"
   async:
     processing: "<yellow>Processing..."
