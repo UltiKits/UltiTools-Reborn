@@ -1232,6 +1232,12 @@ connection opens if that is earlier. Every line is recorded, so the stack trace 
 upload limit is now rendered too, on a background thread. An unlinked server records nothing.
 The panel's file manager also refuses `velocity.toml` and `forwarding.secret`.
 
+As of 7.8.1, a server connected to an UltiCloud that supports it uploads status, console lines and
+player joins and leaves only while someone is watching in the panel, and answers history requests from
+the files above. A command sent from the panel is stored in the history as `> <command>`. No module or
+external plugin needs to change: responders, panel commands, settings and error reports are answered
+and sent as before. With an UltiCloud that does not support it, uploads stay continuous.
+
 ### Module loading (7.8)
 
 As of 7.8.0, entity discovery still covers the whole JAR of a module or connected external

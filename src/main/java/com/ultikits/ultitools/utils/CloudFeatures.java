@@ -79,7 +79,8 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * <b>Registered request types</b> (each only when its port is bound; {@link Bindings#forPlugin} binds every one):
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
- * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17).
+ * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
+ * {@code history.request} (contract 2.3.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -322,6 +323,8 @@ public final class CloudFeatures {
         router.register("credential.rotate", new CredentialRotationHandler(rotation));
         playerLinkChannel.register(router);
         registerSnapshots(router);
+        router.register("watch.set", outbound.watchRequests());
+        registerHistory(router, protocol);
         // The protocol layer consumes inbound error frames itself; the link channel hears them as reply listener.
         protocol.addReplyListener(playerLinkChannel::onErrorReply);
         protocol.addLifecycleListener(new AgentProtocol.Listener() {
@@ -340,8 +343,14 @@ public final class CloudFeatures {
                     return;
                 }
                 Set<String> accepted = protocol.acceptedCapabilities();
-                outbound.established(live, agent, accepted.contains("logs"), accepted.contains("errors"),
-                        errorReportScope);
+                if (accepted.contains(AgentCapabilities.ON_DEMAND)) {
+                    outbound.establishedOnDemand(live, agent, accepted.contains("errors"), errorReportScope,
+                            (type, payload, ts) -> capabilities.enabled("events:players")
+                                    && protocol.sendAt(type, payload, ts));
+                } else {
+                    outbound.established(live, agent, accepted.contains("logs"), accepted.contains("errors"),
+                            errorReportScope);
+                }
                 reportSettingsIfChanged(live);
                 startMainTimer();
                 try {
@@ -411,6 +420,32 @@ public final class CloudFeatures {
                 }
                 snapshots.handle(request, reply);
             }
+        });
+    }
+
+    /**
+     * Registers {@code history.request}. Each kind also needs the capability its live data needs; the router has
+     * already checked {@code on-demand}. Served pages are not recorded in the action log: the same data was uploaded
+     * continuously before without an entry.
+     */
+    private void registerHistory(AgentMessageRouter router, AgentProtocol connection) {
+        CloudRequestHandler pages = outbound.historyRequests();
+        router.register("history.request", (request, reply) -> {
+            String capability = AgentOutboundFeeds.historyCapability(request);
+            boolean enabled = capabilities.enabled(capability);
+            if (enabled && connection.acceptedCapabilities().contains(capability)) {
+                pages.handle(request, reply);
+                return;
+            }
+            String message = capabilities.refusal(capability);
+            if (enabled) {
+                message = "UltiCloud did not accept this capability at the handshake.";
+            } else {
+                recordSwitchRefusal(request, capability, message);
+            }
+            JsonObject details = new JsonObject();
+            details.addProperty("capability", capability);
+            reply.replyError(request.id(), "error", "capability_not_accepted", message, details);
         });
     }
 
@@ -534,7 +569,8 @@ public final class CloudFeatures {
         CommandExecutionManager manager = bindings.commands.get();
         if (manager != null) {
             router.register("command.execute",
-                    new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling));
+                    new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling,
+                            outbound::recordCommand));
         }
     }
 

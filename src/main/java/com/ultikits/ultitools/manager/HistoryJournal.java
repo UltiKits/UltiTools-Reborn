@@ -157,6 +157,31 @@ final class HistoryJournal {
         prune();
     }
 
+    /**
+     * The entries and the highest number given out, read at the same moment.
+     *
+     * @param entries oldest first
+     * @param newest  0 when no entry was ever numbered
+     */
+    record Contents(List<Entry> entries, long newest) { }
+
+    synchronized Contents contents() {
+        return new Contents(entries(), newest);
+    }
+
+    /** @return the newest {@code max} entries with a key above {@code key}, oldest first */
+    synchronized List<Entry> after(long key, int max) {
+        prune();
+        List<Entry> newestFirst = new ArrayList<>();
+        for (Entry entry : entries.tailMap(key, false).descendingMap().values()) {
+            if (newestFirst.size() == max) {
+                break;
+            }
+            newestFirst.add(entry);
+        }
+        return newestFirst.reversed();
+    }
+
     /** @return the entries, oldest first */
     synchronized List<Entry> entries() {
         prune();

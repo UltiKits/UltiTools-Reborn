@@ -202,6 +202,12 @@ public class UltiPanelLogTransmitter {
         return registry == null ? text : registry.redactText(text);
     }
 
+    /** Replaces the arguments of a registered sensitive command typed in the panel with {@code ***}. */
+    static String redactCommand(String command) {
+        SensitiveCommandRegistry registry = commandRegistry();
+        return registry == null ? command : registry.redactCommandLine(command);
+    }
+
     /**
      * Hands a redacted startup record to the active log stream. The batcher replays up to
      * 2,000 pending lines in order using spare live rate capacity. A full replay queue drops

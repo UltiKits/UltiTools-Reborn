@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.ultikits.ultitools.websocket.PanelConnectionLog;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -198,9 +199,39 @@ final class LocalHistory {
         return points.entries();
     }
 
-    /** @return the number of the newest console line */
+    /** @return the stored console lines and the highest number given to one */
+    HistoryJournal.Contents lineContents() {
+        return lines.contents();
+    }
+
+    /** @return the stored joins and leaves and the highest number given to one */
+    HistoryJournal.Contents eventContents() {
+        return events.contents();
+    }
+
+    /** @return the stored minutes */
+    HistoryJournal.Contents pointContents() {
+        return points.contents();
+    }
+
+    /** @return the newest {@code max} lines numbered above {@code seq}, oldest first */
+    List<HistoryJournal.Entry> newestLinesAfter(long seq, int max) {
+        return lines.after(seq, max);
+    }
+
+    /** @return the joins and leaves numbered above {@code seq}, oldest first */
+    List<HistoryJournal.Entry> eventsAfter(long seq) {
+        return events.after(seq, MAX_PLAYER_EVENTS);
+    }
+
+    /** @return a number that every later console line exceeds; the next line has the number after it */
     long lastLineSeq() {
         return lines.lastSeq();
+    }
+
+    /** @return a number that every later join or leave exceeds */
+    long lastEventSeq() {
+        return events.lastSeq();
     }
 
     /** @return the lowest number a line of this run can have */
@@ -275,6 +306,17 @@ final class LocalHistory {
             line.addProperty("commandId", commandId);
         }
         return line.toString();
+    }
+
+    /** @return the line's JSON, its message cut again when a connection allows fewer than {@code maxBytes} bytes */
+    static String fitLine(HistoryJournal.Entry entry, int maxBytes) {
+        String json = entry.json();
+        if (json.getBytes(StandardCharsets.UTF_8).length <= maxBytes) {
+            return json;
+        }
+        JsonObject line = JsonParser.parseString(json).getAsJsonObject();
+        return lineJson(entry.key(), entry.time(), entry.tag(), text(line, "message"),
+                line.has("commandId") ? text(line, "commandId") : null, maxBytes);
     }
 
     private static HistoryJournal.Entry readLine(JsonObject stored) {

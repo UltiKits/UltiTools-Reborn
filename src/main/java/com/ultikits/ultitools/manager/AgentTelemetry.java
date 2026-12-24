@@ -213,8 +213,23 @@ final class AgentTelemetry implements CloudRequestHandler {
         if (!enabled(channel)) {
             return;
         }
-        long now = clock.getAsLong();
         tickStatus(channel);
+        tickSnapshots(channel);
+    }
+
+    /** Sends {@code status} now; for a watch that combines a minute. */
+    synchronized void sendStatusNow(CloudChannel channel) {
+        if (enabled(channel)) {
+            sendStatus(channel, clock.getAsLong());
+        }
+    }
+
+    /** Sends the snapshots that changed, each at most once per interval. Main thread only. */
+    void tickSnapshots(CloudChannel channel) {
+        if (!enabled(channel)) {
+            return;
+        }
+        long now = clock.getAsLong();
         sendChanged(channel, PLAYERS_SNAPSHOT, this::playersPayload, playerTrack, now);
         sendChanged(channel, PLUGINS_SNAPSHOT, this::pluginsPayload, pluginTrack, now);
         sendChanged(channel, WORLDS_SNAPSHOT, this::worldsPayload, worldTrack, now);
