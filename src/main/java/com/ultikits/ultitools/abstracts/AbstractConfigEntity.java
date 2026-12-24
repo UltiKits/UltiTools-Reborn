@@ -439,9 +439,21 @@ public abstract class AbstractConfigEntity {
      * The values are checked against the declared types and the {@code @Range}/{@code @NotEmpty}/{@code @Size}/
      * {@code @Pattern} constraints, by this configuration's own {@link #check} against the other running values, and then
      * written as {@link #saveOperatorChange(String...)} writes named settings: they replace what the file holds there, and
-     * nothing else in the file changes. A setting whose declared default stands in for an invalid value in the file, or
-     * that holds a record the file spells wrongly, is refused as there. When the class overrides {@link #check}, the change is also refused while the file differs from
-     * what was last read. The fields are set only after the write. As with a panel edit, change listeners are not called.
+     * nothing else in the file changes. The fields are set only after the write. As with a panel edit, change listeners
+     * are not called.
+     * <p>
+     * <b>When the change is refused.</b> It throws {@link ConfigWriteRefusedException}, and neither the file nor this
+     * configuration changes, in these cases:
+     * <ul>
+     *   <li>the declared default stands in for an invalid value of a named setting in the file, or that setting holds a
+     *       record in the file that could not be read: writing would lose what the operator wrote. The operator corrects
+     *       the file and reloads first</li>
+     *   <li>the class overrides {@link #check} and the file differs from what was last read: reload first, because the
+     *       check would compare the change with values the file no longer holds</li>
+     *   <li>the write gate refuses, as {@link #saveOperatorChange(String...)} documents</li>
+     * </ul>
+     * If {@link #check} itself refuses the values, that is a {@link ConfigurationException}. Its warnings are logged once
+     * the file is written.
      * <p>
      * <b>Pass a new value, not the held one changed.</b> The objects passed become the configuration's values, so do not
      * change them afterwards. To change a list or map, change a copy of it, including any element you change, and pass the
@@ -461,10 +473,10 @@ public abstract class AbstractConfigEntity {
      * @throws IllegalArgumentException     if no setting is given, a path is not a declared entry of this configuration,
      *                                      a value does not fit the declared type, or a value is the held object changed
      *                                      in place; nothing changed
-     * @throws ConfigurationException       if the values violate a validation constraint, or cannot be converted;
-     *                                      nothing changed
+     * @throws ConfigurationException       if the values violate a validation constraint, {@link #check} refuses them, or
+     *                                      they cannot be converted; nothing changed
      * @throws IllegalStateException        if called before {@code init}, or off the server thread while a server runs
-     * @throws ConfigWriteRefusedException  if the configuration write gate refused the write; nothing changed
+     * @throws ConfigWriteRefusedException  in the cases listed above; nothing changed
      * @throws IOException                  if publishing the verified file fails; this configuration is unchanged, and the
      *                                      file is as {@link #saveOperatorChange(String...)} documents
      * @since 7.10.0
@@ -483,6 +495,11 @@ public abstract class AbstractConfigEntity {
      * the entry, so a thread iterating over it is not disturbed. Read the map from the configuration each time instead of
      * keeping a reference to it. The rules of {@link #changeAndSave(Map)} for values, checks and other threads apply. An
      * entry of a map inside the map is written with {@link #saveOperatorMapEntry(String, String...)}.
+     * <p>
+     * It is refused in the cases {@link #changeAndSave(Map)} lists: while the map's declared default stands in for an
+     * invalid map in the file, and while the file differs from what was last read if the class overrides {@link #check}.
+     * A record in the file that could not be read refuses the write only if it lies inside the named entry, for example
+     * in a list. An entry that is itself such a record can be replaced or removed.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKey    the entry's key, one whole key as the file spells it; for a map with another key type than
@@ -528,8 +545,8 @@ public abstract class AbstractConfigEntity {
     /**
      * Removes one entry of a map setting from the file and then from this configuration, because the operator explicitly
      * asked for that change. As {@link #putOperatorEntry(String, String, Object)} otherwise: nothing else in the file
-     * changes, the map is replaced by a copy without the entry, and after any exception nothing changed here. An entry
-     * that neither the file nor the configuration holds is not an error.
+     * changes, the map is replaced by a copy without the entry, it is refused in the same cases, and after any exception
+     * nothing changed here. An entry that neither the file nor the configuration holds is not an error.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKey    as for {@link #putOperatorEntry(String, String, Object)}
