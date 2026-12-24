@@ -129,6 +129,37 @@ inbox entry. A translation found via the catalogue fallback chain still works.
 For a connected external plugin, put `messages/<locale>.yml` in its own JAR or
 compiled class directory, as described under [External plugins](#external-plugins).
 
+## Assert log output
+
+As of v7.10.0, request `CapturedLog` as a test or lifecycle method parameter,
+like `ServerMock`. It works for modules and connected external plugins.
+
+```java
+@Test void warnsAboutAnUnknownKit(CapturedLog log) {
+    kits.give(player, "missing");
+    log.assertWarning(messages.key("kit.unknown"), Arg.string("kit", "missing"));
+}
+```
+
+`assertWarning` and `assertError` look for a WARNING or SEVERE line that is the
+message rendered without styles in the server's language, which is what
+`messages.render(key, Audience.empty(), args)` gives as plain text. The `[name] `
+prefix of a module logger is ignored; any other extra text is a mismatch. A key
+without a translation fails with
+[ULTI-TEST-INPROC-014](../errors/ULTI-TEST-INPROC-014.md). For an external plugin,
+use the key from its own `Messages` as shown above. For any other line, such as
+literal text or an attached exception, use `log.entries()` with your assertion library.
+
+A test method sees the lines logged while the class's modules and plugins
+started and the lines logged since its own setup began, not those of another
+test method. `assertNoWarnings()` covers everything visible, the framework's own
+lines included, so call `log.clear()` right before the action under test.
+
+Only `java.util.logging` is captured, which includes `getLogger()` of a module or
+a `JavaPlugin`. SLF4J output (`getSLF4JLogger()`, `getComponentLogger()`) and text
+sent to the console sender are not. For a line written by background work, wait
+for that work first.
+
 ## Advance server ticks
 
 `new TestTime(server).advanceTicks(20)` drives the tick callbacks through
@@ -158,6 +189,19 @@ and use a new signal each time.
 As of v7.7.0, a timeout includes any asynchronous `@Scheduled` exceptions the
 framework logged during the call. They explain failures observed in that
 interval, not which task was responsible for the completion signal.
+
+As of v7.10.0, use `advanceUntil(stage, timeout)` for work that goes to the
+background and returns to the server thread. It alternates between advancing one
+tick and waiting briefly, stops when the stage completes, and returns its result:
+
+```java
+Profile profile = new TestTime(server).advanceUntil(profiles.load(id), Duration.ofSeconds(5));
+```
+
+A stage that is already complete returns without a tick. A failed, cancelled or
+late stage fails the test. The number of ticks depends on how long the background
+work takes, and they pass faster than on a server, so other scheduled work may run
+too. Use `advanceTicks` to assert an exact tick.
 
 One MockBukkit server serves the entire test class. The tick clock and the phase
 of already-registered schedules carry over between test methods. For exact-tick

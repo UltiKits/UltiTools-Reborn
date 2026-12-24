@@ -920,6 +920,13 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Test kit (7.10)
 
+- As of 7.10.0, `@UltiToolsTest` supplies test and lifecycle method parameters of type `CapturedLog`
+  (experimental). Previously only `ServerMock` was supplied, and a `CapturedLog` parameter did not exist.
+  Tests for modules and connected external plugins can use it instead of their own log handler.
+  No action is needed.
+- As of 7.10.0, `TestTime#advanceUntil` advances ticks and waits in turns until a stage completes.
+  `advanceTicksAndAwait` is unchanged: it still advances first and then waits without further ticks.
+
 ## 7.9
 
 If your module depends on 7.9.0 behavior, declare at least `api-version: 790`.
