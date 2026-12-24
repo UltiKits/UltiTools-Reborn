@@ -214,6 +214,7 @@ class MysqlOutageTest {
      * server receives it, or after the server answered and before the driver receives the answer.
      */
     private static final class CuttingRelay implements AutoCloseable {
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- loopback test relay that must read the statements.
         private final ServerSocket listener = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
         private final AtomicReference<Cut> next = new AtomicReference<>();
@@ -246,6 +247,7 @@ class MysqlOutageTest {
                 while (true) {
                     Socket driver = listener.accept();
                     sockets.add(driver);
+                    // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- the local test database; the relay must read the statements.
                     Socket database = new Socket(server.getHost(), server.getPort() < 0 ? 3306 : server.getPort());
                     sockets.add(database);
                     var dropAnswer = new AtomicBoolean();
