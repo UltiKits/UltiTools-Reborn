@@ -228,6 +228,7 @@ class ConfigFailedStartupWriteReportTest {
             case BATCH -> registerBatch();
             case PREPARED -> registerDuringPreparedStartup();
             case SINGLE -> manager.register(plugin, config);
+            default -> throw new IllegalArgumentException("Unexpected startup: " + startup);
         }
     }
 
