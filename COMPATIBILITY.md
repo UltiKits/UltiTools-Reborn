@@ -908,6 +908,29 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Module loading (7.9)
 
+### Security and logging (7.9)
+
+As of 7.9.0, `EmailService#getLastError()` in the framework's default implementation masks every
+email address: only the first character before the `@` and the domain remain, as in
+`s***@example.com`. This covers the recipient and any address that a mail server repeats in its
+reply. Earlier versions returned the full address. The log lines and logged exceptions of the
+regular send, failure and connection-test paths are masked in the same way. The text can still be
+shown or logged. If your module or external plugin reads an address out of this text or compares the
+text with one, use the address you passed to the send method instead. A replacement
+`EmailService` implementation decides its own text. The optional `email.debug` setting still
+prints the unmasked SMTP exchange when an operator turns it on.
+
+As of 7.9.0, the framework recognizes a command registered with
+`UltiTools#getSensitiveCommandRegistry()` in spellings that earlier versions missed, so its
+arguments are replaced with `***` in text sent to UltiCloud and in the framework's own records of
+remote-console commands. Modules and external plugins that register commands need no change:
+keep registering the name and every alias. A longer name remains a different command, and a command
+that is not registered is not redacted. Free text is redacted more readily: a line that contains a
+registered command after a slash can lose its remaining text where it was forwarded unchanged before.
+`SensitiveCommandRegistry.normalize` and `commandName` follow the same rule, so they can return a
+shorter name than before for such a spelling. The server's own console and `logs/latest.log` still
+keep each player's command as typed. If those files may hold secrets, restrict who can read them.
+
 ## 7.8
 
 If your module depends on 7.8.0 behavior, declare at least `api-version: 780`.
