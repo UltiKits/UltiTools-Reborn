@@ -657,18 +657,20 @@ public final class ModuleFileTransactions {
     }
 
     /**
-     * Refuses an uninstall whose name selects a loaded module and also matches another module's pending install,
-     * or whose loaded module has no identifier to tell it from a pending install of the same name.
+     * Refuses an uninstall whose name selects an installed module and also matches another module's pending install,
+     * or whose installed module has no identifier to tell it from a pending install of the same name.
      *
      * @param requested the name given to the command
-     * @param module    the loaded module's runtime name
-     * @param key       the loaded module's identifier, or null if it has none of its own
-     * @param identity  the loaded module, whose own pending changes do not conflict
+     * @param module    the runtime name of the loaded module, or the declared name of a module that is not loaded
+     * @param key       the module's identifier, or null if it has none of its own
+     * @param identity  the module, whose own pending changes do not conflict
      * @param names     the names that select the same loaded module and no other
+     * @param unloaded  the JARs of a module that is not loaded, or empty if the module is loaded
      * @return the refusal, or null if no other install matches
      */
     PluginInstallUtils.PendingResult refuseSharedWithInstall(String requested, String module, String key,
-                                                             RemovedModule identity, List<String> names) {
+                                                             RemovedModule identity, List<String> names,
+                                                             List<File> unloaded) {
         var pending = pending();
         try {
             List<Record> installs = pending.otherInstalls(requested, identity);
@@ -678,6 +680,16 @@ public final class ModuleFileTransactions {
             var revocations = new ArrayList<String>();
             for (Record install : installs) {
                 revocations.add("/upm revoke " + StringArgumentType.escapeIfRequired(pending.revokeName(install, module, key)));
+            }
+            String selected = key == null || key.equals(module) ? module : module + " / " + key;
+            if (!unloaded.isEmpty()) {
+                // A module that is not loaded is selected only by its declared name, which is the shared one.
+                return PluginInstallUtils.PendingResult.reply(UpmKeys.UNINSTALL_REFUSED_ON_DISK_AND_PENDING,
+                        string("module", requested), string("on_disk", selected),
+                        string("files", String.join(", ", unloaded.stream().map(File::getName).toList())),
+                        string("matches", ModulePendingTransactions.choices(installs)),
+                        string("revoke_commands", String.join(", ", revocations)),
+                        string("uninstall_command", "/upm uninstall " + StringArgumentType.escapeIfRequired(requested)));
             }
             String unique = null;
             for (String name : names) {
@@ -690,7 +702,7 @@ public final class ModuleFileTransactions {
                     unique == null ? UpmKeys.UNINSTALL_REFUSED_LOADED_AND_PENDING_REVOKE_FIRST
                             : UpmKeys.UNINSTALL_REFUSED_LOADED_AND_PENDING,
                     string("module", requested),
-                    string("loaded", key == null || key.equals(module) ? module : module + " / " + key),
+                    string("loaded", selected),
                     string("matches", ModulePendingTransactions.choices(installs)),
                     string("revoke_commands", String.join(", ", revocations)),
                     string("uninstall_command", "/upm uninstall "

@@ -77,6 +77,7 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -644,6 +645,33 @@ class ExternalTypedConfigTest {
         server.getScheduler().performTicks(200);
 
         assertThat(runs(task)).isEqualTo(2);
+    }
+
+    @Test
+    void failedStartupWriteKeepsThePresenceOfKeysInTheExternalFile() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        UltiToolsAPI.disconnect(plugin);
+        clearInvocations(commands);
+        Path file = folder.resolve("settings.yml");
+        String content = "seconds: 7\n";
+        Files.writeString(file, content);
+        var filePermissions = Files.getPosixFilePermissions(file);
+        var folderPermissions = Files.getPosixFilePermissions(folder);
+        try {
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("r--------"));
+            Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
+            UltiToolsAPI.connect(plugin);
+        } finally {
+            Files.setPosixFilePermissions(folder, folderPermissions);
+            Files.setPosixFilePermissions(file, filePermissions);
+        }
+
+        var settings = settings(connectedAdapter());
+        assertThat(Files.readString(file)).as("the startup write failed").isEqualTo(content);
+        assertThat(seconds(settings)).isEqualTo(7);
+        assertThat(settings.isPresentInFile("seconds")).isTrue();
+        assertThat(settings.isPresentInFile("enabled")).isFalse();
     }
 
     private ServerMock startScheduler() {

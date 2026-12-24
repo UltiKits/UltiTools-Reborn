@@ -440,6 +440,7 @@ upm:
       held_for_operator: "<red>不能卸载 <module>：有一项变更需要手动处理。见 <file>。没有做任何改动。"
       loaded_and_pending: "<red>不能卸载 <module>：它同时匹配已加载的模块 <loaded> 和等待安装的模块（<matches>）。没有做任何改动。要卸载已加载的模块，请运行 <uninstall_command>。要取消等待中的安装，请运行 <revoke_commands>。"
       loaded_and_pending_revoke_first: "<red>不能卸载 <module>：已加载的模块 <loaded> 与等待中的安装（<matches>）有相同的名称，它们可能是同一个模块，也可能是另一个。没有做任何改动。请先用 <revoke_commands> 取消等待中的安装，再运行 <uninstall_command>。"
+      on_disk_and_pending: "<red>不能卸载 <module>：它同时匹配模块目录中未加载的模块 <on_disk>（<files>）和等待安装的模块（<matches>）。没有做任何改动。要取消等待中的安装，请运行 <revoke_commands>。要卸载模块目录中的模块，请先取消这些等待中的安装，再运行 <uninstall_command>。"
       pending_ambiguous: "<red>不能卸载 <module>：匹配到多个待处理的模块（<matches>）。没有做任何改动。请在 /upm uninstall 后指定唯一的模块名或标识字符串，或在 /upm revoke 后指定唯一的 JAR 文件名。"
       shared_jar: "<red>不能卸载 <module>：已加载的模块 <other> 也在使用 <file>。没有做任何改动。"
     undetermined: "<yellow>模块目录中有 <count:'0'> 个文件无法确认身份，无法判断其中是否有该模块的副本；如果有，重启后该模块会再次加载：<files>"
