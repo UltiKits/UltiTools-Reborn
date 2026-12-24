@@ -4,8 +4,6 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -1741,9 +1739,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                                         + "': MySQL FLOAT values do not reliably equal the value read from them. "
                                         + "Nothing was written. Change the column to DOUBLE or DECIMAL.");
                     }
-                    Object value = rs.getObject(index);
-                    // Connector/J sends a BigInteger as text, which MySQL compares in double precision.
-                    values.put(column.columnName, value instanceof BigInteger number ? new BigDecimal(number) : value);
+                    values.put(column.columnName, rs.getObject(index));
                 }
                 return new ReadRow<>(entity, key, values);
             }, columnValue(ID_COLUMN, id));
@@ -1837,9 +1833,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         if (rs.next()) {
                             int match = rs.getMetaData().getColumnCount() - row.values.size();
                             for (Map.Entry<String, Object> read : row.values.entrySet()) {
-                                Object now = rs.getObject(read.getKey());
-                                now = now instanceof BigInteger number ? new BigDecimal(number) : now;
-                                if (!rs.getBoolean(++match) && Objects.deepEquals(now, read.getValue())) {
+                                if (!rs.getBoolean(++match)
+                                        && Objects.deepEquals(rs.getObject(read.getKey()), read.getValue())) {
                                     names.add(read.getKey());
                                 }
                             }

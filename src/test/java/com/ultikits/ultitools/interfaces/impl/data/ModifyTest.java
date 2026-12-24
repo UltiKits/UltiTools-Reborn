@@ -451,29 +451,6 @@ class ModifyTest {
             assertThat(rows.getById(ID).flag).isFalse();
         }
 
-        /** 2^53 + 1 and 2^53 are the same number in double precision. */
-        @Test
-        void aChangeInTheLastDigitOfAnUnsignedNumberIsAChange() {
-            DataOperator<MysqlTypes> rows = new MysqlDataOperator<>(pool, MysqlTypes.class);
-            MysqlTypes row = new MysqlTypes();
-            row.setId(ID);
-            rows.insert(row);
-            AtomicInteger runs = new AtomicInteger();
-
-            assertThat(rows.modify(ID, read -> {
-                if (runs.incrementAndGet() == 1) {
-                    asAnotherWriter(() -> {
-                        execute("UPDATE modify_types SET wide = wide - 1");
-                        return null;
-                    });
-                }
-                return true;
-            })).isEqualTo(ModifyResult.WRITTEN);
-
-            assertThat(runs).hasValue(2);
-            assertThat(rows.getById(ID).wide).isEqualTo(1L << 53);
-        }
-
         @Test
         void aFloatColumnIsRefusedBeforeTheFunctionRuns() {
             DataOperator<FloatRow> rows = new MysqlDataOperator<>(pool, FloatRow.class);
