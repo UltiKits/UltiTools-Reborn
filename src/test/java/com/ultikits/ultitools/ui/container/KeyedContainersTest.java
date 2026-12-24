@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Supplier;
 import org.bukkit.inventory.ItemStack;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -24,10 +25,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** A stored page opened by key: author code is the fake store below plus the public UI service. */
 class KeyedContainersTest extends FrameworkContainerTestSupport {
     private static final String KEY = "bag:alice:1";
-    private List<ItemStack> stored = List.of(stone(8));
+    private List<ItemStack> stored;
     private int loads;
     private final List<CompletableFuture<StoreAnswer>> writes = new ArrayList<>();
     private final List<List<ItemStack>> written = new ArrayList<>();
+
+    @BeforeEach void storeEightStone() { stored = List.of(stone(8)); }
 
     @Test void aSecondCallReturnsTheLiveContainerWithoutLoading() {
         SlotContainer first = opened();
