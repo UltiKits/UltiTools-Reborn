@@ -70,7 +70,7 @@ public interface SlotContainer {
     /**
      * Whether a session shows this container: the snapshot its backend was last given binds it, and that session has
      * not been closed yet. As of 7.10.0, a session accepted by {@code show} or updated on the server thread also
-     * counts before its screen opens or redraws.
+     * counts before its screen opens or redraws, and a grid waiting behind a {@link GridSession#ask} question counts.
      */
     boolean isViewed();
     /**

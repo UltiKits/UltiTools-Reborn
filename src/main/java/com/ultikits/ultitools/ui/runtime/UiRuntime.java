@@ -146,13 +146,25 @@ public final class UiRuntime implements AutoCloseable {
         return null;
     }
 
+    /** Ends what the viewer had open. A question instead puts its own grid's screen away and ends only a sibling. */
     void replacePrevious(RuntimeSession<?> session) {
         RuntimeSession<?> previous;
-        synchronized (lock) { previous = active.get(session.viewerId); }
-        if (previous != null) {
+        synchronized (lock) {
+            previous = active.get(session.viewerId);
+            if (previous != null && previous.asker != null && previous.asker != session.asker) { // NOPMD - session identity
+                previous = previous.asker;
+            }
+        }
+        if (previous != null && previous != session.asker) { // NOPMD - session identity
             previous.choose(new UiResult.Closed<>(CloseReason.REPLACED));
             previous.closeAndComplete();
         }
+        if (session.asker != null) { session.asker.suspend(); }
+    }
+
+    /** Unfinished questions of {@code grid}, including those still waiting to open. */
+    List<RuntimeSession<?>> questionsLocked(RuntimeGridSession grid) {
+        return sessions.stream().filter(session -> session.asker == grid).toList(); // NOPMD - session identity
     }
 
     boolean activate(RuntimeSession<?> session, UiBackend backend) {
@@ -165,8 +177,10 @@ public final class UiRuntime implements AutoCloseable {
     }
 
     void removeLocked(RuntimeSession<?> session) {
-        active.remove(session.viewerId, session);
+        boolean top = active.remove(session.viewerId, session);
         sessions.remove(session);
+        // Until it is back on screen, the grid behind a question is still what the next intent replaces.
+        if (top && session.asker != null && !session.asker.finished) { active.put(session.viewerId, session.asker); }
     }
 
     /**
@@ -279,7 +293,7 @@ public final class UiRuntime implements AutoCloseable {
         Objects.requireNonNull(gesture, "gesture");
         Grid rendered;
         synchronized (lock) {
-            if (!grid.isOpenLocked()) { return false; }
+            if (!grid.isOpenLocked() || grid.suspended) { return false; }
             rendered = grid.renderedLocked();
         }
         boolean applied = containers.engine().apply(rendered, grid.viewer(), side, gesture);

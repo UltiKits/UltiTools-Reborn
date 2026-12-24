@@ -1145,6 +1145,15 @@ you implement them.
   after the event. Keep the undelivered handler: it still gets what does not fit and everything owed to a dead player.
   Without the option, all of it goes to the handler, as before (#1874).
 
+As of 7.10.0, `GridSession.ask(question, options)` shows a form, choice, confirmation or notice from an open grid
+and brings the grid back when the question ends. Previously `UiService.show` was the only way to show one, and it
+ended the grid with `REPLACED`; that is unchanged for `show`. While the question is open the grid's session stays
+open, so bound `SlotContainer`s keep their items and `endWhenUnviewed(true)` does not end them. The grid does not
+come back after a death, a world change or another inventory: both sessions then end with `INTERRUPTED`. It also
+ends with `INTERRUPTED` if its return is refused. Close the grid before opening an inventory of another plugin from
+the question's result, or the returning grid covers it. Module authors and external plugin developers can replace
+their own reopening code with it. Existing code needs no change.
+
 ### Configuration (7.10)
 
 As of 7.10.0, a reload that skips or replaces a configuration value reports it (#1855). This happens

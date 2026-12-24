@@ -4,7 +4,8 @@ package com.ultikits.ultitools.ui;
 public enum CloseReason {
     /** The player explicitly closed a chest or chose a Dialog's cancel/exit action. */ PLAYER,
     /**
-     * A chest was closed by the game or another plugin, or its first open/title reopen failed.
+     * A chest was closed by the game or another plugin, or its first open, title reopen or return after a
+     * {@link GridSession#ask} question failed.
      * For Dialogs: death, world change, or an uncancelled inventory opening interrupted the screen.
      * {@link UiSession#closeCause()} and {@link UiSession#wasShown()} tell these cases apart.
      */ INTERRUPTED,

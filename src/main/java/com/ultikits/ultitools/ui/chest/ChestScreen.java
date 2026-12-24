@@ -174,6 +174,8 @@ public final class ChestScreen implements SessionScreen {
         } finally { reopening = false; }
     }
 
+    boolean closed() { return closed; }
+
     void close() {
         closed = true;
         if (syncTask != null) { syncTask.cancel(); }

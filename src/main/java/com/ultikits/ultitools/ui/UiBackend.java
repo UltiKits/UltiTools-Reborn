@@ -44,7 +44,9 @@ public interface UiBackend {
     void update(GridSession session, Grid previous, Grid next);
     /**
      * Closes the screen of {@code session} if this backend opened it and it is still showing; called at most once
-     * per opened session, after the outcome is chosen and before the result completes. Called in a task of the
+     * per {@code open}, after the outcome is chosen and before the result completes. As of 7.10.0 it is also called
+     * for a {@link Grid} session that stays open while {@link GridSession#ask} shows a question: the backend must
+     * then report nothing for that screen, and {@code open} is called again when the grid comes back. Called in a task of the
      * viewer's entity context; in a task of the global context if the viewer has quit, when the screen is already
      * gone and the backend must only release its own bookkeeping; or on the unloading thread during owner unload.
      */

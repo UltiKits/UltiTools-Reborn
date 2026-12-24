@@ -16,7 +16,8 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>A player has at most one open session. When an intent opens for a player who has one, the previous
  * session ends with {@link CloseReason#REPLACED} and its screen is closed before the new one opens. An intent
  * that no backend supports ends with {@link CloseReason#UNSUPPORTED}, opens nothing and leaves the previous
- * session open.
+ * session open. The one exception is a question asked with {@link GridSession#ask}: its grid stays open behind it
+ * and comes back when the question ends.
  *
  * <p>{@code show} to a viewer who is offline returns a session that is already not open, with
  * {@code Closed(DISCONNECTED)} chosen; its result completes in a task of the global context. At
