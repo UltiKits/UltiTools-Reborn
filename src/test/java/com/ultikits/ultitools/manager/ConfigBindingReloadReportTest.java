@@ -19,7 +19,12 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.testfixtures.configchecks.ChannelSettings;
+import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.List;
@@ -225,6 +230,32 @@ class ConfigBindingReloadReportTest {
         com.ultikits.ultitools.command.engine.CommandTestSupport.dispatch(new UltiToolsCommands(),sender, command, "ul",
                 all ? new String[]{"reload"} : new String[]{"reload", "TimingModule"});
         server.getScheduler().performOneTick();
+    }
+
+    @Test
+    @DisplayName("#1855: a value replaced by its default is named in the module's reload report")
+    void configurationProblemsReachTheModulesReport(@TempDir Path folder) throws Exception {
+        ConfigFileStubs.stubConfigFolder(module, folder.toFile());
+        when(module.getResourceFolderPath()).thenReturn(folder.toString());
+        Path file = folder.resolve("channels.yml");
+        Files.writeString(file, "volume: 0.3\n");
+        ConfigManager configs = new ConfigManager();
+        ChannelSettings settings = new ChannelSettings();
+        configs.register(module, settings);
+        YamlConfiguration running = new YamlConfiguration();
+        running.set("language", "en");
+        TestHelper.mockUltiToolsInstance(tools -> {
+            when(tools.getConfigManager()).thenReturn(configs);
+            when(tools.getPluginManager()).thenReturn(pluginManager);
+            when(tools.getConfig()).thenReturn(running);
+        });
+
+        Files.writeString(file, "volume: 300\n");
+        assertThat(module.reloadWithReport().getPartialReasons()).singleElement().asString()
+                .contains("File 'channels.yml', key 'volume'", "using the declared default 0.5");
+        assertThat(settings.volume).isEqualTo(0.5);
+        Files.writeString(file, "volume: 0.9\n");
+        assertThat(module.reloadWithReport().isPartial()).isFalse();
     }
 
     @ParameterizedTest

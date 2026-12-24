@@ -25,6 +25,7 @@ import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.config.ConfigProblems;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
@@ -61,6 +62,9 @@ import lombok.Getter;
 public abstract class AbstractConfigEntity {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractConfigEntity.class.getName());
+
+    /** Load problems of one file a reload report names before the rest are counted. */
+    private static final int LOAD_WARNINGS_REPORTED = 10;
 
     final String configFilePath;
     private final List<ConfigChangeListener> changeListeners = new CopyOnWriteArrayList<>();
@@ -116,6 +120,22 @@ public abstract class AbstractConfigEntity {
      */
     @Getter(AccessLevel.NONE)
     boolean fileNotRestored;
+
+    /** What the last load or reload warned about while it kept running, for the reload report; at most one load's worth. */
+    @Getter(AccessLevel.NONE)
+    final List<String> loadWarnings = new ArrayList<>();
+
+    /**
+     * The settings whose value in the file is invalid while the declared default stands in for it (#1855). The running
+     * value was never the file's, so no operator write may put it there; the next load that reads a valid value, or a
+     * panel edit that writes one, ends it.
+     */
+    @Getter(AccessLevel.NONE)
+    final Set<Field> invalidInFile = new LinkedHashSet<>();
+
+    /** The {@link #check} warnings of the panel edit being applied, logged only once that edit takes effect. */
+    @Getter(AccessLevel.NONE)
+    List<String> editWarnings = List.of();
 
     @Getter(AccessLevel.NONE)
     final Set<String> warnedCommentKeys = ConcurrentHashMap.newKeySet();
@@ -273,6 +293,10 @@ public abstract class AbstractConfigEntity {
      * uses anchors, aliases or merge keys, has a layout the write could not keep byte for byte outside the named keys,
      * or changed while the write was being prepared - this throws {@link ConfigWriteRefusedException} naming the reason;
      * the file keeps its bytes and the in-memory values stay as the module set them, still unsaved.
+     * <p>
+     * As of 7.10.0 it also refuses while a named setting runs on its declared default because the file holds an invalid
+     * value ({@link com.ultikits.ultitools.annotations.config.OnViolation#USE_DEFAULT}): the module never read that
+     * value, so writing would lose it. The operator corrects the file and reloads first.
      *
      * @param entryPaths the {@link ConfigEntry#path()} of each setting to write (the field name for an entry declared
      *                   without a path), at least one
@@ -308,6 +332,9 @@ public abstract class AbstractConfigEntity {
      * they are. A map that is empty in the file ({@code {}}), or that the change empties, is owned as a whole, since its
      * key line changes with its first or last entry. As of 7.8.0, a nested write can also expand an empty map
      * when it creates every missing map down to the named key. No sibling from memory is included.
+     * <p>
+     * As of 7.10.0 it is also refused while the map runs on its declared default because the file holds an invalid one,
+     * as {@link #saveOperatorChange(String...)} is.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKeys   the keys from that map down to the entry, one whole key each; usually just the entry's key
@@ -889,8 +916,10 @@ public abstract class AbstractConfigEntity {
             try {
                 List<Field> touchedFields = new ArrayList<>();
                 Map<Field, List<List<String>>> leaves = configPanel().applyAndValidate(jsonObject, touchedFields, new ArrayList<>());
+                List<String> warnings = editWarnings;
                 configWrites().writeOperatorChanges(configWrites().panelChanges(touchedFields, leaves));
                 saved = true;
+                warnEdited(warnings);
             } finally {
                 // A refusal or a failed file replacement leaves the entity exactly as before.
                 if (!saved) { before.restore(); }
@@ -918,7 +947,7 @@ public abstract class AbstractConfigEntity {
                 Map<Field, Object> bound = new LinkedHashMap<>();
                 for (Field field : touched) { bound.put(field, ReflectionUtil.getFieldValue(this, field)); }
                 before.restore();
-                return new PanelWrite(before, changes, target, staged, bound);
+                return new PanelWrite(before, changes, target, staged, bound, editWarnings);
             } catch (IOException | RuntimeException failure) {
                 before.restore(); throw failure;
             }
@@ -940,6 +969,7 @@ public abstract class AbstractConfigEntity {
         private final boolean deferred = deferInitialization;
         private final PendingInitialization initialization = pendingInitialization;
         private final Set<String> warningKeys = new LinkedHashSet<>(warnedCommentKeys);
+        private final Set<Field> invalid = new LinkedHashSet<>(invalidInFile);
         private PanelCheckpoint() {
             for (Field field : fields) { values.add(ReflectionUtil.getFieldValue(AbstractConfigEntity.this, field)); }
         }
@@ -950,6 +980,7 @@ public abstract class AbstractConfigEntity {
             lastLoadUnparseable = protectedFile; initializationWriteFailed = writeFailed; lastInitIncomplete = incomplete;
             deferInitialization = deferred; pendingInitialization = initialization;
             warnedCommentKeys.clear(); warnedCommentKeys.addAll(warningKeys);
+            invalidInFile.clear(); invalidInFile.addAll(invalid);
         }
     }
 
@@ -962,10 +993,11 @@ public abstract class AbstractConfigEntity {
         private final OperatorFileWriter.Staged staged;
         private OperatorFileWriter.Result committed;
         private final Map<Field, Object> bound;
+        private final List<String> warnings;
         private PanelWrite(PanelCheckpoint before, List<ConfigEntityWrites.ModuleChange> changes, Path target,
-                OperatorFileWriter.Staged staged, Map<Field, Object> bound) {
+                OperatorFileWriter.Staged staged, Map<Field, Object> bound, List<String> warnings) {
             this.before = before; this.changes = changes; this.target = target;
-            this.staged = staged; this.bound = bound;
+            this.staged = staged; this.bound = bound; this.warnings = warnings;
         }
         /**
          * Publishes this file through the configuration write gate only while it still holds exactly the bytes the
@@ -990,6 +1022,7 @@ public abstract class AbstractConfigEntity {
                 if (committed != null) {
                     configWrites().acknowledgeWritten(committed.readFingerprint(), committed.fingerprint(), committed.document(), changes);
                 }
+                warnEdited(warnings);
             }
         }
         /** Restores a target this write replaced to exactly the bytes it was verified against - through the gate's
@@ -1099,6 +1132,48 @@ public abstract class AbstractConfigEntity {
      */
     protected void validateFields() {
         configValidation().validate();
+    }
+
+    /**
+     * Checks the settings against each other, for example that the default channel is one of the declared channels.
+     * Override it in a module's or a connected external plugin's configuration class; the default accepts everything.
+     * <p>
+     * The framework calls it after every load, reload and panel edit, once each value satisfies its own annotations and
+     * before the values take effect. {@link ConfigProblems#refuse(String)} has the outcome of a violated {@code @Range};
+     * {@link ConfigProblems#warn(String)} accepts the values and tells the operator. An exception thrown here also ends
+     * the load, reload or edit. A panel edit may call it several times with candidate values that are then discarded, and
+     * its warnings are logged only when the edit is applied. {@link #save()} and {@link #saveOperatorChange(String...)}
+     * do not call it. An edit is checked against the running values, so a class that overrides this method refuses panel
+     * edits while its file differs from what was last read, until it is reloaded.
+     * <p>
+     * Only read this configuration's settings here. Do not change, save or reload them: a field changed here counts as a
+     * module change that a later {@link #save()} may write over the operator's value. Do not depend on other
+     * configurations either, which may not be loaded yet.
+     *
+     * @param problems receives what is wrong
+     * @since 7.10.0
+     */
+    protected void check(ConfigProblems problems) {
+        // Accepts every configuration unless a subclass checks more.
+    }
+
+    private void warnEdited(List<String> warnings) {
+        for (String warning : warnings) { configValidation().warn(ErrorCode.CONFIG_VALIDATION_FAILED, warning); }
+    }
+
+    /** What the last load or reload replaced by a default, skipped or warned about, for the reload report; a long list is
+     * cut, since the server log holds every line.
+     * @return the problems, one line each
+     */
+    @ApiStatus.Internal
+    public final List<String> loadWarnings() {
+        synchronized (this) {
+            if (loadWarnings.size() <= LOAD_WARNINGS_REPORTED) { return List.copyOf(loadWarnings); }
+            List<String> reported = new ArrayList<>(loadWarnings.subList(0, LOAD_WARNINGS_REPORTED));
+            reported.add("File '" + configFilePath + "': " + (loadWarnings.size() - LOAD_WARNINGS_REPORTED)
+                    + " more problems, listed in the server log");
+            return reported;
+        }
     }
 
     // ==================== Configuration Change Listener Support ====================

@@ -946,6 +946,30 @@ class ExternalTypedConfigTest {
     }
 
     @Test
+    void valueReplacedByItsDefaultIsNamedInTheReloadReport() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        var settings = settings(connectedAdapter());
+        Files.writeString(folder.resolve("settings.yml"), "seconds: soon\n");
+        String problem = "File 'settings.yml', key 'seconds', declared as int: found text soon";
+
+        ReloadReport report = UltiToolsAPI.reload(plugin);
+        var sender = mock(CommandSender.class);
+        new UltiToolsCommands().reloadPlugin(sender, NAME);
+        var all = mock(CommandSender.class);
+        new UltiToolsCommands().reloadAll(all);
+
+        assertThat(seconds(settings)).isEqualTo(5);
+        assertThat(report.getPartialReasons()).singleElement().asString().contains(problem)
+                .doesNotContain("\n", "ULTI-");
+        assertThat(commandReplies(sender)).singleElement().asString().contains("reloaded partially", problem);
+        assertThat(replies(all)).anySatisfy(line -> assertThat(line).contains(NAME, problem));
+
+        writeSettings(folder, 6);
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).as("a corrected file leaves nothing to report").isFalse();
+    }
+
+    @Test
     void reloadAfterDisconnectThrowsNotConnected() throws Exception {
         loadProbe(List.of());
         UltiToolsAPI.connect(plugin);

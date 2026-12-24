@@ -31,9 +31,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -64,7 +66,7 @@ import java.util.logging.Logger;
  *
  * <p>The only write path here is an explicit panel edit of the named keys, guarded by that version;
  * nothing in this class writes at start-up, at shutdown, on a reload or on a timer. The values are
- * checked per key before the write - the entry's declared type and its {@code @Range} bounds here, and
+ * checked before the write - the entry's declared type and its {@code @Range} bounds here, and
  * the entity's own validators ({@code @Range}, {@code @NotEmpty}, {@code @Size}, {@code @Pattern} and
  * its declared-type converters) through {@link AbstractConfigEntity#validateProposedProperties} - so a
  * refused key never reaches the file and the accepted ones are written in one verified replace.</p>
@@ -370,14 +372,16 @@ final class RemoteConfigHandler {
         List<RemoteConfigEntries.Entry> entries = RemoteConfigEntries.describe(registered.entity, loaded.document());
         List<KeyResult> results = new ArrayList<>();
         List<Accepted> accepted = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
         for (Change change : changes) {
-            RemoteConfigEntries.Entry entry = RemoteConfigEntries.find(entries, change.key);
-            String problem = RemoteConfigEntries.check(change.value, entry);
+            problems.add(RemoteConfigEntries.check(change.value, RemoteConfigEntries.find(entries, change.key)));
+        }
+        addEntityRefusals(registered.entity, changes, problems);
+        for (int i = 0; i < changes.size(); i++) {
+            Change change = changes.get(i);
+            String problem = problems.get(i);
             if (problem == null) {
-                problem = entityRefusal(registered.entity, change, entry);
-            }
-            if (problem == null) {
-                accepted.add(new Accepted(entry, change.value));
+                accepted.add(new Accepted(RemoteConfigEntries.find(entries, change.key), change.value));
                 results.add(new KeyResult(change.key, true, null));
             } else {
                 results.add(new KeyResult(change.key, false, bounded(problem)));
@@ -475,33 +479,76 @@ final class RemoteConfigHandler {
     }
 
     /**
-     * The entity's own check of one change: it applies the value to the declared field in memory, runs
+     * Fills in the entity's refusal of every change that has no problem yet. The changes are tried together first, since
+     * settings that depend on each other may be valid only as one edit (#1855). When that fails, each is judged alone, and
+     * those that pass alone are written only if they also pass together: the reload would refuse them after the write.
+     * The panel is told the class of rule only, so the entity's full reasons go to the server log, once per edit.
+     */
+    private void addEntityRefusals(AbstractConfigEntity entity, List<Change> changes, List<String> problems) {
+        List<Change> open = withoutProblem(changes, problems);
+        boolean repeated = open.stream().map(change -> change.key).distinct().count() < open.size();
+        if (open.isEmpty() || !repeated && entityRefusal(entity, open, new HashSet<>()) == null) {
+            return;
+        }
+        Set<String> reasons = new LinkedHashSet<>();
+        for (int i = 0; i < changes.size(); i++) {
+            if (problems.get(i) == null) {
+                problems.set(i, entityRefusal(entity, List.of(changes.get(i)), reasons));
+            }
+        }
+        List<Change> rest = withoutProblem(changes, problems);
+        String together = rest.size() < 2 ? null : entityRefusal(entity, rest, reasons);
+        if (together != null) {
+            problems.replaceAll(problem -> problem == null ? together : problem);
+        }
+        for (String reason : reasons) {
+            LOGGER.warning("UltiCloud: configuration edit refused: " + reason);
+        }
+    }
+
+    private static List<Change> withoutProblem(List<Change> changes, List<String> problems) {
+        List<Change> open = new ArrayList<>();
+        for (int i = 0; i < changes.size(); i++) {
+            if (problems.get(i) == null) {
+                open.add(changes.get(i));
+            }
+        }
+        return open;
+    }
+
+    /**
+     * The entity's own check of one edit: it applies the values to the declared fields in memory, runs
      * the same validators and converters a load runs, and restores every field before returning.
      *
      * <p>The text handed to the panel names the rule, never the value and never the load-time wording:
      * the configuration layer's own message echoes the offending value and speaks of a module that
      * refused to load, which is not what happened to a panel edit. Only the error code - the class of
      * rule that refused - is forwarded.</p>
+     *
+     * @param reasons receives the full reason on one line, for the server log; secret-shaped settings are redacted in it
      */
-    private String entityRefusal(AbstractConfigEntity entity, Change change, RemoteConfigEntries.Entry entry) {
+    private String entityRefusal(AbstractConfigEntity entity, List<Change> changes, Set<String> reasons) {
         JsonObject proposal = new JsonObject();
-        proposal.add(change.key, change.value);
+        for (Change change : changes) {
+            proposal.add(change.key, change.value);
+        }
         try {
             entity.validateProposedProperties(proposal);
             return null;
         } catch (ConfigurationException refusal) {
-            LOGGER.fine("UltiCloud: configuration value refused for " + entry.key() + ": "
-                    + refusal.getErrorCode());
+            reasons.add(String.valueOf(refusal.getMessage()).replaceAll("[\\p{Cntrl}\\u2028\\u2029\\u0085]+", " "));
             return refusalText(refusal);
         } catch (RuntimeException failure) {
-            LOGGER.fine("UltiCloud: configuration value check failed for " + entry.key() + ": "
-                    + failure.getClass().getName());
+            reasons.add("the check of " + proposal.keySet() + " failed with " + failure.getClass().getName());
             return "the value could not be used";
         }
     }
 
     private static String refusalText(ConfigurationException refusal) {
         ErrorCode code = refusal.getErrorCode();
+        if (code == ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD) {
+            return "reload the module first: its file changed since the last load, or could not be loaded";
+        }
         return code == null ? "the module refused this value"
                 : "the module refused this value (" + code.getDefaultMessage().toLowerCase(Locale.ROOT) + ")";
     }

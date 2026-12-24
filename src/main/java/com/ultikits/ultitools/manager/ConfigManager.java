@@ -794,6 +794,13 @@ public class ConfigManager {
         AtomicConfigWriter.withDirectoryMaintenance(() -> reloadEntities(configMap.values()));
     }
 
+    /** What the owner's configurations warned about in their last load, one line each, for the reload report. */
+    List<String> loadWarningsForOwner(ConfigOwner owner) {
+        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(owner.key());
+        return configMap == null ? List.of()
+                : configMap.values().stream().flatMap(entity -> entity.loadWarnings().stream()).toList();
+    }
+
     private static void reloadEntities(Collection<AbstractConfigEntity> entities) {
         for (AbstractConfigEntity configEntity : entities) {
             try {

@@ -77,12 +77,14 @@ final class HostReload {
         UltiToolsPlugin module = owner.key() instanceof UltiToolsPlugin plugin ? plugin : null;
         if (module != null) {
             configs.reloadConfigs(module);
+            configs.loadWarningsForOwner(owner).forEach(report::partial);
             PluginManager manager = UltiToolsPlugin.getPluginManager();
             if (manager != null) {
                 manager.applyReloadedConfigBindings(module, report);
             }
         } else {
             configs.reloadConfigsForOwner(owner);
+            configs.loadWarningsForOwner(owner).forEach(report::partial);
             PluginManager manager = UltiToolsPlugin.getPluginManager();
             if (manager != null) {
                 manager.applyReloadedConfigBindings(owner, report);

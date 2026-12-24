@@ -56,6 +56,12 @@ final class ConfigEntityPanel {
                             ? "': it could not be written when it was last loaded"
                             : "': its last load was unreadable or unparseable")));
         }
+        if (entity.configValidation().overridesCheck() && entity.isFileModifiedSinceSnapshot()) {
+            // The class's own check would compare the edit with values the file no longer holds.
+            ErrorCode code = ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD;
+            throw new ConfigurationException(code, ConfigEntityValidation.configDiagnostic(code, "Edit refused for file '"
+                    + entity.configFilePath + "': the file changed since it was last read; reload it first"));
+        }
         Map<Field, Object> proposed = new LinkedHashMap<>();
         Map<Field, List<List<String>>> leaves = new LinkedHashMap<>();
         entity.compositeReads.clear();
@@ -130,6 +136,10 @@ final class ConfigEntityPanel {
             proposed.put(owner, tree);
             if (!whole.contains(owner)) { leaves.computeIfAbsent(owner, ignored -> new ArrayList<>()).add(match); }
         }
+        for (Field owner : leaves.keySet()) {
+            // The other entries of the file's invalid map stay, so an edit of one entry cannot make the setting valid.
+            if (entity.invalidInFile.contains(owner)) { refused.add(entity.configValidation().invalidInFileReason(owner)); }
+        }
         captureCompositeWrites(proposed);
         Map<Field, Object> converted = convertPanelCandidates(proposed, refused);
         if (!refused.isEmpty()) {
@@ -153,6 +163,7 @@ final class ConfigEntityPanel {
         try {
             entity.validateFields();
             validateBindingRanges(touched);
+            entity.editWarnings = entity.configValidation().check();
         } finally {
             entity.validatingEdit = previousEdit;
         }
@@ -311,7 +322,7 @@ final class ConfigEntityPanel {
             for (Map.Entry<String, Predicate<Long>> range : ranges.entrySet()) {
                 if (!range.getValue().test(seconds)) {
                     violations.add(String.format("key '%s' value %s is out of its binding's range: %s",
-                            path, value, range.getKey()));
+                            path, entity.configValidation().secretSetting(field) ? "<redacted>" : value, range.getKey()));
                 }
             }
         }
