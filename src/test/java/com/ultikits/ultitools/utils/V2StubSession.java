@@ -81,6 +81,7 @@ public final class V2StubSession implements AutoCloseable {
     private final PanelResponderRegistry responders = new PanelResponderRegistry();
     private boolean productionMainThread;
     private boolean realCommands;
+    private boolean onDemand;
     private long lastTimerRun;
     private UltiCloudStub.Handle stub;
     private CloudFeatures features;
@@ -106,6 +107,12 @@ public final class V2StubSession implements AutoCloseable {
     /** Runs server-thread work through the production hop and the server's Bukkit scheduler. */
     public V2StubSession productionMainThread() {
         productionMainThread = true;
+        return this;
+    }
+
+    /** Connects to a gateway that accepts {@code on-demand}. */
+    public V2StubSession onDemand() {
+        onDemand = true;
         return this;
     }
 
@@ -185,6 +192,7 @@ public final class V2StubSession implements AutoCloseable {
         CloudTestAccess.useTemporaryCredentials(state);
         stub = UltiCloudStub.start(UltiCloudStub.Options.defaults().accessLog(temp.resolve("access.log"))
                 .acceptCredential(CREDENTIAL, SERVER_ID));
+        stub.gateway().acceptOnDemand(onDemand);
         CloudTestAccess.setBaseUrl(stub.baseUrl());
         CloudTestAccess.storeLinkedCredential("Survival", SERVER_ID);
 

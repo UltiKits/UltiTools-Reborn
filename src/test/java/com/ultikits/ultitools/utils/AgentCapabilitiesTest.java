@@ -48,7 +48,7 @@ class AgentCapabilitiesTest {
     void shippedDefaultsDeclareTheDefaultNames() {
         shippedDefaults();
         assertThat(capabilities.helloCapabilities()).containsExactly("telemetry", "logs", "events:players",
-                "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending");
+                "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
     }
@@ -94,7 +94,7 @@ class AgentCapabilitiesTest {
     void eachSwitchAddsExactlyItsNames(Capability capability, List<String> names) {
         errors.set(false);
         List<String> before = capabilities.helloCapabilities();
-        assertThat(before).containsExactly("power", "link", "upm:pending");
+        assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
         after.removeAll(before);
@@ -149,8 +149,8 @@ class AgentCapabilitiesTest {
         }
         names = capabilities.helloCapabilities();
         assertThat(names).hasSize(64);
-        assertThat(names).contains("power", "link", "upm:pending", "modules:m00@1.0.0", "modules:m53@1.0.0")
-                .doesNotContain("modules:m54@1.0.0", "modules:m79@1.0.0");
+        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "modules:m00@1.0.0", "modules:m52@1.0.0")
+                .doesNotContain("modules:m53@1.0.0", "modules:m79@1.0.0");
     }
 
     @Test

@@ -203,6 +203,15 @@ public class UltiPanelLogTransmitter {
     }
 
     /**
+     * Redacts a command line sent from the panel: as the framework's own records show it, and then like every other
+     * line, for a registered command further on in the text.
+     */
+    static String redactCommand(String command) {
+        return redact(commandRegistry(), CommandExecutionManager.loggedCommandLine(command,
+                CommandExecutionManager.canonicalCommandLine(command)));
+    }
+
+    /**
      * Hands a redacted startup record to the active log stream. The batcher replays up to
      * 2,000 pending lines in order using spare live rate capacity. A full replay queue drops
      * new arrivals. Closing or replacing the connection discards unsent lines.

@@ -92,6 +92,11 @@ final class AgentProtocol {
         default void established(CloudChannel channel) {
         }
 
+        /** @param ids the envelope ids the gateway acknowledged */
+        default void acknowledged(List<String> ids) {
+            // Most listeners send nothing that is acknowledged.
+        }
+
         /** The established connection closed; its channel no longer sends. */
         default void closed() {
         }
@@ -349,6 +354,12 @@ final class AgentProtocol {
      */
     boolean sendReliable(CloudOutbox.Entry entry) {
         synchronized (lock) {
+            if (established && accepted.contains(AgentCapabilities.ON_DEMAND)) {
+                if (outbox != null) {
+                    outbox.ack(List.of(entry.id()));
+                }
+                return true;
+            }
             return established && !closed && outboundAllowed(entry.type()) && sendEntry(entry);
         }
     }
@@ -385,12 +396,22 @@ final class AgentProtocol {
             accepted = Collections.unmodifiableSet(granted);
             notAccepted = new LinkedHashSet<>(declared);
             notAccepted.removeAll(granted);
+            // Without it the uploads stay continuous; nothing is missing, so there is nothing to report.
+            notAccepted.remove(AgentCapabilities.ON_DEMAND);
             gatewayClockOffsetMillis = welcome.serverTime - clock.getAsLong();
             applyLimits(welcome.limits);
             established = true;
             connection.markEstablished();
-            resendUnacked();
-            reportOverflow();
+            if (granted.contains(AgentCapabilities.ON_DEMAND)) {
+                // Joins and leaves are read from the local history on this connection; what an earlier version or
+                // an older gateway left behind is dropped with its overflow count.
+                if (outbox != null) {
+                    outbox.clear();
+                }
+            } else {
+                resendUnacked();
+                reportOverflow();
+            }
             notify = new ArrayList<>(lifecycleListeners);
         }
         log.accept(Level.INFO, "UltiCloud: connected.");
@@ -465,6 +486,16 @@ final class AgentProtocol {
         }
     }
 
+    /**
+     * Sends one frame that carries the time of the event it reports instead of the time it is sent.
+     *
+     * @return whether the frame was handed to the socket
+     */
+    boolean sendAt(String type, JsonObject payload, long ts) {
+        String text = new Envelope(Ulid.next(), type, ts, null, payload).toJson();
+        return outboundAllowed(type) && fits(text) && handOff(text);
+    }
+
     /** Under the lock. */
     private boolean sendEntry(CloudOutbox.Entry entry) {
         String text = new Envelope(entry.id(), entry.type(), entry.ts(), null, entry.payload()).toJson();
@@ -498,6 +529,7 @@ final class AgentProtocol {
         if (outbox != null) {
             outbox.ack(ids);
         }
+        lifecycleListeners.forEach(listener -> safely(() -> listener.acknowledged(ids)));
     }
 
     private static List<String> ackIds(Envelope envelope) {

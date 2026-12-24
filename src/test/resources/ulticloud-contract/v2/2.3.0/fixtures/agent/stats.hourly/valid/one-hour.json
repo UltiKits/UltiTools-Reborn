@@ -1,0 +1,16 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "stats.hourly",
+  "ts": 1761274800000,
+  "payload": {
+    "hours": [
+      {
+        "hourStart": 1761274800000,
+        "onlineSeconds": 3600,
+        "playerPeak": 12,
+        "playerSeconds": 21600
+      }
+    ]
+  }
+}

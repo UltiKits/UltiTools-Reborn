@@ -1,0 +1,27 @@
+{
+  "expect": "invalid_message",
+  "why": "at 必须是整分钟的起点",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "history.request.result",
+    "ts": 1761274800000,
+    "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+    "payload": {
+      "status": "ok",
+      "data": {
+        "kind": "metrics",
+        "points": [
+          {
+            "at": 1761274800001,
+            "playerCount": 12,
+            "tps": 19.98,
+            "cpuPercent": 35.5,
+            "memUsedMb": 2048
+          }
+        ],
+        "hasMore": false
+      }
+    }
+  }
+}

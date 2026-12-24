@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -41,9 +42,17 @@ final class RemoteCommandHandler implements CloudRequestHandler {
     private final DedupeLedger ledger;
     private final Executor mainThread;
     private final BooleanSupplier disabling;
+    /** Receives the request id and the command line of every command seen for the first time. */
+    private final BiConsumer<String, String> received;
 
     RemoteCommandHandler(CommandExecutionManager manager, DedupeLedger ledger, Executor mainThread,
                          BooleanSupplier disabling) {
+        this(manager, ledger, mainThread, disabling, (id, command) -> { });
+    }
+
+    RemoteCommandHandler(CommandExecutionManager manager, DedupeLedger ledger, Executor mainThread,
+                         BooleanSupplier disabling, BiConsumer<String, String> received) {
+        this.received = Objects.requireNonNull(received, "received");
         this.manager = Objects.requireNonNull(manager, "manager");
         this.ledger = Objects.requireNonNull(ledger, "ledger");
         this.mainThread = Objects.requireNonNull(mainThread, "mainThread");
@@ -78,10 +87,12 @@ final class RemoteCommandHandler implements CloudRequestHandler {
             }
         };
         try {
-            AckFirstGate.handle(request, channel, ledger, () -> runUnlessDisabling(
-                    () -> manager.execute(command, "panel",
-                            action -> mainThread.execute(() -> runUnlessDisabling(action, request, channel)), sink),
-                    request, channel));
+            AckFirstGate.handle(request, channel, ledger, () -> {
+                received.accept(request.id(), command);
+                runUnlessDisabling(() -> manager.execute(command, "panel",
+                        action -> mainThread.execute(() -> runUnlessDisabling(action, request, channel)), sink),
+                        request, channel);
+            });
         } catch (RuntimeException ex) {
             internalError(request, channel, ex);
         }

@@ -369,6 +369,45 @@ class AgentProtocolTest {
     }
 
     @Test
+    @DisplayName("an on-demand welcome drops what the outbox held: joins and leaves are read from the local history")
+    void onDemandConnectionDropsTheOutbox() {
+        capabilities = Arrays.asList("telemetry", "logs", "events:players", "on-demand");
+        outbox.setCapacity(2);
+        for (int i = 0; i < 5; i++) {
+            enqueueJoin("Steve");
+        }
+        HandshakeEndToEndTest.FakeAttempt attempt = open();
+        JsonObject welcome = welcome(attempt, SERVER_ID);
+        welcome.getAsJsonObject("payload").getAsJsonArray("accepted").add("on-demand");
+        attempt.text(welcome.toString());
+
+        assertThat(protocol.acceptedCapabilities()).contains("on-demand", "events:players");
+        assertThat(outbox.unacked()).isEmpty();
+        assertThat(outbox.droppedSinceLastReport()).isZero();
+        CloudOutbox.Entry later = enqueueJoin("Alex");
+        assertThat(protocol.sendReliable(later)).isTrue();
+        assertThat(outbox.unacked()).isEmpty();
+        assertThat(sentFrames(attempt)).extracting(f -> f.get("type").getAsString()).containsExactly("hello");
+
+        JsonObject payload = later.payload();
+        payload.addProperty("seq", 7);
+        assertThat(protocol.sendAt("player.join", payload, 5L)).isTrue();
+        JsonObject sent = sentFrames(attempt).getLast();
+        ContractSchemas.assertFrameValid(sent);
+        assertThat(sent.get("ts").getAsLong()).isEqualTo(5L);
+    }
+
+    @Test
+    @DisplayName("a gateway without on-demand is not reported as missing something")
+    void missingOnDemandIsNotReported() {
+        capabilities = Arrays.asList("telemetry", "logs", "events:players", "events:commands", "on-demand");
+        HandshakeEndToEndTest.FakeAttempt attempt = open();
+        attempt.text(welcome(attempt, SERVER_ID).toString());
+        assertThat(hello(attempt)).contains("on-demand");
+        assertThat(logs).noneMatch(line -> line.contains("on-demand"));
+    }
+
+    @Test
     @DisplayName("when the overflow report cannot be handed to the socket the count stays for the next session")
     void overflowCountSurvivesASocketFailure() {
         outbox.setCapacity(1);

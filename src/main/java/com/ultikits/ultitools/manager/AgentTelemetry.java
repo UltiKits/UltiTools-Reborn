@@ -213,8 +213,23 @@ final class AgentTelemetry implements CloudRequestHandler {
         if (!enabled(channel)) {
             return;
         }
-        long now = clock.getAsLong();
         tickStatus(channel);
+        tickSnapshots(channel);
+    }
+
+    /** Sends {@code status} now; for a watch that combines a minute. */
+    synchronized void sendStatusNow(CloudChannel channel) {
+        if (enabled(channel)) {
+            sendStatus(channel, clock.getAsLong());
+        }
+    }
+
+    /** Sends the snapshots that changed, each at most once per interval. Main thread only. */
+    void tickSnapshots(CloudChannel channel) {
+        if (!enabled(channel)) {
+            return;
+        }
+        long now = clock.getAsLong();
         sendChanged(channel, PLAYERS_SNAPSHOT, this::playersPayload, playerTrack, now);
         sendChanged(channel, PLUGINS_SNAPSHOT, this::pluginsPayload, pluginTrack, now);
         sendChanged(channel, WORLDS_SNAPSHOT, this::worldsPayload, worldTrack, now);
@@ -454,6 +469,24 @@ final class AgentTelemetry implements CloudRequestHandler {
 
     private static boolean send(CloudChannel channel, String type, JsonObject payload) {
         return channel.isOpen() && channel.send(type, payload);
+    }
+
+    /**
+     * Builds one point of the per-minute curve from the sampled values, in the units of {@code status}.
+     *
+     * @param at      the start of the minute
+     * @param players how many players are online
+     */
+    JsonObject minutePoint(long at, int players) {
+        Runtime runtime = Runtime.getRuntime();
+        JsonObject point = new JsonObject();
+        point.addProperty("at", at);
+        point.addProperty("playerCount", clampInt(players, 0, MAX_PLAYERS_COUNT));
+        point.addProperty("tps", round(clamp(monitor.getCurrentTPS(), 0.0, 100.0), 2));
+        point.addProperty("cpuPercent", round(clamp(monitor.sampledCpuPercent(), 0.0, 10000.0), 2));
+        point.addProperty("memUsedMb",
+                clampLong((runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L), 0L, MAX_MEMORY_MB));
+        return point;
     }
 
     /**

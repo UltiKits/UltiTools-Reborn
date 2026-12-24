@@ -450,6 +450,7 @@ final class CloudSession {
             return false;
         }
         adoptCloudState(loaded);
+        openHistory(loaded);
         return true;
     }
 
@@ -653,8 +654,8 @@ final class CloudSession {
 
     /**
      * Forgets this session's reliable-delivery state for good (S-12, S-32): the 30 s task is
-     * cancelled, the store is detached and its file deleted under the store's write lock, and the
-     * in-memory buffer and command-id set are cleared. Every later flush of that store is a no-op,
+     * cancelled, the store is detached and its file deleted under the store's write lock, the
+     * in-memory buffer and command-id set are cleared, and the local history is deleted. Every later flush of that store is a no-op,
      * so neither the tick, nor {@link #invalidate()}, nor the shutdown flush can bring
      * {@code cloud-outbox.json} back for an identity that no longer exists. A new credential
      * adopted afterwards starts from a fresh store and an empty file.
@@ -683,6 +684,18 @@ final class CloudSession {
         }
         if (dedupe != null) {
             dedupe.clear();
+        }
+        CloudFeatures features = CloudFeatures.installed();
+        if (features != null) {
+            features.unlinked();
+        }
+    }
+
+    /** The local history belongs to the linked server, like the state above, but outlives this session. */
+    private static void openHistory(ServerCredential adopted) {
+        CloudFeatures features = CloudFeatures.installed();
+        if (features != null) {
+            features.linked(adopted.getServerId());
         }
     }
 
@@ -1141,6 +1154,7 @@ final class CloudSession {
         this.credential = newCredential;
         updateErrorReportScope(newCredential);
         adoptCloudState(newCredential);
+        openHistory(newCredential);
         return true;
     }
 

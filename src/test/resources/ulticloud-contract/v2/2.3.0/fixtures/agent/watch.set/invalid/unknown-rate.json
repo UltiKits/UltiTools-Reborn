@@ -1,0 +1,21 @@
+{
+  "expect": "invalid_message",
+  "why": "只有 live 与 minute 两档",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "watch.set",
+    "ts": 1761274800000,
+    "payload": {
+      "action": "start",
+      "data": [
+        "status",
+        "logs",
+        "player_events"
+      ],
+      "rate": "hourly",
+      "ttlSeconds": 180,
+      "snapshots": true
+    }
+  }
+}

@@ -906,6 +906,23 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces and shutdown messages (7.9)
 
+### Events and panel (7.9)
+
+As of 7.9.0, a server linked to UltiCloud also keeps the console lines of the log stream in
+`.ultikits/history` on its own disk, with player joins and leaves and one reading per minute.
+The arguments of registered sensitive commands are replaced before a line is stored. Module authors
+and external plugin developers should therefore register sensitive commands while enabling, because
+start-up lines are redacted with the commands registered when the server has loaded, or when the
+connection opens if that is earlier. Every line is recorded, so the stack trace of a line over the
+upload limit is now rendered too, on a background thread. An unlinked server records nothing.
+The panel's file manager also refuses `velocity.toml` and `forwarding.secret`.
+
+As of 7.9.0, a server connected to an UltiCloud that supports it uploads status, console lines and
+player joins and leaves only while someone is watching in the panel, and answers history requests from
+the files above. A command sent from the panel is stored in the history as `> <command>`. No module or
+external plugin needs to change: responders, panel commands, settings and error reports are answered
+and sent as before. With an UltiCloud that does not support it, uploads stay continuous.
+
 ### Module loading (7.9)
 
 ## 7.8

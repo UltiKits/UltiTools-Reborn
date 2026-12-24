@@ -1,0 +1,15 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "watch.set",
+  "ts": 1761274800000,
+  "payload": {
+    "action": "start",
+    "data": [
+      "status"
+    ],
+    "rate": "minute",
+    "ttlSeconds": 180,
+    "snapshots": false
+  }
+}
