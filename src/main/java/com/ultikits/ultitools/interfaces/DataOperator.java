@@ -71,7 +71,8 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * Returns the ids of rows that exist in storage but could not be read when this operator
      * loaded them. Reads and queries skip these rows as if they did not exist, so check this set
      * before creating a row because none was found. If you look rows up by a column other than the
-     * id, any entry here may be the row you are looking for.
+     * id, any entry here may be the row you are looking for. The set holds string ids: compare
+     * with {@code id.toString()} if your id is another type, such as a {@link java.util.UUID}.
      * <p>
      * The JSON backend reports each {@code <id>.json} file it could not read as the entity. It
      * loads a table once, when its operator is first obtained, so an id stays listed until the
