@@ -15,6 +15,7 @@ import com.ultikits.ultitools.text.InMemoryMessages;
 import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.logging.Logger;
@@ -74,7 +75,8 @@ class UiSessionDetailsFixtureTest {
         } else {
             service = manager.serviceFor(MockBukkit.createMockPlugin("ShopPlugin"), "ShopPlugin");
         }
-        return new ShopScreens(service);
+        // Clicks use the real clock here, so the window must outlast any pause of the machine.
+        return new ShopScreens(service, Duration.ofMinutes(10));
     }
 
     @ParameterizedTest

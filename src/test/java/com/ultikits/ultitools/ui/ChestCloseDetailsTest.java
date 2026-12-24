@@ -83,6 +83,19 @@ class ChestCloseDetailsTest extends ChestTestFixture {
         assertEnded(service.show(player, GRID), CloseReason.OWNER_UNLOADED, false, null);
     }
 
+    @Test void anOpenThatReturnsAfterTheResultDoesNotChangeTheAnswer() {
+        AtomicReference<Boolean> seen = new AtomicReference<>();
+        server.getPluginManager().registerEvents(new Listener() {
+            @EventHandler public void unload(InventoryOpenEvent event) { runtime.unload(service); }
+        }, plugin);
+        GridSession session = service.show(player, GRID);
+        session.result().thenAccept(result -> seen.set(session.wasShown()));
+        tick();
+        assertThat(seen).hasValue(false);
+        assertThat(player.getOpenInventory().getTopInventory().getSize()).isEqualTo(9);
+        assertEnded(session, CloseReason.OWNER_UNLOADED, false, null);
+    }
+
     @Test void theFirstOutcomeKeepsItsCause() {
         GridSession session = open(GRID);
         InventoryCloseEvent plugin = new InventoryCloseEvent(player.getOpenInventory(), InventoryCloseEvent.Reason.PLUGIN);

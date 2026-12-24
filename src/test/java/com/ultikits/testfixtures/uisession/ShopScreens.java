@@ -13,6 +13,7 @@ import com.ultikits.ultitools.ui.UiService;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
@@ -22,11 +23,14 @@ import org.bukkit.entity.Player;
  */
 public final class ShopScreens {
     private final UiService ui;
-    private final ClickThrottle clicks = ClickThrottle.of(Duration.ofMillis(300));
+    private final ClickThrottle clicks;
     /** What a player bought, and how each menu ended. */
     public final List<String> log = new ArrayList<>();
 
-    public ShopScreens(UiService ui) { this.ui = ui; }
+    public ShopScreens(UiService ui, Duration clickWindow) {
+        this.ui = ui;
+        clicks = ClickThrottle.of(clickWindow);
+    }
 
     public GridSession openCategories(Player viewer) {
         return show(viewer, "categories", click -> openGoods(click.viewer()));
@@ -36,7 +40,7 @@ public final class ShopScreens {
         return show(viewer, "goods", click -> log.add("bought"));
     }
 
-    private GridSession show(Player viewer, String name, java.util.function.Consumer<GridClick> action) {
+    private GridSession show(Player viewer, String name, Consumer<GridClick> action) {
         GridSession session = ui.show(viewer, Grid.builder(Text.plain(name), 1)
                 .set(0, 0, ItemSpec.builder(Material.EMERALD).build(), click -> {
                     if (clicks.tryAcquire(click)) { action.accept(click); }

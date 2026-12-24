@@ -18,8 +18,10 @@ public enum CloseCause {
      * showed the screen. {@link UiSession#close()} ends with {@link CloseReason#CLOSED_BY_CODE} instead.
      */ PLUGIN,
     /**
-     * The screen could not open, or a chest could not reopen to show a new title: another plugin refused the
-     * open, opening threw, or the player was dead. {@link UiSession#wasShown()} tells the two apart.
+     * The screen was refused, or a chest could not reopen to show a new title: the player was dead, another plugin
+     * refused to let the chest inventory open, or opening that inventory threw. {@link UiSession#wasShown()} tells
+     * a first open from a reopen. Other failures, such as an icon that cannot be rendered or a Dialog that cannot
+     * be presented, end with {@link CloseReason#UNSUPPORTED} and have no cause.
      */ OPEN_REFUSED,
     /** Any other cause, including the ones the server does not name. */ OTHER
 }
