@@ -908,6 +908,14 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces (7.10)
 
+As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next
+buttons and a page indicator. Previously authors kept the page number and sliced the list themselves; that
+code keeps working and nothing existing changes. `PagedGrid.page(n)` returns an ordinary `Grid`, so module
+authors and external plugin developers show it with their own `UiService`. Pages are numbered from 1. The list
+is copied: to show changed data, build a new `PagedGrid` and pass
+`page(PagedGrid.pageOf(session.current()))` to `GridSession.update`. The removed `BasePaginationPage` does not
+return. A `DeclarativeGui` still pages with `State` and `GridView`.
+
 ### Configuration (7.10)
 
 ### Scheduling (7.10)
