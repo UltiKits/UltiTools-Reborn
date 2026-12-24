@@ -25,6 +25,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.aop.ProxyFactory;
@@ -317,7 +318,7 @@ public class TaskManager {
         }
         Scheduler scheduler = hostSchedulers.remove(ownerToken);
         if (scheduler != null) {
-            engine.retire(scheduler);
+            engine.retire(scheduler, CommandRuntime.unloadWait());
             scheduledTasks.remove(scheduler);
         }
         List<BoundTask> bound = boundTasks.remove(ownerToken);

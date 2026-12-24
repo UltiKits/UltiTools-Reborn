@@ -21,7 +21,8 @@ import org.jetbrains.annotations.ApiStatus;
  * delay after submission, on a thread that owns no tick context, but no upper bound is promised
  * beyond "eventually" (it depends on the server's async pool). An async task submitted with
  * {@link #run(Runnable)} may start on another thread before
- * {@code run} returns; that is still not inline. Whether two executions of one repeating async task
+ * {@code run} returns; that is still not inline. A {@linkplain Scheduler#serial(String) serial}
+ * context uses the same wall-clock time, and its tasks also wait for their turn in the queue. Whether two executions of one repeating async task
  * can overlap is not specified in 7.0.
  *
  * <p>An {@link Error} thrown by a task body is handled as a task failure, as described by each
@@ -122,7 +123,8 @@ public interface TaskContext extends Executor {
      * <p>On Paper every tick context (global, every region, every entity) is owned by the server main
      * thread, so code on the main thread (an event listener, a command, a task) gets {@code true} and
      * every other thread gets {@code false}. Under Folia the answer follows region ownership. The async
-     * context is owned by no thread and always answers {@code false}; to check that the caller is off
+     * context is owned by no thread and always answers {@code false}; a serial context answers
+     * {@code true} only on the thread running its queue. To check that the caller is off
      * the tick threads use {@code !scheduler.global().isCurrentThread()}. For an entity that is already
      * removed the answer is unspecified.
      */

@@ -15,6 +15,7 @@ import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.ManualScheduler;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskState;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
@@ -49,10 +50,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -246,6 +249,48 @@ class PluginUiLifecycleTest {
             plugin.onDestroy = () -> order.add("destroy");
             assertTeardownOrder(plugin.probe.scheduler, plugin.probe.ui, order, () -> UltiToolsAPI.disconnect(plugin));
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unloadFinishesOrderedWritesOfClosingScreensBeforePreDestroy(boolean moduleHost) throws Exception {
+        List<String> order = new CopyOnWriteArrayList<>();
+        Scheduler scheduler;
+        UiService service;
+        Runnable detach;
+        if (moduleHost) {
+            var module = load(null, false);
+            module.getClass().getField("hookObserver").set(module, (Runnable) () -> order.add("before-destroy"));
+            module.getClass().getField("destroyObserver").set(module, (Runnable) () -> order.add("destroy"));
+            scheduler = module.getContext().getBean(Scheduler.class);
+            service = injected(module);
+            detach = () -> plugins.unregister(module);
+        } else {
+            var plugin = connectExternal(HostServicesPlugin.class);
+            plugin.onDestroy = () -> { order.add("before-destroy"); order.add("destroy"); };
+            scheduler = plugin.probe.scheduler;
+            service = plugin.probe.ui;
+            detach = () -> UltiToolsAPI.disconnect(plugin);
+        }
+        var viewer = server.addPlayer();
+        TaskContext writes = scheduler.serial("writes");
+        SlotContainer container = service.container(ContainerSpec.storage(1).disposition(Disposition.COMMIT)
+                .store(snapshot -> writes.supply(() -> {
+                    order.add("commit");
+                    return StoreAnswer.written();
+                })).undelivered((id, items) -> { })
+                .initial(viewer.getUniqueId(), List.of(new ItemStack(Material.STONE, 8))).build());
+        GridSession session = service.show(viewer, bound(container));
+        session.result().thenAccept(result -> writes.run(() -> {
+            LockSupport.parkNanos(Duration.ofMillis(200).toNanos());
+            order.add("after-close");
+        }));
+        clock.advanceTicks(1);
+        writes.run(() -> order.add("first"));
+        detach.run();
+        assertThat(order).containsExactly("first", "commit", "after-close", "before-destroy", "destroy");
+        assertThat(container.end().toCompletableFuture()).isCompletedWithValue(EndOutcome.COMMITTED);
+        assertThatThrownBy(() -> writes.run(() -> order.add("late"))).isInstanceOf(RejectedExecutionException.class);
     }
 
     private void assertTeardownOrder(Scheduler scheduler, UiService service, List<String> order, Runnable detach) {
