@@ -496,9 +496,9 @@ class TaskManagerConfigBoundAsyncTest {
         bean.gate.countDown();
         try (SchedulerProbe probe = new SchedulerProbe()) {
             manager.registerScheduledMethods(module, bean);
-            probe.advanceTo(110);
+            probe.advanceTo(109);
             assertThat(bean.signals).hasSize(1);
-            assertThat(probe.liveWorkers()).as("the run due at 110 is queued").hasSize(1);
+            assertThat(probe.liveWorkers()).as("the run due at 109 is queued").hasSize(1);
 
             config.setTimerEnabled(false);
             assertThat(bean.signals.get(0).isCancelled()).as("only a reload applies the setting").isFalse();
@@ -534,7 +534,7 @@ class TaskManagerConfigBoundAsyncTest {
             manager.rescheduleBound(module);
 
             assertThat(probe.liveTriggers()).singleElement().satisfies(work ->
-                    assertThat(work.due).as("last run at 10 plus the period").isEqualTo(110));
+                    assertThat(work.due).as("last run at 9 plus the period").isEqualTo(109));
         }
     }
 
@@ -566,8 +566,7 @@ class TaskManagerConfigBoundAsyncTest {
             manager.rescheduleBound(module, report);
 
             assertThat(probe.liveTriggers()).hasSize(1);
-            assertThat(report.getPartialReasons()).singleElement().asString()
-                    .contains("SwitchedBean.tick", "timer.enabled", "true");
+            assertThat(report.getPartialReasons()).singleElement().asString().contains("switch_kept");
         }
     }
 

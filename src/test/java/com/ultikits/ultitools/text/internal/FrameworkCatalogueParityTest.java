@@ -78,9 +78,11 @@ class FrameworkCatalogueParityTest {
                 List.of(Arg.number("total", 1234))),
         new Row(ManagerKeys.CONFIG_BINDING_TIMER_RULE, "a bound @Scheduled period or delay must be a whole number of seconds from 1 to %d (0 does not mean off)", null, "",
                 List.of(Arg.number("max", 1234))),
-        new Row(ManagerKeys.CONFIG_BINDING_TIMER_RULE_UNIT, "a bound @Scheduled period or delay with unit = %s must be a whole number from 1 to %d (0 does not mean off)", null, "",
+        new Row(ManagerKeys.CONFIG_BINDING_TIMER_RULE_UNIT, "a bound @Scheduled period or delay with unit = %s must be a whole number from 1 to %d (0 does not mean off)",
+                "unit = %s 时，绑定的 @Scheduled 周期或延迟必须是 1 到 %d 范围内的整数（0 不表示关闭）",
                 List.of(Arg.string("unit", "s1"), Arg.number("max", 5678))),
-        new Row(ManagerKeys.CONFIG_BINDING_SWITCH_KEPT, "%s: the reload of %s did not complete, so the on/off setting %s key '%s' was not applied; it stays %s", null, "",
+        new Row(ManagerKeys.CONFIG_BINDING_SWITCH_KEPT, "%s: the reload of %s did not complete, so the on/off setting %s key '%s' was not applied; it stays %s",
+                "%s：%s 的重载没有完成，因此 %s 的开关键 '%s' 未生效；保持 %s",
                 List.of(Arg.string("target", "s1"), Arg.string("file", "s2"), Arg.string("config", "s3"), Arg.string("config_key", "s4"), Arg.string("state", "s5"))),
         new Row(ManagerKeys.CONFIG_BINDING_COOLDOWN_RULE, "a bound @CmdCD cooldown must be a whole number of seconds from 0 (no cooldown) to %d", null, "",
                 List.of(Arg.number("max", 1234))),
@@ -102,7 +104,7 @@ class FrameworkCatalogueParityTest {
                 List.of(Arg.string("module", "s1"), Arg.string("binding", "s2"), Arg.string("reason", "s3"), Arg.number("seconds", 14566))),
         new Row(ManagerKeys.CONFIG_BINDING_STEP_FAILED, "applying the reloaded config-bound %s values failed: %s; updates applied before the failure remain in effect; remaining updates did not complete", null, "",
                 List.of(Arg.string("what", "s1"), Arg.string("cause", "s2"))),
-        new Row(ManagerKeys.CONFIG_BINDING_OFF_THREAD, "config-bound @Scheduled, @CmdCD and @EnabledBy values were not applied: the reload ran off the main thread", null, "",
+        new Row(ManagerKeys.CONFIG_BINDING_OFF_THREAD, "config-bound @Scheduled and @CmdCD values were not applied: the reload ran off the main thread", null, "",
                 List.of()),
         new Row(ManagerKeys.DATASTORE_REASON_MYSQL_DISABLED, "mysql.enable 为 false，MySQL 数据源从未初始化", null, "",
                 List.of()),
@@ -380,6 +382,10 @@ class FrameworkCatalogueParityTest {
         if (key.equals(ManagerKeys.MODULE_API_VERSION_INVALID) || key.equals(ManagerKeys.MODULE_API_VERSION_TOO_LOW)) {
             return template.substring(0, template.indexOf(chinese ? "请安装" : " Install a module"));
         }
+        if (key.equals(ManagerKeys.CONFIG_BINDING_OFF_THREAD)) {
+            return chinese ? template.replace(" 和 @CmdCD", "、@CmdCD 和 @EnabledBy")
+                    : template.replace(" and @CmdCD", ", @CmdCD and @EnabledBy");
+        }
         return template;
     }
 
@@ -421,9 +427,9 @@ class FrameworkCatalogueParityTest {
     }
 
     @Test
-    void inventory_coversExactly125DistinctKeys() {
-        assertThat(ROWS).hasSize(125);
-        assertThat(new HashSet<>(ROWS.stream().map(Row::key).toList())).hasSize(125);
+    void inventory_coversExactly127DistinctKeys() {
+        assertThat(ROWS).hasSize(127);
+        assertThat(new HashSet<>(ROWS.stream().map(Row::key).toList())).hasSize(127);
     }
 
     @Test

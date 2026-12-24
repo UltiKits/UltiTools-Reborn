@@ -47,7 +47,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 @ExtendWith(FrameworkMessagesExtension.class)
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class EnabledByTest {
-    private static final String OFF = "该功能已关闭。";
+    private static final String OFF = "This feature is turned off.";
 
     private final BindingTimingConfig config = new BindingTimingConfig();
     private final ListenerManager listeners = new ListenerManager();
