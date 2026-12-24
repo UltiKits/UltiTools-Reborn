@@ -60,6 +60,14 @@ class TaskContextDefaultsTest {
                 .withMessage("task");
     }
 
+    @Test
+    void methodsThatNeedTheEngine_areRefusedByAForeignContext() {
+        assertThatThrownBy(() -> context.runLater(Duration.ZERO, WhenUnavailable.DEFER, () -> { }))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> context.runOrElse(() -> { }, reason -> { }))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
     private static final class RecordingContext implements TaskContext {
         private Duration delay;
         private Duration initialDelay;

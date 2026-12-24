@@ -117,6 +117,53 @@ public interface TaskContext extends Executor {
     <T> CompletableFuture<T> supply(Supplier<? extends T> task);
 
     /**
+     * Runs once after a delay, as {@link #runLater(Duration, Runnable)}, and says what happens if the task
+     * falls due while the entity is temporarily unavailable, such as a player on the death screen. With
+     * {@link WhenUnavailable#DEFER} the task waits for the entity to come back instead of ending
+     * {@link TaskState#RETIRED}; cancelling it and unloading the owner still end the wait. The policy has no
+     * effect on the global, region and async contexts.
+     * @throws IllegalArgumentException if the delay is negative
+     * @throws java.util.concurrent.RejectedExecutionException if the owner is unloaded
+     * @throws UnsupportedOperationException on a context that the framework did not create and that does not
+     *         implement this method
+     * @since 7.10.0
+     */
+    default TaskHandle runLater(Duration delay, WhenUnavailable whenUnavailable, Runnable task) {
+        throw new UnsupportedOperationException("runLater with WhenUnavailable");
+    }
+
+    /**
+     * Runs {@code task} once, as {@link #run(Runnable)}, or calls {@code otherwise} once if the task will
+     * never run. Exactly one of the two is called, exactly once, so this is the place for a refund:
+     *
+     * <pre>{@code
+     * scheduler.entity(player).runOrElse(() -> give(player, item), reason -> refund(player.getUniqueId()));
+     * }</pre>
+     *
+     * <p>Unlike {@code run}, this does not throw when the owner is unloaded or the server refuses the
+     * submission: {@code otherwise} is called and the returned handle has already ended. Only an
+     * {@link Error} thrown while submitting still propagates, after {@code otherwise} has been called. A task
+     * that starts and then throws has run, so it is logged as for {@code run} and {@code otherwise} is not
+     * called.
+     *
+     * <p>{@code otherwise} runs on whichever thread found out that the task will not run: inside this call
+     * if the submission is refused, on the thread calling {@link TaskHandle#cancel()}, on the thread
+     * removing the entity, or on the thread unloading the owner. Do not assume it owns this context, and do
+     * not block in it. For {@link NotRunReason#OWNER_UNLOADED} the owner's schedulers refuse every
+     * submission, so do the work directly; a task still waiting when the unload starts is reported before
+     * the owner's {@code @PreDestroy} methods run. An exception thrown by {@code otherwise} is logged at
+     * WARNING with the owner's name and does not reach the caller.
+     *
+     * <p>If the server stops without unloading the owner, such as a crash, neither is called.
+     * @throws UnsupportedOperationException on a context that the framework did not create and that does not
+     *         implement this method
+     * @since 7.10.0
+     */
+    default TaskHandle runOrElse(Runnable task, Consumer<? super NotRunReason> otherwise) {
+        throw new UnsupportedOperationException("runOrElse");
+    }
+
+    /**
      * Whether the calling thread owns this context right now, whether or not it is running inside a
      * task submitted through this API.
      *

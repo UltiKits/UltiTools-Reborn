@@ -10,7 +10,8 @@ import org.jetbrains.annotations.ApiStatus;
  * or disconnecting the external plugin cancels every task of that owner that has not started and
  * every repeating task; a one-shot task running at that moment
  * finishes and ends COMPLETED or FAILED. Only work accepted by {@link #serial(String)} is waited for.
- * Every submission after the unload throws RejectedExecutionException. Obtaining a context never throws because of unload; submitting to it does.
+ * Every submission after the unload throws RejectedExecutionException, except {@link TaskContext#runOrElse},
+ * which reports it to its callback instead. Obtaining a context never throws because of unload.
  *
  * <p>On Paper, global, region and entity contexts map to Paper's corresponding schedulers and
  * execute on the main thread; {@link #async()} maps to Paper's async scheduler. Callers must
@@ -39,7 +40,8 @@ public interface Scheduler {
      * or a player who quits. A repeating task keeps the same handle across a player's death and
      * respawn or an entity's dimension change. If the entity is temporarily unavailable at a due tick,
      * that run is skipped and the next attempt is one period later. A one-shot delivery that Paper
-     * cannot run because the entity is unavailable ends RETIRED.
+     * cannot run because the entity is unavailable ends RETIRED, unless it was submitted with
+     * {@link WhenUnavailable#DEFER}.
      * A repeating task can still run during a player's death animation because Paper has not yet
      * retired the entity. Check {@link Entity#isDead()} in the task body if it must skip dead players.
      *
