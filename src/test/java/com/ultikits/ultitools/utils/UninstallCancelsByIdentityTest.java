@@ -179,6 +179,161 @@ class UninstallCancelsByIdentityTest {
                 .containsExactlyInAnyOrder("First", "alpha");
     }
 
+    @ParameterizedTest
+    @CsvSource({"Twin, twin, Amber", "Twin, amber, Twin", "blue, amber, blue", "BlueJar, amber, BlueJar"})
+    @DisplayName("#1648: a name shared by a loaded module and a pending install removes neither")
+    void loadedAndPendingShareAName_refusesAndKeepsBoth(String shared, String pendingKey, String pendingName) throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        File jar = loadTwin("blue", "BlueJar");
+        queueInstall(journal, pendingKey, pendingName);
+        List<String> before = treeOf(transactions);
+
+        var result = PluginInstallUtils.requestUninstall(shared, null, codeSources);
+
+        assertThat(treeOf(transactions)).isEqualTo(before);
+        assertThat(jar).exists();
+        assertThat(result.queued()).isFalse();
+        assertThat(result.replies()).singleElement().satisfies(reply -> {
+            assertThat(reply.key().path()).isEqualTo("upm.uninstall.refused.loaded_and_pending");
+            assertThat(PendingTestValues.values(reply.args())).startsWith(shared, "Twin / blue")
+                    .contains("/upm revoke " + pendingKey).anySatisfy(value -> assertThat(value.toString())
+                            .contains(pendingName, pendingKey, pendingKey + "-1.jar"));
+        });
+        // The command offered for the loaded module selects it and leaves the pending install alone.
+        String command = PendingTestValues.values(result.replies().getFirst().args()).getLast().toString();
+        String offered = command.substring("/upm uninstall ".length());
+        assertThat(offered).isNotEqualTo(shared);
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall(offered, null, codeSources)))
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+        assertThat(pending().list()).extracting(PendingChanges.PendingChange::kind)
+                .containsExactlyInAnyOrder(PendingChanges.Kind.INSTALL, PendingChanges.Kind.UNINSTALL);
+        // The command offered for the pending install cancels only that install.
+        assertThat(pending().revokeByModule(pendingKey).outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+        assertThat(pending().list()).singleElement().satisfies(item -> {
+            assertThat(item.kind()).isEqualTo(PendingChanges.Kind.UNINSTALL);
+            assertThat(item.files()).containsExactly(jar.getName());
+        });
+    }
+
+    @Test
+    @DisplayName("#1648: a download that shares the loaded module's name is neither cancelled nor ignored")
+    void loadedAndDownloadingShareAName_refusesAndKeepsTheDownload() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        loadTwin("blue", "BlueJar");
+        var staged = journal.stageChange("twin", "1", "Amber", null, List::of, ignored -> null,
+                catalogue("twin", "1"), (link, file, folder) -> {
+                    var result = PluginInstallUtils.requestUninstall("Twin", null, codeSources);
+                    assertThat(result.replies()).singleElement().satisfies(reply -> {
+                        assertThat(reply.key().path()).isEqualTo("upm.uninstall.refused.loaded_and_pending");
+                        assertThat(PendingTestValues.values(reply.args()))
+                                .contains("Amber / twin / twin-1.jar", "/upm revoke twin", "/upm uninstall blue");
+                    });
+                    moduleJar(new File(folder, file), "Amber", "1", "twin");
+                }, null);
+
+        assertThat(staged.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(pending().list()).singleElement().satisfies(item -> {
+            assertThat(item.kind()).isEqualTo(PendingChanges.Kind.INSTALL);
+            assertThat(item.module()).isEqualTo("Amber");
+        });
+    }
+
+    @Test
+    @DisplayName("#1648: without a name of its own, the loaded module can be uninstalled after the offered revocations")
+    void loadedModuleWithoutAUniqueName_offersRevocationsFirst() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        File jar = loadTwin("blue", "Twin");
+        // Each pending install takes one of the loaded module's names; the identifier alpha is also a pending name.
+        queueInstall(journal, "alpha", "Twin");
+        queueInstall(journal, "twin", "alpha");
+        queueInstall(journal, "beta", "blue");
+
+        var result = PluginInstallUtils.requestUninstall("Twin", null, codeSources);
+
+        assertThat(pending().list()).hasSize(3);
+        assertThat(result.replies()).singleElement().satisfies(reply -> {
+            assertThat(reply.key().path()).isEqualTo("upm.uninstall.refused.loaded_and_pending_revoke_first");
+            assertThat(PendingTestValues.values(reply.args()))
+                    .contains("/upm revoke alpha-1.jar, /upm revoke twin", "/upm uninstall Twin");
+        });
+        assertThat(pending().revokeByModule("alpha-1.jar").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+        assertThat(pending().revokeByModule("twin").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("Twin", null, codeSources)))
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+        assertThat(pending().list()).anySatisfy(item -> assertThat(item.files()).containsExactly(jar.getName()));
+    }
+
+    @Test
+    @DisplayName("#1648: an identifier another loaded module also reports is not offered")
+    void sharedLoadedIdentifier_isNotOffered() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        loadTwin("demo", "Twin");
+        queueInstall(journal, "twin", "Amber");
+
+        var result = PluginInstallUtils.requestUninstall("Twin", null, codeSources);
+
+        assertThat(result.replies()).singleElement().satisfies(reply -> {
+            assertThat(reply.key().path()).isEqualTo("upm.uninstall.refused.loaded_and_pending_revoke_first");
+            assertThat(PendingTestValues.values(reply.args())).contains("/upm revoke twin");
+        });
+    }
+
+    @Test
+    @DisplayName("#1648: names with spaces are quoted in the offered commands")
+    void offeredCommandsQuoteNamesWithSpaces() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        loadTwin(null, "Blue Module");
+        queueInstall(journal, "twin", "Amber");
+
+        var result = PluginInstallUtils.requestUninstall("Twin", null, codeSources);
+
+        assertThat(PendingTestValues.values(result.replies().getFirst().args()))
+                .contains("/upm uninstall \"Blue Module\"");
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("Blue Module", null, codeSources)))
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+    }
+
+    @Test
+    @DisplayName("#1648: only waiting installs conflict, not a failed one or the module's own update")
+    void failedInstallAndOwnUpdate_doNotRefuse() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        queueInstall(journal, "ultitools-demo", "Amber");
+        File[] records = transactions.listFiles((dir, name) -> name.endsWith(".json"));
+        assertThat(records).hasSize(1);
+        Files.writeString(records[0].toPath(), Files.readString(records[0].toPath())
+                .replace("\"state\": \"PENDING\"", "\"state\": \"FAILED\""));
+        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::state)
+                .isEqualTo(PendingChanges.State.FAILED);
+        stage();
+
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("UltiTools-Demo", null, codeSources)))
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED, UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE);
+    }
+
+    @Test
+    @DisplayName("#1648: the offered revocation still selects only the install after the loaded module is queued for removal")
+    void offeredRevocationAvoidsTheLoadedModulesNames() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        File jar = moduleJar(new File(modules, "blue-1.0.jar"), "BlueJar", "1.0", "blue");
+        codeSources.with(loaded("twin", "blue"), jar);
+        queueInstall(journal, "twin", "Amber");
+
+        var result = PluginInstallUtils.requestUninstall("twin", null, codeSources);
+
+        assertThat(PendingTestValues.values(result.replies().getFirst().args()))
+                .contains("/upm revoke Amber", "/upm uninstall blue");
+        assertThat(PluginInstallUtils.requestUninstall("blue", null, codeSources).queued()).isTrue();
+        assertThat(pending().revokeByModule("Amber").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::kind)
+                .isEqualTo(PendingChanges.Kind.UNINSTALL);
+    }
+
+    private File loadTwin(String identifyString, String declaredName) throws IOException {
+        File jar = moduleJar(new File(modules, "blue-1.0.jar"), declaredName, "1.0", identifyString);
+        codeSources.with(loaded("Twin", identifyString), jar);
+        return jar;
+    }
+
     private static void queueInstall(ModuleFileTransactions journal, String key, String name) {
         assertThat(journal.stageChange(key, "1", name, null, List::of, ignored -> null, catalogue(key, "1"),
                 downloading(name, "1", key), null).getOutcome())

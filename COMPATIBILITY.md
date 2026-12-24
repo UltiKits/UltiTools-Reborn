@@ -904,6 +904,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.9)
 
+As of 7.9.0, `/upm uninstall <name>` refuses when the name selects a loaded module and also
+matches another module that is waiting to be installed or still downloading. A match can be on
+the name or the identifier. For example, `Twin` can be the runtime name of the loaded module
+`blue` and the identifier of a pending install, `twin`. Previously, the command queued the
+loaded module for removal without mentioning the other match. Now it changes nothing, lists
+both modules and gives a command for each, such as `/upm uninstall blue` and
+`/upm revoke twin`. If no other name selects only the loaded module, revoke the listed
+installs first and repeat the uninstall. A pending update of the loaded module itself does not
+count as a second match. Scripts that run `/upm uninstall` by module name should use the
+identifier. Module authors and external plugin developers do not need to change their code.
+
 ### User interfaces and shutdown messages (7.9)
 
 ### Module loading (7.9)

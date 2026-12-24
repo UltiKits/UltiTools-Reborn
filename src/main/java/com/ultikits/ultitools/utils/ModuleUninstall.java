@@ -384,8 +384,16 @@ final class ModuleUninstall {
         if (identity.recorded.bystanderIds.contains(normalizeIdentifyString(key))) {
             key = null;
         }
+        var removed = identity.removedModule(key);
+        if (running != null) {
+            PendingResult refusal = journal.refuseSharedWithInstall(name, module, normalizeIdentifyString(key), removed,
+                    identity.ownNames);
+            if (refusal != null) {
+                return refusal;
+            }
+        }
         return journal.queueRemoval(module == null || module.isBlank() ? name : module, key,
-                running == null ? null : running.getVersion(), identity.removedModule(key), files, candidates.undetermined(),
+                running == null ? null : running.getVersion(), removed, files, candidates.undetermined(),
                 sender, running != null);
     }
 
@@ -429,6 +437,10 @@ final class ModuleUninstall {
      * module answers that way, the uninstall refuses and names the candidates rather than choosing:
      * this deletes files, and a destructive command with two possible targets must stop.
      *
+     * <p>This decides only between loaded modules. A match here is not final: if the argument also
+     * matches another module's pending install, {@link ModuleFileTransactions#refuseSharedWithInstall}
+     * refuses the uninstall before anything is queued or cancelled.
+     *
      * @param requested the operator's argument
      * @param loaded    collects the instances it names
      * @param others    every loaded instance; the chosen ones are moved out of it
@@ -456,6 +468,38 @@ final class ModuleUninstall {
         }
         loaded.addAll(chosen);
         others.removeAll(chosen);
+    }
+
+    /**
+     * The arguments that {@link #chooseTargets} resolves to exactly the chosen instances, identifiers first.
+     *
+     * @param loaded   the chosen instances
+     * @param others   every other loaded instance
+     * @param declared what each instance's JAR declares
+     * @return the names, possibly none
+     */
+    private static List<String> ownNames(List<UltiToolsPlugin> loaded, List<UltiToolsPlugin> others,
+                                         Map<UltiToolsPlugin, String> declared) {
+        var candidates = new java.util.LinkedHashSet<String>();
+        loaded.forEach(plugin -> candidates.add(normalizeIdentifyString(plugin.getIdentifyString())));
+        loaded.forEach(plugin -> candidates.add(plugin.getPluginName()));
+        loaded.forEach(plugin -> candidates.add(declared.get(plugin)));
+        candidates.removeIf(name -> name == null || name.isBlank());
+        var names = new ArrayList<String>();
+        for (String name : candidates) {
+            var chosen = new ArrayList<UltiToolsPlugin>();
+            var remaining = new ArrayList<>(loaded);
+            remaining.addAll(others);
+            try {
+                chooseTargets(name, chosen, remaining, declared);
+            } catch (UninstallRefusedException shared) {
+                continue;
+            }
+            if (chosen.size() == loaded.size() && chosen.containsAll(loaded)) {
+                names.add(name);
+            }
+        }
+        return names;
     }
 
     /**
@@ -490,6 +534,8 @@ final class ModuleUninstall {
     private static final class ModuleIdentity {
         private final String requested;
         private final List<UltiToolsPlugin> loaded;
+        /** The arguments that select exactly {@link #loaded} among the loaded modules. */
+        private final List<String> ownNames;
         private final Set<String> ownJars;
         private final Set<String> keys;
         private final Set<String> bystanderJars;
@@ -504,12 +550,13 @@ final class ModuleUninstall {
         private final List<String> removedJarNames = new ArrayList<>();
 
         @SuppressWarnings("PMD.ExcessiveParameterList") // one resolution's result, built in one place
-        private ModuleIdentity(String requested, List<UltiToolsPlugin> loaded, Set<String> ownJars,
+        private ModuleIdentity(String requested, List<UltiToolsPlugin> loaded, List<String> ownNames, Set<String> ownJars,
                                Set<String> keys, Recorded recorded, Set<String> bystanderJars,
                                Map<String, String> bystanderOf, boolean someCodeSourceUnknown) {
             this.requested = requested;
             this.recorded = recorded;
             this.loaded = loaded;
+            this.ownNames = ownNames;
             this.ownJars = ownJars;
             this.keys = keys;
             this.bystanderJars = bystanderJars;
@@ -642,7 +689,7 @@ final class ModuleUninstall {
         // even when it was the argument itself. The target's own JAR is still found through its
         // code source, and matching other entries on a name a running module answers to would take
         // that module's JAR (gate 1, BL-02).
-        return new ModuleIdentity(requested, loaded, ownJars, keys,
+        return new ModuleIdentity(requested, loaded, ownNames(loaded, others, declared), ownJars, keys,
                 recordedOf(pluginManager, loaded, others, ownJars, modulesFolder),
                 bystanderJars, bystanderOf, unknown.get());
     }

@@ -438,6 +438,8 @@ upm:
     refused:
       ambiguous: "<red>Cannot uninstall <module>: more than one loaded module declares that name (<modules>). Name one of them instead; nothing changed."
       held_for_operator: "<red>Cannot uninstall <module>: a change needs manual attention. See <file>. Nothing changed."
+      loaded_and_pending: "<red>Cannot uninstall <module>: it matches the loaded module <loaded> and modules waiting to be installed (<matches>). Nothing changed. To uninstall the loaded module, run <uninstall_command>. To cancel a pending install, run <revoke_commands>."
+      loaded_and_pending_revoke_first: "<red>Cannot uninstall <module>: it matches the loaded module <loaded> and modules waiting to be installed (<matches>). Nothing changed. To cancel a pending install, run <revoke_commands>. No other name selects only the loaded module, so to uninstall it, cancel these installs first, then run <uninstall_command>."
       pending_ambiguous: "<red>Cannot uninstall <module>: multiple pending modules match (<matches>). Nothing changed. Run /upm uninstall with a unique module name or identifier, or /upm revoke with a unique JAR filename."
       shared_jar: "<red>Cannot uninstall <module>: <file> is also used by loaded module <other>. Nothing changed."
     undetermined: "<yellow><count:'0'> file(s) in the modules folder could not be identified, so whether any of them is a copy of this module is unknown; if one is, the module will load again after a restart: <files>"
