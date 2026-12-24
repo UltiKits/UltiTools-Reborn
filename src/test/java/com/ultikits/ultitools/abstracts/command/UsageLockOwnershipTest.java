@@ -170,24 +170,24 @@ class UsageLockOwnershipTest {
         @RunAsync
         @UsageLimit(UsageLimit.LimitType.SENDER)
         @CmdMapping(format = "sender")
-        public void sender(CommandSender sender) { hold(); }
+        public void sender() { hold(); }
 
         @RunAsync
         @UsageLimit(UsageLimit.LimitType.ALL)
         @CmdMapping(format = "all")
-        public void all(CommandSender sender) { hold(); }
+        public void all() { hold(); }
 
         @RunAsync
         @CmdCD(60)
         @UsageLimit(UsageLimit.LimitType.SENDER)
         @CmdMapping(format = "cooled-sender")
-        public void cooledSender(CommandSender sender) { hold(); }
+        public void cooledSender() { hold(); }
 
         @RunAsync
         @CmdCD(60)
         @UsageLimit(UsageLimit.LimitType.ALL)
         @CmdMapping(format = "cooled-all")
-        public void cooledAll(CommandSender sender) { hold(); }
+        public void cooledAll() { hold(); }
 
         private void hold() {
             Body body = new Body(new CountDownLatch(1));
