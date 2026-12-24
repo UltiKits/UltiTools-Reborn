@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.logging.Logger;
 
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.text.MessageKey;
@@ -52,9 +53,12 @@ public final class TestMessages implements AutoCloseable {
         try {
             String namespace = MessageKey.namespaceFor(name);
             // No server owner has edited anything: point the overrides at a folder that does not exist.
-            var prepared = engine.prepare(namespace, name, classes.toUri().toURL(),
-                    classes.resolve("messages", "no-overrides-in-tests"), descriptor.getString("source-language"));
-            if (prepared.loaded().shippedFiles().isEmpty()) {
+            var location = classes.toUri().toURL();
+            var overrides = classes.resolve("messages", "no-overrides-in-tests");
+            var prepared = Plugin.class.isAssignableFrom(mainClass)
+                    ? engine.prepareExternal(name, location, overrides)
+                    : engine.prepare(namespace, name, location, overrides, descriptor.getString("source-language"));
+            if (prepared == null || prepared.loaded().shippedFiles().isEmpty()) {
                 throw new IllegalArgumentException("No messages/<locale>.yml in " + classes
                         + ". TestMessages looks where the classes are, as UltiTools does for a class directory.");
             }

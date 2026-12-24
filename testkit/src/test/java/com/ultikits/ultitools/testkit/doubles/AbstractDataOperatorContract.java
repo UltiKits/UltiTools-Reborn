@@ -8,21 +8,24 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 
+import fixture.inprocess.FixtureLink;
+import fixture.inprocess.FixtureModule;
 import fixture.inprocess.FixtureNote;
 
-/** Holds for the in-memory operator and for the one a module gets from the running framework. */
+/** Holds for the test database's operator and for the one a module gets from the running framework. */
 abstract class AbstractDataOperatorContract {
     private DataOperator<FixtureNote> notes;
 
-    abstract DataOperator<FixtureNote> operator();
+    abstract <T extends BaseDataEntity<String>> DataOperator<T> operator(Class<T> entity);
 
     @BeforeEach
     void startEmpty() {
-        notes = operator();
+        notes = operator(FixtureNote.class);
         notes.getAll().forEach(note -> notes.delById(note.getId()));
     }
 
@@ -88,5 +91,28 @@ abstract class AbstractDataOperatorContract {
         assertThatThrownBy(() -> notes.insertAll(List.of(note("2", "map"), note("2", "bell"))))
                 .isInstanceOf(DataAccessException.class);
         assertThat(notes.getAll()).isEmpty();
+    }
+
+    @Test
+    void anEntityCanReadAnotherTableWhileItIsLoaded() {
+        notes.insert(note("1", "map"));
+        FixtureLink.readNotesFrom(notes);
+        var links = operator(FixtureLink.class);
+        links.insert(new FixtureLink("1"));
+
+        assertThat(links.getAll()).extracting(FixtureLink::getLabel).containsExactly("map");
+        assertThat(links.query().where("note_id").eq("1").list()).extracting(FixtureLink::getLabel).containsExactly("map");
+    }
+
+    @Test
+    void anOperatorCanBeFirstUsedInsideATransaction() throws Exception {
+        // No other test here uses this entity, so its table does not exist yet.
+        long stored = notes.transaction(() -> {
+            var visits = operator(FixtureModule.Visit.class);
+            visits.insert(new FixtureModule.Visit());
+            return visits.query().count();
+        });
+        assertThat(stored).isEqualTo(1);
+        assertThat(operator(FixtureModule.Visit.class).getAll()).hasSize(1);
     }
 }

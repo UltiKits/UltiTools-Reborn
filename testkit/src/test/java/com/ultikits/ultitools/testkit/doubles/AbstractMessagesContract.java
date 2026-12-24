@@ -17,9 +17,13 @@ import net.kyori.adventure.text.format.NamedTextColor;
 abstract class AbstractMessagesContract {
     abstract Messages messages();
 
+    String namespace() {
+        return "inprocessfixture";
+    }
+
     @Test
     void usesTheProjectsNamespaceAndFiles() {
-        assertThat(messages().namespace()).isEqualTo("inprocessfixture");
+        assertThat(messages().namespace()).isEqualTo(namespace());
         assertThat(messages().render(messages().key("greet.hello"), Locale.ENGLISH, Arg.string("player", "<b>Mia")))
                 .isEqualTo(Component.text("Hello, <b>Mia!", NamedTextColor.GREEN));
         assertThat(messages().isDefined(messages().key("greet.hello"), Locale.ENGLISH)).isTrue();
@@ -31,6 +35,6 @@ abstract class AbstractMessagesContract {
         assertThat(messages().render(messages().text("greet.external"), Locale.CHINESE))
                 .isEqualTo(Component.text("Hello from the external plugin!"));
         assertThat(messages().render(Text.of(messages().key("greet.absent")), Locale.ENGLISH))
-                .isEqualTo(Component.text("inprocessfixture:greet.absent"));
+                .isEqualTo(Component.text(namespace() + ":greet.absent"));
     }
 }

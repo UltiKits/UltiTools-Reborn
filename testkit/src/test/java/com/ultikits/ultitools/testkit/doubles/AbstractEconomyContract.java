@@ -119,8 +119,11 @@ abstract class AbstractEconomyContract {
         assertThat(vault.getBalance(ann.getName(), "world")).isEqualTo(100);
         assertThat(vault.bankBalance("bank").type).isEqualTo(ResponseType.NOT_IMPLEMENTED);
 
+        economy.rule((operation, player, amount) -> amount > 10 ? "At most 10" : null);
+        assertThat(vault.depositPlayer(ann, 10).transactionSuccess()).isTrue();
+        assertThat(vault.depositPlayer(ann, 11).errorMessage).isEqualTo("At most 10");
+
         economy.rule((operation, player, amount) -> "closed");
-        assertThat(vault.depositPlayer(ann, 1).errorMessage).isEqualTo("closed");
         assertThatThrownBy(() -> vault.getBalance(ann)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("throw from the rule");
     }

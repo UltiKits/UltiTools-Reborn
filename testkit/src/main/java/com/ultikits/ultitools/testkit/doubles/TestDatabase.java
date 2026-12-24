@@ -1,21 +1,23 @@
 package com.ultikits.ultitools.testkit.doubles;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
-import org.sqlite.SQLiteDataSource;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.interfaces.DataOperator;
-import com.ultikits.ultitools.interfaces.TransactionManager;
-import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
-import com.ultikits.ultitools.manager.DataSourceTransactionManager;
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
+import com.ultikits.ultitools.manager.DataScope;
 
 /**
- * Experimental in-memory database for unit tests, usable by module authors and external plugin
+ * Experimental empty database for unit tests, usable by module authors and external plugin
  * developers without starting UltiTools:
  * <pre>{@code
  * try (var database = new TestDatabase()) {
@@ -23,55 +25,68 @@ import com.zaxxer.hikari.HikariDataSource;
  *     ...
  * }
  * }</pre>
- * The operators are the framework's own SQLite operators, so conditions, transactions, generated ids
- * and entity callbacks behave as they do on SQLite. This does not show how JSON or MySQL behaves.
+ * It is the framework's own SQLite store on a file in a new temporary folder, so conditions,
+ * transactions, generated ids, entity callbacks and concurrent access behave as they do on SQLite.
+ * This does not show how JSON or MySQL behaves.
  *
  * <p>All operators of one instance share one database, and so one transaction; instances are
- * separate. The database has a single connection: work on another thread waits while a transaction
- * is open, and fails after five seconds.
+ * separate. {@link #close()} deletes the database; one that is never closed leaves its folder behind.
  *
  * @since 7.10.0
  */
 @ApiStatus.Experimental
 public final class TestDatabase implements AutoCloseable {
-    private final HikariDataSource connections;
-    private final TransactionManager transactions;
-    private final Map<Class<?>, DataOperator<?>> operators = new HashMap<>();
+    private static final Logger LOGGER = Logger.getLogger(TestDatabase.class.getName());
+
+    final Path folder;
+    private final SQLiteDataStore store = new SQLiteDataStore();
+    private final DataScope scope;
 
     /** Creates an empty database. */
     public TestDatabase() {
-        var sqlite = new SQLiteDataSource();
-        sqlite.setUrl("jdbc:sqlite::memory:");
-        var config = new HikariConfig();
-        config.setDataSource(sqlite);
-        // The database lives in its connection, so there must be exactly one and it must never be replaced.
-        config.setMaximumPoolSize(1);
-        config.setMaxLifetime(0);
-        config.setIdleTimeout(0);
-        config.setConnectionTimeout(5_000);
-        connections = new HikariDataSource(config);
-        transactions = new DataSourceTransactionManager(connections);
+        try {
+            folder = Files.createTempDirectory("ultitools-test-database-");
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Could not create a folder for the test database", failure);
+        }
+        scope = scopeOf(folder.toFile());
+    }
+
+    private static DataScope scopeOf(File folder) {
+        try {
+            var factory = DataScope.class.getDeclaredMethod("forExternal", String.class, File.class, Set.class);
+            factory.setAccessible(true); // NOPMD - only the framework mints scopes, and no plugin exists here to get one from
+            return (DataScope) factory.invoke(null, "TestDatabase", folder, Set.of());
+        } catch (ReflectiveOperationException mismatch) {
+            throw new IllegalStateException("The test kit and UltiTools-API must have the same version", mismatch);
+        }
     }
 
     /**
-     * Returns the operator for an entity class, creating its table on the first call.
+     * Returns the operator for an entity class, creating its table if needed.
      *
      * @param entity a class annotated with {@code @Table}
      * @param <T>    the entity type
-     * @return the same operator for every call with this class
+     * @return the operator
      */
-    @SuppressWarnings("unchecked")
-    public synchronized <T extends BaseDataEntity<String>> DataOperator<T> operator(Class<T> entity) {
-        return (DataOperator<T>) operators.computeIfAbsent(entity, ignored -> {
-            var operator = new SQLiteDataOperator<>(connections, entity);
-            operator.setTransactionManager(transactions);
-            return operator;
-        });
+    public <T extends BaseDataEntity<String>> DataOperator<T> operator(Class<T> entity) {
+        return store.getOperatorUnchecked(scope, entity);
     }
 
-    /** Discards the database. Its operators cannot be used afterwards. */
+    /** Deletes the database. Its operators cannot be used afterwards. */
     @Override
     public void close() {
-        connections.close();
+        store.destroyAllOperators();
+        if (Files.notExists(folder)) {
+            return;
+        }
+        try (var files = Files.list(folder)) {
+            for (Path file : files.toList()) {
+                Files.delete(file);
+            }
+            Files.delete(folder);
+        } catch (IOException failure) {
+            LOGGER.log(Level.WARNING, "Could not delete the test database in " + folder, failure);
+        }
     }
 }

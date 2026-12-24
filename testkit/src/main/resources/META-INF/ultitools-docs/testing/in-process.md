@@ -269,8 +269,8 @@ class HomeServiceTest {
   economy plugins that return no text. It needs `com.github.MilkBowl:VaultAPI:1.7.1`
   from `https://jitpack.io` in test (or `provided`) scope; the test kit does not
   bring it. The other stand-ins do not need Vault.
-- `TestDatabase` gives the framework's own SQLite operators on an in-memory
-  database. It has one connection, and it does not show how JSON or MySQL behaves.
+- `TestDatabase` is the framework's own SQLite store on a file in a new temporary
+  folder, which `close()` deletes. It does not show how JSON or MySQL behaves.
 - `TestMessages` reads the project's real `messages/<locale>.yml` files from the
   directory of the compiled main class. UltiTools' own messages are not loaded.
 

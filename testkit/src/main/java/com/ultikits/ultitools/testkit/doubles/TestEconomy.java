@@ -38,6 +38,13 @@ import net.milkbowl.vault.economy.EconomyResponse.ResponseType;
 @ApiStatus.Experimental
 @SuppressWarnings("deprecation") // Vault still requires its name-based methods.
 public final class TestEconomy extends AbstractEconomy {
+    private static final Rule ALLOW = (operation, player, amount) -> null;
+    private static final DoubleFunction<String> TWO_DECIMALS = amount -> String.format(Locale.ROOT, "%.2f", amount);
+
+    private final Map<UUID, Double> balances = new HashMap<>();
+    private volatile Rule rule = ALLOW;
+    private volatile DoubleFunction<String> format = TWO_DECIMALS;
+
     /** What the code under test asked the economy to do. */
     public enum Operation {
         /** A balance was read, also by {@code has}. */
@@ -61,13 +68,6 @@ public final class TestEconomy extends AbstractEconomy {
          */
         @Nullable String refusal(Operation operation, UUID player, double amount);
     }
-
-    private static final Rule ALLOW = (operation, player, amount) -> null;
-    private static final DoubleFunction<String> TWO_DECIMALS = amount -> String.format(Locale.ROOT, "%.2f", amount);
-
-    private final Map<UUID, Double> balances = new HashMap<>();
-    private volatile Rule rule = ALLOW;
-    private volatile DoubleFunction<String> format = TWO_DECIMALS;
 
     /**
      * Registers this economy on the server as Vault's provider, replacing a {@code TestEconomy} installed
@@ -155,7 +155,7 @@ public final class TestEconomy extends AbstractEconomy {
         synchronized (balances) {
             double before = stored(id);
             double after = operation == Operation.DEPOSIT ? before + amount : before - amount;
-            if (refusal == null && !(amount >= 0)) {
+            if (refusal == null && (Double.isNaN(amount) || amount < 0)) {
                 refusal = "Amount must not be negative or NaN";
             } else if (refusal == null && operation == Operation.WITHDRAW && after < 0) {
                 refusal = "Insufficient funds";

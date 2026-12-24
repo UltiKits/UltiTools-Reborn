@@ -8,19 +8,20 @@ import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 
 import fixture.external.ExternalEntry;
 import fixture.inprocess.FixtureNote;
 
-/** The data contract on the in-memory database, and what is particular to it. */
+/** The data contract on the test database, and what is particular to it. */
 class TestDatabaseTest extends AbstractDataOperatorContract {
     private final TestDatabase database = new TestDatabase();
 
     @Override
-    DataOperator<FixtureNote> operator() {
-        return database.operator(FixtureNote.class);
+    <T extends BaseDataEntity<String>> DataOperator<T> operator(Class<T> entity) {
+        return database.operator(entity);
     }
 
     @AfterEach
@@ -30,7 +31,7 @@ class TestDatabaseTest extends AbstractDataOperatorContract {
 
     @Test
     void entitiesOfOneDatabaseShareATransactionAndDatabasesAreSeparate() {
-        var notes = operator();
+        var notes = operator(FixtureNote.class);
         var entries = database.operator(ExternalEntry.class);
         assertThat(database.operator(FixtureNote.class)).isSameAs(notes);
 
@@ -51,15 +52,19 @@ class TestDatabaseTest extends AbstractDataOperatorContract {
 
     @Test
     void anotherThreadSeesTheSameRows() {
-        var notes = operator();
+        var notes = operator(FixtureNote.class);
         CompletableFuture.runAsync(() -> notes.insert(new FixtureNote("map"))).join();
         assertThat(notes.getAll()).extracting(FixtureNote::getLabel).containsExactly("map");
     }
 
     @Test
-    void aClosedDatabaseRefusesWork() {
-        var notes = operator();
+    void aClosedDatabaseRefusesWorkAndLeavesNoFiles() {
+        var notes = operator(FixtureNote.class);
+        notes.insert(new FixtureNote("map"));
+        assertThat(database.folder).isNotEmptyDirectory();
+
         database.close();
         assertThatThrownBy(notes::getAll).isInstanceOf(DataAccessException.class);
+        assertThat(database.folder).doesNotExist();
     }
 }
