@@ -18,7 +18,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
@@ -41,22 +40,22 @@ final class PendingPlayerLookup {
     private final BaseCommandExecutor executor;
     private final CommandContext context;
     private final Map<String, Object> names;
-    private final BooleanSupplier active;
+    private final CommandOrigin origin;
     private final ValidatorChain remaining;
     private final ValidatorChain.ChainValidationResult admission;
 
     private PendingPlayerLookup(BaseCommandExecutor executor, CommandContext context, Map<String, Object> names,
-            BooleanSupplier active, ValidatorChain remaining, ValidatorChain.ChainValidationResult admission) {
+            CommandOrigin origin, ValidatorChain remaining, ValidatorChain.ChainValidationResult admission) {
         this.executor = executor;
         this.context = context;
         this.names = names;
-        this.active = active;
+        this.origin = origin;
         this.remaining = remaining;
         this.admission = admission;
     }
 
     static void start(BaseCommandExecutor executor, CommandContext context, Map<String, Object> names,
-            BooleanSupplier active) {
+            CommandOrigin origin) {
         // Admission is a snapshot of the installed chain. Custom validators must see typed
         // parameters, and neither phase may acquire a lock or run a hook twice.
         var gates = new ArrayList<CommandValidator>();
@@ -72,10 +71,10 @@ final class PendingPlayerLookup {
         var remaining = new ValidatorChain(custom);
         var admission = new ValidatorChain(gates).validate(context);
         if (!admission.isValid()) {
-            executor.invokeValidated(context, admission);
+            executor.invokeValidated(context, admission, origin);
             return;
         }
-        var lookup = new PendingPlayerLookup(executor, context, names, active, remaining, admission);
+        var lookup = new PendingPlayerLookup(executor, context, names, origin, remaining, admission);
         if (!executor.trackLookup(lookup)) {
             ValidatorChain.notifyRefused(context, admission.getPassedValidators());
             return;
@@ -177,7 +176,7 @@ final class PendingPlayerLookup {
 
     private void finish(Result result) {
         if (!PENDING.contains(this)) return;
-        if (!active.getAsBoolean() || (slot != null && context.isPlayer() && !context.getPlayer().isOnline())) {
+        if (!origin.active().getAsBoolean() || (slot != null && context.isPlayer() && !context.getPlayer().isOnline())) {
             refuse(null);
             return;
         }
@@ -192,7 +191,7 @@ final class PendingPlayerLookup {
         }
         var resolved = context.withParsedParams(result.players);
         if (take()) {
-            executor.invokeValidated(resolved, remaining.validateAfter(resolved, admission));
+            executor.invokeValidated(resolved, remaining.validateAfter(resolved, admission), origin);
         }
     }
 

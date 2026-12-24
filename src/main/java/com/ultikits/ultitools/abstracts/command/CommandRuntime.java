@@ -83,7 +83,20 @@ public final class CommandRuntime {
      */
     public static void invokeWithPlayerNames(BaseCommandExecutor executor, CommandContext context,
             Map<String, Object> names, BooleanSupplier active) {
-        executor.invokeWithPlayerNames(context, names, active);
+        executor.invokeWithPlayerNames(context, names, CommandOrigin.of(active));
+    }
+
+    /**
+     * Internal bridge for a matched invocation from the command's registration.
+     * @param executor the registered executor
+     * @param context the matched invocation with its non-profile values
+     * @param names a name or array of names per profile parameter; may be empty
+     * @param origin what the registration knows about this call
+     */
+    public static void invoke(BaseCommandExecutor executor, CommandContext context, Map<String, Object> names,
+            CommandOrigin origin) {
+        if (names.isEmpty()) executor.invokeTyped(context, origin);
+        else executor.invokeWithPlayerNames(context, names, origin);
     }
 
     /**

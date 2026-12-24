@@ -2,6 +2,7 @@ package com.ultikits.ultitools.command.engine;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -25,11 +26,13 @@ import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.validation.validators.PermissionValidator;
+import com.ultikits.ultitools.annotations.command.CmdConfirm;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 
@@ -133,8 +136,25 @@ final class CommandTreeCompiler {
         }
     }
 
+    private static void rejectInvalidConfirmation(Class<?> owner, Method method, String format) {
+        CmdConfirm confirm = method.getAnnotation(CmdConfirm.class);
+        if (confirm == null) return;
+        // The upper bound is the longest a dialog can stay open; see ShowOptions.Builder#timeout.
+        if (confirm.seconds() < 1 || confirm.seconds() > Duration.ofHours(12).toSeconds()) {
+            throw invalid(ErrorCode.COMMAND_REGISTRATION_FAILED, owner, method, format,
+                    "@CmdConfirm seconds must be from 1 to 43200, not " + confirm.seconds());
+        }
+        try {
+            if (!confirm.message().isEmpty()) MessageKey.parse(confirm.message());
+        } catch (IllegalArgumentException malformed) {
+            throw invalid(ErrorCode.COMMAND_REGISTRATION_FAILED, owner, method, format,
+                    "@CmdConfirm message must be a <namespace>:<path> message key, not '" + confirm.message() + "'");
+        }
+    }
+
     private void add(Spec root, Class<?> owner, CommandAccess access, String format, Consumer<String> warn) {
         Method method = access.method();
+        rejectInvalidConfirmation(owner, method, format);
         String[] parts = format.isBlank() ? new String[0] : format.trim().split("\\s+");
         Map<String, Parameter> parameters = parameters(method);
         Spec current = root;

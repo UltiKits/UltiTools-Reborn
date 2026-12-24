@@ -10,12 +10,16 @@ import org.bukkit.Bukkit;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.context.CommandContext;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandOrigin;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
+import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
+import com.ultikits.ultitools.ui.UiService;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 
 /** Adapts parsed Brigadier values to the existing validation and execution pipeline. */
@@ -38,26 +42,39 @@ final class CommandInvocation {
         if (!refused(context)) {
             var matched = context(context).withMatchedMethod(method, executor.getMappings().entrySet().stream()
                     .filter(entry -> entry.getValue().equals(method)).map(Map.Entry::getKey).findFirst().orElse(""));
-            if (values.values().stream().anyMatch(CommandInvocation::playerNames)) {
-                Map<String, Object> names = new LinkedHashMap<>();
-                Map<String, Object> typed = new LinkedHashMap<>();
-                values.forEach((key, value) -> {
-                    if (value instanceof ArgumentMapping.PlayerName player) names.put(key, player.name());
-                    else if (value instanceof ArgumentMapping.PlayerName[] players) {
-                        names.put(key, Arrays.stream(players).map(ArgumentMapping.PlayerName::name).toArray(String[]::new));
-                    } else typed.put(key, value);
-                });
-                CommandRuntime.invokeWithPlayerNames(executor, matched.withParsedParams(typed), names, currentRegistration());
-            } else {
-                executor.invokeTyped(matched.withParsedParams(values));
-            }
+            Map<String, Object> names = new LinkedHashMap<>();
+            Map<String, Object> typed = new LinkedHashMap<>();
+            values.forEach((key, value) -> {
+                if (value instanceof ArgumentMapping.PlayerName player) names.put(key, player.name());
+                else if (value instanceof ArgumentMapping.PlayerName[] players) {
+                    names.put(key, Arrays.stream(players).map(ArgumentMapping.PlayerName::name).toArray(String[]::new));
+                } else typed.put(key, value);
+            });
+            CommandRuntime.invoke(executor, matched.withParsedParams(typed), names, origin(context.getSource()));
         }
         return Command.SINGLE_SUCCESS;
     }
 
-    private BooleanSupplier currentRegistration() {
+    private CommandOrigin origin(CommandSourceStack source) {
+        boolean panel = CommandExecutionManager.isPanelDispatch();
+        var registration = bindings == null ? null : bindings.find(commandName);
+        BooleanSupplier active = currentRegistration(registration);
+        return new CommandOrigin(active, () -> active.getAsBoolean()
+                && (registration == null || registration.command().tree().canUse(source)),
+                () -> ui(registration), panel);
+    }
+
+    private static UiService ui(CommandBindings.Binding registration) {
+        SimpleContainer owner = switch (registration == null ? null : registration.owner()) {
+            case UltiToolsPlugin module -> module.getContext();
+            case ExternalPluginAdapter adapter -> adapter.getContext();
+            case null, default -> null;
+        };
+        return owner == null ? null : owner.getBean(UiService.class);
+    }
+
+    private BooleanSupplier currentRegistration(CommandBindings.Binding registration) {
         if (bindings == null) return () -> true;
-        var registration = bindings.find(commandName);
         return () -> {
             var framework = UltiTools.getInstance();
             return framework != null && framework.isEnabled() && registration != null
@@ -65,10 +82,6 @@ final class CommandInvocation {
                     && (!(registration.owner() instanceof ExternalPluginAdapter adapter)
                         || adapter.isConnected() && adapter.getJavaPlugin().isEnabled());
         };
-    }
-
-    private static boolean playerNames(Object value) {
-        return value instanceof ArgumentMapping.PlayerName || value instanceof ArgumentMapping.PlayerName[];
     }
 
     int help(CommandContext<CommandSourceStack> context) {

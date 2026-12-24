@@ -6,6 +6,7 @@ import org.bukkit.entity.Player;
 
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.command.CmdConfirm;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
@@ -33,6 +34,12 @@ public class ExternalCommand extends BaseCommandExecutor {
     @CmdMapping(format = "profile <name>")
     public void profile(@CmdSender CommandSender sender, @CmdParam("name") OfflinePlayer player) {
         sender.sendMessage("Matched " + player.getName());
+    }
+
+    @CmdConfirm(message = "kitexternalfixture:external.wipe")
+    @CmdMapping(format = "wipe <name>")
+    public void wipe(@CmdSender CommandSender sender, @CmdParam("name") String name) {
+        sender.sendMessage("Wiped " + name);
     }
 
     @Override

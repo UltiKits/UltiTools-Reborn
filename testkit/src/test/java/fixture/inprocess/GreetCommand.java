@@ -2,6 +2,7 @@ package fixture.inprocess;
 
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.command.CmdConfirm;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdSender;
@@ -26,6 +27,12 @@ public class GreetCommand extends BaseCommandExecutor {
     @CmdMapping(format = "unsupported")
     public void unsupported() {
         throw new UnimplementedOperationException("fixture command body");
+    }
+
+    @CmdConfirm
+    @CmdMapping(format = "reset")
+    public void reset(@CmdSender CommandSender sender) {
+        sender.sendMessage("Greetings reset");
     }
 
     @Override
