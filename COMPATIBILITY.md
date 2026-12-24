@@ -990,6 +990,7 @@ as `INT` to `VARCHAR` or `VARBINARY` to `BINARY` are not. SQLite and JSON do not
 As of 7.10.0, when MySQL refuses a value as too long (1406) or out of range (1264), the message of the
 `DataAccessException` from an insert, update or `modify` names the column and the table. The exception type, error
 code and cause are unchanged. Code that compares the whole message must accept the longer text.
+
 - As of 7.10.0, a component can inject `PlayerDataService` to keep one stored row per online player in memory
   (#1851). Previously module authors and external plugin developers loaded the row themselves on join, off the
   server thread, and removed it on quit. `@PlayerCache` is unchanged and still loads nothing. To move a cache

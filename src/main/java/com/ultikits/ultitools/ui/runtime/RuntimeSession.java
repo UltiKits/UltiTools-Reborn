@@ -148,23 +148,7 @@ class RuntimeSession<R> implements UiSession<R> {
     final void openTask(ShowOptions options) {
         if (!isOpen()) { return; }
         try {
-            if (!viewer.isOnline()) {
-                takeBindings();
-                requestClose(CloseReason.DISCONNECTED);
-                return;
-            }
-            if (asker != null && !asker.isOpen()) {
-                if (chooseLike(asker)) { dispatch(this::closeAndComplete); }
-                return;
-            }
-            UiBackend selected = runtime.select(this);
-            if (!isOpen()) { return; }
-            if (selected == null) { requestClose(CloseReason.UNSUPPORTED); return; }
-            takeBindings();
-            runtime.replacePrevious(this);
-            if (!runtime.activate(this, selected)) { return; }
-            selected.open(this, callbacks());
-            if (this instanceof RuntimeGridSession grid) { grid.renderPicture(); }
+            if (!openOnBackend()) { return; }
         } catch (Throwable failure) {
             runtime.warn(service.owner(), "UI open failed", failure);
             requestClose(CloseReason.UNSUPPORTED);
@@ -176,6 +160,28 @@ class RuntimeSession<R> implements UiSession<R> {
             requestClose(CloseReason.UNSUPPORTED);
             UiRuntime.rethrowFatal(failure);
         }
+    }
+
+    /** Returns whether a backend opened the screen; otherwise the session has ended or is ending. */
+    private boolean openOnBackend() {
+        if (!viewer.isOnline()) {
+            takeBindings();
+            requestClose(CloseReason.DISCONNECTED);
+            return false;
+        }
+        if (asker != null && !asker.isOpen()) {
+            if (chooseLike(asker)) { dispatch(this::closeAndComplete); }
+            return false;
+        }
+        UiBackend selected = runtime.select(this);
+        if (!isOpen()) { return false; }
+        if (selected == null) { requestClose(CloseReason.UNSUPPORTED); return false; }
+        takeBindings();
+        runtime.replacePrevious(this);
+        if (!runtime.activate(this, selected)) { return false; }
+        selected.open(this, callbacks());
+        if (this instanceof RuntimeGridSession grid) { grid.renderPicture(); }
+        return true;
     }
 
     void endQuestions() { /* Only a grid can ask. */ }

@@ -111,13 +111,16 @@ final class OwnedScheduler implements Scheduler {
         }
         try {
             record.schedule(delay);
-        } catch (RuntimeException | Error failure) {
-            if (failure instanceof RejectedExecutionException && refusesWork(record.isSerial())) {
+        } catch (RejectedExecutionException refused) {
+            if (refusesWork(record.isSerial())) {
                 // The queue closed after the submission had found it open: an unload, not a failure.
                 record.cancel();
             } else {
-                record.submissionFailed(failure);
+                record.submissionFailed(refused);
             }
+            throw refused;
+        } catch (RuntimeException | Error failure) {
+            record.submissionFailed(failure);
             throw failure;
         }
         return record;
