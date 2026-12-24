@@ -906,6 +906,16 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.10)
 
+- As of 7.10.0, `DataOperator#insertIfAbsent(entity)` stores a row unless its id is already stored (#1845).
+  Its `InsertResult` says `CREATED` or `EXISTED`, or `UNKNOWN` when the MySQL connection was lost before the
+  answer arrived. After `UNKNOWN`, `created()` is `false` and `row()` throws, so read the row again before acting
+  on it. `insert` is unchanged: for an existing id it still throws on SQLite and MySQL and does nothing on JSON.
+- As of 7.10.0, `DataOperator#updateCounted(column, value, id)` and `DataOperator#deleteById(id)` report whether
+  a row was written or removed (#1843). `update(column, value, id)` and `delById` still return nothing.
+  Third-party `DataOperator` implementations keep working. They inherit defaults that check separately whether
+  the row exists, so concurrent writes can be miscounted. Override both methods to report the backend's own count, and implement
+  `insertIfAbsent`, whose default throws `UnsupportedOperationException`.
+
 ### Commands (7.10)
 
 As of 7.10.0, a second command class that declares a root label already used by the same module or
