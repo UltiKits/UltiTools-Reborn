@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -15,7 +16,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +41,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import com.ultikits.testfixtures.configbinding531external.ConnectorPluginFixtureBoundCooldown;
 import com.ultikits.testfixtures.externalscan.ScanLifecyclePlugin;
 import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
+import com.ultikits.testfixtures.unique.BlockList;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.testfixtures.wr01contractgap.broken.ConnectorPluginFixtureBroken;
@@ -193,6 +198,42 @@ class ExternalPluginRefusalUnwindTest {
             assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
             assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isSameAs(UltiToolsAPI.getAdapter(plugin).getDataScope());
             assertThat(manager.findOwningPlugin(ScanLifecyclePlugin.Visit.class)).isEqualTo(plugin.getName());
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+            store.destroyAllOperators();
+        }
+    }
+
+    @Test
+    void repeatedUniqueRowsRefuseTheConnectionUntilTheyAreRepaired() throws Exception {
+        PluginManager manager = newPluginManager();
+        when(UltiTools.getInstance().getPluginManager()).thenReturn(manager);
+        var plugin = MockBukkit.loadSimple(ScanLifecyclePlugin.class);
+        var store = new SQLiteDataStore();
+        when(UltiTools.getInstance().getDataStore()).thenReturn(store);
+        Files.createDirectories(plugin.getDataFolder().toPath());
+        String url = "jdbc:sqlite:" + new File(plugin.getDataFolder(), "data.db");
+        try (var connection = DriverManager.getConnection(url); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE unique_block (id VARCHAR(255) PRIMARY KEY, player_uuid VARCHAR(255), "
+                    + "blocked_uuid VARCHAR(255), ticket VARCHAR(255), note VARCHAR(255))");
+            statement.execute("INSERT INTO unique_block (id, player_uuid, blocked_uuid) "
+                    + "VALUES ('r1', 'alex', 'sam'), ('r2', 'alex', 'sam')");
+        }
+        try {
+            // The plugin has not touched the table yet: connecting alone finds the rows.
+            assertThatThrownBy(() -> UltiToolsAPI.connect(plugin, BlockList.Block.class))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("[alex, sam] in rows [r1, r2]");
+            assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
+            assertThat(scopesHeldBy(manager, plugin.getName())).isZero();
+
+            try (var connection = DriverManager.getConnection(url); var statement = connection.createStatement()) {
+                assertThat(statement.executeUpdate("DELETE FROM unique_block WHERE id = 'r2'")).isOne();
+            }
+            UltiToolsAPI.connect(plugin, BlockList.Block.class);
+            var blocks = new BlockList(UltiToolsAPI.getDataOperator(plugin, BlockList.Block.class));
+            assertThat(blocks.block("alex", "sam")).isFalse();
+            assertThat(blocks.block("sam", "alex")).isTrue();
         } finally {
             UltiToolsAPI.disconnect(plugin);
             store.destroyAllOperators();

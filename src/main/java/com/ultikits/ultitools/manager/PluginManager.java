@@ -964,6 +964,10 @@ public class PluginManager {
         pluginHostWiring().wireAop(context, scope);
     }
 
+    static void openUniqueTables(DataScope scope) {
+        pluginHostWiring().openUniqueTables(scope);
+    }
+
     static void releaseConfigEntities(UltiToolsPlugin plugin) {
         moduleRegistration().releaseConfigEntities(plugin);
     }

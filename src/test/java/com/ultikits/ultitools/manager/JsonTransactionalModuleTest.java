@@ -18,6 +18,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -28,6 +29,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -75,6 +78,8 @@ class JsonTransactionalModuleTest {
     private static final String FIXTURE_ROOT = "com.ultikits.testfixtures.jsontx.";
     private static final String TX_MODULE = FIXTURE_ROOT + "transactional.JsonTxTransactionalModule";
     private static final String ORDINARY_MODULE = FIXTURE_ROOT + "ordinary.JsonTxOrdinaryModule";
+    private static final String UNIQUE_MODULE = FIXTURE_ROOT + "unique.JsonTxUniqueModule";
+    private static final String UNIQUE_PLUGIN_NAME = "JsonTxUnique";
     private static final String TX_PLUGIN_NAME = "JsonTxTransactional";
     private static final String ORDINARY_PLUGIN_NAME = "JsonTxOrdinary";
 
@@ -90,6 +95,7 @@ class JsonTransactionalModuleTest {
     private JsonStore restartedStore;
     private FixtureJarClassLoader loader;
 
+    private PluginManager pluginManager;
     private UltiToolsPlugin txPlugin;
     private UltiToolsPlugin ordinaryPlugin;
     private Object orderService;
@@ -126,6 +132,7 @@ class JsonTransactionalModuleTest {
         Map<String, File> jars = new HashMap<>();
         jars.put(TX_MODULE, buildModuleJar(TX_PLUGIN_NAME, Class.forName(TX_MODULE)));
         jars.put(ORDINARY_MODULE, buildModuleJar(ORDINARY_PLUGIN_NAME, Class.forName(ORDINARY_MODULE)));
+        jars.put(UNIQUE_MODULE, buildModuleJar(UNIQUE_PLUGIN_NAME, Class.forName(UNIQUE_MODULE)));
         loader = new FixtureJarClassLoader(jars, Thread.currentThread().getContextClassLoader(), FIXTURE_ROOT);
 
         ultiToolsStatic = mockStatic(UltiTools.class, CALLS_REAL_METHODS);
@@ -262,10 +269,52 @@ class JsonTransactionalModuleTest {
                 .as("the ordinary module on the restarted store").isEqualTo("after restart");
     }
 
+    /** The module itself never opens the table while it loads (#1846). */
+    @Test
+    @DisplayName("Repeated rows under @Unique refuse only the module that declares it, until they are repaired")
+    void repeatedUniqueRowsRefuseOnlyTheirModule() throws Throwable {
+        Path table = tempDir.toPath().resolve("json-store").resolve(UNIQUE_PLUGIN_NAME).resolve("jsontx_codes");
+        Files.createDirectories(table);
+        Files.writeString(table.resolve("a.json"), "{\"code\": \"x\", \"id\": \"a\"}");
+        Files.writeString(table.resolve("b.json"), "{\"code\": \"x\", \"id\": \"b\"}");
+        StringBuilder log = new StringBuilder();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                log.append(record.getMessage()).append('\n');
+            }
+
+            @Override
+            public void flush() {
+                // publish() appends directly.
+            }
+
+            @Override
+            public void close() {
+                // Nothing to release.
+            }
+        };
+        org.bukkit.Bukkit.getLogger().addHandler(handler);
+        try {
+            loadBothModules();
+            assertThat(pluginManager.register(newModule(UNIQUE_MODULE))).isFalse();
+        } finally {
+            org.bukkit.Bukkit.getLogger().removeHandler(handler);
+        }
+
+        assertThat(log).contains(UNIQUE_PLUGIN_NAME, "@Unique [code]", "[x] in rows [a, b]");
+        assertThat(pluginManager.getPluginList()).containsExactlyInAnyOrder(txPlugin, ordinaryPlugin);
+        assertOrdinaryModuleWorks("n-unique");
+        assertThat(table.resolve("a.json")).exists();
+
+        Files.delete(table.resolve("b.json"));
+        assertThat(pluginManager.register(newModule(UNIQUE_MODULE))).isTrue();
+    }
+
     // ===== Module loading =====
 
     private void loadBothModules() throws Exception {
-        PluginManager pluginManager = new PluginManager();
+        pluginManager = new PluginManager();
         Field classLoaderField = PluginManager.class.getDeclaredField("classLoader");
         classLoaderField.setAccessible(true);
         classLoaderField.set(pluginManager, loader);
@@ -279,11 +328,15 @@ class JsonTransactionalModuleTest {
     }
 
     @SuppressWarnings("unchecked")
-    private UltiToolsPlugin register(PluginManager pluginManager, String moduleClassName) throws Exception {
+    private UltiToolsPlugin newModule(String moduleClassName) throws Exception {
         Class<? extends UltiToolsPlugin> pluginClass =
                 (Class<? extends UltiToolsPlugin>) Class.forName(moduleClassName, true, loader);
-        UltiToolsPlugin plugin = pluginClass.getDeclaredConstructor().newInstance();
-        assertThat(pluginManager.register(plugin)).as("register(%s) on JSON", moduleClassName).isTrue();
+        return pluginClass.getDeclaredConstructor().newInstance();
+    }
+
+    private UltiToolsPlugin register(PluginManager manager, String moduleClassName) throws Exception {
+        UltiToolsPlugin plugin = newModule(moduleClassName);
+        assertThat(manager.register(plugin)).as("register(%s) on JSON", moduleClassName).isTrue();
         return plugin;
     }
 

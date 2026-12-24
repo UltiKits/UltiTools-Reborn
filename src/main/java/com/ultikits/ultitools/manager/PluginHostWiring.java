@@ -18,8 +18,10 @@ import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
 import com.ultikits.ultitools.annotations.Transactional;
+import com.ultikits.ultitools.annotations.Unique;
 import com.ultikits.ultitools.annotations.command.CmdCD;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.aop.AnnotationLookupCache;
@@ -148,6 +150,21 @@ final class PluginHostWiring {
         resolver.validateAnnotationCoverage();
 
         context.setAopProxyResolver(resolver);
+    }
+
+    /**
+     * Opens every table of this host that declares {@link Unique}. Stored rows that already break the
+     * constraint then stop the host while it loads, not when its code first uses the table.
+     *
+     * @param scope the identity token minted for the host
+     */
+    @SuppressWarnings("unchecked") // Every data entity uses String ids.
+    void openUniqueTables(DataScope scope) {
+        for (Class<?> entity : scope.getOwnedEntities()) {
+            if (entity.getDeclaredAnnotationsByType(Unique.class).length > 0 && BaseDataEntity.class.isAssignableFrom(entity)) {
+                dataStoreSupplier.get().getOperator(scope, (Class<? extends BaseDataEntity<String>>) entity);
+            }
+        }
     }
 
     /**

@@ -72,8 +72,9 @@ public enum ErrorCode {
             "Use a serializable value of the mapped column type for JSON queries; for a backend query "
                     + "failure, correct the query using the underlying cause."),
     DATA_INTEGRITY_VIOLATION(3004, "Data integrity violation",
-            "Stop the server, back up the affected store and journal, then restore a consistent backup or "
-                    + "follow the recovery message to quarantine the named record before restarting."),
+            "Stop the server and back up the affected data. For repeated @Unique values, delete or change the "
+                    + "listed rows. For a damaged journal record, restore a consistent backup or follow the "
+                    + "recovery message to quarantine the named record. Then restart the server."),
     CONNECTION_FAILED(3005, "Database connection failed",
             "Correct the configured database endpoint, credentials, or file access named in the message, and "
                     + "make sure the backend can supply a connection."),

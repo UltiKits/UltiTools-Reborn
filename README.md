@@ -49,6 +49,8 @@ Declare commands, data, and services instead of wiring them by hand.
 
 Experimental `@Index` declarations on a `@Table` class create missing indexes in SQLite and MySQL on first use, blocking the calling thread. JSON ignores them.
 
+As of 7.10.0, experimental `@Unique` declarations allow one row per combination of columns on all three backends. If stored rows already break the rule, the module does not load, or the connection fails, and the error lists those rows. No data is changed.
+
 If SQLite startup reports that another row holds a legacy row’s derived ID, the legacy row has no stored ID. For an entity loaded from that row, `update(entity)`, `updateIf` and `updateAll` throw `DataAccessException` without changing any rows. The same applies to query builder deletion matching that row. Passing the derived ID to `update(column, value, id)` or `delById(id)` targets the row that holds it. So does calling `update(entity)` on a new instance whose `getId()` returns that ID.
 Before cleanup, back up the database and check the backup for a condition that matches only the intended row. Use that condition directly with `del(WhereCondition...)` to remove the row.
 

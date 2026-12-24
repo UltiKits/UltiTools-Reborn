@@ -135,7 +135,7 @@ public final class JsonTransaction {
     /** The overlay for {@code operator}, created (in first-touch order) if this is its first write. */
     @SuppressWarnings("unchecked")
     <T extends BaseDataEntity<String>> Overlay<T> overlayForWrite(SimpleJsonDataOperator<T> operator) {
-        return (Overlay<T>) overlays.computeIfAbsent(operator, key -> new Overlay<T>());
+        return (Overlay<T>) overlays.computeIfAbsent(operator, key -> new Overlay<T>(operator.revision()));
     }
 
     /**
@@ -419,7 +419,18 @@ public final class JsonTransaction {
     static final class Overlay<T> {
         private final Map<Object, Staged<T>> entries = new LinkedHashMap<>();
 
+        /** The operator's last publication when this transaction first wrote it. */
+        private final long base;
+
         private long revision;
+
+        Overlay(long base) {
+            this.base = base;
+        }
+
+        long base() {
+            return base;
+        }
 
         long revision() {
             return revision;

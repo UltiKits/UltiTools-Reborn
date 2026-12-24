@@ -164,6 +164,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private final String updateSql;
     private final Function<JsonObject, T> rowReader;
     private final String enumBinaryType;
+    private final UniqueIndexes uniqueIndexes;
     private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
     /**
@@ -238,6 +239,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         boolean checkTypes = indexes.length > 0 && this instanceof MysqlDataOperator<?>;
         Set<String> numericText = checkTypes ? numericTextColumns(definitions) : Set.of();
         new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey, warnings, numericText).reconcile(indexes);
+        this.uniqueIndexes = new UniqueIndexes(runner, tableName, this::columnKey, this instanceof MysqlDataOperator<?>);
+        uniqueIndexes.ensure(UniqueKey.declaredOn(type, tableName));
     }
 
     private Function<JsonObject, T> buildRowReader(GsonBuilder reader) {
@@ -1462,8 +1465,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         } catch (IllegalAccessException e) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to insert entity", e);
+            throw insertFailed(e);
         }
     }
 
@@ -1549,8 +1551,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
-    private static DataAccessException insertFailed(SQLException cause) {
-        return new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to insert entity", cause);
+    private DataAccessException insertFailed(SQLException cause) {
+        return writeFailure("Failed to insert entity", cause);
+    }
+
+    /** Every refused write ends here, so a caller can always recognize a repeated unique value. */
+    private DataAccessException writeFailure(String message, Exception e) {
+        DataAccessException repeated = e instanceof SQLException refused ? uniqueIndexes.violation(message, refused) : null;
+        return repeated != null ? repeated : new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, message, e);
     }
 
     /** SQLState class 08 is "connection exception". QueryRunner keeps the state but not the type. */
@@ -1674,8 +1682,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             return warnIfNoRow(queryRunner.update(sql, sqlValue, columnValue(ID_COLUMN, id)), id);
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to update column: " + column, e);
+            throw writeFailure("Failed to update column: " + column, e);
         }
     }
 
@@ -1715,8 +1722,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             return warnIfNoRow(queryRunner.update(updateSql, params.toArray()), id);
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to update entity", e);
+            throw writeFailure("Failed to update entity", e);
         }
     }
 
@@ -1784,8 +1790,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             return queryRunner.update(sql.toString(), params.toArray()) > 0;
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to conditionally update entity", e);
+            throw writeFailure("Failed to conditionally update entity", e);
         }
     }
 
@@ -1903,7 +1908,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             if (queryManager().hasActiveTransaction() && isWriteConflict(e)) {
                 return false;
             }
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to modify entity", e);
+            throw writeFailure("Failed to modify entity", e);
         }
     }
 
@@ -2058,8 +2063,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     insertJdbcBatch(conn, entities);
                 }
             } catch (SQLException | IllegalAccessException e) {
-                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                        "Batch insert failed", e);
+                throw writeFailure("Batch insert failed", e);
             }
         });
     }
@@ -2215,8 +2219,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         warnIfNoRow(changed[row], ids.get(row));
                     }
                 } catch (SQLException | IllegalAccessException e) {
-                    throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                            "Batch update failed", e);
+                    throw writeFailure("Batch update failed", e);
                 }
                 return null;
             });

@@ -169,7 +169,8 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * Stores {@code entity} unless a row with its id is already stored, and reports which of the
      * two happened. When several callers insert the same id at once, exactly one of them gets
      * {@link InsertResult#created()}, also across servers sharing one MySQL database. Only the id
-     * decides: rows that must be unique by another value need that value as their id.
+     * decides. A conflict in {@link com.ultikits.ultitools.annotations.Unique @Unique} columns throws
+     * {@link com.ultikits.ultitools.exceptions.UniqueConstraintException}, as it does on {@link #insert}.
      * <p>
      * As with {@link #insert}, an entity without an id gets a random one, and {@code onCreate()}
      * runs on it before the check, whether or not the row is then stored. {@code onLoad()} runs on
@@ -190,7 +191,7 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * @param entity the row to store, subject to the same key rules as {@link #insert}
      * @return whether the row was created or existed, and the stored row
      * @throws DataAccessException if the write fails for any reason other than an existing id or a
-     *         lost connection, for example a conflict in another unique column
+     *         lost connection
      * @throws UnsupportedOperationException if this implementation does not provide it. This is the
      *         default, so a third-party implementation never reports a guess
      * @since 7.10.0

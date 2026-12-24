@@ -924,6 +924,23 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     that then returns normally still commits what it wrote before. To start over, throw an exception so that
     the transaction rolls back, and then run all of it again. On SQLite that result can also come from another
     connection that has written a different row since the transaction's first read, or is writing one now.
+- As of 7.10.0, `@Unique({"player_uuid", "blocked_uuid"})` on a `@Table` class allows one row for each combination
+  of those columns on SQLite, MySQL and JSON (#1846). It is experimental. Entities without it are unchanged.
+  - If stored rows already repeat a combination, the module that declares it does not load. For an external
+    plugin, `UltiToolsAPI.connect(this)` throws. No row is changed. The error lists up to 20 of the rows by value
+    and id, and how many there are. Back up the data, repair those rows and start the server again. The same
+    happens if the database cannot create the unique index for another reason. Other modules still load.
+  - Rows with `null` in one of the columns are not compared. SQLite and JSON compare exact characters. MySQL
+    follows the column's collation, so by default `Bob` and `BOB` are the same value there.
+  - A MySQL index holds up to 3072 bytes: three default `VARCHAR(255)` columns, but not four. `TEXT`, `BLOB` and
+    `JSON` columns cannot be used on MySQL.
+  - `UNIQUE` in `@Column(type = ...)` still works for one column, but JSON ignores it, and it applies only when
+    the table is created or MySQL adds the column.
+  - Removing the annotation leaves the index in the database. Drop it yourself if the rule no longer applies.
+- As of 7.10.0, a write that repeats a unique value on SQLite or MySQL throws `UniqueConstraintException` (#1846).
+  This includes `insert` with an id that is already stored, and columns declared `UNIQUE` in their type. It extends
+  `DataAccessException` and keeps the error code, so existing `catch` blocks still work. The start of the message
+  is unchanged, and it now also says which columns are repeated. On JSON only `@Unique` columns throw it.
 
 ### Commands (7.10)
 

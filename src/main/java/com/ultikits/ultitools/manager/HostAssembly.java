@@ -97,6 +97,7 @@ final class HostAssembly {
             writeMessageReferences = host.publishMessages(context, parent, source, lifetime);
             checkpoint.accept(Step.MESSAGES);
             PluginManager.wireAop(context, scope);
+            PluginManager.openUniqueTables(scope);
             checkpoint.accept(Step.AOP);
             registrationScope.call(() -> {
                 checkpoint.accept(Step.REGISTRATION_SCOPE);
