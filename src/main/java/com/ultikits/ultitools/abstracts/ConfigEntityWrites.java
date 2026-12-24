@@ -3,6 +3,8 @@ package com.ultikits.ultitools.abstracts;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -11,6 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -18,6 +21,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.ConfigOwner;
@@ -498,23 +502,26 @@ final class ConfigEntityWrites {
     /**
      * Writes proposed values and gives them to the entity only once the file holds them. Validation (which a
      * configuration may override) and conversion read the entity's fields, so the fields hold the proposal for those two
-     * steps only; they hold the previous objects again before the file is read or written.
+     * steps only; they hold the previous objects again before the file is read or written. An override may also normalize
+     * fields: a named setting takes the value it left, which is the one written, and every other field is put back.
      */
     private void writeThenApply(Map<Field, Object> proposed, ProposedChanges changes) throws IOException {
         Map<Field, Object> previous = new LinkedHashMap<>();
+        for (Field field : entity.configSettings().configEntryFields()) {
+            previous.put(field, ReflectionUtil.getFieldValue(entity, field));
+        }
+        Map<Field, Object> accepted = new LinkedHashMap<>();
         List<ModuleChange> prepared;
         try {
-            proposed.forEach((field, value) -> {
-                previous.put(field, ReflectionUtil.getFieldValue(entity, field));
-                propose(field, value);
-            });
+            proposed.forEach(this::propose);
             entity.configPanel().validateEdit(new ArrayList<>(proposed.keySet()));
             prepared = changes.read();
+            for (Field field : proposed.keySet()) { accepted.put(field, ReflectionUtil.getFieldValue(entity, field)); }
         } finally {
             previous.forEach((field, value) -> ReflectionUtil.setFieldValue(entity, field, value));
         }
         writeOperatorChanges(prepared);
-        proposed.forEach((field, value) -> ReflectionUtil.setFieldValue(entity, field, value));
+        accepted.forEach((field, value) -> ReflectionUtil.setFieldValue(entity, field, value));
     }
 
     private void propose(Field field, Object value) {
@@ -537,11 +544,11 @@ final class ConfigEntityWrites {
 
     /**
      * Refuses the object the entity already holds when the setting has unsaved changes: it was changed in place, so the
-     * value to go back to after a failed write no longer exists. Comparable values (text, numbers, enums) are immutable.
+     * value to go back to after a failed write no longer exists.
      */
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // The very same object is the question; an equal copy is fine.
     private void refuseChangedInPlace(Field field, Object held, Object proposed) {
-        if (proposed == null || proposed != held || proposed instanceof Comparable || entity.savedSnapshot == null
+        if (proposed == null || proposed != held || isImmutable(proposed) || entity.savedSnapshot == null
                 || ConfigEntitySettings.orderedEquals(entity.savedSnapshot.get(field), entity.configSettings().plainValue(field))) {
             return;
         }
@@ -549,6 +556,12 @@ final class ConfigEntityWrites {
                 "The value proposed for " + entity.configValidation().describeKey(field, Collections.<String>emptyList()) + " in file '"
                         + entity.configFilePath + "' is the object the configuration already holds, changed in place, so it could"
                         + " not be put back after a failed write; change a copy and pass that"));
+    }
+
+    /** The JDK value types a setting usually holds; the type of any other object may allow changing it in place. */
+    private static boolean isImmutable(Object value) {
+        return value instanceof String || value instanceof Enum || value instanceof UUID || value instanceof BigDecimal
+                || value instanceof BigInteger || Primitives.isWrapperType(value.getClass());
     }
 
     private IllegalArgumentException invalidMapEntry(String reason) {

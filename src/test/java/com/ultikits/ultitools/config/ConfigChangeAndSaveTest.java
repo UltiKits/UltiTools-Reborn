@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import org.bukkit.configuration.serialization.ConfigurationSerializable;
+import org.bukkit.configuration.serialization.ConfigurationSerialization;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +59,59 @@ class ConfigChangeAndSaveTest {
         @ConfigEntry(path = "limits") public TreeMap<Integer, Integer> limits = new TreeMap<>();
 
         public Settings(String path) {
+            super(path);
+        }
+    }
+
+    /** Normalizes values while they are validated, which a configuration may do by overriding the check. */
+    public static class Normalizing extends AbstractConfigEntity {
+        @ConfigEntry(path = "volume") public int volume = 5;
+        @ConfigEntry(path = "step") public int step = 1;
+        @ConfigEntry(path = "names") public Map<String, String> names = new LinkedHashMap<>();
+
+        public Normalizing(String path) {
+            super(path);
+        }
+
+        @Override
+        protected void validateFields() {
+            super.validateFields();
+            volume = Math.min(volume, 10);
+            step = Math.max(step, volume / 2);
+            Map<String, String> trimmed = new LinkedHashMap<>();
+            names.forEach((key, name) -> trimmed.put(key, name.trim()));
+            names = trimmed;
+        }
+    }
+
+    /** A mutable value that can be sorted. */
+    public static class Rule implements ConfigurationSerializable, Comparable<Rule> {
+        public String reply;
+
+        public Rule(String reply) {
+            this.reply = reply;
+        }
+
+        public static Rule deserialize(Map<String, Object> values) {
+            return new Rule((String) values.get("reply"));
+        }
+
+        @Override
+        public Map<String, Object> serialize() {
+            return new LinkedHashMap<>(Map.of("reply", reply));
+        }
+
+        @Override
+        public int compareTo(Rule other) {
+            return reply.compareTo(other.reply);
+        }
+    }
+
+    public static class Sortable extends AbstractConfigEntity {
+        @ConfigEntry(path = "main") public Rule main = new Rule("first");
+        @ConfigEntry(path = "rules") public Map<String, Rule> rules = new LinkedHashMap<>(Map.of("one", new Rule("first")));
+
+        public Sortable(String path) {
             super(path);
         }
     }
@@ -232,6 +287,59 @@ class ConfigChangeAndSaveTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("changed in place");
 
         assertThat(text()).isEqualTo(BASE);
+    }
+
+    @Test
+    void mutableComparableChangedInPlaceIsRefusedToo() throws Exception {
+        ConfigurationSerialization.registerClass(Rule.class);
+        try {
+            Sortable sortable = new Sortable("sortable.yml");
+            sortable.init(module);
+            String before = Files.readString(directory.resolve("sortable.yml"));
+
+            sortable.main.reply = "changed";
+            assertThatThrownBy(() -> sortable.changeAndSave("main", sortable.main))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("changed in place");
+            sortable.rules.get("one").reply = "changed";
+            assertThatThrownBy(() -> sortable.putOperatorEntry("rules", "one", sortable.rules.get("one")))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("changed in place");
+
+            assertThat(Files.readString(directory.resolve("sortable.yml"))).isEqualTo(before);
+        } finally {
+            ConfigurationSerialization.unregisterClass(Rule.class);
+        }
+    }
+
+    @Test
+    void valueNormalizedByValidationIsTheSameInTheFileAndInMemory() throws Exception {
+        Normalizing normalizing = new Normalizing("normalizing.yml");
+        normalizing.init(module);
+        int step = normalizing.step;
+
+        normalizing.changeAndSave("volume", 50);
+        normalizing.putOperatorEntry("names", "one", " first ");
+
+        assertThat(Files.readString(directory.resolve("normalizing.yml"))).contains("volume: 10\n", "  one: first\n");
+        assertThat(normalizing.volume).isEqualTo(10);
+        assertThat(normalizing.names).isEqualTo(Map.of("one", "first"));
+        assertThat(normalizing.step).as("a setting that was not named").isEqualTo(step);
+        assertThat(normalizing.unsavedEntryPaths()).isEmpty();
+    }
+
+    @Test
+    void refusedWriteAlsoPutsBackWhatValidationChangedElsewhere() throws Exception {
+        Normalizing normalizing = new Normalizing("normalizing.yml");
+        normalizing.init(module);
+        int step = normalizing.step;
+        Map<String, String> names = normalizing.names;
+        Path file = directory.resolve("normalizing.yml");
+        Files.writeString(file, Files.readString(file) + "other: &anchor x\nalias: *anchor\n");
+
+        assertThatThrownBy(() -> normalizing.changeAndSave("volume", 50)).isInstanceOf(ConfigWriteRefusedException.class);
+
+        assertThat(normalizing.volume).isEqualTo(5);
+        assertThat(normalizing.step).isEqualTo(step);
+        assertThat(normalizing.names).isSameAs(names);
     }
 
     @Test

@@ -411,10 +411,13 @@ public abstract class AbstractConfigEntity {
      * panel edit, change listeners are not called.
      * <p>
      * <b>Pass a new value, not the held one changed.</b> The objects passed become the configuration's values, so do not
-     * change them afterwards. To change a list or map, change a copy of it and pass the copy. The object the
-     * configuration already holds is refused when it was changed in place, because its earlier content is lost. For one
-     * entry of a map, use {@link #putOperatorEntry(String, String, Object)}, which also keeps entries the operator added
-     * by hand.
+     * change them afterwards. To change a list or map, change a copy of it, including any element you change, and pass the
+     * copy. The object the configuration already holds is refused when it was changed in place, because its earlier
+     * content is lost. For one entry of a map, use {@link #putOperatorEntry(String, String, Object)}, which also keeps
+     * entries the operator added by hand.
+     * <p>
+     * <b>Overridden {@link #validateFields()}.</b> When it replaces the value of a setting named here, the replacement is
+     * written and taken over. What it assigns to other settings is put back.
      * <p>
      * <b>Other threads.</b> A list or map another thread is reading is never modified; it is replaced. Fields are not
      * synchronized: another thread that reads a changed setting during the call can briefly see the new value while it is
