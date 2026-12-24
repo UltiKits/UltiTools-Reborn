@@ -61,11 +61,12 @@ public interface GameMailService extends BaseService {
      * receiver.
      *
      * <p>Mail services written before 7.10.0 only know receivers by name. For them this default method
-     * takes the name the player last used here and calls {@link #sendMail(UUID, String, String, String,
-     * String, ItemStack[])}, or the overload without items if there are none. It does so only while the
-     * player is online or the server's profile cache still maps that name to this UUID, because
-     * otherwise the mail could reach someone who has since taken the name. In any other case it returns
-     * {@link MailResult#UNKNOWN_RECEIVER}. It reports a {@code false} from the mail service as
+     * takes the player's name from the server's profile cache and calls {@link #sendMail(UUID, String,
+     * String, String, String, ItemStack[])}, or the overload without items if there are none. It does so
+     * only while that name also leads back to this UUID, so mail does not go to another player the server
+     * knows under the name. In any other case it returns {@link MailResult#UNKNOWN_RECEIVER}. The cache
+     * does not learn about a rename until a player with the old or new name joins or is looked up. Until
+     * then the mail goes to the old name. A {@code false} from the mail service is reported as
      * {@link MailResult#REFUSED}.
      *
      * <p>Mail service authors should override this method, store the mail under the UUID and return the
@@ -108,9 +109,11 @@ public interface GameMailService extends BaseService {
     private MailResult sendByName(UUID receiverUuid, Predicate<String> send) {
         Objects.requireNonNull(receiverUuid, "receiverUuid");
         if (!isAvailable()) return MailResult.UNAVAILABLE;
-        String name = Bukkit.getOfflinePlayer(receiverUuid).getName();
+        // With a UUID, completeFromCache only fills in a cached name. Neither call here uses the network.
+        var profile = Bukkit.createProfile(receiverUuid);
+        profile.completeFromCache();
+        String name = profile.getName();
         if (name == null) return MailResult.UNKNOWN_RECEIVER;
-        // Answers from online players first, then the profile cache, and never asks the network.
         var owner = Bukkit.getOfflinePlayerIfCached(name);
         if (owner == null || !owner.getUniqueId().equals(receiverUuid)) return MailResult.UNKNOWN_RECEIVER;
         return send.test(name) ? MailResult.SENT : MailResult.REFUSED;

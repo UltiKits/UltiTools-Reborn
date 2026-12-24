@@ -22,6 +22,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.RejectedExecutionException;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -179,8 +180,10 @@ class QueuedPlayerLookupTest {
     @Test
     void aThirdPartyCanMailAPlayerItOnlyKnowsByName() {
         OfflinePlayer account = account("Remote");
-        when(account.getName()).thenReturn("Remote");
         UUID id = account.getUniqueId();
+        PlayerProfile profile = mock(PlayerProfile.class);
+        when(profile.getName()).thenReturn("Remote");
+        when(server.createProfile(id)).thenReturn(profile);
         when(server.getOfflinePlayer(id)).thenReturn(account);
         NameOnlyMailService mail = new NameOnlyMailService();
         WelcomeGifts gifts = new WelcomeGifts(players, mail, engine.scheduler("harbour"));

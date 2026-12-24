@@ -32,15 +32,17 @@ public interface PlayerLookup {
      * handles one uncached name at a time. Every uncached name waits for the ones before it, so limit
      * how often one player can cause a lookup, for example with a command cooldown.
      *
-     * <p>If the server or its proxy authenticates players, the result is empty when no account has this
-     * name and also when the profile service could not be reached; the server does not tell the two
-     * apart. {@code Bukkit.getOfflinePlayer(name)} returns a player with a made-up offline UUID in both
-     * cases. Without authentication every name that is not blank gives a player, with a UUID derived
-     * from the name as typed.
+     * <p>If the server or its proxy authenticates players, the result of a background lookup is empty
+     * when no account has this name and also when the profile service could not be reached; the server
+     * does not tell the two apart. {@code Bukkit.getOfflinePlayer(name)} returns a player with a made-up
+     * offline UUID in both cases. A later version may make the stage fail when the service could not be
+     * reached, so handle a failed stage too. Without authentication every name that is not blank gives a
+     * player, with a UUID derived from the name as typed.
      *
      * <p>A player who is found may never have joined this server. Check
-     * {@link OfflinePlayer#hasPlayedBefore()} if that matters. A cached name can be out of date if its
-     * owner was renamed after last joining.
+     * {@link OfflinePlayer#hasPlayedBefore()} if that matters. Cached players are returned as the server
+     * remembers them: the name can be out of date if its owner was renamed after last joining, and the
+     * UUID can be an offline one if the server did not authenticate players at the time.
      *
      * @param name full player name; a blank name finds nobody
      * @return a stage with the player, or empty if none was found. It fails if the server's lookup

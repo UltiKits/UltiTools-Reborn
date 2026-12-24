@@ -34,8 +34,8 @@ public final class QueuedPlayerLookup implements PlayerLookup {
     }
 
     private synchronized CompletableFuture<Optional<OfflinePlayer>> enqueue(String name) {
-        var lookup = last.handle((result, failure) -> null)
-                .thenCompose(ready -> scheduler.async().supply(() -> request(name)));
+        var lookup = last.handle((_, _) -> null)
+                .thenCompose(_ -> scheduler.async().supply(() -> request(name)));
         last = lookup;
         return lookup;
     }

@@ -2,6 +2,7 @@ package com.ultikits.ultitools.services;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.UUID;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.inventory.ItemStack;
@@ -25,13 +27,21 @@ import com.ultikits.ultitools.services.impl.NoOpGameMailService;
 class GameMailServiceByUuidTest {
     private final UUID id = UUID.randomUUID();
     private final NameOnlyMailService service = new NameOnlyMailService();
-    private final OfflinePlayer receiver = player(id, "Alex");
+    private final OfflinePlayer receiver = player(id);
+    private final PlayerProfile profile = mock(PlayerProfile.class);
     private MockedStatic<Bukkit> bukkit;
+    private String cachedName = "Alex";
 
     @BeforeEach
     void receiverIsInTheProfileCache() {
         bukkit = mockStatic(Bukkit.class);
-        bukkit.when(() -> Bukkit.getOfflinePlayer(id)).thenReturn(receiver);
+        // The receiver never joined, so the server has no player file and no name for this object.
+        bukkit.when(() -> Bukkit.getOfflinePlayer(any(UUID.class))).thenReturn(receiver);
+        bukkit.when(() -> Bukkit.createProfile(id)).thenReturn(profile);
+        when(profile.completeFromCache()).thenAnswer(call -> {
+            when(profile.getName()).thenReturn(cachedName);
+            return cachedName != null;
+        });
         bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Alex")).thenReturn(receiver);
     }
 
@@ -41,10 +51,9 @@ class GameMailServiceByUuidTest {
         bukkit.close();
     }
 
-    private static OfflinePlayer player(UUID id, String name) {
+    private static OfflinePlayer player(UUID id) {
         OfflinePlayer player = mock(OfflinePlayer.class);
         when(player.getUniqueId()).thenReturn(id);
-        when(player.getName()).thenReturn(name);
         return player;
     }
 
@@ -64,7 +73,7 @@ class GameMailServiceByUuidTest {
 
     @Test
     void sendsNothingWhenSomeoneElseHasTakenTheName() {
-        OfflinePlayer newOwner = player(UUID.randomUUID(), "Alex");
+        OfflinePlayer newOwner = player(UUID.randomUUID());
         bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Alex")).thenReturn(newOwner);
         assertNobodyFound();
     }
@@ -76,8 +85,8 @@ class GameMailServiceByUuidTest {
     }
 
     @Test
-    void sendsNothingToAPlayerWhoNeverJoined() {
-        when(receiver.getName()).thenReturn(null);
+    void sendsNothingWhenTheUuidIsNotCached() {
+        cachedName = null;
         assertNobodyFound();
     }
 
