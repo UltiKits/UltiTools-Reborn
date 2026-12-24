@@ -29,6 +29,7 @@ import javax.mail.AuthenticationFailedException;
 import javax.mail.SendFailedException;
 import javax.mail.Session;
 import javax.mail.Transport;
+import javax.mail.internet.AddressException;
 import javax.mail.internet.InternetAddress;
 
 import org.bukkit.configuration.file.FileConfiguration;
@@ -627,6 +628,43 @@ class DefaultEmailServiceTest {
                             "550 5.1.1 <" + MASKED + ">: Recipient address rejected", "Closing after " + MASKED);
             assertThat(records.getLast().getThrown().getStackTrace()).isEqualTo(failure.getStackTrace());
             assertThat(emailService.getLastError()).contains(MASKED).doesNotContain("someone");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"john..doe@example.com", "john.doe@example..com", ".john.doe@example.com",
+                "john.doe.@example.com", "john.doe@.example.com"})
+        void addressRejectedByTheMailLibraryIsMasked(String recipient) {
+            assertThat(emailService.sendEmail(recipient, "Subject", "Content")).isFalse();
+
+            assertThat(records.getLast().getThrown().toString())
+                    .startsWith(AddressException.class.getName()).contains(" in string ", "***@");
+            assertThat(renderedLog()).doesNotContain("john", "doe");
+            assertThat(emailService.getLastError()).doesNotContain("john", "doe");
+        }
+
+        @Test
+        void addressAddedByANestedExceptionTextIsMasked() {
+            var failure = new SendFailedException("Not sent", new AddressException("Illegal address", RECIPIENT));
+            failure.addSuppressed(new AddressException("Also illegal", RECIPIENT));
+            try (var transport = mockStatic(Transport.class)) {
+                transport.when(() -> Transport.send(any())).thenThrow(failure);
+                assertThat(emailService.sendEmail(RECIPIENT, "Subject", "Content")).isFalse();
+            }
+
+            assertThat(renderedLog()).contains("Not sent", "Illegal address in string ", "Also illegal in string ")
+                    .doesNotContain("someone");
+        }
+
+        @Test
+        void percentEncodedAddressIsMasked() {
+            var failure = new SendFailedException("550 see https://mail.example.com/why?to=someone%40example.com");
+            try (var transport = mockStatic(Transport.class)) {
+                transport.when(() -> Transport.send(any())).thenThrow(failure);
+                assertThat(emailService.sendEmail(RECIPIENT, "Subject", "Content")).isFalse();
+            }
+
+            assertThat(renderedLog()).contains("***%40example.com").doesNotContain("someone");
+            assertThat(emailService.getLastError()).doesNotContain("someone");
         }
 
         @Test

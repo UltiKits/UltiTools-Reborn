@@ -41,9 +41,12 @@ public class DefaultEmailService implements EmailService {
     private static final String ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     private static final String NUMERIC = "0123456789";
     private static final SecureRandom RANDOM = new SecureRandom();
-    /** The local part of an address anywhere in a text; group 1 is the character that stays readable. */
+    /**
+     * The local part of an address anywhere in a text, also with a percent-encoded at sign.
+     * Group 1 is the character that stays readable, group 2 the at sign.
+     */
     private static final Pattern ADDRESS_LOCAL_PART =
-            Pattern.compile("(?<![^\\s<>()\\[\\]\",;:@])([^\\s<>()\\[\\]\",;:@])[^\\s<>()\\[\\]\",;:@]*+@");
+            Pattern.compile("(?<![^\\s<>()\\[\\]\",;:@])([^\\s<>()\\[\\]\",;:@])[^\\s<>()\\[\\]\",;:@]*?(@|%40)");
 
     private volatile Session mailSession;
     private volatile String lastError;
@@ -349,15 +352,15 @@ public class DefaultEmailService implements EmailService {
     }
 
     private static String maskAddresses(String text) {
-        return text == null ? null : ADDRESS_LOCAL_PART.matcher(text).replaceAll("$1***@");
+        return text == null ? null : ADDRESS_LOCAL_PART.matcher(text).replaceAll("$1***$2");
     }
 
-    /** Returns the failure itself when no message in its chain holds an address, otherwise a masked copy. */
+    /** Returns the failure itself when no text in its chain holds an address, otherwise a masked copy. */
     private static Throwable maskAddresses(Throwable failure) {
         Map<Throwable, Throwable> copies = new IdentityHashMap<>();
         Throwable copy = copyMasked(failure, copies);
         boolean unchanged = copies.keySet().stream()
-                .allMatch(original -> Objects.equals(original.getMessage(), maskAddresses(original.getMessage())));
+                .allMatch(original -> Objects.equals(original.toString(), maskAddresses(original.toString())));
         return unchanged ? failure : copy;
     }
 
@@ -377,13 +380,15 @@ public class DefaultEmailService implements EmailService {
         return copy;
     }
 
-    /** Stands in for a logged exception: same type name and stack trace, addresses masked in the message. */
+    /**
+     * Stands in for a logged exception: same text and stack trace, addresses masked. The text comes from
+     * {@code toString()} because {@code AddressException} adds the address there, not in its message.
+     */
     private static final class MaskedFailure extends Exception {
         private static final long serialVersionUID = 1L;
 
         private MaskedFailure(Throwable original) {
-            super(original.getClass().getName()
-                    + (original.getMessage() == null ? "" : ": " + maskAddresses(original.getMessage())));
+            super(maskAddresses(original.toString()));
             setStackTrace(original.getStackTrace());
         }
 
