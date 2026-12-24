@@ -28,6 +28,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginBase;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** A module or an external plugin participating in the same assembly. */
 @ApiStatus.Internal
@@ -95,9 +96,18 @@ final class ModuleHost implements PluginHost {
     private boolean nameStillInUse;
     private boolean reportUnsaved = true;
     private List<AbstractConfigEntity> configEntities = List.of();
+    private final ModulePermissions permissions = new ModulePermissions();
+    private final Object declaredPermissions;
 
     ModuleHost(PluginManager manager, UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> sourceType,
             ClassLoader classLoader) {
+        this(manager, plugin, sourceType, classLoader, null);
+    }
+
+    /** @param declaredPermissions the descriptor's {@code permissions} value, or null when absent */
+    ModuleHost(PluginManager manager, UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> sourceType,
+            ClassLoader classLoader, @Nullable Object declaredPermissions) {
+        this.declaredPermissions = declaredPermissions;
         this.manager = manager;
         this.plugin = plugin;
         this.sourceType = sourceType;
@@ -137,7 +147,13 @@ final class ModuleHost implements PluginHost {
         lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
         lifetime.pushForRollback(() -> manager.restoreSupersededRegistrations(plugin));
         manager.releaseSupersededRegistrations(plugin);
+        // Like the server, register the nodes before any of the module's activation code runs.
+        lifetime.push("unregister permission nodes", this::releasePermissions);
+        permissions.register(name(), declaredPermissions);
     }
+
+    /** Unregisters this module's permission nodes and returns the action that restores them. */
+    Runnable releasePermissions() { return permissions.release(name()); }
 
     @Override
     public void bindSelf(SimpleContainer context) {

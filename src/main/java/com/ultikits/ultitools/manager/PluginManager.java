@@ -381,10 +381,12 @@ public class PluginManager {
     }
 
     final boolean registerModule(UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> type, ClassLoader loader,
-            boolean constructedHere, Integer declared) {
-        var assembly = new HostAssembly(new ModuleHost(this, plugin, type, loader), new SimpleContainer());
+            boolean constructedHere, PluginYmlReader.PluginYmlInfo descriptor) {
+        var assembly = new HostAssembly(new ModuleHost(this, plugin, type, loader, descriptor.getPermissions()),
+                new SimpleContainer());
         try {
-            if (!moduleRegistration().passesCompatibilityGates(this, plugin, declared)) {
+            if (!moduleRegistration().passesCompatibilityGates(this, plugin,
+                    ModuleApiLevels.parse(descriptor.getApiVersion()))) {
                 moduleRegistration().releaseRejectedConfigs(this, plugin);
                 return false;
             }
