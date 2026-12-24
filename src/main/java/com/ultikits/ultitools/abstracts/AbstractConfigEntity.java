@@ -961,6 +961,10 @@ public abstract class AbstractConfigEntity {
     /**
      * Adds a configuration change listener.
      * The listener will be notified when the configuration is reloaded.
+     * <p>
+     * Call this once per listener, for example from a {@code @PostConstruct} method. The configuration keeps every
+     * listener until it is removed, so a call from code that runs on each reload adds one more listener each time. A
+     * bean method marked {@link com.ultikits.ultitools.annotations.OnConfigChange} needs no registration.
      *
      * @param listener the listener to add
      */
@@ -1013,6 +1017,10 @@ public abstract class AbstractConfigEntity {
     /**
      * Reloads the configuration from file and notifies all listeners.
      * <p>
+     * As of 7.10.0 it then runs the {@link com.ultikits.ultitools.annotations.OnConfigChange} methods of the owning
+     * module's or plugin's beans; while the whole module or plugin is reloading, they run once all its configurations
+     * are reloaded.
+     * <p>
      * Since 6.3.0 a reload is all-or-nothing: if it fails for any reason (a validation
      * violation, a conversion or I/O failure), every field value and every piece of load
      * tracking is restored to what it was before the attempt, and the failure is rethrown
@@ -1056,5 +1064,6 @@ public abstract class AbstractConfigEntity {
             }
         }
         notifyChangeListeners();
+        com.ultikits.ultitools.manager.BeanReloadHooks.configReloaded(configOwner, this);
     }
 }

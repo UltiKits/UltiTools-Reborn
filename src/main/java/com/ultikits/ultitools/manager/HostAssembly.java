@@ -113,6 +113,7 @@ final class HostAssembly {
             });
             PluginManager.validateCommandExecutorContracts(context);
             host.validateConfig(context);
+            context.getSingletonValues().forEach(BeanReloadHooks::validate);
             PlayerCacheManager caches = host.manager().getPlayerCacheManager();
             if (caches != null) {
                 context.getSingletonValues().forEach(caches::validateBean);

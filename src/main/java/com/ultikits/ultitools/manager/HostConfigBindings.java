@@ -35,6 +35,7 @@ import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import org.jetbrains.annotations.Nullable;
 
 final class HostConfigBindings {
     private final BooleanSupplier wrongThread;
@@ -94,12 +95,17 @@ final class HostConfigBindings {
         }
     }
 
-    private void refreshCooldownBindings(ConfigOwner owner, ReloadReport report) {
-        SimpleContainer context = switch (owner.key()) {
+    /** The host's container, or {@code null} when it has none. */
+    static @Nullable SimpleContainer contextOf(ConfigOwner owner) {
+        return switch (owner.key()) {
             case UltiToolsPlugin module -> module.getContext();
             case ExternalPluginAdapter adapter -> adapter.getContext();
             default -> null;
         };
+    }
+
+    private void refreshCooldownBindings(ConfigOwner owner, ReloadReport report) {
+        SimpleContainer context = contextOf(owner);
         if (context == null) {
             return;
         }

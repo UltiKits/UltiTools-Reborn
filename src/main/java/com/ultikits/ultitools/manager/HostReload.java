@@ -38,7 +38,11 @@ final class HostReload {
         Logger logger = module ? MODULE_LOGGER : EXTERNAL_LOGGER;
         Arg name = Arg.string(module ? "module" : "plugin", owner.name());
         try {
-            runReloadSteps(owner, reloadMessages, moduleHook, report);
+            BeanReloadHooks.runDeferringConfigHooks(owner, report, () -> runReloadSteps(owner, reloadMessages, report));
+            BeanReloadHooks.runReloadHooks(owner, report);
+            if (moduleHook != null) {
+                moduleHook.accept(report);
+            }
         } catch (Exception | Error failure) {
             logFailure(logger, module, name, failure);
             throw failure;
@@ -66,8 +70,7 @@ final class HostReload {
         }
     }
 
-    private static void runReloadSteps(ConfigOwner owner, Runnable reloadMessages,
-            @Nullable Consumer<ReloadReport> moduleHook, ReloadReport report) {
+    private static void runReloadSteps(ConfigOwner owner, Runnable reloadMessages, ReloadReport report) {
         ConfigManager configs = UltiToolsPlugin.getConfigManager();
         UltiToolsPlugin module = owner.key() instanceof UltiToolsPlugin plugin ? plugin : null;
         if (module != null) {
@@ -97,9 +100,6 @@ final class HostReload {
             ConditionalRegistrationEvaluator.reportDrift(module);
         } else if (owner.key() instanceof ExternalPluginAdapter adapter) {
             ConditionalRegistrationEvaluator.reportDriftForOwner(owner, adapter::getContext);
-        }
-        if (moduleHook != null) {
-            moduleHook.accept(report);
         }
     }
 

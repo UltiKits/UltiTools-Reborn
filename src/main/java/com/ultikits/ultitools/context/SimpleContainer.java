@@ -6,6 +6,7 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -930,6 +931,20 @@ public class SimpleContainer implements BeanRegistry {
     public java.util.Collection<Object> getSingletonValues() {
         synchronized (singletonLock) {
             return Collections.unmodifiableCollection(lifecycle().distinctManagedSingletonInstances());
+        }
+    }
+
+    /**
+     * The instances of {@link #getSingletonValues()} in the order in which their creation completed.
+     *
+     * @return a snapshot; an injected bean comes before the bean that received it, except in a dependency cycle
+     */
+    @ApiStatus.Internal
+    public List<Object> singletonsInCreationOrder() {
+        synchronized (singletonLock) {
+            List<Object> beans = lifecycle().distinctManagedSingletonInstances();
+            beans.sort(Comparator.comparingLong(singletonCreationOrder::get));
+            return beans;
         }
     }
 

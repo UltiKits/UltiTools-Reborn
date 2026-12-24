@@ -6,6 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigEntityPaths;
+import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
@@ -14,6 +15,7 @@ import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.entities.Capability;
+import com.ultikits.ultitools.manager.BeanReloadHooks;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.websocket.CloudChannel;
@@ -111,6 +113,7 @@ final class RemoteConfigHandler {
     private static final String FILE_CHANGED = "The file changed since it was read; read its entries again.";
     private static final String WRITE_DENIED = "The server cannot write this configuration file.";
     private static final String NOT_RELOADED = "Saved to the file, but the module did not reload it (";
+    private static final String PARTLY_APPLIED = "Saved and reloaded, but part of the module did not apply the change (";
     private static final String INTERNAL = "The request could not be processed.";
     /** The action-log actor for this surface: protocol v2 carries no per-operator identity. */
     private static final String PANEL_ACTOR = "panel";
@@ -532,12 +535,17 @@ final class RemoteConfigHandler {
      * edit failed when the file it edited was written and readable.
      *
      * @param registered the file that was written and its owning entity
-     * @return the panel's explanation when the module did not take the new values, or null when it did
+     * @return the panel's explanation when the module did not take the new values or one of its
+     *         {@code @OnConfigChange} methods failed, or null when neither happened
      */
     private String reload(Registered registered) {
         try {
-            registered.entity.reload();
-            return null;
+            ReloadReport report = new ReloadReport();
+            BeanReloadHooks.runDeferringConfigHooks(UltiToolsPlugin.configOwner(registered.module), report,
+                    registered.entity::reload);
+            // The hook failures are in the server log. Their text comes from the module and can hold a value.
+            return report.isPartial() ? bounded(PARTLY_APPLIED + registered.file.getName()
+                    + "); see the server log.") : null;
         } catch (IOException | RuntimeException failure) {
             // The file holds the accepted values; the module keeps its running ones. Never a value in the log.
             LOGGER.warning("UltiCloud: configuration saved but module " + registered.module.getPluginName()
