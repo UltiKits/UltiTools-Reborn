@@ -929,6 +929,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 - As of 7.10.0, the `Clock` that the framework provides follows the mock server's ticks in an in-process test: it
   starts at the system time of the server start and moves 50 ms per tick, also through `TestTime`. Earlier versions
   provided no `Clock`. A `Clock` declared by the module or external plugin itself is still used and is not moved.
+  A test field also receives the `Clock` that a listed module declares itself, even if other listed modules declare none.
 
 ## 7.9
 

@@ -35,12 +35,13 @@ class MyModuleTest {
   and does not exercise production JAR admission, isolated module class loaders,
   dependency ordering, or shutdown ordering. Results for a dependency JAR could
   therefore differ from production. Use `@UltiToolsServerTest` instead and list the
-  dependency JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId` or a JAR path). Do not
+  dependency JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId`, a JAR path, or a URL with a SHA-256). Do not
   register modules from a test or dispatch commands from module startup: MockBukkit
   triggers the Paper command-registration event once, on the first dispatch.
 - A test field can receive a bean resolved by the listed modules' containers.
   If multiple listed modules resolve different beans for the same field type,
-  request a more specific type. `ServerMock` is available in test and lifecycle
+  request a more specific type. A bean that a module supplies itself wins over the
+  one the framework provides to every module, such as `Clock`. `ServerMock` is available in test and lifecycle
   methods, not constructors.
 - Bootstrap hooks run. A module that actually declares bootstrap content must
   be checked on real Paper (`@UltiToolsServerTest`); the entire in-process class

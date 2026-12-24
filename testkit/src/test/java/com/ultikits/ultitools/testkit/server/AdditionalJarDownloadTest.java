@@ -119,8 +119,10 @@ class AdditionalJarDownloadTest {
                 base.replace("#sha256=", "#sha1="), base.replace("http://", "http://user:secret@"))) {
             assertFailure(ServerDiagnostic.ADDITIONAL_NOT_FOUND, value, "#sha256=<64 hex digits>");
         }
-        assertThat(assertThrows(ServerDiagnostic.Failure.class,
-                () -> resolve(base.replace("http://", "http://user:secret@")))).hasMessageNotContaining("secret");
+        for (String credentials : List.of("user:secret@", "user:top/secret@")) {
+            assertThat(assertThrows(ServerDiagnostic.Failure.class,
+                    () -> resolve(base.replace("http://", "http://" + credentials)))).hasMessageNotContaining("secret");
+        }
         assertThat(requests).hasValue(0);
     }
 

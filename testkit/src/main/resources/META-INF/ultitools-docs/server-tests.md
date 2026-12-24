@@ -24,7 +24,8 @@ Use `alsoInstall` to stage additional runtime JARs in the same test server. It a
   in no Maven repository. The kit downloads the JAR, checks its SHA-256 and keeps it in `also-install` below the
   Paper cache directory. Later runs verify that copy and send no request. Without a usable copy or a connection,
   the class fails with [ULTI-TEST-SERVER-027](errors/ULTI-TEST-SERVER-027.md). Plain `http` URLs and redirects are
-  accepted, because only the checksum decides whether the bytes are used. Credentials in the URL are refused.
+  accepted, because only the checksum decides whether the bytes are used. A redirect from `https` to `http` is
+  not followed. Credentials in the URL are refused.
   The JAR is installed as `<sha256>.jar`.
 
 For a module that uses `@PluginDependency(depends = "ExampleSharedModule")` and declares the dependency
@@ -92,5 +93,9 @@ src/test/resources/v1-server/
 - JARs directly in `plugins/`, `plugins/update/` or `plugins/UltiTools/plugins/` are refused with
   [ULTI-TEST-SERVER-028](errors/ULTI-TEST-SERVER-028.md). The packaged project, UltiTools and the `alsoInstall`
   JARs are the only ones the test loads from there.
+- `.ultikits` at the root is refused too. It holds a server's UltiCloud credentials and queued module changes, which
+  UltiTools applies at startup. It is a hidden directory, so check for it when you copy a whole server.
+- Known limit: if a seeded `bukkit.yml` sets `settings.update-folder` to another name, the kit does not check the
+  JARs in that folder, and Paper still installs them.
 - Settings in a seeded `server.properties` apply, for example `level-name`. The kit always sets `server-ip` and
   `server-port` itself, and accepting the Mojang EULA still follows the rule above, whatever `eula.txt` says.

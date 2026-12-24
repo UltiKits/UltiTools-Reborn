@@ -61,7 +61,7 @@ final class AdditionalServerJars {
             if (!pinned.matches() || !PaperDownload.isWebUrl(pinned.group(1))) {
                 throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("An alsoInstall URL needs the form"
                         + " https://host/plugin.jar#sha256=<64 hex digits>, without credentials: '"
-                        + value.replaceFirst("//[^/]*@", "//***@") + "'.");
+                        + value.replaceFirst("//.*@", "//***@") + "'.");
             }
             return PaperDownload.defaults(ServerProperties.paperCacheDirectory())
                     .resolveAdditional(URI.create(pinned.group(1)), pinned.group(2).toLowerCase(Locale.ROOT));

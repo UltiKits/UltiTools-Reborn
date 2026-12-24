@@ -259,6 +259,11 @@ final class FrameworkBoot implements AutoCloseable {
         return Path.of(source.getLocation().toURI());
     }
 
+    /** The bean that a module's container returns when the module has none of its own, or null. */
+    <T> T frameworkBean(Class<T> type) {
+        return framework.getDependenceManagers().getContext().getBean(type);
+    }
+
     void closeAfter(Throwable failure) {
         try {
             close();

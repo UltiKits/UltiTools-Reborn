@@ -94,7 +94,8 @@ public @interface UltiToolsServerTest {
      * do not change.
      *
      * <p>The directory must not contain JARs directly in {@code plugins/}, {@code plugins/update/} or
-     * {@code plugins/UltiTools/plugins/}: only the project, UltiTools and {@code alsoInstall} are loaded. Settings in
+     * {@code plugins/UltiTools/plugins/}: only the project, UltiTools and {@code alsoInstall} are loaded. For the same
+     * reason, and because it holds credentials, {@code .ultikits/} at its root is refused. Settings in
      * its {@code server.properties} are used, except that the kit always sets {@code server-ip} and {@code server-port}.
      *
      * @since 7.10.0

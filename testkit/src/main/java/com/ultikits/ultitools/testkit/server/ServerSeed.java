@@ -7,6 +7,7 @@ import java.nio.file.FileVisitOption;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -16,6 +17,8 @@ record ServerSeed(Path source) {
     private static final String PROPERTIES = "server.properties";
     /** Written by the kit itself at the root of the run directory. */
     private static final List<String> RUN_RECORDS = List.of("console.log", "results.jsonl");
+    /** The framework's credentials and queued module changes; it would install queued JARs before loading modules. */
+    private static final String FRAMEWORK_STATE = ".ultikits";
     /** JARs in these directories would be loaded next to, or instead of, the ones under test. */
     private static final List<String> PLUGIN_DIRECTORIES = List.of("plugins", "plugins/update", "plugins/UltiTools/plugins");
 
@@ -53,6 +56,9 @@ record ServerSeed(Path source) {
                 refused.add(Path.of(name));
             }
         }
+        if (Files.exists(source.resolve(FRAMEWORK_STATE))) {
+            refused.add(Path.of(FRAMEWORK_STATE));
+        }
         for (String name : PLUGIN_DIRECTORIES) {
             Path directory = source.resolve(name);
             if (Files.isDirectory(directory)) {
@@ -76,7 +82,10 @@ record ServerSeed(Path source) {
                 if (Files.isDirectory(file)) {
                     Files.createDirectories(target);
                 } else if (!file.equals(properties)) {
-                    Files.copy(file, target);
+                    // Not Files.copy(Path, Path), which also makes the copy of a read-only file read-only.
+                    try (var output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW)) {
+                        Files.copy(file, output);
+                    }
                 }
             }
         } catch (UncheckedIOException failure) {

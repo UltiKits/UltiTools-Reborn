@@ -76,6 +76,21 @@ class ServerSeedTest {
     }
 
     @Test
+    void refusesTheFrameworkStateWithQueuedModuleChanges() throws Exception {
+        write("v1/plugins/UltiTools/pluginConfig/Example/data.yml", "schema: 1\n");
+        write("v1/.ultikits/upm-transactions/install-1/staged/queued.jar", "jar");
+        assertRefused("v1", ".ultikits");
+    }
+
+    @Test
+    void theServerCanWriteToACopyOfAReadOnlyFile() throws Exception {
+        Path original = write("v1/plugins/Example/data.yml", "schema: 1\n");
+        assertThat(original.toFile().setReadOnly()).isTrue();
+        RealServer.stage(run, ServerFixtures.artifacts(project), seed("v1"));
+        assertThat(run.resolve("plugins/Example/data.yml")).isWritable().hasContent("schema: 1");
+    }
+
+    @Test
     void refusesTheKitsOwnRecordsMissingDirectoriesAndTheRunItself() throws Exception {
         write("old-run/console.log", "Done (");
         assertRefused("old-run", "console.log");
