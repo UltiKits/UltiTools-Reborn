@@ -1301,9 +1301,9 @@ public abstract class AbstractUiServiceContractTest {
         assertThat(service.canDeliver(viewer, List.of(UiTestItems.stone(1)))).isFalse();
     }
     @Test
-    void canDeliver_offServerThread_throws() throws Throwable {
-        onFreshThread(() -> assertThatThrownBy(() -> service.canDeliver(viewer, List.of()))
-                .isInstanceOf(IllegalStateException.class));
+    void canDeliver_offServerThread_throws() {
+        assertThatThrownBy(() -> onFreshThread(() -> service.canDeliver(viewer, List.of())))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     private Optional<RecordingScheduler.Scope> entityScope() {
