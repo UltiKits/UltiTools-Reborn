@@ -1380,6 +1380,26 @@ and behavior. To use the result, call the new methods and act on `MOVED` only. T
 module authors and connected external plugins. A custom `TeleportService` implementation keeps working,
 but the new methods throw `UnsupportedOperationException` on it until it overrides them.
 
+As of 7.10.0, `EconomyUtils.purchase(scheduler, player, price, onFailure, delivery)` charges a player,
+delivers on the player's next tick and refunds a delivery that never started because the player left or
+died, your module was unloaded, your plugin disconnected or the server stopped (#1880). Module authors and connected
+external plugins use it the same way. Existing `EconomyUtils` methods are unchanged. If you replace your own
+code for this, note the following:
+
+- As of 7.10.0, you must say what happens to the money when the delivery started and then threw:
+  `FailedDelivery.REFUND` or `FailedDelivery.KEEP_CHARGE`. There is no default. Remove your own refund code,
+  or the player is refunded twice.
+- As of 7.10.0, `PurchaseResult.CHARGE_UNKNOWN` means that the economy plugin threw while it was charged.
+  Do not treat it as a refusal: the money may be gone. `REFUND_UNCONFIRMED` means that a refund was due and
+  the economy did not confirm it. Both log one warning with the player, the amount and the reason. Give a
+  `switch` over the result a default branch, because later minor releases may add constants.
+- As of 7.10.0, `purchase` throws `IllegalStateException` off the server thread, because Vault does not
+  promise that economy plugins can be called there. In an async command, submit the call to
+  `scheduler.global()`.
+- As of 7.10.0, a server crash between the charge and the end of the delivery is not covered: nothing is
+  refunded or recorded. At a normal stop the refund also fails, with the warning above, if the economy plugin
+  was disabled first. External plugins avoid that by declaring the economy plugin in `softdepend`.
+
 ### Test kit (7.10)
 
 - As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs
