@@ -142,15 +142,20 @@ final class ConfigEntityPanel {
             touchedFieldsOut.add(field); previousValuesOut.add(ReflectionUtil.getFieldValue(entity, field));
             ReflectionUtil.setFieldValue(entity, field, entry.getValue());
         }
+        validateEdit(touchedFieldsOut);
+        return leaves;
+    }
+
+    /** Validates the entity as an edit left it, wording a refusal for the one who proposed the values of {@code touched}. */
+    void validateEdit(List<Field> touched) {
         boolean previousEdit = entity.validatingEdit;
         entity.validatingEdit = true;
         try {
             entity.validateFields();
-            validateBindingRanges(touchedFieldsOut);
+            validateBindingRanges(touched);
         } finally {
             entity.validatingEdit = previousEdit;
         }
-        return leaves;
     }
 
     /** Finds the longest declared setting prefix for a panel path, with an exact setting taking precedence. */

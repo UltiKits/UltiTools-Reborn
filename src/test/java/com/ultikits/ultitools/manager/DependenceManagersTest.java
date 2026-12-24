@@ -59,6 +59,7 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import java.util.Optional;
 import com.ultikits.ultitools.services.EmailService;
 import com.ultikits.ultitools.services.NotificationService;
+import com.ultikits.ultitools.services.PlayerLookup;
 import com.ultikits.ultitools.services.TeleportService;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.utils.VersionComparatorUtil;
@@ -545,6 +546,15 @@ class DependenceManagersTest {
                         "NotificationService must be built lazily from the registered root services");
                 assertThat(notificationService).isNotNull();
                 assertThat(context.getBean(NotificationService.class)).isSameAs(notificationService);
+
+                PlayerLookup players = context.getBean(PlayerLookup.class);
+                assertThat(players).isNotNull();
+                SimpleContainer host = new SimpleContainer(context);
+                try {
+                    assertThat(host.getBean(PlayerLookup.class)).isSameAs(players);
+                } finally {
+                    host.close();
+                }
 
                 EmailService emailService = assertDoesNotThrow(
                         () -> context.getBean(EmailService.class),

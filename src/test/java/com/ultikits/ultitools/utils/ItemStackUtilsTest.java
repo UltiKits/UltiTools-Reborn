@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.storeditems.StoredKit;
+import com.ultikits.ultitools.ui.ContainerSpec;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -75,6 +76,29 @@ class ItemStackUtilsTest {
     void serializeItem_singleItem_roundTrips() {
         ItemStack restored = ItemStackUtils.deserializeItem(ItemStackUtils.serializeItem(namedItem()));
         assertNamedItem(restored);
+    }
+
+    @Test
+    void toSlots_fillsEverySlotAndRoundTripsThroughStorage() {
+        ItemStack[] stored = ItemStackUtils.deserializeItems(
+                ItemStackUtils.serializeItems(new ItemStack[] {null, namedItem()}));
+        List<ItemStack> slots = ItemStackUtils.toSlots(stored, 4);
+        assertThat(slots).hasSize(4).doesNotContainNull();
+        assertNamedItem(slots.get(1));
+        assertThat(List.of(slots.get(0), slots.get(2), slots.get(3))).allMatch(ItemStack::isEmpty);
+
+        assertThat(ContainerSpec.template(4).baseline(slots).build().baseline()).isEqualTo(slots);
+        ItemStack[] again = ItemStackUtils.deserializeItems(
+                ItemStackUtils.serializeItems(slots.toArray(ItemStack[]::new)));
+        assertThat(ItemStackUtils.toSlots(again, 4)).isEqualTo(slots);
+    }
+
+    @Test
+    void toSlots_dropsEmptySlotsBeyondTheSizeButNeverAnItem() {
+        assertThat(ItemStackUtils.toSlots(new ItemStack[] {namedItem(), null, ItemStack.empty()}, 1)).hasSize(1);
+        assertThatThrownBy(() -> ItemStackUtils.toSlots(new ItemStack[] {null, null, namedItem()}, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Slot 2");
+        assertThatThrownBy(() -> ItemStackUtils.toSlots(new ItemStack[0], -1)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

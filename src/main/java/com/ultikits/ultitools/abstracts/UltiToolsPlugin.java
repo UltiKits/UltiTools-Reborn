@@ -31,6 +31,7 @@ import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
+import com.ultikits.ultitools.commands.ReloadReplies;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.BeanRegistry;
@@ -942,8 +944,9 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * is evaluated once, at component-scan time during startup, so a reload can only log that a
      * watched key has changed direction since then -- it never registers, unregisters, or
      * rebuilds anything (issue #392, D-01). Right after the configuration reload, and only if it
-     * succeeded, the module's config-bound {@code @Scheduled} tasks and {@code @CmdCD} cooldowns
-     * pick up their reloaded values (#531; see {@code PluginManager#applyReloadedConfigBindings});
+     * succeeded, the module's config-bound {@code @Scheduled} tasks, {@code @CmdCD} cooldowns and
+     * {@code @EnabledBy} settings pick up their reloaded values (#531; see
+     * {@code PluginManager#applyReloadedConfigBindings});
      * a value that step refuses and keeps, or a part of it that fails, is recorded in the
      * {@link ReloadReport} as a part that did not reload (#595).
      * {@code final} and always runs its own steps, then calls {@link #onReload()} -- a module can
@@ -983,6 +986,26 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      */
     public final ReloadReport reloadWithReport() {
         return performReload();
+    }
+
+    /**
+     * Reloads this module as {@link #reloadWithReport()} does and tells {@code sender} the outcome with the
+     * messages of {@code /ul reload <name>}, in the sender's language. Use it for a module's own reload command:
+     * <pre>{@code
+     * @CmdMapping(format = "reload", permission = "mymodule.reload")
+     * public void reload(@CmdSender CommandSender sender) {
+     *     plugin.reloadAndReply(sender);
+     * }
+     * }</pre>
+     * A failure is logged and replied, not thrown. The console gets no reply for a partial reload, because the log
+     * line above it already names the parts. Call it on the server thread; on another thread nothing is reloaded and
+     * the reply says so.
+     *
+     * @param sender receives the reply
+     * @since 7.10.0
+     */
+    public void reloadAndReply(CommandSender sender) {
+        ReloadReplies.reload(sender, getPluginName(), getPluginName(), this::reloadWithReport, false);
     }
 
     private ReloadReport performReload() {

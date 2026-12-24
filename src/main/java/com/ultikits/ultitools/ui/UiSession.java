@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui;
 
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
@@ -40,6 +41,26 @@ public interface UiSession<R> {
      * {@link #result()} completed afterwards, as described there.
      */
     boolean isOpen();
+
+    /**
+     * Whether the server has opened the screen for the viewer at least once. It is {@code false} until the backend
+     * has opened the screen, stays {@code false} if the open was refused or the session ended first, and no longer
+     * changes once {@link #result()} has completed. It does not prove that the client drew the screen.
+     *
+     * <p>An implementation that does not record it, such as a test double, returns {@code false}.
+     * @since 7.10.0
+     */
+    default boolean wasShown() { return false; }
+
+    /**
+     * What ended the session if its reason is {@link CloseReason#INTERRUPTED}. Empty while the session is open, after
+     * an answer, and for every other reason, which already says what happened. Available as soon as
+     * {@link #isOpen()} returns {@code false}.
+     *
+     * <p>An implementation that does not record it, such as a test double, returns empty.
+     * @since 7.10.0
+     */
+    default Optional<CloseCause> closeCause() { return Optional.empty(); }
 
     /**
      * Chooses {@code Closed(CLOSED_BY_CODE)} if no outcome has been chosen yet, at once and from any thread. The

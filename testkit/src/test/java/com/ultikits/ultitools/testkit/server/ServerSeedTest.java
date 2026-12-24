@@ -44,13 +44,24 @@ class ServerSeedTest {
     @Test
     void keepsSeededServerSettingsExceptTheAddress() throws Exception {
         write("v1/server.properties", "level-name=old-world\nserver-port=25565\nserver-ip=0.0.0.0");
+        assertThat(stagedSettings()).containsOnly(java.util.Map.entry("level-name", "old-world"),
+                java.util.Map.entry("server-ip", "127.0.0.1"), java.util.Map.entry("server-port", "0"),
+                java.util.Map.entry("white-list", "false"));
+    }
+
+    @Test
+    void aSeededWhitelistSettingReplacesTheDefault() throws Exception {
+        write("v1/server.properties", "white-list=true");
+        assertThat(stagedSettings()).containsEntry("white-list", "true");
+    }
+
+    private Properties stagedSettings() throws Exception {
         RealServer.stage(run, ServerFixtures.artifacts(project), seed("v1"));
         var settings = new Properties();
         try (var input = Files.newInputStream(run.resolve("server.properties"))) {
             settings.load(input);
         }
-        assertThat(settings).containsOnly(java.util.Map.entry("level-name", "old-world"),
-                java.util.Map.entry("server-ip", "127.0.0.1"), java.util.Map.entry("server-port", "0"));
+        return settings;
     }
 
     @Test

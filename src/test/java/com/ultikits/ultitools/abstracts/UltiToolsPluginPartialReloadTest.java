@@ -18,6 +18,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
+import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -172,6 +173,10 @@ class UltiToolsPluginPartialReloadTest {
         Method reloadWithReport = UltiToolsPlugin.class.getMethod("reloadWithReport");
         assertThat(reloadWithReport.getReturnType()).isEqualTo(ReloadReport.class);
         assertThat(Modifier.isFinal(reloadWithReport.getModifiers())).isTrue();
+
+        Method reloadAndReply = UltiToolsPlugin.class.getMethod("reloadAndReply", CommandSender.class);
+        assertThat(Modifier.isFinal(reloadAndReply.getModifiers()))
+                .as("a module compiled earlier may already declare this method; a final one would stop it from loading").isFalse();
 
         Method hook = UltiToolsPlugin.class.getDeclaredMethod("onReload", ReloadReport.class);
         assertThat(Modifier.isProtected(hook.getModifiers())).isTrue();

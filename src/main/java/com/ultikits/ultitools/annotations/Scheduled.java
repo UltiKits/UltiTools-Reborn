@@ -1,16 +1,20 @@
 package com.ultikits.ultitools.annotations;
 
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
+import com.ultikits.ultitools.scheduling.Overlap;
+import com.ultikits.ultitools.scheduling.StopSignal;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Marks a method for automatic scheduled execution by the framework.
  * <p>
- * The annotated method must be {@code void} and take no parameters.
+ * The annotated method must be {@code void} and take no parameters or, as of 7.10.0, a single
+ * {@link StopSignal} that tells the run when to stop.
  * It must be inside a {@code @Service} or other managed bean.
  * {@link com.ultikits.ultitools.manager.TaskManager} runs tasks on the owning host's scheduler;
  * tasks end when the module unloads or the external plugin disconnects. It walks the class hierarchy when scanning for
@@ -40,8 +44,8 @@ import java.lang.annotation.Target;
  * <h2>Binding the timing to a config key (6.3.0)</h2>
  * Instead of a literal, {@link #periodKey()} and {@link #delayKey()} can name a
  * {@code @ConfigEntry} path on the host's own config entity, given by {@link #config()}. The
- * value is read in <b>seconds</b> and multiplied by 20 for ticks, so an operator can tune the
- * interval without a second, hand-written scheduler:
+ * value is read in <b>seconds</b>, or in {@link #unit()}, and multiplied by 20 per second for ticks, so
+ * an operator can tune the interval without a second, hand-written scheduler:
  * <pre>{@code
  * @Scheduled(config = EconomyConfig.class, periodKey = "interest.interval", delayKey = "interest.interval")
  * public void distributeInterest() { ... }
@@ -54,8 +58,8 @@ import java.lang.annotation.Target;
  *       config class is not registered exactly once for that host (a directory
  *       {@code @ConfigEntity} cannot be bound), the key matches no {@code @ConfigEntry} path, the
  *       field is not an {@code int}, {@code long}, {@code Integer} or {@code Long}, or the value is
- *       below 1 second, {@code null} or above {@code Integer.MAX_VALUE / 20} seconds (about 3.4
- *       years). {@code 0} does not mean "off".</li>
+ *       below 1, {@code null} or above {@code Integer.MAX_VALUE / 20} seconds (about 3.4
+ *       years). {@code 0} does not mean "off"; use {@link #enabledKey()} for that.</li>
  *   <li><b>Inherited methods included.</b> The binding is found on the same methods as an
  *       unbound {@code @Scheduled}: the bean class (after unwrapping an AOP proxy) and its
  *       superclasses, each overridden method once (#532). A bound method inherited from an
@@ -81,10 +85,35 @@ import java.lang.annotation.Target;
  *       wall-clock delay (one nominal tick, #535). The body starts about 50 ms after the trigger,
  *       or later under load; the period and reload phase are measured between triggers, not between
  *       worker starts or completions.
- *       Reload leaves already-dispatched work alone. Slow bodies may overlap because each trigger
- *       submits a separate worker. Literal repeating async tasks serialize successive executions.
+ *       Reload leaves already-dispatched work alone unless it turns the task off. Slow bodies may
+ *       overlap because each trigger submits a separate worker; {@code overlap = Overlap.SKIP}
+ *       prevents that. Literal repeating async tasks serialize successive executions.
  *       Neither kind may use thread-unsafe Bukkit APIs. Unload or disconnect cancels the trigger and
- *       pending workers; a body already running may finish. Literal async tasks are unchanged.</li>
+ *       pending workers; a body already running may finish, and a {@link StopSignal} parameter tells
+ *       it to stop. Literal async tasks are unchanged.</li>
+ * </ul>
+ *
+ * <h2>Turning a task on and off with a setting (7.10.0)</h2>
+ * {@link #enabledKey()} names a primitive {@code boolean} entry of the same {@link #config()}, on its
+ * own or together with the timing keys:
+ * <pre>{@code
+ * @Scheduled(config = BackupConfig.class, enabledKey = "backup.enabled", periodKey = "backup.minutes",
+ *         unit = TimeUnit.MINUTES, async = true, overlap = Overlap.SKIP)
+ * public void backUp(StopSignal stop) { ... }
+ * }</pre>
+ * <ul>
+ *   <li>The setting is read at load or connect and at each reload, like the timing keys. All keys are
+ *       checked even while the task is off.</li>
+ *   <li>Turning it off cancels the trigger and queued async bodies. A running body finishes, and its
+ *       {@link StopSignal} is set.</li>
+ *   <li>Turning it on counts the delay from the reload, but never runs the task sooner than one period
+ *       after its last run, so switching off and on cannot make a payout come early. A task without a
+ *       period runs at most once per load, however often it is switched.</li>
+ *   <li>A task with an {@code enabledKey} is config-bound even with literal timings: its trigger counts
+ *       server ticks, as described under "Async bindings".</li>
+ *   <li>A module using {@code enabledKey} or {@code unit} must declare at least
+ *       {@code api-version: 71000}, or it is refused, because earlier releases ignore both. They ignore
+ *       {@link #overlap()} too, without that check.</li>
  * </ul>
  *
  * <p>In UltiTools 6.2.x, a module must pass the API version check first. For each method
@@ -142,7 +171,7 @@ public @interface Scheduled {
      * Config entity class whose {@code @ConfigEntry} keys {@link #periodKey()} and
      * {@link #delayKey()} name. It must be registered exactly once for the host, and the value
      * is read from that same instance, which {@code /ul reload} reloads in place. Default:
-     * {@link AbstractConfigEntity} itself, meaning unbound. See "Binding the timing to a config
+     * {@link AbstractConfigEntity} itself, meaning unbound. {@link #enabledKey()} uses it too. See "Binding the timing to a config
      * key" above.
      *
      * @return the bound config entity class
@@ -151,7 +180,7 @@ public @interface Scheduled {
     Class<? extends AbstractConfigEntity> config() default AbstractConfigEntity.class;
 
     /**
-     * {@code @ConfigEntry} path whose value, in seconds (at least 1), is the repeat interval. The
+     * {@code @ConfigEntry} path whose value, in {@link #unit()} (at least 1), is the repeat interval. The
      * path is matched as {@code @ConfigEntry(path = ...)} declares it, or the field name when the
      * path is empty. Requires {@link #config()}; excludes {@link #period()}. Default: unbound.
      *
@@ -161,7 +190,7 @@ public @interface Scheduled {
     String periodKey() default "";
 
     /**
-     * {@code @ConfigEntry} path whose value, in seconds (at least 1), is the initial delay. May
+     * {@code @ConfigEntry} path whose value, in {@link #unit()} (at least 1), is the initial delay. May
      * name the same key as {@link #periodKey()} -- a task that must not run at load, such as a
      * payout, waits one full interval first. Requires {@link #config()}; excludes {@link #delay()}.
      * Default: unbound.
@@ -170,4 +199,34 @@ public @interface Scheduled {
      * @since 6.3.0
      */
     String delayKey() default "";
+
+    /**
+     * {@code @ConfigEntry} path of a primitive {@code boolean} field that turns the task on and off, at
+     * load and at each reload. Requires {@link #config()}. See "Turning a task on and off with a
+     * setting" above. Default: always on.
+     *
+     * @return the on/off key
+     * @since 7.10.0
+     */
+    String enabledKey() default "";
+
+    /**
+     * Unit of the values that {@link #periodKey()} and {@link #delayKey()} name: {@code SECONDS},
+     * {@code MINUTES}, {@code HOURS} or {@code DAYS}. It does not apply to {@link #period()} and
+     * {@link #delay()}, which are always ticks; setting it without a timing key refuses the host.
+     *
+     * @return the unit of the bound timings
+     * @since 7.10.0
+     */
+    TimeUnit unit() default TimeUnit.SECONDS;
+
+    /**
+     * What to do when a run is due while the previous one has not finished. Only asynchronous repeating
+     * tasks can be in that state; the setting changes nothing for others. Default: {@link Overlap#ALLOW},
+     * the behavior before 7.10.0.
+     *
+     * @return the overlap rule
+     * @since 7.10.0
+     */
+    Overlap overlap() default Overlap.ALLOW;
 }

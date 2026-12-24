@@ -163,6 +163,27 @@ class PlayersSelectionTest {
     }
 
     @Test
+    void visibleToHidesWhatTheViewerCannotSeeAndFollowsChanges() {
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.isEnabled()).thenReturn(true);
+        PlayerMock viewer = server.addPlayer("Viewer");
+        PlayerMock vanished = server.addPlayer("Vanished");
+        PlayerMock other = server.addPlayer("Other");
+        LiveSelection<Player> visible = Players.visibleTo(viewer);
+        viewer.hidePlayer(plugin, vanished);
+
+        assertThat(visible.toList()).containsExactly(other, viewer);
+        assertThat(Players.visibleTo(vanished).toList()).containsExactly(other, vanished, viewer);
+        assertThat(Players.visibleTo(server.getConsoleSender()).toList()).containsExactly(other, vanished, viewer);
+
+        viewer.showPlayer(plugin, vanished);
+        assertThat(visible.toList()).contains(vanished);
+        viewer.disconnect();
+        assertThat(visible.toList()).isEmpty();
+        assertThatThrownBy(() -> Players.visibleTo(null)).isInstanceOf(NullPointerException.class).hasMessage("viewer");
+    }
+
+    @Test
     void handleFollowsPlayerPresence() {
         PlayerMock player = server.addPlayer("Handle");
         player.setLocation(new Location(world, 0, 64, 0));

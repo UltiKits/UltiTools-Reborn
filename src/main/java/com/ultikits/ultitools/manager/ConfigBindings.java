@@ -3,14 +3,17 @@ package com.ultikits.ultitools.manager;
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -31,7 +34,7 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  * module config key (#531). One place for the shape rules, the key lookup and the value range, so
  * the load-time check, the scheduler and the reload step cannot disagree about what a binding is.
  * <p>
- * A bound value is always a whole number of <b>seconds</b>, read from the {@code @ConfigEntry}
+ * A bound timing is a whole number of <b>seconds</b>, or of the annotation's {@code unit}, read from the {@code @ConfigEntry}
  * field of the module's own registered config entity -- the same instance {@code /ul reload}
  * reloads in place, resolved once at load and kept, so there is one source of truth. A reload
  * that {@code validateFields()} refused never reaches the binding step, and neither does one that
@@ -75,9 +78,19 @@ final class ConfigBindings {
      */
     static final int MIN_API_VERSION = 630;
 
+    /**
+     * The minimum for {@code @EnabledBy}, {@code enabledKey} and {@code unit}. Earlier frameworks ignore
+     * them, which would leave a feature on that its operator turned off, or run a task 60 times too often.
+     */
+    static final int MIN_SWITCH_API_VERSION = 71000;
+
     /** Fixed load-time rule; reload reports use the corresponding catalogue key. */
     static final String TIMER_RULE = "a bound @Scheduled period or delay must be a whole number of seconds "
             + "from 1 to " + MAX_TICK_SECONDS + " (0 does not mean off)";
+
+    /** The units {@code @Scheduled(unit = ...)} accepts; none is shorter than the one-second minimum. */
+    private static final Set<TimeUnit> TIMER_UNITS =
+            Collections.unmodifiableSet(EnumSet.of(TimeUnit.SECONDS, TimeUnit.MINUTES, TimeUnit.HOURS, TimeUnit.DAYS));
 
     /** Fixed load-time cooldown rule. */
     static final String COOLDOWN_RULE = "a bound @CmdCD cooldown must be a whole number of seconds "
@@ -103,12 +116,22 @@ final class ConfigBindings {
 
     /**
      * @param scheduled the annotation
-     * @return {@code true} if any of the three binding elements is set
+     * @return {@code true} if any binding element is set, including {@code unit}, which means nothing
+     *         without a bound timing and is refused by {@link #checkShape(String, Scheduled)} alone
      */
     static boolean isBound(Scheduled scheduled) {
         return scheduled.config() != AbstractConfigEntity.class
                 || !scheduled.periodKey().isEmpty()
-                || !scheduled.delayKey().isEmpty();
+                || !scheduled.delayKey().isEmpty()
+                || needsSwitchApi(scheduled);
+    }
+
+    /**
+     * @param scheduled the annotation
+     * @return {@code true} if it uses an element that frameworks before 7.10.0 ignore
+     */
+    static boolean needsSwitchApi(Scheduled scheduled) {
+        return !scheduled.enabledKey().isEmpty() || scheduled.unit() != TimeUnit.SECONDS;
     }
 
     /**
@@ -130,20 +153,33 @@ final class ConfigBindings {
      * @throws PluginModuleException naming the owner and the contradicting elements
      */
     static void checkShape(String owner, Scheduled scheduled) {
+        checkUnit(owner, scheduled);
         checkNamesABinding(owner, scheduled);
         checkNoLiteralBesideItsKey(owner, scheduled);
         checkLiteralHalfWithinCeiling(owner, scheduled);
     }
 
+    /** A unit no bound timing uses, or one too short for a bound timing. */
+    private static void checkUnit(String owner, Scheduled scheduled) {
+        if (!TIMER_UNITS.contains(scheduled.unit())) {
+            throw shapeError(owner, "@Scheduled sets unit = " + scheduled.unit()
+                    + "; a bound period or delay can be in SECONDS, MINUTES, HOURS or DAYS");
+        }
+        if (scheduled.unit() != TimeUnit.SECONDS && scheduled.periodKey().isEmpty() && scheduled.delayKey().isEmpty()) {
+            throw shapeError(owner, "@Scheduled sets unit = " + scheduled.unit() + " but neither periodKey nor delayKey; "
+                    + "unit applies only to bound values, and a literal period or delay is always in ticks");
+        }
+    }
+
     /** A key without a config class, or a config class without a key. */
     private static void checkNamesABinding(String owner, Scheduled scheduled) {
         if (scheduled.config() == AbstractConfigEntity.class) {
-            throw shapeError(owner, "@Scheduled names periodKey/delayKey but no config class; "
+            throw shapeError(owner, "@Scheduled names periodKey, delayKey or enabledKey but no config class; "
                     + "set config = <YourConfig>.class");
         }
-        if (scheduled.periodKey().isEmpty() && scheduled.delayKey().isEmpty()) {
+        if (scheduled.periodKey().isEmpty() && scheduled.delayKey().isEmpty() && scheduled.enabledKey().isEmpty()) {
             throw shapeError(owner, "@Scheduled names config class " + scheduled.config().getSimpleName()
-                    + " but neither periodKey nor delayKey");
+                    + " but none of periodKey, delayKey and enabledKey");
         }
     }
 
@@ -166,11 +202,13 @@ final class ConfigBindings {
      */
     private static void checkLiteralHalfWithinCeiling(String owner, Scheduled scheduled) {
         if (scheduled.delayKey().isEmpty() && (scheduled.delay() < 0 || scheduled.delay() > MAX_TICKS)) {
-            throw shapeError(owner, "@Scheduled binds periodKey '" + scheduled.periodKey() + "' with a literal delay="
+            throw shapeError(owner, "@Scheduled binds " + (scheduled.periodKey().isEmpty()
+                    ? "enabledKey '" + scheduled.enabledKey() : "periodKey '" + scheduled.periodKey()) + "' with a literal delay="
                     + scheduled.delay() + " ticks; next to a binding a literal delay must be 0 to " + MAX_TICKS + " ticks");
         }
         if (scheduled.periodKey().isEmpty() && scheduled.period() > MAX_TICKS) {
-            throw shapeError(owner, "@Scheduled binds delayKey '" + scheduled.delayKey() + "' with a literal period="
+            throw shapeError(owner, "@Scheduled binds " + (scheduled.delayKey().isEmpty()
+                    ? "enabledKey '" + scheduled.enabledKey() : "delayKey '" + scheduled.delayKey()) + "' with a literal period="
                     + scheduled.period() + " ticks; next to a binding a literal period must be at most " + MAX_TICKS
                     + " ticks (or -1 to run once)");
         }
@@ -217,6 +255,11 @@ final class ConfigBindings {
         Long readSeconds() {
             Object value = ReflectionUtil.getFieldValue(entity, field);
             return value == null ? null : ((Number) value).longValue();
+        }
+
+        /** @return the current value of a field accepted by {@link ConfigBindings#resolveSwitch} */
+        boolean readBoolean() {
+            return (Boolean) ReflectionUtil.getFieldValue(entity, field);
         }
 
         /**
@@ -301,14 +344,30 @@ final class ConfigBindings {
      */
     static Source resolve(ConfigOwner configOwner, String owner,
                           Class<? extends AbstractConfigEntity> configClass, String key) {
-        ConfigManager manager = UltiTools.getInstance().getConfigManager();
-        List<? extends AbstractConfigEntity> entities = configOwner.key() instanceof UltiToolsPlugin module
-                ? manager.getConfigEntities(module, configClass) : manager.getConfigEntitiesForOwner(configOwner, configClass);
-        return resolve(configOwner, owner, configClass, key, entities);
+        return resolve(configOwner, owner, configClass, key, INTEGRAL_FIELD_TYPES,
+                "a bound value must be an int, long, Integer or Long number");
+    }
+
+    /**
+     * Resolves an on/off setting like {@link #resolve(ConfigOwner, String, Class, String)}. Only a
+     * primitive field is accepted, so the setting always has a value.
+     */
+    static Source resolveSwitch(ConfigOwner configOwner, String owner,
+                                Class<? extends AbstractConfigEntity> configClass, String key) {
+        return resolve(configOwner, owner, configClass, key, Collections.singleton(boolean.class),
+                "an on/off setting must be a primitive boolean");
     }
 
     private static Source resolve(ConfigOwner configOwner, String owner, Class<? extends AbstractConfigEntity> configClass,
-            String key, List<? extends AbstractConfigEntity> entities) {
+            String key, Set<Class<?>> fieldTypes, String typeRule) {
+        ConfigManager manager = UltiTools.getInstance().getConfigManager();
+        List<? extends AbstractConfigEntity> entities = configOwner.key() instanceof UltiToolsPlugin module
+                ? manager.getConfigEntities(module, configClass) : manager.getConfigEntitiesForOwner(configOwner, configClass);
+        return resolve(configOwner, owner, configClass, key, entities, fieldTypes, typeRule);
+    }
+
+    private static Source resolve(ConfigOwner configOwner, String owner, Class<? extends AbstractConfigEntity> configClass,
+            String key, List<? extends AbstractConfigEntity> entities, Set<Class<?>> fieldTypes, String typeRule) {
         String ownerDescription = configOwner.kindLabel() + " '" + configOwner.name() + "'";
         if (entities == null || entities.isEmpty()) {
             throw shapeError(owner, "binds key '" + key + "' of " + configClass.getSimpleName()
@@ -332,10 +391,10 @@ final class ConfigBindings {
             throw shapeError(owner, "binds key '" + key + "', which matches no @ConfigEntry path on "
                     + configClass.getSimpleName());
         }
-        if (!INTEGRAL_FIELD_TYPES.contains(field.getType())) {
+        if (!fieldTypes.contains(field.getType())) {
             throw shapeError(owner, "binds key '" + key + "' of " + configClass.getSimpleName()
                     + ", whose field '" + field.getName() + "' is " + field.getType().getSimpleName()
-                    + "; a bound value must be an int, long, Integer or Long number of seconds");
+                    + "; " + typeRule);
         }
         return new Source(entity, field, key);
     }
@@ -355,12 +414,31 @@ final class ConfigBindings {
         return null;
     }
 
+    /** @return the largest bound period or delay in {@code unit}, {@link #MAX_TICK_SECONDS} for seconds */
+    static long maxTimerValue(TimeUnit unit) {
+        return unit.convert(MAX_TICK_SECONDS, TimeUnit.SECONDS);
+    }
+
     /**
-     * @param seconds a bound value
-     * @return {@code true} for a scheduling value in [1, {@link #MAX_TICK_SECONDS}]
+     * @param value a bound value in {@code unit}
+     * @param unit  the annotation's unit
+     * @return {@code true} for a scheduling value in [1, {@link #maxTimerValue(TimeUnit)}]
      */
-    static boolean isValidTimerSeconds(Long seconds) {
-        return seconds != null && seconds >= 1 && seconds <= MAX_TICK_SECONDS;
+    static boolean isValidTimerValue(Long value, TimeUnit unit) {
+        return value != null && value >= 1 && value <= maxTimerValue(unit);
+    }
+
+    /** @return the fixed load-time rule for a bound period or delay in {@code unit} */
+    static String timerRule(TimeUnit unit) {
+        return unit == TimeUnit.SECONDS ? TIMER_RULE : "a bound @Scheduled period or delay with unit = " + unit
+                + " must be a whole number from 1 to " + maxTimerValue(unit) + " (0 does not mean off)";
+    }
+
+    /** @return {@link #timerRule(TimeUnit)} for reload reports, from the message catalogue */
+    static Text timerRuleText(TimeUnit unit) {
+        Arg max = Arg.number("max", maxTimerValue(unit));
+        return unit == TimeUnit.SECONDS ? Text.of(CONFIG_BINDING_TIMER_RULE, max)
+                : Text.of(CONFIG_BINDING_TIMER_RULE_UNIT, Arg.string("unit", unit.name()), max);
     }
 
     /**
@@ -387,6 +465,25 @@ final class ConfigBindings {
                             + "using a config-bound @Scheduled or @CmdCD must declare api-version: %d or higher, "
                             + "because an older framework silently ignores the binding and runs the wrong timing",
                     plugin.getPluginName(), firstBinding, declared, MIN_API_VERSION));
+        }
+    }
+
+    /**
+     * Refuses a module that uses {@code @EnabledBy}, {@code enabledKey} or {@code unit} while admitting
+     * frameworks that ignore them.
+     *
+     * @param plugin   the module
+     * @param firstUse the first such declaration found, for the message
+     * @throws PluginModuleException if the declared floor is too low
+     */
+    static void checkSwitchApiVersionFloor(UltiToolsPlugin plugin, String firstUse) {
+        int declared = plugin.getMinUltiToolsVersion();
+        if (declared < MIN_SWITCH_API_VERSION) {
+            throw new PluginModuleException(ErrorCode.CONFIG_ERROR, String.format(
+                    "Module '%s' uses @EnabledBy or @Scheduled enabledKey/unit (%s) but declares api-version: %d in "
+                            + "plugin.yml; it must declare api-version: %d or higher, because an older framework "
+                            + "silently ignores them and runs what the setting turned off",
+                    plugin.getPluginName(), firstUse, declared, MIN_SWITCH_API_VERSION));
         }
     }
 

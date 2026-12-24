@@ -180,6 +180,8 @@ final class ConfigEntityLoading {
         validateLoaded(initialize);
         if (initialize && loaded.state() == ConfigLoadResult.State.LOADED) { warnUndeclaredKeys(loadedPresence); }
         entity.document = next;
+        // Recorded before any startup write, which can fail and end this method (#1907).
+        entity.lastLoadedPresence = loadedPresence;
         // This load read the file as it is now; a write below that cannot be put back sets this again (#622).
         entity.fileNotRestored = false;
         Map<Field, Object> inserted = new LinkedHashMap<>();
@@ -202,7 +204,6 @@ final class ConfigEntityLoading {
             if (!inserted.isEmpty() || entity.configComments().tokenCommentsDiffer(next)) {
                 // The flush writes through the gate against the bytes read here, never over a later edit (#602).
                 entity.pendingInitialization = new AbstractConfigEntity.PendingInitialization(next, baseline, inserted, expectedBase(loaded));
-                entity.lastLoadedPresence = loadedPresence;
                 return;
             }
         } else if (entity.configComments().tokenCommentsDiffer(next)) {
@@ -211,7 +212,6 @@ final class ConfigEntityLoading {
             if (result != null && result.applied()) { entity.document = result.document(); bound = result.fingerprint(); }
             else { entity.commentWriteNotAppliedAtLoad = true; }
         }
-        entity.lastLoadedPresence = loadedPresence;
         entity.savedSnapshot = baseline;
         entity.configSettings().acknowledgeRaw(entity.document, entity.configSettings().configEntryFields());
         // The bytes this entity bound or the gate wrote, never a fresh read: a later edit stays a change on disk.

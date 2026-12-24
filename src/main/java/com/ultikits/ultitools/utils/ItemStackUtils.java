@@ -4,7 +4,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.zip.GZIPInputStream;
@@ -28,6 +30,32 @@ public final class ItemStackUtils {
 
     private ItemStackUtils() {
         // Utility class, prevent instantiation.
+    }
+
+    /**
+     * Turns an item array, such as {@link #deserializeItems(String)} or {@code Inventory.getContents()} returns, into
+     * a list with exactly {@code size} slots, such as the {@code baseline} of a {@code ContainerSpec} needs. A null or
+     * empty element and every missing slot becomes {@link ItemStack#empty()}. The stacks themselves are not copied.
+     * <p>
+     * The other direction needs no helper: {@code container.contents().toArray(ItemStack[]::new)}.
+     *
+     * @param items the array; check for the null of a failed {@code deserializeItems} first
+     * @param size  the number of slots
+     * @return a new, modifiable list
+     * @throws IllegalArgumentException if {@code size} is negative or an item lies beyond it, which would be lost
+     * @since 7.10.0
+     */
+    public static List<ItemStack> toSlots(@Nullable ItemStack[] items, int size) {
+        List<ItemStack> slots = new ArrayList<>(size);
+        for (int index = 0; index < Math.max(size, items.length); index++) {
+            ItemStack item = index < items.length && items[index] != null ? items[index] : ItemStack.empty();
+            if (index < size) {
+                slots.add(item);
+            } else if (!item.isEmpty()) {
+                throw new IllegalArgumentException("Slot " + index + " holds an item, but there are only " + size + " slots");
+            }
+        }
+        return slots;
     }
 
     /**

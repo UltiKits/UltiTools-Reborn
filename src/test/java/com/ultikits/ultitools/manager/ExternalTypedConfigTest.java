@@ -16,6 +16,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.externalconfig.BoundCooldownProbe;
@@ -37,6 +38,7 @@ import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.testfixtures.externalconfig.ReloadHookProbe;
+import com.ultikits.testfixtures.externalconfig.SwitchedProbe;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
@@ -50,6 +52,7 @@ import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigOwnerStubs;
+import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
@@ -80,6 +83,7 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -96,8 +100,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.Sound;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.Block;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.event.block.BlockExpEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -179,6 +185,49 @@ class ExternalTypedConfigTest {
         assertThat(runs(task)).isEqualTo(3);
         server.getScheduler().performOneTick();
         assertThat(runs(task)).isEqualTo(3);
+    }
+
+    @Test
+    void apiReloadSwitchesAnExternalCommandListenerAndTaskTogether() throws Exception {
+        var server = startScheduler();
+        var framework = UltiTools.getInstance();
+        when(framework.isEnabled()).thenReturn(true);
+        var frameworkLoader = MockBukkit.createMockPlugin().getPluginLoader();
+        when(framework.getPluginLoader()).thenReturn(frameworkLoader);
+        when(framework.getServer()).thenReturn(server);
+        when(framework.getListenerManager()).thenReturn(new ListenerManager());
+        commandScheduler = manager.getTaskManager().schedulerFor(this, "framework command test");
+        FrameworkScheduling.install(commandScheduler);
+        loadProbe(List.of(SwitchedProbe.class, SwitchedProbe.Events.class, SwitchedProbe.Task.class));
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("settings.yml"), "enabled: false\n");
+        UltiToolsAPI.connect(plugin);
+        var executor = (BaseCommandExecutor) probeBean(SwitchedProbe.class);
+        var beans = List.of(executor, probeBean(SwitchedProbe.Events.class), probeBean(SwitchedProbe.Task.class));
+
+        useSwitchedFeature(server, executor);
+        for (Object bean : beans) { assertThat(runs(bean)).as(bean.getClass().getName()).isZero(); }
+
+        Files.writeString(folder.resolve("settings.yml"), "enabled: true\n");
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        useSwitchedFeature(server, executor);
+        for (Object bean : beans) { assertThat(runs(bean)).as(bean.getClass().getName()).isOne(); }
+
+        Files.writeString(folder.resolve("settings.yml"), "enabled: false\n");
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        useSwitchedFeature(server, executor);
+        for (Object bean : beans) { assertThat(runs(bean)).as(bean.getClass().getName()).isOne(); }
+
+        UltiToolsAPI.disconnect(plugin);
+        assertThat((Map<?, ?>) ReflectionUtil.getFieldValue(framework.getListenerManager(), "switches")).isEmpty();
+    }
+
+    /** Runs the command, fires the event and lets the task's one-tick delay pass, once each. */
+    private static void useSwitchedFeature(ServerMock server, BaseCommandExecutor executor) throws Exception {
+        CommandTestSupport.dispatch(executor, server.addPlayer(), null, "switchedprobe", new String[]{"go"});
+        var event = new BlockExpEvent(mock(Block.class), 1);
+        for (var entry : event.getHandlers().getRegisteredListeners()) { entry.callEvent(event); }
+        server.getScheduler().performTicks(2);
     }
 
     @Test
@@ -652,6 +701,33 @@ class ExternalTypedConfigTest {
         assertThat(runs(task)).isEqualTo(2);
     }
 
+    @Test
+    void failedStartupWriteKeepsThePresenceOfKeysInTheExternalFile() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        UltiToolsAPI.disconnect(plugin);
+        clearInvocations(commands);
+        Path file = folder.resolve("settings.yml");
+        String content = "seconds: 7\n";
+        Files.writeString(file, content);
+        var filePermissions = Files.getPosixFilePermissions(file);
+        var folderPermissions = Files.getPosixFilePermissions(folder);
+        try {
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("r--------"));
+            Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
+            UltiToolsAPI.connect(plugin);
+        } finally {
+            Files.setPosixFilePermissions(folder, folderPermissions);
+            Files.setPosixFilePermissions(file, filePermissions);
+        }
+
+        var settings = settings(connectedAdapter());
+        assertThat(Files.readString(file)).as("the startup write failed").isEqualTo(content);
+        assertThat(seconds(settings)).isEqualTo(7);
+        assertThat(settings.isPresentInFile("seconds")).isTrue();
+        assertThat(settings.isPresentInFile("enabled")).isFalse();
+    }
+
     private ServerMock startScheduler() {
         bukkit.close();
         MockBukkitHelper.ensureCleanState();
@@ -715,6 +791,23 @@ class ExternalTypedConfigTest {
         assertThat(warnings).singleElement().asString().contains(NAME, "file 'registry.yml', key 'messages.prefix'",
                 "; removed, now: messages/<locale>.yml; left unchanged");
         assertThat(Files.readString(file)).isEqualTo(text);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked") // The fixture class is loaded by the plugin's own class loader.
+    void connectedPluginChangesItsMapOnlyAfterTheFileWasWritten() throws Exception {
+        loadProbe(List.of(ProbeRules.class));
+        UltiToolsAPI.connect(plugin);
+        var config = (AbstractConfigEntity) probeBean(ProbeRules.class);
+        var field = config.getClass().getField("rules");
+
+        config.putOperatorEntry("rules", "first", "hello");
+        assertThat((Map<String, String>) field.get(config)).isEqualTo(Map.of("first", "hello"));
+
+        Files.writeString(folder.resolve("rules.yml"), "rules: &shared\n  first: hello\nother: *shared\n");
+        assertThatThrownBy(() -> config.putOperatorEntry("rules", "second", "world"))
+                .isInstanceOf(ConfigWriteRefusedException.class);
+        assertThat((Map<String, String>) field.get(config)).isEqualTo(Map.of("first", "hello"));
     }
 
     @Test
@@ -876,6 +969,27 @@ class ExternalTypedConfigTest {
         assertThat(commandReplies(sender)).singleElement().asString().contains(
                 "External plugin " + NAME + " failed to reload:", "settings.yml", "seconds", "out of range");
         assertThat(seconds(settings)).isEqualTo(5);
+    }
+
+    @Test
+    void reloadAndReplyAnswersThePluginsOwnReloadCommand() throws Exception {
+        loadProbe(List.of());
+        var sender = mock(CommandSender.class);
+        assertThatThrownBy(() -> UltiToolsAPI.reloadAndReply(plugin, sender)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not connected");
+        verifyNoInteractions(sender);
+        UltiToolsAPI.connect(plugin);
+        var settings = settings(connectedAdapter());
+
+        writeSettings(folder, 9);
+        UltiToolsAPI.reloadAndReply(plugin, sender);
+        writeSettings(folder, 0);
+        UltiToolsAPI.reloadAndReply(plugin, sender);
+
+        assertThat(seconds(settings)).isEqualTo(9);
+        assertThat(commandReplies(sender)).satisfiesExactly(
+                done -> assertThat(done).isEqualTo("External plugin " + NAME + " has been reloaded"),
+                failed -> assertThat(failed).contains("External plugin " + NAME + " failed to reload:", "out of range"));
     }
 
     @Test

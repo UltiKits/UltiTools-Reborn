@@ -89,6 +89,63 @@ class TaskRecordRaceTest {
     }
 
     @Test
+    void aSubmissionOvertakenByTheUnloadIsRefusedInsteadOfReturningACancelledHandle() {
+        QueuedBackend backend = new QueuedBackend();
+        OwnedScheduler owner = (OwnedScheduler) engine(backend.backend).newOwner("overtaken");
+        AtomicInteger bodies = new AtomicInteger();
+        TaskRecord record = new TaskRecord(owner.serial("writes"), ignored -> bodies.incrementAndGet(), 0, null);
+        record.cancel(); // What the unload does to a record that passed the submission checks before it retired.
+        assertThatThrownBy(() -> owner.submit(record, 0)).isInstanceOf(RejectedExecutionException.class);
+        assertThat(bodies).hasValue(0);
+    }
+
+    @Test
+    void unloadAndOrderedSubmissions_eitherRefuseOrFinishEveryWrite() throws Exception {
+        PaperSchedulerEngine engine = engine(new QueuedBackend().backend);
+        ExecutorService workers = Executors.newFixedThreadPool(4);
+        UnloadWait patient = monitor -> {
+            TimeUnit.SECONDS.timedWait(monitor, 10);
+            return true;
+        };
+        try {
+            for (int round = 0; round < 3_000; round++) {
+                Scheduler scheduler = engine.newOwner("writer");
+                CountDownLatch start = new CountDownLatch(1);
+                AtomicInteger bodies = new AtomicInteger();
+                List<Future<List<TaskHandle>>> submitters = new ArrayList<>();
+                for (int thread = 0; thread < 4; thread++) {
+                    submitters.add(workers.submit(() -> {
+                        List<TaskHandle> accepted = new ArrayList<>();
+                        start.await();
+                        try {
+                            while (accepted.size() < 100) {
+                                accepted.add(scheduler.serial("writes").run(bodies::incrementAndGet));
+                            }
+                        } catch (RejectedExecutionException unloading) {
+                            // Expected once the unload begins; the caller knows this write was not accepted.
+                        }
+                        return accepted;
+                    }));
+                }
+                start.countDown();
+                for (int spin = 0; spin < round % 300; spin++) {
+                    Thread.onSpinWait();
+                }
+                engine.retire(scheduler, patient);
+                List<TaskHandle> accepted = new ArrayList<>();
+                for (Future<List<TaskHandle>> submitter : submitters) {
+                    accepted.addAll(submitter.get(10, TimeUnit.SECONDS));
+                }
+                assertThat(accepted).allMatch(task -> task.state() == TaskState.COMPLETED);
+                assertThat(bodies).hasValue(accepted.size());
+            }
+        } finally {
+            workers.shutdownNow();
+            assertThat(workers.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
     void retireCompletionCanSubmitToOtherOwner_andCannotResurrectItsOwnOwner() {
         QueuedBackend backend = new QueuedBackend();
         PaperSchedulerEngine engine = engine(backend.backend);

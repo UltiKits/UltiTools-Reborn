@@ -1,9 +1,11 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.SimpleContainer;
 import org.bukkit.Bukkit;
@@ -13,6 +15,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -21,6 +24,8 @@ import java.util.stream.Stream;
 public class ListenerManager {
     private final Map<UltiToolsPlugin, List<Listener>> listenerListMap = new IdentityHashMap<>();
     private final Map<ExternalPluginAdapter, List<Listener>> externalListenerMap = new IdentityHashMap<>();
+    /** The {@code @EnabledBy} switch of each tracked listener that has one; dropped with its last owner. */
+    private final Map<Listener, ConfigSwitch> switches = new IdentityHashMap<>();
 
     /**
      * Register listener.
@@ -73,21 +78,43 @@ public class ListenerManager {
      * @param listener Listener
      */
     private void registerListener(UltiToolsPlugin plugin, Listener listener) {
-        registerOwned(listenerListMap.computeIfAbsent(plugin, k -> new ArrayList<>()), listener);
+        registerOwned(listenerListMap.computeIfAbsent(plugin, k -> new ArrayList<>()), listener,
+                () -> UltiToolsPlugin.configOwner(plugin));
     }
 
-    private void registerOwned(List<Listener> listeners, Listener listener) {
+    private void registerOwned(List<Listener> listeners, Listener listener, Supplier<ConfigOwner> configOwner) {
+        if (!switches.containsKey(listener) && ConfigSwitch.declaredOn(listener) != null) {
+            switches.put(listener, ConfigSwitch.of(configOwner.get(), listener));
+        }
         // An inherited singleton can be the same object in two containers. Each owner
         // tracks it, but only the last one to leave should remove its Bukkit handlers.
         boolean shared = hasOtherOwner(listeners, listener);
         if (listeners.stream().noneMatch(existing -> existing == listener)) {
             listeners.add(listener);
         }
+        ConfigSwitch enabled = switches.get(listener);
+        if (enabled != null && !enabled.getAsBoolean()) return;
         var framework = UltiTools.getInstance();
         // Explicit unregistration can leave an owner in the map without a live Bukkit entry.
         if (!shared || HandlerList.getRegisteredListeners(framework).stream()
                 .noneMatch(entry -> entry.getListener() == listener)) {
             Bukkit.getServer().getPluginManager().registerEvents(listener, framework);
+        }
+    }
+
+    /** Applies the reloaded {@code @EnabledBy} settings of one host's listeners. */
+    void refreshSwitches(ConfigOwner owner, ReloadReport report) {
+        List<Listener> listeners = owner.key() instanceof UltiToolsPlugin plugin
+                ? listenerListMap.get(plugin) : externalListenerMap.get(owner.key());
+        if (listeners == null) return;
+        for (Listener listener : List.copyOf(listeners)) {
+            ConfigSwitch enabled = switches.get(listener);
+            if (enabled == null || !enabled.refresh(owner, report)) continue;
+            // Never leaves a second registration behind, whatever the module did in between.
+            removeBukkitEntries(Collections.singleton(listener));
+            if (enabled.getAsBoolean()) {
+                Bukkit.getServer().getPluginManager().registerEvents(listener, UltiTools.getInstance());
+            }
         }
     }
 
@@ -98,11 +125,12 @@ public class ListenerManager {
     }
 
     /**
-     * Unregister listener.
+     * Unregister listener. A reload does not turn it on again, even with {@code @EnabledBy}.
      *
      * @param listener Listener
      */
     public void unregister(Listener listener) {
+        switches.remove(listener);
         HandlerList.unregisterAll(listener);
     }
 
@@ -133,7 +161,8 @@ public class ListenerManager {
      */
     public void registerAllExternal(ExternalPluginAdapter adapter) {
         registerBeans(adapter.getContext(), listener ->
-                registerOwned(externalListenerMap.computeIfAbsent(adapter, owner -> new ArrayList<>()), listener));
+                registerOwned(externalListenerMap.computeIfAbsent(adapter, owner -> new ArrayList<>()), listener,
+                        () -> ConfigOwner.forExternal(adapter, null, null)));
     }
 
     /**
@@ -166,6 +195,14 @@ public class ListenerManager {
             if (!hasOtherOwner(listeners, listener)) owned.add(listener);
         }
         if (owned.isEmpty()) return;
+        removeBukkitEntries(owned);
+        owned.forEach(switches::remove);
+    }
+
+    private static void removeBukkitEntries(Collection<Listener> removed) {
+        // Compares by identity: a set lookup in an ordinary collection would use the listener's equals.
+        Set<Listener> owned = Collections.newSetFromMap(new IdentityHashMap<>());
+        owned.addAll(removed);
         var framework = UltiTools.getInstance();
         for (var handlers : HandlerList.getHandlerLists()) {
             for (var entry : handlers.getRegisteredListeners()) {

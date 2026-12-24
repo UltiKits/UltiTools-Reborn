@@ -4,10 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
+import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.block.BlockFace;
 import org.bukkit.potion.PotionEffectType;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +28,14 @@ class RegistryValueConfigTest {
     @TempDir Path directory;
     private UltiToolsPlugin module;
     private Path file;
+
+    public static class MappedEffects extends AbstractConfigEntity {
+        @ConfigEntry(path = "effects") public Map<String, PotionEffectType> effects = new LinkedHashMap<>(Map.of("one", PotionEffectType.SPEED));
+
+        @ConfigEntry(path = "world") public World world;
+
+        public MappedEffects() { super("effects.yml"); }
+    }
 
     @BeforeEach
     void setUp() {
@@ -69,6 +81,34 @@ class RegistryValueConfigTest {
         settings.face = BlockFace.EAST;
         settings.save();
         assertThat(Files.readString(file)).contains("minecraft:block.chest.close", "EAST").doesNotContain("south");
+    }
+
+    @Test
+    void anUnsavedRegistryValueCanBeSavedWithChangeAndSave() throws Exception {
+        ProbeRegistrySettings settings = new ProbeRegistrySettings();
+        settings.init(module);
+
+        settings.face = BlockFace.EAST;
+        settings.changeAndSave("face", BlockFace.EAST);
+        settings.open = Sound.BLOCK_CHEST_CLOSE;
+        settings.changeAndSave("sound.open", Sound.BLOCK_CHEST_CLOSE);
+
+        assertThat(Files.readString(file)).contains("face: EAST", "open: minecraft:block.chest.close");
+        assertThat(settings.unsavedEntryPaths()).isEmpty();
+    }
+
+    @Test
+    void anUnsavedMapEntryOrWorldAcceptsTheValueItAlreadyHolds() throws Exception {
+        MappedEffects settings = new MappedEffects();
+        settings.init(module);
+
+        settings.effects.put("one", PotionEffectType.SLOWNESS);
+        settings.putOperatorEntry("effects", "one", PotionEffectType.SLOWNESS);
+
+        settings.world = MockBukkit.getMock().addSimpleWorld("arena");
+        settings.changeAndSave("world", settings.world);
+
+        assertThat(Files.readString(directory.resolve("effects.yml"))).contains("one: minecraft:slowness", "world: arena");
     }
 
     @Test

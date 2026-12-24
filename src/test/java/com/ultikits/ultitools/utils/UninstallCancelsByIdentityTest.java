@@ -441,6 +441,76 @@ class UninstallCancelsByIdentityTest {
                 .containsExactlyInAnyOrder(PendingChanges.Kind.INSTALL, PendingChanges.Kind.UNINSTALL);
     }
 
+    @ParameterizedTest
+    @CsvSource({"twin, Amber, Twin / blue, blue", "amber, Twin, Twin / blue, blue", "amber, Twin, Twin, "})
+    @DisplayName("#1906: a name shared by a module that is only on disk and a pending install removes neither")
+    void onDiskAndPendingShareAName_refusesAndKeepsBoth(String pendingKey, String pendingName, String onDisk,
+                                                        String identifyString) throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        File jar = moduleJar(new File(modules, "blue-1.0.jar"), "Twin", "1.0", identifyString);
+        queueInstall(journal, pendingKey, pendingName);
+        List<String> before = treeOf(transactions);
+
+        assertOnDiskRefusal(PluginInstallUtils.requestUninstall("Twin", null, codeSources), onDisk,
+                pendingName + " / " + pendingKey + " / " + pendingKey + "-1.jar", pendingKey);
+
+        assertThat(treeOf(transactions)).isEqualTo(before);
+        assertThat(jar).exists();
+        revokeThenUninstall(pendingKey, "Twin", jar);
+    }
+
+    @Test
+    @DisplayName("#1906: a download that shares the name of a module on disk is neither cancelled nor ignored")
+    void onDiskAndDownloadingShareAName_refusesAndKeepsTheDownload() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        moduleJar(new File(modules, "blue-1.0.jar"), "Twin", "1.0", "blue");
+        var staged = journal.stageChange("twin", "1", "Amber", null, List::of, ignored -> null,
+                catalogue("twin", "1"), (link, file, folder) -> {
+                    assertOnDiskRefusal(PluginInstallUtils.requestUninstall("Twin", null, codeSources), "Twin / blue",
+                            "Amber / twin / twin-1.jar", "twin");
+                    moduleJar(new File(folder, file), "Amber", "1", "twin");
+                }, null);
+
+        assertThat(staged.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::kind)
+                .isEqualTo(PendingChanges.Kind.INSTALL);
+    }
+
+    @Test
+    @DisplayName("#1906 control: an unrelated or failed install does not refuse the uninstall of a module on disk")
+    void onDiskWithoutASharedWaitingInstall_isQueued() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        moduleJar(new File(modules, "blue-1.0.jar"), "Twin", "1.0", "blue");
+        queueInstall(journal, "twin", "Amber");
+        failTheOnlyRecord();
+        queueInstall(journal, "green", "Green");
+
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("Twin", null, codeSources)))
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+    }
+
+    @Test
+    @DisplayName("#1906 control: the pending install of the module on disk itself is still cancelled")
+    void onDiskWithItsOwnPendingInstall_cancelsTheInstall() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        moduleJar(new File(modules, "blue-1.0.jar"), "Twin", "1.0", "blue");
+        queueInstall(journal, "blue", "Twin");
+
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("Twin", null, codeSources)))
+                .containsExactly(UpmKeys.UNINSTALL_CANCELLED_INSTALL);
+        assertThat(pending().list()).isEmpty();
+    }
+
+    private static void assertOnDiskRefusal(PluginInstallUtils.PendingResult result, String onDisk, String matches,
+                                            String install) {
+        assertThat(result.queued()).isFalse();
+        assertThat(result.replies()).singleElement().satisfies(reply -> {
+            assertThat(reply.key().path()).isEqualTo("upm.uninstall.refused.on_disk_and_pending");
+            assertThat(PendingTestValues.values(reply.args())).containsExactly("Twin", onDisk, "blue-1.0.jar", matches,
+                    "/upm revoke " + install, "/upm uninstall Twin");
+        });
+    }
+
     private static void assertRevokeFirst(PluginInstallUtils.PendingResult result, String loaded, String install, String typed) {
         assertThat(result.queued()).isFalse();
         assertThat(result.replies()).singleElement().satisfies(reply -> {

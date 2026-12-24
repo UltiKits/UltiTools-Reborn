@@ -25,6 +25,7 @@ final class PendingTestValues {
             case Arg.Unparsed value -> value.value();
             case Arg.Numeric value -> value.value();
             case Arg.Moment value -> value.value();
+            case Arg.Span value -> value.value();
             case Arg.Localized value -> value.value();
         }).toList();
     }

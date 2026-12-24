@@ -69,16 +69,33 @@ public final class CrashSafeYamlFiles {
      */
     public static OperatorFiles.WriteResult write(OperatorFiles.Snapshot readAt, Map<List<String>, Object> values)
             throws IOException {
+        return writeAndReport(readAt, values).getResult();
+    }
+
+    /**
+     * Writes exactly as {@link #write(OperatorFiles.Snapshot, Map)} does, and also returns the snapshot to base the next
+     * write on and what stood in the way of a refused write: only {@link OperatorFiles.Refusal#UNSUPPORTED_FILE_SYSTEM}
+     * leaves {@link OperatorFiles#write} as an alternative.
+     *
+     * @param readAt as for {@link #write(OperatorFiles.Snapshot, Map)}
+     * @param values as for {@link #write(OperatorFiles.Snapshot, Map)}
+     * @return the report; UNCHANGED with {@code readAt} for empty values, without looking at the file
+     * @throws IllegalArgumentException as for {@link #write(OperatorFiles.Snapshot, Map)}
+     * @throws IOException as for {@link #write(OperatorFiles.Snapshot, Map)}
+     * @since 7.10.0
+     */
+    public static OperatorFiles.WriteReport writeAndReport(OperatorFiles.Snapshot readAt, Map<List<String>, Object> values)
+            throws IOException {
         if (readAt == null || values == null) {
             throw new IllegalArgumentException("A write needs its snapshot and values");
         }
         OwnedPaths.Builder owned = OwnedPaths.builder();
         Map<List<String>, Object> checked = OperatorFiles.checkedValues(values, owned);
         if (checked.isEmpty()) {
-            return OperatorFiles.WriteResult.UNCHANGED;
+            return OperatorFiles.unchanged(readAt);
         }
-        return outcome(OperatorFileWriter.writeCrashSafe(readAt.getFile().toPath(), owned.build(), readAt.getFingerprint(),
-                candidate -> checked.forEach(candidate::set)));
+        return OperatorFiles.report(OperatorFileWriter.writeCrashSafe(readAt.getFile().toPath(), owned.build(), readAt.getFingerprint(),
+                candidate -> checked.forEach(candidate::set)), readAt.getFile(), readAt);
     }
 
     /**
@@ -91,27 +108,30 @@ public final class CrashSafeYamlFiles {
      * @throws IllegalArgumentException for null arguments/keys or non-plain data, before I/O
      * @throws IOException if staging, metadata, parent resolution or native link publication fails before commit
      */
-    @SuppressWarnings("unchecked") // PlainData validates all root keys before the copied map is used.
     public static OperatorFiles.WriteResult create(File file, Map<String, Object> values) throws IOException {
+        return createAndReport(file, values).getResult();
+    }
+
+    /**
+     * Creates exactly as {@link #create(File, Map)} does, and also returns the new file's snapshot, so the next edit needs
+     * no read, and what stood in the way of a refused creation.
+     *
+     * @param file as for {@link #create(File, Map)}
+     * @param values as for {@link #create(File, Map)}
+     * @return the report, never UNCHANGED
+     * @throws IllegalArgumentException as for {@link #create(File, Map)}
+     * @throws IOException as for {@link #create(File, Map)}
+     * @since 7.10.0
+     */
+    @SuppressWarnings("unchecked") // PlainData validates all root keys before the copied map is used.
+    public static OperatorFiles.WriteReport createAndReport(File file, Map<String, Object> values) throws IOException {
         if (file == null || values == null) {
             throw new IllegalArgumentException("A creation needs its file and root map");
         }
         Map<String, Object> checked = (Map<String, Object>) PlainData.copy(values);
         PlainData.requirePlain(Collections.emptyList(), checked);
-        return outcome(OperatorFileWriter.writeCrashSafe(file.toPath(), OwnedPaths.wholeFile(), OperatorFileWriter.ABSENT,
-                candidate -> checked.forEach((key, value) -> candidate.set(Collections.singletonList(key), value))));
-    }
-
-    private static OperatorFiles.WriteResult outcome(OperatorFileWriter.Result result) {
-        switch (result.outcome()) {
-            case WRITTEN:
-                return OperatorFiles.WriteResult.WRITTEN;
-            case UNCHANGED:
-                return OperatorFiles.WriteResult.UNCHANGED;
-            case FILE_CHANGED:
-                return OperatorFiles.WriteResult.FILE_CHANGED;
-            default:
-                return OperatorFiles.WriteResult.REFUSED;
-        }
+        return OperatorFiles.report(OperatorFileWriter.writeCrashSafe(file.toPath(), OwnedPaths.wholeFile(), OperatorFileWriter.ABSENT,
+                candidate -> checked.forEach((key, value) -> candidate.set(Collections.singletonList(key), value))),
+                file.getAbsoluteFile(), null);
     }
 }

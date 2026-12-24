@@ -1,0 +1,338 @@
+package com.ultikits.ultitools.manager;
+
+import static com.ultikits.testfixtures.recipes.RecipeRegistrar.COMPASS;
+import static com.ultikits.testfixtures.recipes.RecipeRegistrar.recipe;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyIterable;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.when;
+
+import com.ultikits.testfixtures.recipes.RecipeModule;
+import com.ultikits.testfixtures.recipes.RecipePlugin;
+import com.ultikits.testfixtures.recipes.RecipeRegistrar;
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.services.RecipeService;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MerchantRecipe;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockito.MockedStatic;
+
+@DisplayName("A host's recipes leave with it and return after a data reload (#1894)")
+@Timeout(value = 30, unit = TimeUnit.SECONDS)
+class RecipeLifecycleTest {
+    private static final NamespacedKey CLOCK = new NamespacedKey("recipefixture", "clock");
+    private static final NamespacedKey SPYGLASS = new NamespacedKey("recipefixture", "spyglass");
+
+    @TempDir Path temporary;
+    private final List<LogRecord> warnings = new ArrayList<>();
+    private final Handler capture = new Handler() {
+        @Override public void publish(LogRecord entry) {
+            if (entry.getLevel().intValue() >= Level.WARNING.intValue()) { warnings.add(entry); }
+        }
+        @Override public void flush() { /* Records are stored directly. */ }
+        @Override public void close() { /* Nothing to release. */ }
+    };
+    private ServerMock server;
+    private PluginManager plugins;
+    private MockedStatic<UltiTools> singleton;
+
+    @BeforeEach
+    void setUp() {
+        server = MockBukkit.mock();
+        UltiTools framework = mock(UltiTools.class);
+        DependenceManagers dependencies = mock(DependenceManagers.class);
+        when(dependencies.getContext()).thenReturn(new SimpleContainer());
+        when(framework.getDependenceManagers()).thenReturn(dependencies);
+        when(framework.getDataFolder()).thenReturn(temporary.toFile());
+        when(framework.getLogger()).thenReturn(Logger.getAnonymousLogger());
+        when(framework.getDataStore()).thenReturn(mock(DataStore.class, CALLS_REAL_METHODS));
+        when(framework.getConfigManager()).thenReturn(mock(ConfigManager.class));
+        when(framework.getCommandManager()).thenReturn(mock(CommandManager.class));
+        when(framework.getListenerManager()).thenReturn(mock(ListenerManager.class));
+        when(framework.getConfig()).thenReturn(new YamlConfiguration());
+        singleton = mockStatic(UltiTools.class, CALLS_REAL_METHODS);
+        singleton.when(UltiTools::getInstance).thenReturn(framework);
+        singleton.when(UltiTools::getPluginVersion).thenReturn(71000);
+        plugins = new PluginManager();
+        when(framework.getPluginManager()).thenReturn(plugins);
+        plugins.recipeManager = new RecipeManager();
+        server.getPluginManager().registerEvents(plugins.recipeManager, MockBukkit.createMockPlugin());
+        RecipeRegistrar.presentAtDestroy = true;
+        RecipeRegistrar.failAfterRegistering = false;
+        Bukkit.getLogger().addHandler(capture);
+    }
+
+    @AfterEach
+    void tearDown() {
+        Bukkit.getLogger().removeHandler(capture);
+        RecipeRegistrar.service = null;
+        RecipeRegistrar.failAfterRegistering = false;
+        singleton.close();
+        MockBukkit.unmock();
+    }
+
+    /** What a data reload leaves behind: a new table without the recipes added at runtime. */
+    private void reloadData(Runnable dataPackRecipes) {
+        server.resetRecipes();
+        dataPackRecipes.run();
+        server.getPluginManager().callEvent(
+                new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.COMMAND));
+    }
+
+    private void reloadData() {
+        reloadData(() -> { /* No data pack recipe uses the keys under test. */ });
+    }
+
+    private Runnable attach(boolean moduleHost) {
+        if (moduleHost) {
+            RecipeModule module = mock(RecipeModule.class, CALLS_REAL_METHODS);
+            when(module.getPluginName()).thenReturn("RecipeFixture");
+            when(module.getVersion()).thenReturn("1.0.0");
+            when(module.getMinUltiToolsVersion()).thenReturn(700);
+            assertThat(plugins.registerModule(module, RecipeModule.class, getClass().getClassLoader(), false, null))
+                    .as("%s", warnings.stream().map(LogRecord::getMessage).toList()).isTrue();
+            return () -> plugins.unregister(module);
+        }
+        var plugin = MockBukkit.loadSimple(RecipePlugin.class);
+        UltiToolsAPI.connect(plugin);
+        return () -> UltiToolsAPI.disconnect(plugin);
+    }
+
+    private RecipeService service(Object owner, String name) {
+        return plugins.recipeManager.serviceFor(owner, name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("registered during assembly, restored after a reload, gone before @PreDestroy")
+    void recipeFollowsItsHost(boolean moduleHost) {
+        Runnable detach = attach(moduleHost);
+        assertThat(server.hasRecipe(COMPASS)).isTrue();
+
+        reloadData();
+        assertThat(server.hasRecipe(COMPASS)).isTrue();
+        assertThat(server.getRecipe(COMPASS).getResult().getType()).isEqualTo(Material.COMPASS);
+
+        detach.run();
+        assertThat(server.hasRecipe(COMPASS)).isFalse();
+        assertThat(RecipeRegistrar.presentAtDestroy).isFalse();
+
+        reloadData();
+        assertThat(server.hasRecipe(COMPASS)).isFalse();
+        var retired = RecipeRegistrar.service;
+        assertThatThrownBy(() -> retired.register(recipe(CLOCK, Material.CLOCK)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("was unloaded");
+        assertThat(retired.unregister(COMPASS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a host that fails to load leaves no recipe behind")
+    void failedLoadRemovesTheRecipe() {
+        RecipeRegistrar.failAfterRegistering = true;
+        assertThatThrownBy(() -> attach(false)).hasStackTraceContaining("recipe fixture failure");
+        assertThat(server.hasRecipe(COMPASS)).isFalse();
+    }
+
+    @Test
+    void unregisterRemovesOnlyTheOwnersRecipeForGood() {
+        var alpha = service(new Object(), "Alpha");
+        var beta = service(new Object(), "Beta");
+        alpha.register(recipe(CLOCK, Material.CLOCK));
+
+        assertThat(beta.unregister(CLOCK)).isFalse();
+        assertThat(server.hasRecipe(CLOCK)).isTrue();
+        assertThat(alpha.unregister(CLOCK)).isTrue();
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        reloadData();
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+
+        beta.register(recipe(CLOCK, Material.SPYGLASS));
+        assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(Material.SPYGLASS);
+    }
+
+    @Test
+    void unloadingOneOwnerKeepsTheOthersAndDirectRecipes() {
+        var alphaOwner = new Object();
+        service(alphaOwner, "Same").register(recipe(CLOCK, Material.CLOCK));
+        service(new Object(), "Same").register(recipe(SPYGLASS, Material.SPYGLASS));
+        server.addRecipe(recipe(COMPASS, Material.COMPASS));
+
+        plugins.recipeManager.unload(alphaOwner);
+
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(server.hasRecipe(SPYGLASS)).isTrue();
+        assertThat(server.hasRecipe(COMPASS)).isTrue();
+    }
+
+    @Test
+    void aKeyInUseIsRefusedAndKeepsItsFirstRecipe() {
+        var recipes = service(new Object(), "Alpha");
+        recipes.register(recipe(CLOCK, Material.CLOCK));
+        server.addRecipe(recipe(COMPASS, Material.COMPASS));
+
+        for (NamespacedKey key : List.of(CLOCK, COMPASS)) {
+            var kept = server.getRecipe(key).getResult().getType();
+            assertThatThrownBy(() -> recipes.register(recipe(key, Material.DIRT)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(key.toString()).hasMessageContaining("'Alpha'").hasMessageContaining("already in use");
+            assertThat(server.getRecipe(key).getResult().getType()).isEqualTo(kept);
+        }
+        assertThat(recipes.unregister(COMPASS)).isFalse();
+        assertThat(server.hasRecipe(COMPASS)).isTrue();
+    }
+
+    @Test
+    void aRecipeWithoutAKeyIsRefused() {
+        var recipes = service(new Object(), "Alpha");
+        assertThatThrownBy(() -> recipes.register(new MerchantRecipe(ItemStack.of(Material.DIRT), 1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("without a key");
+    }
+
+    @Test
+    void otherThreadsAreRefused() {
+        var recipes = service(new Object(), "Alpha");
+        for (Runnable call : List.<Runnable>of(() -> recipes.register(recipe(CLOCK, Material.CLOCK)),
+                () -> recipes.unregister(CLOCK))) {
+            assertThatThrownBy(() -> CompletableFuture.runAsync(call).join())
+                    .isInstanceOf(CompletionException.class).hasCauseInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("server thread");
+        }
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a data pack that takes a key keeps it until a reload finds the key free")
+    void dataPackRecipeWinsAndSurvivesTheOwnersUnload() {
+        var owner = new Object();
+        var recipes = service(owner, "Alpha");
+        recipes.register(recipe(CLOCK, Material.CLOCK));
+        recipes.register(recipe(SPYGLASS, Material.SPYGLASS));
+
+        reloadData(() -> server.addRecipe(recipe(CLOCK, Material.STICK)));
+        assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(Material.STICK);
+        assertThat(server.hasRecipe(SPYGLASS)).isTrue();
+        assertThat(warnings).singleElement().extracting(LogRecord::getMessage).asString()
+                .contains(CLOCK.toString(), "'Alpha'", "another recipe now uses this key");
+
+        reloadData();
+        assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(Material.CLOCK);
+
+        reloadData(() -> server.addRecipe(recipe(CLOCK, Material.STICK)));
+        plugins.recipeManager.unload(owner);
+        assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(Material.STICK);
+        assertThat(server.hasRecipe(SPYGLASS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("one refused recipe does not keep the owner's other recipes from returning")
+    void oneRefusedRecipeDoesNotBlockTheRest() {
+        var refused = recipe(CLOCK, Material.CLOCK);
+        var recipes = service(new Object(), "Alpha");
+        recipes.register(refused);
+        recipes.register(recipe(SPYGLASS, Material.SPYGLASS));
+
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(() -> Bukkit.addRecipes(anyIterable())).thenThrow(new IllegalStateException("batch refused"));
+            bukkit.when(() -> Bukkit.addRecipe(refused)).thenThrow(new IllegalStateException("recipe refused"));
+            // Stubbing a static spy runs the real method, so empty the table only now.
+            server.resetRecipes();
+            plugins.recipeManager.onResourcesReloaded(
+                    new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.PLUGIN));
+        }
+
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(server.hasRecipe(SPYGLASS)).isTrue();
+        assertThat(warnings).singleElement().satisfies(entry -> {
+            assertThat(entry.getMessage()).contains(CLOCK.toString(), "'Alpha'", "the server refused it");
+            assertThat(entry.getThrown()).hasMessage("recipe refused");
+        });
+    }
+
+    @Test
+    @DisplayName("restoring uses one batch, because every separate addition resends the server's data to all players")
+    void restoringUsesOneBatch() {
+        var recipes = service(new Object(), "Alpha");
+        recipes.register(recipe(CLOCK, Material.CLOCK));
+        recipes.register(recipe(SPYGLASS, Material.SPYGLASS));
+        server.resetRecipes();
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            plugins.recipeManager.onResourcesReloaded(
+                    new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.COMMAND));
+            bukkit.verify(() -> Bukkit.addRecipes(anyIterable()));
+            bukkit.verify(() -> Bukkit.addRecipe(any()), never());
+        }
+        assertThat(server.hasRecipe(CLOCK)).isTrue();
+        assertThat(server.hasRecipe(SPYGLASS)).isTrue();
+    }
+
+    private static UltiToolsPlugin copy(String version) {
+        UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
+        when(plugin.getPluginName()).thenReturn("M");
+        when(plugin.getMainClass()).thenReturn("com.example.M");
+        when(plugin.getVersion()).thenReturn(version);
+        when(plugin.getMinUltiToolsVersion()).thenReturn(700);
+        return plugin;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("a newer copy can use its older copy's keys; a refused one gives them back")
+    void replacementHandsTheKeysOver(boolean newerLoads) throws Exception {
+        UltiToolsPlugin older = copy("1.0.0");
+        when(older.registerSelf()).thenAnswer(call -> {
+            service(older, "M").register(recipe(CLOCK, Material.CLOCK));
+            return true;
+        });
+        assertThat(plugins.register(older)).isTrue();
+        UltiToolsPlugin newer = copy("2.0.0");
+        when(newer.isNewerVersionThan(older)).thenReturn(true);
+        when(newer.registerSelf()).thenAnswer(call -> {
+            // A reload in the middle of the handover must not bring the older copy's recipe back.
+            reloadData();
+            service(newer, "M").register(recipe(CLOCK, Material.SPYGLASS));
+            return newerLoads;
+        });
+
+        assertThat(plugins.register(newer)).isEqualTo(newerLoads);
+
+        Material expected = newerLoads ? Material.SPYGLASS : Material.CLOCK;
+        assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(expected);
+        reloadData();
+        assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(expected);
+        plugins.unregister(newerLoads ? newer : older);
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+    }
+}

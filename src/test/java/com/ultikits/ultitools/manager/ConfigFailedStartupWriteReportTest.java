@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.ArgumentCaptor;
@@ -172,6 +173,63 @@ class ConfigFailedStartupWriteReportTest {
         assertThatThrownBy(() -> config.saveOperatorChange("limit"))
                 .hasMessageContaining("could not be written").hasMessageNotContaining("parsed");
         assertThat(Files.readString(file)).isEqualTo(VALID);
+    }
+
+    /** Registration through a scanned package, during a module's prepared startup, and on its own. */
+    enum Startup { BATCH, PREPARED, SINGLE }
+
+    @ParameterizedTest
+    @EnumSource(Startup.class)
+    void aFailedStartupWriteKeepsThePresenceOfTheKeysThatWereRead(Startup startup) throws Exception {
+        String content = "limit: 25\nextra:\n  nested: null\n";
+        Files.writeString(file, content);
+        register(startup);
+
+        assertThat(Files.readString(file)).as("the startup write failed").isEqualTo(content);
+        assertThat(config.isPresentInFile("limit")).isTrue();
+        assertThat(config.isPresentInFile("extra.nested")).isTrue();
+        assertThat(config.isPresentInFile("added")).as("the key that could not be written").isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Startup.class)
+    void presenceFollowsTheReloadsAfterAFailedStartupWrite(Startup startup) throws Exception {
+        register(startup);
+        allowWrites();
+        Files.writeString(file, "limit: -1\nadded: x\n");
+        assertThatThrownBy(config::reload).isInstanceOf(ConfigurationException.class);
+        assertThat(config.isPresentInFile("limit")).as("a refused value keeps the last read").isTrue();
+        assertThat(config.isPresentInFile("added")).isFalse();
+
+        Files.writeString(file, BROKEN);
+        assertThatThrownBy(config::reload).isInstanceOf(ConfigurationException.class);
+        assertThat(config.isPresentInFile("limit")).as("an unparseable file reports nothing").isFalse();
+
+        Files.writeString(file, "added: x\n");
+        config.reload();
+        assertThat(config.isPresentInFile("limit")).isFalse();
+        assertThat(config.isPresentInFile("added")).isTrue();
+    }
+
+    @Test void aMissingFileThatCannotBeCreatedHasNoPresence() throws Exception {
+        Files.delete(file);
+        Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("r-x------"));
+        manager.register(plugin, config);
+        assertThat(file).as("the startup write failed").doesNotExist();
+        Files.setPosixFilePermissions(directory, directoryPermissions);
+        Files.writeString(file, VALID);
+
+        assertThat(config.isPresentInFile("limit")).isFalse();
+    }
+
+    private void register(Startup startup) throws Exception {
+        denyWrites();
+        switch (startup) {
+            case BATCH -> registerBatch();
+            case PREPARED -> registerDuringPreparedStartup();
+            case SINGLE -> manager.register(plugin, config);
+            default -> throw new IllegalArgumentException("Unexpected startup: " + startup);
+        }
     }
 
     private void registerBatch() {

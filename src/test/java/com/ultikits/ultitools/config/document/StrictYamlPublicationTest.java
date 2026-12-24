@@ -216,6 +216,10 @@ class StrictYamlPublicationTest {
             }
         });
         assertThat(edit()).isEqualTo(OperatorFiles.WriteResult.REFUSED);
+        assertThat(CrashSafeYamlFiles.writeAndReport(OperatorFiles.read(file.toFile()),
+                Collections.singletonMap(Collections.singletonList("items"), "new")).getRefusal())
+                .contains("not-writable".equals(policy) ? OperatorFiles.Refusal.UNSUPPORTED_TARGET
+                        : OperatorFiles.Refusal.UNSUPPORTED_FILE_SYSTEM);
         assertThat(text()).isEqualTo(BEFORE);
         assertThat(stages()).isEmpty();
     }

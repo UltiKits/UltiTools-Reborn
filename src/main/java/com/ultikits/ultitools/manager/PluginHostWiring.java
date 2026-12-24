@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.services.Cooldowns;
+import com.ultikits.ultitools.services.RecipeService;
 import com.ultikits.ultitools.ui.UiService;
 
 import java.lang.invoke.MethodHandles.Lookup;
@@ -314,9 +315,15 @@ final class PluginHostWiring {
             caches.registerBean(cooldowns);
             context.registerType(Cooldowns.class, cooldowns);
         }
+        if (manager.recipeManager != null) {
+            context.registerType(RecipeService.class, manager.recipeManager.serviceFor(ownerToken, name));
+        }
     }
 
     static void recordHostServices(PluginManager manager, Object ownerToken, RegistrationLedger ledger) {
+        if (manager.recipeManager != null) {
+            ledger.push("remove recipes", () -> manager.recipeManager.unload(ownerToken));
+        }
         if (manager.taskManager != null) {
             ledger.push("cancel scheduled tasks", () -> manager.taskManager.cancelAll(ownerToken));
         }

@@ -21,6 +21,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 
+import com.ultikits.ultitools.config.OperatorFiles;
 import com.ultikits.ultitools.config.document.OperatorWriteVerification.Changes;
 import com.ultikits.ultitools.config.document.OperatorWriteVerification.EmptySections;
 import org.jetbrains.annotations.ApiStatus;
@@ -136,17 +137,28 @@ public final class OperatorFileWriter {
         private final ConfigDocument document;
         private final String fingerprint;
         private final String readFingerprint;
+        private final String writtenText;
+        private final OperatorFiles.Refusal refusal;
 
-        private Result(Outcome outcome, String reason, ConfigDocument document) {
-            this(outcome, reason, document, null, null);
-        }
-
-        private Result(Outcome outcome, String reason, ConfigDocument document, String fingerprint, String readFingerprint) {
+        /** Nothing was applied: {@code refusal} is {@code null} for a file that changed. */
+        private Result(Outcome outcome, String reason, OperatorFiles.Refusal refusal) {
             this.outcome = outcome;
             this.reason = reason;
+            this.document = null;
+            this.fingerprint = null;
+            this.readFingerprint = null;
+            this.writtenText = null;
+            this.refusal = refusal;
+        }
+
+        private Result(Outcome outcome, ConfigDocument document, String fingerprint, String readFingerprint, String writtenText) {
+            this.outcome = outcome;
+            this.reason = "";
             this.document = document;
             this.fingerprint = fingerprint;
             this.readFingerprint = readFingerprint;
+            this.writtenText = writtenText;
+            this.refusal = null;
         }
 
         /**
@@ -198,6 +210,24 @@ public final class OperatorFileWriter {
          */
         public String readFingerprint() {
             return readFingerprint;
+        }
+
+        /**
+         * The text the gate wrote, whose bytes {@link #fingerprint()} identifies.
+         *
+         * @return the text for {@link Outcome#WRITTEN}, otherwise {@code null}
+         */
+        public String writtenText() {
+            return writtenText;
+        }
+
+        /**
+         * What kind of refusal this is.
+         *
+         * @return the kind for {@link Outcome#REFUSED}, otherwise {@code null}
+         */
+        public OperatorFiles.Refusal refusal() {
+            return refusal;
         }
 
         /**
@@ -257,7 +287,8 @@ public final class OperatorFileWriter {
                 StrictYamlPublication.Target target = StrictYamlPublication.prepare(file, ABSENT.equals(expectedFingerprint));
                 return stageVerified(target.path, owned, expectedFingerprint, edit, null, target, fault).commit();
             } catch (StrictYamlPublication.Refused refusal) {
-                return refuse(logger, file.toAbsolutePath(), owned, Collections.emptyList(), refusal.getMessage());
+                warn(logger, file.toAbsolutePath(), owned, Collections.emptyList(), refusal.getMessage());
+                return new Result(Outcome.REFUSED, refusal.getMessage(), refusal.refusal());
             } catch (StrictYamlPublication.Changed conflict) {
                 return changed(logger, file.toAbsolutePath(), owned, Collections.emptyList(), conflict.getMessage());
             }
@@ -344,7 +375,7 @@ public final class OperatorFileWriter {
             keys = describe(changes.values, changes.comments);
             if (!owned.isWholeFile() && changes.isEmpty()) {
                 return Staged.settled(PlainData.plainEquals(snapshot.original.toPlain(), candidate.toPlain())
-                        ? new Result(Outcome.UNCHANGED, "", candidate, snapshot.fingerprint, snapshot.fingerprint)
+                        ? new Result(Outcome.UNCHANGED, candidate, snapshot.fingerprint, snapshot.fingerprint, null)
                         : refuse(logger, absolute, owned, keys, "the write would change keys it does not own"));
             }
             EmptySections sections = owned.isWholeFile() ? EmptySections.NONE
@@ -356,7 +387,7 @@ public final class OperatorFileWriter {
             fault.accept(Step.RENDER);
             rendered = candidate.render();
             if (rendered.equals(snapshot.text) && !(strict && ABSENT.equals(snapshot.fingerprint))) {
-                return Staged.settled(new Result(Outcome.UNCHANGED, "", candidate, snapshot.fingerprint, snapshot.fingerprint));
+                return Staged.settled(new Result(Outcome.UNCHANGED, candidate, snapshot.fingerprint, snapshot.fingerprint, null));
             }
             step = CHECKING;
             OperatorWriteVerification verification = new OperatorWriteVerification(fault);
@@ -733,7 +764,8 @@ public final class OperatorFileWriter {
     }
 
     private static Result written(String rendered, ConfigDocument candidate, String read) {
-        return new Result(Outcome.WRITTEN, "", candidate, ConfigDocument.sha256(rendered.getBytes(StandardCharsets.UTF_8)), read);
+        return new Result(Outcome.WRITTEN, candidate, ConfigDocument.sha256(rendered.getBytes(StandardCharsets.UTF_8)), read,
+                rendered);
     }
 
     private Result fail(Outcome outcome, Path absolute, OwnedPaths owned, List<String> keys, String reason) {
@@ -753,7 +785,7 @@ public final class OperatorFileWriter {
             warn(logger, absolute, owned, Collections.<String>emptyList(), ANCHORED
                     + " (named once per server run; the declared defaults are used for keys the file lacks)");
         }
-        return new Result(Outcome.REFUSED, ANCHORED, null);
+        return new Result(Outcome.REFUSED, ANCHORED, OperatorFiles.Refusal.UNEDITABLE_CONTENT);
     }
 
     /** Forgets which anchored files were named, for tests that start a fresh "server run". */
@@ -763,7 +795,7 @@ public final class OperatorFileWriter {
 
     private static Result refuse(Logger logger, Path absolute, OwnedPaths owned, List<String> keys, String reason) {
         warn(logger, absolute, owned, keys, reason);
-        return new Result(Outcome.REFUSED, reason, null);
+        return new Result(Outcome.REFUSED, reason, OperatorFiles.Refusal.UNEDITABLE_CONTENT);
     }
 
     private static Result changed(Logger logger, Path absolute, OwnedPaths owned, List<String> keys, String reason) {

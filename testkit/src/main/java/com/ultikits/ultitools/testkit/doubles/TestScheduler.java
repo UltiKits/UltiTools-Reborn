@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.PriorityQueue;
@@ -42,10 +43,11 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
  * schedulers are replaced. The tick and async contexts share one clock, on which a tick is always 50 ms.
  *
  * <p>The thread that creates this object is its tick thread, and the only one that may advance the
- * clock. Nothing runs before the clock advances, not even {@code async().run(...)}; use
+ * clock or unload. Nothing runs before the clock advances, not even {@code async().run(...)}; use
  * {@link #advanceTicks(long) advanceTicks(0)} for async work without a delay. Async work runs on another
  * thread, but one task at a time, and the clock waits for each to end. It therefore does not show races,
- * and an async task that keeps resubmitting itself without a delay never lets the clock return.
+ * and an async task that keeps resubmitting itself without a delay never lets the clock return. A
+ * {@link Scheduler#serial(String) serial} queue counts as one async task until it is empty.
  *
  * <p>Within a tick, global and region tasks run before entity tasks, as on Paper, and otherwise in the
  * order they were submitted. An entity task that a global task submits runs on the next tick, while
@@ -69,6 +71,8 @@ public final class TestScheduler {
                     // Paper ticks its global and region schedulers before the entities.
                     .thenComparing(delivery -> delivery.entity != null)
                     .thenComparingLong(delivery -> delivery.sequence));
+    /** Threads of ordered queues that have work and are not started; guarded by {@code queue}. */
+    private final Set<Thread> idleQueues = new LinkedHashSet<>();
     private final Set<Entity> removed = Collections.newSetFromMap(new IdentityHashMap<>());
     private long now;
     private long sequence;
@@ -86,7 +90,7 @@ public final class TestScheduler {
 
     TestScheduler(Logger logger, Duration asyncLimit) {
         this.asyncLimit = asyncLimit;
-        engine = new PaperSchedulerEngine(logger, new ManualBackend());
+        engine = new PaperSchedulerEngine(logger, new ManualBackend(), this::submitQueue);
         scheduler = engine.newOwner("TestScheduler");
     }
 
@@ -110,7 +114,8 @@ public final class TestScheduler {
      *
      * @param duration non-negative duration; zero runs what is already due
      * @throws IllegalStateException on another thread, or from inside a task
-     * @throws AssertionError if an async task does not end within ten seconds of real time
+     * @throws AssertionError if an async task, or all the work of a serial queue, does not end within ten
+     *     seconds of real time; the rest of that queue may then run while the clock stands still
      */
     public void advance(Duration duration) {
         if (duration.isNegative()) {
@@ -147,9 +152,60 @@ public final class TestScheduler {
         dropped.forEach(delivery -> delivery.retired.run());
     }
 
-    /** Ends the owner as unloading its module or disconnecting its plugin does. Submissions are refused afterwards. */
+    /**
+     * Ends the owner as unloading its module or disconnecting its plugin does. Work already accepted by
+     * {@link Scheduler#serial(String)} queues finishes first, for up to ten seconds of real time; what is
+     * left then is dropped with a warning. Unlike on a server, async work does not run meanwhile, so a
+     * queued task that waits for it cannot finish. Submissions are refused afterwards.
+     *
+     * @throws IllegalStateException on another thread than the tick thread
+     */
     public void unload() {
-        engine.retire(scheduler);
+        if (!isTickThread()) {
+            throw new IllegalStateException("Unload from the thread that created this TestScheduler.");
+        }
+        long deadline = System.nanoTime() + asyncLimit.toNanos();
+        engine.retire(scheduler, monitor -> {
+            List<Thread> accepted;
+            synchronized (queue) {
+                accepted = List.copyOf(idleQueues);
+            }
+            // The clock stands still during an unload, so it cannot start these.
+            accepted.forEach(this::startQueue);
+            long left = deadline - System.nanoTime();
+            if (left <= 0) {
+                return false;
+            }
+            TimeUnit.NANOSECONDS.timedWait(monitor, left);
+            return true;
+        });
+        synchronized (queue) {
+            // Only queues are left here: finished, or given up and not to be waited for again.
+            queue.clear();
+        }
+    }
+
+    /** Makes the clock run an ordered queue until it is empty, as one async task. */
+    private void submitQueue(Thread worker) {
+        synchronized (queue) {
+            idleQueues.add(worker);
+            submit(ignored -> {
+                startQueue(worker);
+                try {
+                    worker.join();
+                } catch (InterruptedException tooLong) {
+                    worker.interrupt();
+                }
+            }, now, true, null, null);
+        }
+    }
+
+    private void startQueue(Thread worker) {
+        synchronized (queue) {
+            if (idleQueues.remove(worker)) {
+                worker.start();
+            }
+        }
     }
 
     private boolean isTickThread() {

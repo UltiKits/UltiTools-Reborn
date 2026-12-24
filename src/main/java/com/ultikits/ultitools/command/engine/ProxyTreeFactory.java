@@ -10,6 +10,8 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.RedirectModifier;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -19,6 +21,7 @@ import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 
 /** Every retained callback resolves its path afresh; no callback retains a module executor. */
 final class ProxyTreeFactory {
@@ -84,8 +87,22 @@ final class ProxyTreeFactory {
     private static <T> ArgumentCommandNode<CommandSourceStack, T> argument(ArgumentCommandNode<CommandSourceStack, T> real,
             Command<CommandSourceStack> execute, Predicate<CommandSourceStack> requires, CommandNode<CommandSourceStack> redirect,
             RedirectModifier<CommandSourceStack> modifier, Supplier<CommandNode<CommandSourceStack>> lookup) {
-        return new ArgumentCommandNode<>(real.getName(), real.getType(), execute, requires, redirect, modifier, real.isFork(),
+        return new ArgumentCommandNode<>(real.getName(), liveType(real.getType(), lookup), execute, requires, redirect, modifier, real.isFork(),
                 real.getCustomSuggestions() == null ? null : (context, builder) -> suggest(lookup, context, builder));
+    }
+
+    /** Paper keeps the registered type, so read a custom value through the parser of the live binding. */
+    private static <T> ArgumentType<T> liveType(ArgumentType<T> type, Supplier<CommandNode<CommandSourceStack>> lookup) {
+        if (!(type instanceof TypeParserArgumentType<T> custom)) return type;
+        ArgumentType<String> wire = custom.getNativeType();
+        return new CustomArgumentType<T, String>() {
+            @Override @SuppressWarnings("unchecked") // Bindings with equal signatures declare the same argument type.
+            public T parse(StringReader reader) throws CommandSyntaxException {
+                if (!(lookup.get() instanceof ArgumentCommandNode<?, ?> current)) throw unknown();
+                return (T) current.getType().parse(reader);
+            }
+            @Override public ArgumentType<String> getNativeType() { return wire; }
+        };
     }
 
     private static CompletableFuture<Suggestions> suggest(Supplier<CommandNode<CommandSourceStack>> lookup,

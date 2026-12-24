@@ -177,6 +177,7 @@ public final class InMemoryMessages implements Messages {
                 case Arg.Unparsed unparsed -> unparsed.value();
                 case Arg.Numeric numeric -> numeric.value();
                 case Arg.Moment moment -> moment.value();
+                case Arg.Span span -> span.value();
                 case Arg.Localized localized -> localized.value();
             };
             return Component.text(String.valueOf(value));
@@ -196,6 +197,8 @@ public final class InMemoryMessages implements Messages {
                         : DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM);
                 yield Component.text(format.withLocale(locale).format(value));
             }
+            // This double has no framework catalogue to take unit names from.
+            case Arg.Span span -> Component.text(span.value().toString());
             case Arg.Localized localized -> render(localized.value(), locale);
         };
     }
@@ -259,6 +262,7 @@ public final class InMemoryMessages implements Messages {
                 case Arg.Unparsed unparsed -> Argument.string(unparsed.name(), unparsed.value());
                 case Arg.Numeric numeric -> Argument.numeric(numeric.name(), numeric.value());
                 case Arg.Moment moment -> Argument.tagResolver(argumentResolver(moment, resolver.fallback(), translated.key()));
+                case Arg.Span span -> Argument.tagResolver(argumentResolver(span, resolver.fallback(), translated.key()));
                 case Arg.Localized localized -> Argument.component(localized.name(), shared(localized.value()));
             });
         }

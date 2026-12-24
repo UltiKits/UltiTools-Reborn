@@ -9,8 +9,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 
 /**
- * Module-defined parameter parsers. Built-in command types are mapped directly to Brigadier
+ * Server-wide parameter parsers. Built-in command types are mapped directly to Brigadier
  * and Paper argument types as of 7.0.0; this registry contains only explicitly registered parsers.
+ * A parser registered here serves the commands of every module and connected plugin, and stays until
+ * it is unregistered. As of 7.10.0, prefer a parser component, which serves only its owner and is
+ * released with it; see {@link TypeParser}.
  */
 public final class TypeParserRegistry {
     private static volatile TypeParserRegistry instance;

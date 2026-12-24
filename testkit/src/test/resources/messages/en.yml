@@ -3,3 +3,4 @@ greet:
   external: "Hello from the external plugin!"
 external:
   greeting: "<green>Hello from the bundled catalogue</green>"
+  wipe: "Really wipe? <command>"
