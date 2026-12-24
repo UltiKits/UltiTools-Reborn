@@ -50,7 +50,7 @@ public class InheritedFactories {
 
     @Configuration public static class VisibleChild extends Visible implements Factory<Product> {}
 
-    @Configuration public static class Override extends Base implements Factory<Product> {
-        @java.lang.Override @Bean public Product create() { return new Product(); }
+    @Configuration public static class Overriding extends Base implements Factory<Product> {
+        @Override @Bean public Product create() { return new Product(); }
     }
 }

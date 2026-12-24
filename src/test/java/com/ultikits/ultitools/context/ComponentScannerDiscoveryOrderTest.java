@@ -231,7 +231,7 @@ class ComponentScannerDiscoveryOrderTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void overrideWithItsOwnAnnotationIsStillRefused(boolean baseFirst) {
-        List<Class<?>> classes = List.of(InheritedFactories.Override.class, InheritedFactories.Base.class);
+        List<Class<?>> classes = List.of(InheritedFactories.Overriding.class, InheritedFactories.Base.class);
         var failure = assertThrows(ContainerException.class,
                 () -> scanInherited(baseFirst ? classes.reversed() : classes, new ArrayList<>()));
         assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BEAN);
