@@ -35,8 +35,8 @@ public interface CapturedLog {
     /**
      * Asserts that a {@link Level#WARNING} line consists of this message, as rendered without styles in
      * the server's language. That is what {@code messages.render(key, Audience.empty(), args)} gives
-     * once serialized as plain text. A leading {@code [name] }, which module loggers add, is ignored;
-     * any other extra text is a mismatch.
+     * once serialized as plain text. The {@code [name] } prefix that a loaded module's logger adds is
+     * ignored; any other extra text is a mismatch.
      *
      * @param key the namespaced key, typically from {@link Messages#key(String)}; a key without a
      *            translation fails the assertion

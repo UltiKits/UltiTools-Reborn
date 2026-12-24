@@ -97,8 +97,9 @@ final class LogCapture extends Handler implements CapturedLog, AutoCloseable {
     }
 
     private static boolean isMessage(String logged, String expected) {
-        int prefixEnd = logged.startsWith("[") ? logged.indexOf("] ") : -1;
-        return logged.equals(expected) || prefixEnd > 0 && logged.substring(prefixEnd + 2).equals(expected);
+        // Only a module logger adds a prefix; a bracketed label from anyone else is part of the line.
+        return logged.equals(expected) || UltiTools.getInstance().getPluginManager().getPluginList().stream()
+                .anyMatch(module -> logged.equals("[" + module.getPluginName() + "] " + expected));
     }
 
     private static String describe(List<Entry> entries) {

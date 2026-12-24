@@ -66,6 +66,7 @@ class CapturedLogTest {
         var key = messages.key("greet.hello");
         greetings.warnAbout("Robin");
         Logger.getLogger("fixture.other").warning("Failed: Hello, Sam!");
+        Logger.getLogger("fixture.other").warning("[Saving failed] Hello, Sam!");
 
         assertThatThrownBy(() -> log.assertWarning(key, Arg.string("player", "Sam")))
                 .isInstanceOf(AssertionError.class)
