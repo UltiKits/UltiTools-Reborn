@@ -5,9 +5,12 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -87,6 +90,30 @@ public final class Players {
     }
 
     /**
+     * Selects the online players that {@code viewer} can see, ordered by name, for example for a list or a
+     * recipient check that must not reveal a vanished player.
+     *
+     * <p>For a player this is {@link Player#canSee(Player)} and includes the viewer. The selection keeps only the
+     * viewer's UUID and is empty while they are offline. Every other sender, such as the console, sees everyone.
+     *
+     * @param viewer who the players are shown to
+     * @return a live selection of visible players
+     * @throws NullPointerException if {@code viewer} is {@code null}
+     * @since 7.10.0
+     */
+    public static LiveSelection<Player> visibleTo(CommandSender viewer) {
+        Objects.requireNonNull(viewer, "viewer");
+        if (!(viewer instanceof Player player)) {
+            return online();
+        }
+        UUID uuid = player.getUniqueId();
+        return byName(() -> {
+            Player current = Bukkit.getPlayer(uuid);
+            return current == null ? Stream.empty() : onlinePlayers().filter(current::canSee);
+        });
+    }
+
+    /**
      * Returns a live handle for one player UUID. The handle is never {@code null}; it reports
      * itself absent while the player is offline.
      *
@@ -100,7 +127,14 @@ public final class Players {
     }
 
     private static LiveSelection<Player> byName(Predicate<Player> include) {
-        return OrderedSelection.ordered(() -> Bukkit.getOnlinePlayers().stream().map(Player.class::cast).filter(include),
-                NamedPlayer::new, NAME_ORDER, NamedPlayer::player);
+        return byName(() -> onlinePlayers().filter(include));
+    }
+
+    private static LiveSelection<Player> byName(Supplier<Stream<Player>> players) {
+        return OrderedSelection.ordered(players, NamedPlayer::new, NAME_ORDER, NamedPlayer::player);
+    }
+
+    private static Stream<Player> onlinePlayers() {
+        return Bukkit.getOnlinePlayers().stream().map(Player.class::cast);
     }
 }
