@@ -34,6 +34,18 @@ class ExternalPluginServerIT {
         server.assertNoErrors();
     }
 
+    /** Only a real server shows which commands Paper refuses, fails or merely accepts. */
+    @Test
+    void configuredCommandsReportWhatPaperDidNotRun(RealServer server) throws IOException {
+        // Nobody is online, yet the vanilla command that finds no player still counts as accepted.
+        assertThat(server.console("testkitconfiguredcommands run Steve")).isEqualTo("pending");
+        assertThat(server.console("testkitconfiguredcommands report")).isEqualTo("accepted=3 "
+                + "notRun=NOT_ACCEPTED:testkitmissingcommand,FAILED:minecraft:give");
+        assertThat(server.console("testkitconfiguredcommands run @a")).isEqualTo("pending");
+        assertThat(server.console("testkitconfiguredcommands report")).startsWith("accepted=0 ")
+                .doesNotContain("NOT_ACCEPTED", "FAILED").contains("UNSAFE_PLACEHOLDER:/say");
+    }
+
     private static void assertNoExternalPluginFiles(Path frameworkFolder) throws IOException {
         String pluginName = PLUGIN_NAME.toLowerCase(Locale.ROOT);
         try (var paths = Files.walk(frameworkFolder)) {
