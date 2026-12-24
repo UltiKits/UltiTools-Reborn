@@ -4,7 +4,7 @@ import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.ClickKind;
-import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridItem;
 import com.ultikits.ultitools.ui.GridSession;
@@ -77,7 +77,7 @@ public final class ChestScreen implements InventoryHolder {
     private Inventory openInventory(Supplier<Inventory> createInventory) {
         try {
             if (!session.viewer().isOnline() || session.viewer().isDead()) {
-                callbacks.closed(CloseReason.INTERRUPTED);
+                callbacks.interrupted(CloseCause.OPEN_REFUSED);
                 return null;
             }
             Inventory next = createInventory.get();
@@ -85,12 +85,13 @@ public final class ChestScreen implements InventoryHolder {
             InventoryView opened = session.viewer().openInventory(next);
             if (opened == null || !session.viewer().isOnline() || session.viewer().isDead()
                     || !next.equals(session.viewer().getOpenInventory().getTopInventory())) {
-                callbacks.closed(CloseReason.INTERRUPTED);
+                callbacks.interrupted(CloseCause.OPEN_REFUSED);
                 return null;
             }
+            callbacks.shown();
             return next;
         } catch (Throwable failure) {
-            callbacks.closed(CloseReason.INTERRUPTED);
+            callbacks.interrupted(CloseCause.OPEN_REFUSED);
             throw failure;
         }
     }
@@ -148,7 +149,7 @@ public final class ChestScreen implements InventoryHolder {
             if (pendingTitle == null || !session.isOpen()) { return; }
             if (!session.viewer().isOnline() || session.viewer().isDead()) {
                 pendingTitle = null;
-                callbacks.closed(CloseReason.INTERRUPTED);
+                callbacks.interrupted(CloseCause.OPEN_REFUSED);
                 return;
             }
             if (!showing(session.viewer().getOpenInventory()) || !session.viewer().getItemOnCursor().isEmpty()) { return; }

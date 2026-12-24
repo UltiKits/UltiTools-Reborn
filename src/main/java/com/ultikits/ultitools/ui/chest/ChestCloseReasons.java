@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.chest;
 
+import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
 import java.util.Objects;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -17,6 +18,16 @@ public final class ChestCloseReasons {
             case PLAYER -> CloseReason.PLAYER;
             case DISCONNECT -> CloseReason.DISCONNECTED;
             default -> CloseReason.INTERRUPTED;
+        };
+    }
+
+    /** The cause of a close that {@link #map} reports as {@link CloseReason#INTERRUPTED}. */
+    static CloseCause cause(InventoryCloseEvent.Reason reason) {
+        return switch (reason) {
+            case DEATH -> CloseCause.DEATH;
+            case OPEN_NEW -> CloseCause.OTHER_SCREEN;
+            case PLUGIN -> CloseCause.PLUGIN;
+            default -> CloseCause.OTHER;
         };
     }
 }
