@@ -198,8 +198,8 @@ final class HostConfigBindings {
     }
 
     /**
-     * Load-time check of a module's config-bound {@code @Scheduled} and {@code @CmdCD}
-     * declarations (#531), run right after {@link PluginHostWiring#validateCommandExecutorContracts} and before
+     * Load-time check of a module's config-bound {@code @Scheduled}, {@code @CmdCD} and
+     * {@code @EnabledBy} declarations (#531), run right after {@link PluginHostWiring#validateCommandExecutorContracts} and before
      * any Bukkit side effect, so a refusal is module-granular in exactly the same way.
      * <p>
      * Refuses the module when it uses any binding while declaring a {@code plugin.yml}

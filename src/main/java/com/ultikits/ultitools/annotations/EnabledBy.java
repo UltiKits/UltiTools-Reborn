@@ -23,12 +23,14 @@ import java.lang.annotation.Target;
  *   <li><b>A {@code BaseCommandExecutor}</b> stays registered. While the setting is {@code false}, every
  *       use of the command gets one standard reply, {@code command.error.feature_off}: no command method,
  *       help method, custom validator or completion provider runs, and no cooldown starts. A sender who
- *       fails the class-level sender-type or permission check gets that refusal instead. Subcommand names
- *       can still be completed.</li>
+ *       fails the class-level sender-type or permission check, or lacks the permission of the subcommand
+ *       they typed, gets that refusal instead. Subcommand names can still be completed.</li>
  *   <li><b>A listener</b> registered by the framework, through {@link EventListener} or
  *       {@code ListenerManager}, receives no events while the setting is {@code false}. Turning it on
- *       registers its handlers again, behind other handlers of the same priority. A listener passed to
- *       Bukkit directly is not switched.</li>
+ *       registers its handlers again, behind other handlers of the same priority. To remove such a
+ *       listener for good, call {@code ListenerManager.unregister}: after Bukkit's
+ *       {@code HandlerList.unregisterAll}, turning the setting off and on registers it again. A listener
+ *       passed to Bukkit directly is not switched.</li>
  * </ul>
  *
  * <p><b>When a change applies.</b> The setting is read at load or connect, then at each

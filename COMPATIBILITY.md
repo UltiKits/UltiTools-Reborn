@@ -934,7 +934,8 @@ both and would run a task whose setting is off. An external plugin must require 
 
 As of 7.10.0, `@EnabledBy(config, key)` on a `BaseCommandExecutor` or a listener registered by the framework
 turns it on and off at each `/ul reload` or `UltiToolsAPI.reload(this)`. While the setting is `false`, every
-use of the command gets the reply `command.error.feature_off`, and the listener receives no events. The same
+use of the command gets the reply `command.error.feature_off`, or the usual refusal when the sender lacks a
+required permission or sender type, and the listener receives no events. The same
 `api-version: 71000` rule applies to modules, and external plugins must require UltiTools 7.10.0 themselves.
 Components without the annotation behave as before. Unlike `@ConditionalOnConfig`, which is read only at
 load, the component is always created. See

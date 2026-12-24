@@ -479,9 +479,9 @@ public abstract class AbstractConfigEntity {
      * Whether the last {@link #init} failed before its field validation completed -- for example
      * because writing back a missing key threw an {@code IOException}, which {@code ConfigManager}
      * logs and continues past. The fields may then hold values that their validation annotations
-     * never checked. The config-bound {@code @Scheduled}/{@code @CmdCD} step (#531) does not apply
-     * values from such an entity: it refuses the module at load and keeps the running value on
-     * reload.
+     * never checked. The config-bound {@code @Scheduled}/{@code @CmdCD}/{@code @EnabledBy} step
+     * (#531) does not apply values from such an entity: it refuses the module at load and keeps the
+     * running value on reload.
      * <p>
      * Thread contract: the marker is set by {@code init} and read by the binding step on the main
      * server thread. An {@code init} or
