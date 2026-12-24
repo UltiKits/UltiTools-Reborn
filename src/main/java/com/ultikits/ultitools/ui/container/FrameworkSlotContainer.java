@@ -164,7 +164,14 @@ public final class FrameworkSlotContainer implements SlotContainer {
         try { spec.onChange().accept(change); }
         catch (Exception | LinkageError failure) { warn("Container listener failed", failure); }
     }
-    void redraw() { checkThread(); host.changed(this); }
+    /**
+     * Refreshes the open views. While unloading, only the ended container is drawn: the owner's own views close in the
+     * same step, so an intermediate picture is never seen, and at a server stop no viewer task can be registered.
+     */
+    void redraw() {
+        checkThread();
+        if (!unloading || state == ContainerState.ENDED) { host.changed(this); }
+    }
 
     @Override public CompletionStage<CommitOutcome> commit() {
         checkThread();

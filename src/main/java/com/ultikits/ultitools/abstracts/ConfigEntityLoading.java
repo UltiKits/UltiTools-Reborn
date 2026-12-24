@@ -125,7 +125,7 @@ final class ConfigEntityLoading {
         String failedCause = initialize ? null : failedLoadCause(loaded);
         if (failedCause != null) {
             // Protected until a later successful load; reload() restores everything else.
-            entity.lastLoadUnparseable = true;
+            entity.protectFile(false);
             throw reloadRefusal(loaded, failedCause);
         }
         if (entity.protectFailedLoad(loaded)) {
@@ -134,6 +134,7 @@ final class ConfigEntityLoading {
             return;
         }
         entity.lastLoadUnparseable = false;
+        entity.initializationWriteFailed = false;
         ConfigDocument next = loaded.state() == ConfigLoadResult.State.LOADED
                 ? loaded.document() : ConfigDocument.empty();
         refuseDuplicateSettings(next);
@@ -380,7 +381,7 @@ final class ConfigEntityLoading {
             entity.configSettings().acknowledgeRaw(entity.document, entity.configSettings().configEntryFields());
             entity.savedFileFingerprint = entityFingerprint(expected);
             if (failure != null) {
-                entity.lastLoadUnparseable = true;
+                entity.protectFile(true);
                 entity.configWrites().noteFailedWrite(failure);
             }
         }

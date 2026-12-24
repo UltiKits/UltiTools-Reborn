@@ -917,6 +917,23 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces and shutdown messages (7.9)
 
+As of 7.9.0, stopping the server while a player has an edited storage container open no longer logs
+`UI viewer submission failed` with an `IllegalPluginAccessException`. Previously the commit made during
+unload also tried to redraw the closing view. What is saved, what is returned and how often are unchanged.
+Module authors and external plugin developers need no code change.
+
+As of 7.9.0, a valid configuration file whose missing keys or comments could not be written at startup is
+reported at stop, unload or disconnect as a file that `could not be written when it was last loaded`.
+Previously the message said that the file `could not be parsed`. Refused panel edits and operator saves
+also name the failed write. The file still stays protected from writes until a successful reload. Check that
+the server may write to the file and its folder, then reload or restart. Update scripts that match the old
+text for this case.
+
+As of 7.9.0, the stop message for a file that could not be loaded says `could not be read or parsed when it
+was last loaded` and asks to fix the file or its permissions. Previously it said `could not be parsed the
+last time it was read`, even when the server only lacked read permission. Update scripts that match the old
+text.
+
 ### Events and panel (7.9)
 
 As of 7.9.0, a server linked to UltiCloud also keeps the console lines of the log stream in

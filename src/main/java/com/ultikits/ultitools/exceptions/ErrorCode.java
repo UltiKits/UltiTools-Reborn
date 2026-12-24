@@ -255,7 +255,7 @@ public enum ErrorCode {
             "Correct the reported keys and values to match the entity's declared paths and types, "
                     + "then retry the edit."),
     CONFIG_EDIT_REQUIRES_RELOAD(5012, "Configuration cannot be edited until it loads successfully",
-            "Restore a readable and valid copy of the named file, reload it successfully, and only then "
+            "Make sure the named file is readable, valid and writable, reload it successfully, and only then "
                     + "retry the edit or save."),
     CONFIG_ENTITY_NOT_INITIALIZED(5013, "Configuration entity is not initialized",
             "Obtain the registered configuration entity from the owning module or connected plugin after initialization "
