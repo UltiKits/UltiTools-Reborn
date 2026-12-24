@@ -15,6 +15,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
@@ -54,9 +55,23 @@ class TestSchedulerTest {
     }
 
     @Test
+    void aTickRunsGlobalAndRegionWorkBeforeEntityWorkAndOtherwiseKeepsTheOrder() {
+        var scheduler = time.scheduler();
+        scheduler.entity(player).run(() -> events.add("entity 1"));
+        scheduler.global().run(() -> events.add("global 1"));
+        scheduler.entity(player).run(() -> events.add("entity 2"));
+        scheduler.region(mock(World.class), 0, 0).run(() -> events.add("region"));
+        scheduler.global().run(() -> events.add("global 2"));
+
+        time.advanceTicks(1);
+
+        assertThat(events).containsExactly("global 1", "region", "global 2", "entity 1", "entity 2");
+    }
+
+    @Test
     void asyncResultsComeBackOnTheTickThread() {
         Thread test = Thread.currentThread();
-        reminder.load(() -> Thread.currentThread() == test ? "tick thread" : "other thread", result -> {
+        reminder.load(() -> Thread.currentThread().equals(test) ? "tick thread" : "other thread", result -> {
             events.add(result);
             assertThat(Thread.currentThread()).isSameAs(test);
         });

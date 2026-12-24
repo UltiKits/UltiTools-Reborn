@@ -182,13 +182,19 @@ time.advance(Duration.ofMinutes(5));
 ```
 
 One `advance` runs everything that becomes due, in order, including tasks submitted
-along the way. Nothing runs before the clock moves, not even `async().run(...)`;
-`advanceTicks(0)` runs async work that has no delay. `removeEntity(player)` ends a
-player's tasks as a quit does, and `unload()` ends all of them.
+along the way. Within a tick, global and region tasks run before entity tasks, as on
+Paper, and otherwise in the order they were submitted. An entity task that a global
+task submits runs on the next tick here; Paper can run it in the same tick.
+
+Nothing runs before the clock moves, not even `async().run(...)`; `advanceTicks(0)`
+runs async work that has no delay. `removeEntity(player)` ends a player's tasks as a
+quit does, and `unload()` ends all of them.
 
 Async tasks run on another thread, one at a time, so races do not show. The clock
 waits for each one: an async task that blocks on later work, such as
-`global().supply(...).join()`, fails the test after ten seconds. For `@Scheduled`
+`global().supply(...).join()`, fails the test after ten seconds. An async
+task that keeps resubmitting itself needs a delay; without one, `advance` never
+returns. Advancing does not change the system clock. For `@Scheduled`
 methods and anything started by `@UltiToolsTest`, use `TestTime`.
 
 ## Replace a module bean

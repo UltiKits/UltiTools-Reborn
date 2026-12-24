@@ -44,8 +44,14 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
  * <p>The thread that creates this object is its tick thread, and the only one that may advance the
  * clock. Nothing runs before the clock advances, not even {@code async().run(...)}; use
  * {@link #advanceTicks(long) advanceTicks(0)} for async work without a delay. Async work runs on another
- * thread, but one task at a time, and the clock waits for each to end. It therefore does not show races.
- * To drive tasks of a module loaded with {@code @UltiToolsTest}, use
+ * thread, but one task at a time, and the clock waits for each to end. It therefore does not show races,
+ * and an async task that keeps resubmitting itself without a delay never lets the clock return.
+ *
+ * <p>Within a tick, global and region tasks run before entity tasks, as on Paper, and otherwise in the
+ * order they were submitted. An entity task that a global task submits runs on the next tick, while
+ * Paper can still run it in the same one. Advancing does not change the system clock.
+ *
+ * <p>To drive tasks of a module loaded with {@code @UltiToolsTest}, use
  * {@link com.ultikits.ultitools.testkit.time.TestTime} instead.
  *
  * @since 7.10.0
@@ -59,7 +65,10 @@ public final class TestScheduler {
     private final Duration asyncLimit;
     private final Thread tickThread = Thread.currentThread();
     private final PriorityQueue<Delivery> queue = new PriorityQueue<>(
-            Comparator.comparingLong((Delivery delivery) -> delivery.due).thenComparingLong(delivery -> delivery.sequence));
+            Comparator.comparingLong((Delivery delivery) -> delivery.due)
+                    // Paper ticks its global and region schedulers before the entities.
+                    .thenComparing(delivery -> delivery.entity != null)
+                    .thenComparingLong(delivery -> delivery.sequence));
     private final Set<Entity> removed = Collections.newSetFromMap(new IdentityHashMap<>());
     private long now;
     private long sequence;
@@ -96,9 +105,8 @@ public final class TestScheduler {
     }
 
     /**
-     * Advances the clock and runs every task that becomes due, in order of due time and then of
-     * submission, including tasks that those tasks submit. A task that throws does not stop the clock:
-     * look at its handle or the log.
+     * Advances the clock and runs every task that becomes due, in order, including tasks that those
+     * tasks submit. A task that throws does not stop the clock: look at its handle or the log.
      *
      * @param duration non-negative duration; zero runs what is already due
      * @throws IllegalStateException on another thread, or from inside a task
