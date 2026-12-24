@@ -159,6 +159,24 @@ class HourlyStatsTest {
     }
 
     @Test
+    void anHourCountedFurtherBeforeItsAcknowledgementIsSentAgain() {
+        run(1800, 1);
+        stats.pause();
+        advance(3600);
+        stats.reading(1);
+        connect();
+        assertThat(sentHours()).containsExactly(hour(START, 1800, 1, 1800));
+        wall.set(START + 1_800_000L);
+        run(600, 1);
+        wall.set(START + 2 * HOUR);
+        stats.reading(1);
+        acknowledge();
+        channel.clear();
+        run(301, 1);
+        assertThat(sentHours()).contains(hour(START, 2400, 1, 2400));
+    }
+
+    @Test
     void onlySevenDaysAreKept() {
         for (int i = 0; i < 200; i++) {
             advance(3600);

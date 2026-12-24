@@ -60,7 +60,7 @@ final class LocalHistory {
 
     /** Guarded by {@code this}. */
     private ScheduledThreadPoolExecutor worker;
-    /** The linked server's id, or {@code null}. Written under {@code this}. */
+    /** The linked server's id, or {@code null}. Written under {@code this}, or by the last task. */
     private volatile String server;
     /** The id whose files are loaded; equal to {@link #server} while recording. */
     private volatile String loaded;
@@ -284,8 +284,11 @@ final class LocalHistory {
         ScheduledThreadPoolExecutor stopping;
         synchronized (this) {
             stopping = worker;
-            run(() -> flush(true));
-            server = null;
+            // Recording ends with the last write: work handed over before still has to be stored.
+            run(() -> {
+                flush(true);
+                server = null;
+            });
             if (stopping != null) {
                 stopping.shutdown();
             }

@@ -183,6 +183,18 @@ class AgentOutboundFeedsHistoryTest {
     }
 
     @Test
+    void theRunningHourIsWrittenAtShutdown() throws Exception {
+        open();
+        settle();
+        server.addPlayer("Notch");
+        feeds.mainThreadSecond();
+        feeds.mainThreadSecond();
+        feeds.shutdown();
+        assertThat(Files.readString(temp.resolve("history/hourly.jsonl")))
+                .contains("{\"hourStart\":" + START + ",\"onlineMs\":").contains("\"playerPeak\":1,");
+    }
+
+    @Test
     void unlinkingDeletesTheHistory() {
         open();
         feeds.serverLoaded();
