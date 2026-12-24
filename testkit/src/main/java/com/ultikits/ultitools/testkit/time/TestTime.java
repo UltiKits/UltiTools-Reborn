@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
@@ -125,6 +126,59 @@ public final class TestTime {
             } catch (ExecutionException failed) {
                 throw new AssertionError("Async work failed after advancing " + ticks + " ticks", failed.getCause());
             }
+        }
+    }
+
+    /**
+     * Alternates between advancing one tick and giving other threads a moment, until {@code stage}
+     * completes. Use it for work that runs in the background and returns to the server thread, where
+     * a single advance would run too early. No tick is advanced once the stage is complete, so a stage
+     * that is already complete returns at once.
+     *
+     * <p>How many ticks pass depends on how long the background work takes. They pass faster than on
+     * a server, so other scheduled work, game timeouts included, may also run. To assert an exact tick
+     * use {@link #advanceTicks(long)}, and for async work due at a known tick
+     * {@link #advanceTicksAndAwait(long, CompletionStage, Duration)}. On timeout the assertion includes
+     * asynchronous {@code @Scheduled} failures the framework logged during this call.
+     *
+     * @param stage the work under test
+     * @param timeout positive wall-clock limit
+     * @param <T> the result type
+     * @return the stage's result
+     * @throws AssertionError if the stage fails, is cancelled or does not complete in time
+     * @since 7.10.0
+     */
+    public <T> T advanceUntil(CompletionStage<T> stage, Duration timeout) {
+        var future = Objects.requireNonNull(stage, "stage").toCompletableFuture();
+        Objects.requireNonNull(timeout, "timeout");
+        if (timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException("timeout must be positive");
+        }
+        long timeoutNanos = timeout.toNanos();
+        long ticks = 0;
+        long start = System.nanoTime();
+        try (var failures = new ScheduledFailures(server)) {
+            while (true) {
+                if (!future.isDone()) {
+                    advanceTicks(1);
+                    ticks++;
+                }
+                try {
+                    return future.get(1, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException pending) {
+                    if (System.nanoTime() - start >= timeoutNanos) {
+                        throw failures.timeout("Work did not complete within " + timeout + " while advancing " + ticks
+                                + " ticks", pending);
+                    }
+                }
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while advancing ticks until the work completed", interrupted);
+        } catch (CancellationException cancelled) {
+            throw new AssertionError("Work was cancelled after advancing " + ticks + " ticks", cancelled);
+        } catch (ExecutionException failed) {
+            throw new AssertionError("Work failed after advancing " + ticks + " ticks", failed.getCause());
         }
     }
 

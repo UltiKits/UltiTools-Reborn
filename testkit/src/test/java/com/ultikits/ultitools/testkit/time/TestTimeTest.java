@@ -2,6 +2,7 @@ package com.ultikits.ultitools.testkit.time;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeoutException;
 
 import org.bukkit.Bukkit;
@@ -152,5 +153,70 @@ class TestTimeTest {
     @Scheduled(delay = 20, period = 20, async = true)
     void wallClockOnly() {
         // Supplies the annotation to the test; the method is never registered or invoked.
+    }
+
+    @Test
+    void advancesUntilBackgroundWorkHasReturnedToTheServerThread(ServerMock server) {
+        var owner = MockBukkit.createMockPlugin("RoundTripOwner");
+        var scheduler = server.getScheduler();
+        var done = new CompletableFuture<String>();
+        var released = new CountDownLatch(1);
+        scheduler.runTaskAsynchronously(owner, () -> {
+            awaitUninterruptibly(released);
+            scheduler.runTaskLater(owner, () -> done.complete(Bukkit.isPrimaryThread() ? "saved" : "wrong thread"), 2);
+        });
+        // The background half finishes only after ticks have already passed, so advancing once cannot be enough.
+        scheduler.runTaskLater(owner, released::countDown, 3);
+
+        assertThat(new TestTime(server).advanceUntil(done, Duration.ofSeconds(10))).isEqualTo("saved");
+        long stopped = scheduler.getCurrentTick();
+        assertThat(new TestTime(server).advanceUntil(done, Duration.ofSeconds(10))).isEqualTo("saved");
+        assertThat(scheduler.getCurrentTick()).as("a completed stage needs no tick").isEqualTo(stopped);
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void advanceUntilReportsFailureCancellationAndTimeout(ServerMock server) {
+        var time = new TestTime(server);
+        var timeout = Duration.ofMillis(30);
+        var failure = new IllegalStateException("fixture work failed");
+        assertThatThrownBy(() -> time.advanceUntil(CompletableFuture.failedFuture(failure), timeout))
+                .isInstanceOf(AssertionError.class).hasCause(failure);
+        var cancelled = new CompletableFuture<Void>();
+        cancelled.cancel(false);
+        assertThatThrownBy(() -> time.advanceUntil(cancelled, timeout))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("cancelled");
+        long start = server.getScheduler().getCurrentTick();
+        assertThatThrownBy(() -> time.advanceUntil(new CompletableFuture<>(), timeout))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("did not complete within PT0.03S")
+                .hasCauseInstanceOf(TimeoutException.class);
+        assertThat(server.getScheduler().getCurrentTick()).isGreaterThan(start);
+        assertThatThrownBy(() -> time.advanceUntil(new CompletableFuture<>(), Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void advanceUntilTimeoutReportsTheAsyncScheduledFailure(ServerMock server) {
+        var framework = UltiTools.getInstance();
+        var module = framework.getPluginManager().getPluginList().getFirst();
+        var tasks = new TaskManager(framework);
+        var fixture = new FailingSchedule();
+        tasks.registerScheduledMethods(module, fixture);
+        try {
+            // The configured delay passes on this helper's own ticks.
+            assertThatThrownBy(() -> new TestTime(server).advanceUntil(new CompletableFuture<>(), Duration.ofSeconds(2)))
+                    .isInstanceOf(AssertionError.class)
+                    .hasMessageContaining("fixture async schedule failed")
+                    .hasCause(fixture.failure);
+        } finally {
+            tasks.cancelAll(module);
+        }
     }
 }

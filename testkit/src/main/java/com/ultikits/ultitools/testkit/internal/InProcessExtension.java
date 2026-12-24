@@ -12,6 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
+import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.DynamicTestInvocationContext;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.InvocationInterceptor;
@@ -30,11 +31,12 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.log.CapturedLog;
 
 /** Jupiter adapter for {@link UltiToolsTest}; not a separate test-kit API. */
 @ApiStatus.Internal
-public final class InProcessExtension implements BeforeAllCallback, AfterAllCallback, AfterEachCallback, TestInstancePostProcessor,
-        ParameterResolver, TestExecutionExceptionHandler, LifecycleMethodExecutionExceptionHandler, TestWatcher,
+public final class InProcessExtension implements BeforeAllCallback, AfterAllCallback, BeforeEachCallback, AfterEachCallback,
+        TestInstancePostProcessor, ParameterResolver, TestExecutionExceptionHandler, LifecycleMethodExecutionExceptionHandler, TestWatcher,
         InvocationInterceptor {
     private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace.create(InProcessExtension.class);
     private static final String SESSION = "session";
@@ -70,10 +72,11 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             FrameworkBoot boot = FrameworkBoot.start(modules, List.of(annotation.get().config()), replacements,
                     List.of(annotation.get().additionalModuleCodeSources()));
             Session session = null;
+            var log = new LogCapture();
             try {
                 var registeredModules = boot.register(modules);
                 boot.enableExternalPlugins(externalPlugins);
-                session = new Session(boot, registeredModules);
+                session = new Session(boot, registeredModules, log);
                 // PER_CLASS instances were constructed and post-processed before this callback.
                 context.getTestInstance().ifPresent(session::inject);
                 context.getStore(NAMESPACE).put(SESSION, session);
@@ -81,6 +84,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
                 if (session != null) {
                     session.commandFailures.close();
                 }
+                log.close();
                 boot.closeAfter(failure);
                 throw failure;
             }
@@ -118,6 +122,14 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     }
 
     @Override
+    public void beforeEach(ExtensionContext context) {
+        var session = session(context);
+        if (session != null) {
+            session.log.beginTest();
+        }
+    }
+
+    @Override
     public void afterEach(ExtensionContext context) {
         var session = session(context);
         if (session != null) {
@@ -135,12 +147,14 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
 
     @Override
     public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {
-        return parameter.getParameter().getType() == ServerMock.class && session(context) != null;
+        var type = parameter.getParameter().getType();
+        return (type == ServerMock.class || type == CapturedLog.class) && session(context) != null;
     }
 
     @Override
-    public ServerMock resolveParameter(ParameterContext parameter, ExtensionContext context) {
-        return session(context).boot.server();
+    public Object resolveParameter(ParameterContext parameter, ExtensionContext context) {
+        var session = session(context);
+        return parameter.getParameter().getType() == CapturedLog.class ? session.log : session.boot.server();
     }
 
     @Override
@@ -296,14 +310,16 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     private static final class Session implements AutoCloseable {
         private final FrameworkBoot boot;
         private final List<UltiToolsPlugin> modules;
+        private final LogCapture log;
         private final CommandFailures commandFailures = new CommandFailures();
         private int outcomes;
         private int unsupported;
         private int loggedUnsupported;
 
-        private Session(FrameworkBoot boot, List<UltiToolsPlugin> modules) {
+        private Session(FrameworkBoot boot, List<UltiToolsPlugin> modules, LogCapture log) {
             this.boot = boot;
             this.modules = modules;
+            this.log = log;
         }
 
         private void checkCommandFailures() {
@@ -357,7 +373,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
 
         @Override
         public void close() {
-            try (var handler = commandFailures) {
+            try (log; var handler = commandFailures) {
                 boot.close();
             }
         }

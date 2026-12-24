@@ -1032,6 +1032,12 @@ if a limit must survive a reconnect or a restart. No existing behavior changes.
   `Invalid catalogue locale` or other filename warnings for unrelated files in its `messages/` folder.
   Previously only a packaged JAR ignored them. Files with a recognized locale name are read as before,
   and module catalogues are unchanged. No action is needed unless a test asserts that warning.
+- As of 7.10.0, `@UltiToolsTest` supplies test and lifecycle method parameters of type `CapturedLog`
+  (experimental). Previously only `ServerMock` was supplied, and a `CapturedLog` parameter did not exist.
+  Tests for modules and connected external plugins can use it instead of their own log handler.
+  No action is needed.
+- As of 7.10.0, `TestTime#advanceUntil` advances ticks and waits in turns until a stage completes.
+  `advanceTicksAndAwait` is unchanged: it still advances first and then waits without further ticks.
 
 ## 7.9
 
