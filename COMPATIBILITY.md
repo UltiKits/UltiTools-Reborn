@@ -1018,6 +1018,14 @@ lines of modules and connected external plugins. Existing methods are unchanged.
   the field unchanged; an optional field now receives the object. A bean of the same type in your own container is
   still used first, so nothing needs to change if you already provide one.
 
+As of 7.10.0, module authors and developers of connected external plugins can inject
+`com.ultikits.ultitools.services.Cooldowns` for cooldowns outside commands, such as on a click or a chat
+message (#1841). Previously each needed its own map, clock and quit clean-up. `tryStart(player, key, duration)`
+returns `false` while a cooldown runs, and `remaining(player, key)` returns the time left. Each module or
+connection has its own cooldowns, separate from `@CmdCD`. They are kept in memory with the same clean-up rules
+as `@CmdCD`: they are removed when the player quits, so reconnecting clears them. Store the end time yourself
+if a limit must survive a reconnect or a restart. No existing behavior changes.
+
 ### Test kit (7.10)
 
 - As of 7.10.0, a test that connects an external plugin from a compiled class directory no longer logs
