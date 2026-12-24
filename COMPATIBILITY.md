@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78) and [7.9](#79).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79) and [7.10](#710).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -36,7 +36,7 @@ As of `7.7.3-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.2` from Mave
 As of `7.7.4-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.3` from Maven Central.
 As of `7.8.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.4` from Maven Central.
 As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Maven Central.
-As of `7.9.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
+As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -895,6 +895,31 @@ UltiTools, matches a loaded module, or is already published by another external 
 If the external plugin publishes first, a later module trying to publish that namespace is
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
+
+## 7.10
+
+If your module depends on 7.10.0 behavior, declare at least `api-version: 71000`, not `710`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Data and storage (7.10)
+
+### Commands (7.10)
+
+### User interfaces (7.10)
+
+### Configuration (7.10)
+
+### Scheduling (7.10)
+
+### Events and panel (7.10)
+
+### Module loading and components (7.10)
+
+### Services and helpers (7.10)
+
+### Test kit (7.10)
 
 ## 7.9
 
