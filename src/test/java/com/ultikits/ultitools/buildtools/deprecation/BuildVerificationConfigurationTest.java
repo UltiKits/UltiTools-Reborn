@@ -479,7 +479,7 @@ class BuildVerificationConfigurationTest {
         }
         assertThat(calls(workflowRuns("maven-ci.yml", "real-mysql"))).hasSize(1)
                 .allSatisfy(call -> assertThat(call).startsWith("-B clean test ")
-                        .contains("-Dtest=RelationalLiteralMatchTest,RelationalOrderingContractTest,ConditionValueParityTest,WriteOutcomeTest,MysqlOutageTest,ModifyTest,WriteTransactionTest,TableBatchTest,NarrowColumnTest",
+                        .contains("-Dtest=RelationalLiteralMatchTest,RelationalOrderingContractTest,ConditionValueParityTest,WriteOutcomeTest,MysqlOutageTest,ModifyTest,WriteTransactionTest,TableBatchTest,NarrowColumnTest,UniqueConstraintTest",
                                 "-Dultitools.test.mysql.url='jdbc:mysql://127.0.0.1:3306/ultitools_it_ci?",
                                 "-Dultitools.test.mysql.user=ultitools_it")
                         .doesNotContain("skipTests", "maven.test.skip", "deploy", "install", "|| true"));
@@ -487,7 +487,7 @@ class BuildVerificationConfigurationTest {
         assertThat(audit).containsEntry("name", "Require every real MySQL lane to execute without skips");
         assertThat((String) audit.get("run")).contains("python3 -I -", "$RealMysql",
                 "\"RelationalLiteralMatchTest\", \"RelationalOrderingContractTest\", \"ConditionValueParityTest\", \"WriteOutcomeTest\", \"mysql.MysqlOutageTest\"",
-                "\"ModifyTest\", \"WriteTransactionTest\", \"TableBatchTest\", \"NarrowColumnTest\"",
+                "\"ModifyTest\", \"WriteTransactionTest\", \"TableBatchTest\", \"NarrowColumnTest\", \"UniqueConstraintTest\"",
                 "Path(\"target/surefire-reports\").glob(\"TEST-*.xml\")",
                 "if case.get(\"classname\") in required:", "if not cases or any(",
                 "for case in cases for tag in (\"skipped\", \"failure\", \"error\")",

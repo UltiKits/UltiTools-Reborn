@@ -167,6 +167,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private final String updateSql;
     private final Function<JsonObject, T> rowReader;
     private final String enumBinaryType;
+    private final UniqueIndexes uniqueIndexes;
     private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
     /**
@@ -242,6 +243,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         boolean checkTypes = indexes.length > 0 && this instanceof MysqlDataOperator<?>;
         Set<String> numericText = checkTypes ? numericTextColumns(definitions) : Set.of();
         new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey, warnings, numericText).reconcile(indexes);
+        this.uniqueIndexes = new UniqueIndexes(runner, tableName, this::columnKey, this instanceof MysqlDataOperator<?>);
+        uniqueIndexes.ensure(UniqueKey.declaredOn(type, tableName));
     }
 
     private Function<JsonObject, T> buildRowReader(GsonBuilder reader) {
@@ -1885,10 +1888,15 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * Names the column when MySQL refuses a value that is too long (1406) or out of range (1264).
+     * Every refused write ends here, so a caller can always recognize a repeated unique value. Also
+     * names the column when MySQL refuses a value that is too long (1406) or out of range (1264).
      * Only that part of the message is copied, because the rest can contain every value of the row.
      */
     private DataAccessException writeFailure(String message, Exception e) {
+        DataAccessException repeated = e instanceof SQLException failure ? uniqueIndexes.violation(message, failure) : null;
+        if (repeated != null) {
+            return repeated;
+        }
         if (e instanceof SQLException refused && (refused.getErrorCode() == 1406 || refused.getErrorCode() == 1264)) {
             Matcher reason = REFUSED_COLUMN.matcher(String.valueOf(e.getMessage()));
             if (reason.find()) {

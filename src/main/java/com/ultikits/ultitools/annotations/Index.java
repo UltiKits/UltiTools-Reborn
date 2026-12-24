@@ -13,7 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
  * The JSON backend ignores this annotation. Repeat it for multiple indexes.
  * Declare indexes directly on the {@code @Table} class. Subclasses do not inherit them.
  * Use {@code @Index("owner_id")} or {@code @Index(value = {"world", "owner_id"}, name = "by_world")}.
- * For uniqueness, keep using {@code UNIQUE} in {@link Column#type()}.
+ * For uniqueness, use {@link Unique}.
  * <p>
  * Creating missing indexes blocks the calling thread. Open at startup, outside transactions.
  * For numeric lookups on MySQL, declare a numeric column such as {@code @Column(value = "lvl", type = "INT")}.
