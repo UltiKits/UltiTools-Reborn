@@ -323,6 +323,7 @@ for the same label it routed to the native handler, not the annotation handler.
 | `Enchantment` | Paper's enchantment registry-resource argument |
 | `Material` | Namespaced material key, checked with `Material.matchMaterial` |
 | `Location` | Paper fine position, resolved in the source's world: **`x y z`**, including relative coordinates, not the old `world,x,y,z` string |
+| `Duration` | As of 7.10.0, one token such as `1d12h30m`, unless a `TypeParser<Duration>` is registered |
 | Other explicitly registered `TypeParser<T>` types | One token parsed by that parser; its `TypeParseException` detail is retained |
 | Other arrays with `<name...>` | Remaining text parsed element by element using the component type's mapping |
 
