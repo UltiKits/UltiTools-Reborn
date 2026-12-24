@@ -57,8 +57,9 @@ public @interface CmdParam {
      * Registered completers should use {@code TabCompletionContext.getSender()} and check
      * {@code getPlayer()} for null before accessing player-specific state.
      * <p>
-     * As of 7.10.0, return plain values. For a single {@code String} or custom {@code TypeParser}
-     * argument, the framework adds quotes and escapes to a value that contains whitespace or starts
+     * As of 7.10.0, return plain values. For a single {@code String}, an enum, a {@code World} read
+     * {@linkplain #byName() by name}, or an argument parsed by a {@code TypeParser}, whether a component
+     * or registered, the framework adds quotes and escapes to a value that contains whitespace or starts
      * with a double quote, so accepting {@code my shop} inserts {@code "my shop"} and the command
      * receives one argument. A value that is already one complete quoted string is offered as returned.
      * While the sender types inside an open quote, a provider receives the value without the quote as
@@ -78,10 +79,10 @@ public @interface CmdParam {
     String suggest() default "";
 
     /**
-     * Whether a single {@code String}, enum or custom {@code TypeParser} argument should receive one
-     * whitespace-delimited token as typed, without interpreting quotes or backslashes. Quotes
-     * cannot group spaces when this option is enabled. Other argument types and greedy
-     * {@code <name...>} placeholders keep their existing parsing rules.
+     * Whether a single {@code String}, enum, {@code World} read {@linkplain #byName() by name} or custom
+     * {@code TypeParser} argument should receive one whitespace-delimited token as typed, without
+     * interpreting quotes or backslashes. Quotes cannot group spaces when this option is enabled.
+     * Other argument types and greedy {@code <name...>} placeholders keep their existing parsing rules.
      * <p>
      * The client sees a raw parameter with no following command nodes as greedy solely to avoid
      * marking special characters red. The server still reads one token and reports extra text

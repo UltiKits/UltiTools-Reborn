@@ -942,11 +942,12 @@ executor, so remove the flag there. Each time the server builds its commands, on
 names a module or plugin command that replaces a vanilla command, which stays available with the
 `minecraft:` prefix. Nothing needs to change if either is intended.
 
-As of 7.10.0, completion of a single `String` argument, or an argument parsed by a registered
-`TypeParser`, writes a suggested value as one quoted argument when the value contains whitespace or starts
-with a double quote (#1834). This applies to `@CmdParam(suggest = ...)` providers, the executor's
-`suggest` hook and `TypeParser#suggestions`, for modules and connected external plugins. Previously, accepting `my shop` inserted two
-arguments, and typing `my` did not find a value returned as `"my shop"`.
+As of 7.10.0, completion of a single `String`, an enum, a `World` read by name (`byName = true`), or an
+argument parsed by a `TypeParser`, whether a component or registered, writes a suggested value as one quoted
+argument when the value contains whitespace or starts with a double quote (#1834). This applies to
+`@CmdParam(suggest = ...)` providers, the executor's `suggest` hook and `TypeParser#suggestions`, for modules
+and connected external plugins. Previously, accepting `my shop` inserted two arguments, and typing `my` did
+not find a value returned as `"my shop"`.
 
 - Return plain values. A value that is already one complete quoted string is offered as returned, so
   existing workarounds keep working.
