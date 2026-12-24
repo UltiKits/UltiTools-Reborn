@@ -877,6 +877,24 @@ class ReleaseReadmeTests(HandoffTestCase):
             for location in ("README.md:1", "errors/ULTI-1.md:3")
         ])
 
+    def test_unpackaged_dot_files_in_agent_docs_are_ignored(self):
+        self.write_readmes()
+        self.write_agent_doc("errors/ULTI-1.md", "# One\n")
+        (self.fx.work / "src/main/agent-docs/.DS_Store").write_bytes(b"\x00\x01Bud1\xff")
+        self.assertFalse(self.check_readmes())
+
+    def test_all_tag_link_forms_are_checked(self):
+        self.write_readmes()
+        for link in ("github.com/UltiKits/UltiTools-Reborn/blob/refs/tags/v7.7.3/README.md",
+                     "raw.githubusercontent.com/UltiKits/UltiTools-Reborn/v7.7.3/README.md",
+                     "raw.githubusercontent.com/UltiKits/UltiTools-Reborn/refs/tags/v7.7.3/README.md"):
+            with self.subTest(link=link):
+                self.write_agent_doc("page.md", f"https://{link}\n")
+                self.assertFalse(self.check_readmes("7.7.3"))
+                self.assertEqual(self.check_readmes("7.7.4").items, [
+                    ("agent_docs_version", "src/main/agent-docs/page.md:1: expected 7.7.4, found 7.7.3")
+                ])
+
     def test_checked_agent_docs_are_the_packaged_directory(self):
         directory = runpy.run_path(str(HELPER))["RELEASE_AGENT_DOCS"]
         self.assertTrue(any((REPO_ROOT / directory).rglob("*.md")))

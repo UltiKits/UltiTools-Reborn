@@ -77,7 +77,8 @@ README_VERSION = re.compile(
     rf"|(?<![\w.-])com\.ultikits:{README_ARTIFACT}:"
     rf"|central\.sonatype\.com/artifact/com\.ultikits/{README_ARTIFACT}/"
     r"|github\.com/UltiKits/UltiTools-Reborn/releases/(?:tag|download)/v?"
-    r"|github\.com/UltiKits/UltiTools-Reborn/(?:blob|tree|raw)/v"
+    r"|(?:github\.com/UltiKits/UltiTools-Reborn/(?:blob|tree|raw)|raw\.githubusercontent\.com/UltiKits/UltiTools-Reborn)"
+    r"/(?:refs/tags/)?v"
     r"|dev\.ultikits\.com/(?:zh/)?(?:api|guide/release-notes)/)"
     r"(\d+\.\d+\.\d+(?:[.+-][a-z0-9_-]+)*)"
     r"|(?<![\w.-])UltiTools-API-(\d+\.\d+\.\d+)\.jar\b"
@@ -245,8 +246,10 @@ def origin_repo(checkout):
 def check_release_readmes(checkout, version, problems):
     """Check the READMEs and packaged agent docs, allowing only exact, intentional lines listed for each file."""
     checkout = Path(checkout)
+    # The build leaves dot files, such as .DS_Store, out of the JAR.
     agent_docs = sorted(path.relative_to(checkout).as_posix()
-                        for path in (checkout / RELEASE_AGENT_DOCS).rglob("*") if not path.is_dir())
+                        for path in (checkout / RELEASE_AGENT_DOCS).rglob("*")
+                        if not path.is_dir() and not path.name.startswith("."))
     for filename in (*RELEASE_READMES, *agent_docs):
         code = "readme_version" if filename in RELEASE_READMES else "agent_docs_version"
         allowed = RELEASE_README_ALLOWLIST.get(filename, ())

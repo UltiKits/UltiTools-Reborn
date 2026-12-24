@@ -1,4 +1,4 @@
-"""Check Maven's download records in a fresh, single-build local repository."""
+"""Check Maven's download records in a fresh local repository, ignoring older builds of the same snapshot."""
 
 import re
 import sys
