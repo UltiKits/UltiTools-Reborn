@@ -37,6 +37,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import javax.tools.ToolProvider;
 import org.bukkit.configuration.serialization.ConfigurationSerializable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 /** #1852: records as single values, map values, list elements and inside other records. */
@@ -543,8 +545,28 @@ class RecordConfigTest {
     @Test
     void aNullableOfAnyPackageIsSeen() {
         assertThat(com.ultikits.ultitools.config.convert.builtin.RecordConverter.nullableFields(Nullables.class))
-                .containsExactlyInAnyOrder("jetbrains", "jspecify", "jsr", "typeOnly", "array");
+                .containsExactlyInAnyOrder("jetbrains", "jsr", "typeOnly", "array");
         assertThatCode(() -> new Limits().init(plugin)).doesNotThrowAnyException();
+    }
+
+    /** Compiled here, because the build refuses a direct use of JSpecify, which only Paper's API brings along. */
+    @ParameterizedTest(name = "JSpecify on the class path: {0}")
+    @ValueSource(booleans = {true, false})
+    void aNullableOfJSpecifyIsSeen(boolean present) throws Exception {
+        Path source = Files.writeString(directory.resolve("Marked.java"), """
+                import org.jspecify.annotations.Nullable;
+                record Marked(@Nullable String text, String @Nullable [] array, @Nullable String[] elements,
+                              java.util.List<@Nullable String> inside, String required) { }
+                """);
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none", "-cp",
+                System.getProperty("java.class.path"), "-d", directory.toString(), source.toString())).isZero();
+        ClassLoader parent = present ? getClass().getClassLoader() : ClassLoader.getPlatformClassLoader();
+        try (var loader = new URLClassLoader(new URL[] {directory.toUri().toURL()}, parent)) {
+            Class<?> marked = loader.loadClass("Marked");
+            assertThat(marked.getDeclaredField("text").getAnnotatedType().getAnnotations()).hasSize(present ? 1 : 0);
+            assertThat(com.ultikits.ultitools.config.convert.builtin.RecordConverter.nullableFields(marked))
+                    .containsExactlyInAnyOrder("text", "array");
+        }
     }
 
     /** The administrator may replace a module's JAR before the restart, and the class must still unload with its loader. */
@@ -583,8 +605,8 @@ class RecordConfigTest {
     }
 
     record Nullables(@TypeOnly.Nullable String typeOnly, String @TypeOnly.Nullable [] array, @TypeOnly.Nullable String[] elements,
-                     @org.jetbrains.annotations.Nullable String jetbrains, @org.jspecify.annotations.Nullable String jspecify,
-                     @javax.annotation.Nullable String jsr, String required, List<@org.jspecify.annotations.Nullable UUID> inside) { }
+                     @org.jetbrains.annotations.Nullable String jetbrains,
+                     @javax.annotation.Nullable String jsr, String required, List<@TypeOnly.Nullable UUID> inside) { }
 
     record Limit(@Range(min = 0, max = 53) int max) { }
 
