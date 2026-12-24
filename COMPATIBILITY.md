@@ -961,6 +961,14 @@ arguments, and typing `my` did not find a value returned as `"my shop"`.
 - As of 7.10.0, a command bound again without a new Paper commands event, for example after an external plugin disconnects and connects, reads its arguments with the parser of the new connection. Before, it kept calling the parser registered first, with that parser's old dependencies. Arrays declared with `<name...>` now use the parser found when the command was registered, as single arguments already did; before, they looked it up in the registry on every call.
 - `TypeParser.parse` and `TypeParser.suggestions` run on the server thread, before cooldowns, usage limits and custom validators, and possibly more than once for one input. Only read values already in memory.
 
+- As of 7.10.0, `@CmdConfirm` makes the sender confirm before a mapping runs (#1839). A player answers a
+  dialog; the server console, remote console and panel repeat the same command in time, in a later server
+  tick; every other sender, such as a command block, is refused. Mappings without the annotation are unchanged. If you replace your own
+  "repeat the command" step with it, keep the method's own checks, because the state can change before the
+  sender confirms. UltiTools 7.9 and earlier ignore the annotation and run the command without asking, so
+  module authors must declare `api-version: 71000`, and external plugin developers must refuse to register such
+  commands on an older UltiTools.
+
 ### User interfaces (7.10)
 
 As of 7.10.0, `PagedGrid` spreads a list over the pages of one chest grid, with optional previous and next

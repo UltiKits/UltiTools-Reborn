@@ -44,6 +44,7 @@ import com.ultikits.ultitools.abstracts.command.validation.validators.UsageLockV
 import com.ultikits.ultitools.abstracts.data.AuditableDataEntity;
 import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.annotations.command.AsyncCommand;
+import com.ultikits.ultitools.annotations.command.CmdConfirm;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
@@ -94,6 +95,7 @@ public abstract class BaseCommandExecutor {
     private record InvalidProcessingKey(Method method, String value) { }
 
     private final Set<InvalidProcessingKey> invalidProcessingKeys = ConcurrentHashMap.newKeySet();
+    private final CommandConfirmations confirmations = new CommandConfirmations();
     private final Object asyncCommandsMonitor = new Object();
     private int asyncCommands;
     private boolean asyncUnloading;
@@ -468,13 +470,23 @@ public abstract class BaseCommandExecutor {
      */
     @ApiStatus.Internal
     public final boolean invokeTyped(CommandContext context) {
-        joinDispatchedExecutors();
-        return invokeValidated(context, validatorChain.validate(context));
+        return invokeTyped(context, CommandOrigin.UNKNOWN);
     }
 
-    final void invokeWithPlayerNames(CommandContext context, Map<String, Object> names, BooleanSupplier active) {
+    final boolean invokeTyped(CommandContext context, CommandOrigin origin) {
         joinDispatchedExecutors();
-        PendingPlayerLookup.start(this, context, names, active);
+        return invokeValidated(context, validatorChain.validate(context), origin);
+    }
+
+    /** Runs a call its player has just confirmed; every check is made again. */
+    final void invokeConfirmed(CommandContext context, CommandOrigin origin) {
+        joinDispatchedExecutors();
+        invokeValidated(context, validatorChain.validate(context), origin, true);
+    }
+
+    final void invokeWithPlayerNames(CommandContext context, Map<String, Object> names, CommandOrigin origin) {
+        joinDispatchedExecutors();
+        PendingPlayerLookup.start(this, context, names, origin);
     }
 
     final boolean trackLookup(PendingPlayerLookup lookup) {
@@ -485,7 +497,13 @@ public abstract class BaseCommandExecutor {
         }
     }
 
-    final boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult) {
+    final boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult,
+            CommandOrigin origin) {
+        return invokeValidated(context, validationResult, origin, false);
+    }
+
+    private boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult,
+            CommandOrigin origin, boolean confirmed) {
         if (!validationResult.isValid()) {
             notifyRefused(context, validationResult);
             sendValidationFailure(context.getSender(), validationResult.getErrorText(), validationResult.getErrorMessage());
@@ -500,6 +518,13 @@ public abstract class BaseCommandExecutor {
         }
         if (methodParams == null) {
             notifyRefused(context, validationResult);
+            return true;
+        }
+        CmdConfirm confirm = context.getMatchedMethod().getAnnotation(CmdConfirm.class);
+        if (confirm != null && !confirmed && !confirmations.confirmedByRepeating(context, confirm, origin)) {
+            // Hold no lock while the question is open; the confirmed call passes the whole chain again.
+            notifyRefused(context, validationResult);
+            confirmations.ask(this, context, confirm, origin);
             return true;
         }
         executeCommand(context, context.getMatchedMethod(), methodParams, validationResult);

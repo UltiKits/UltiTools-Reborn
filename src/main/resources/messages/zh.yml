@@ -17,6 +17,12 @@ command:
   async:
     processing: "<yellow>处理中..."
     timeout: "<red>命令执行超时，已停止等待，命令仍在后台继续执行"
+  confirm:
+    title: "确认命令"
+    question: "<yellow>要执行 <command> 吗？"
+    repeat: "<yellow>尚未执行。请在 <seconds:'0'> 秒内再次输入同一条命令来确认。"
+    not_run: "<red><command> 没有执行。"
+    unsupported: "<red>这条命令需要确认，只能由玩家、控制台或面板执行。"
   reply:
     unknown: "<red>未知指令，请使用/<label> <help>获取帮助"
     usage: "<yellow>正确用法: <gray>/<label> <format>"

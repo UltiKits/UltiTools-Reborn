@@ -2,6 +2,7 @@ package fixture.inprocess;
 
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.command.CmdConfirm;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
@@ -39,6 +40,12 @@ public class GreetCommand extends BaseCommandExecutor {
     @CmdMapping(format = "visit <world>")
     public void visit(@CmdSender CommandSender sender, @CmdParam(value = "world", byName = true) World world) {
         sender.sendMessage("visit " + world.getName());
+    }
+
+    @CmdConfirm
+    @CmdMapping(format = "reset")
+    public void reset(@CmdSender CommandSender sender) {
+        sender.sendMessage("Greetings reset");
     }
 
     @Override

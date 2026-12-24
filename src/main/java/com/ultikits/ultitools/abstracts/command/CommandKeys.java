@@ -22,6 +22,11 @@ public final class CommandKeys {
     public static final MessageKey INVALID_CHOICE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.invalid_choice");
     public static final MessageKey PROCESSING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.async.processing");
     public static final MessageKey TIMEOUT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.async.timeout");
+    static final MessageKey CONFIRM_TITLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.confirm.title");
+    static final MessageKey CONFIRM_QUESTION = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.confirm.question");
+    static final MessageKey CONFIRM_REPEAT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.confirm.repeat");
+    static final MessageKey CONFIRM_NOT_RUN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.confirm.not_run");
+    static final MessageKey CONFIRM_UNSUPPORTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.confirm.unsupported");
     public static final MessageKey UNKNOWN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.unknown");
     public static final MessageKey USAGE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.usage");
     public static final MessageKey ARGUMENT_ERROR = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.argument_error");
