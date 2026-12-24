@@ -651,7 +651,7 @@ class OwedItemsTest {
                     .hasCauseInstanceOf(DataAccessException.class);
             assertThat(rows().getAll()).isEmpty();
             assertThat(logged(Level.SEVERE)).singleElement().asString().contains(ALICE.toString(), "module:Shop", "(prize)",
-                    "64x minecraft:diamond, 6x minecraft:diamond",
+                    "could not be stored as record ", "64x minecraft:diamond, 6x minecraft:diamond",
                     Base64.getEncoder().encodeToString(ItemStack.serializeItemsAsBytes(diamonds(64, 6))));
 
             fail("insertIfAbsent", false, 3);
@@ -773,6 +773,24 @@ class OwedItemsTest {
                 assertThat(log).filteredOn(entry -> entry.getLevel().equals(level)).singleElement()
                         .satisfies(entry -> assertThat(entry.getThrown()).hasCauseInstanceOf(CommitOutcomeUnknownException.class));
             }
+        }
+
+        /** If the commit was stored, the later attempts fail on the lost connection and say nothing about it. */
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void itemsWithAnUnknownCommitAreLoggedAsPossiblyStored(boolean stored) {
+            OwedItems shop = start().serviceFor(true, "Shop");
+            loseCommits(1, stored);
+            CompletionStage<Outcome> given = shop.give(ALICE, diamonds(5), "prize");
+            var failure = assertThatThrownBy(() -> await(given));
+            reconnect();
+            assertThat(rows().getAll()).hasSize(stored ? 1 : 0);
+            assertThat(logged(Level.SEVERE)).singleElement().asString().doesNotContain("could not be stored")
+                    .contains(ALICE.toString(), "module:Shop", "(prize)", "may already be stored as record ",
+                            "Look for that record in the table ultitools_owed_items before giving them by hand",
+                            "5x minecraft:diamond", Base64.getEncoder().encodeToString(ItemStack.serializeItemsAsBytes(diamonds(5))));
+            if (stored) { assertThat(logged(Level.SEVERE).getFirst()).contains(row().getId()); }
+            failure.hasCauseInstanceOf(CommitOutcomeUnknownException.class);
         }
 
         @ParameterizedTest

@@ -26,9 +26,10 @@ import org.jetbrains.annotations.ApiStatus;
 @Getter
 @Setter(AccessLevel.PACKAGE)
 @EqualsAndHashCode(callSuper = true)
-@Table("ultitools_owed_items")
+@Table(OwedItemRow.TABLE)
 @Index({"player", "state"})
 public class OwedItemRow extends BaseDataEntity<String> {
+    static final String TABLE = "ultitools_owed_items";
     /** Format 1: {@code items} is the Base64 form of {@link ItemStack#serializeItemsAsBytes}. */
     static final int FORMAT = 1;
     /** Owed, and nobody is delivering it. */

@@ -9,6 +9,7 @@ import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.WhereCondition;
+import com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
@@ -204,8 +205,13 @@ public final class OwedItemManager implements Listener {
         });
         return result.whenComplete((outcome, failure) -> {
             if (failure != null) {
+                String stored = failure.getCause() instanceof CommitOutcomeUnknownException
+                        ? ") may already be stored as record " + row.getId() + ", because the database did not confirm "
+                        + "the commit. Look for that record in the table " + OwedItemRow.TABLE
+                        + " before giving them by hand: "
+                        : ") could not be stored as record " + row.getId() + ": ";
                 log(Level.SEVERE, "Items owed to " + row.getPlayer() + " by " + row.getOwner() + " (" + row.getReason()
-                        + ") could not be stored as record " + row.getId() + ": " + OwedItemRow.describe(items)
+                        + stored + OwedItemRow.describe(items)
                         + ". As Base64 of ItemStack#serializeItemsAsBytes: " + row.getItems(), failure);
             }
         });
@@ -347,14 +353,21 @@ public final class OwedItemManager implements Listener {
         return stored != null && stored.sameAttempt(row);
     }
 
+    /** One attempt with an unknown commit makes the whole result unknown, whatever the later attempts say. */
     private <T> T retrying(Callable<T> write) {
         Exception failure = null;
+        CommitOutcomeUnknownException unknown = null;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             try {
                 return write.call();
+            } catch (CommitOutcomeUnknownException e) {
+                unknown = e;
             } catch (Exception e) { // NOPMD - DataOperator#transaction declares Exception
                 failure = e;
             }
+        }
+        if (unknown != null) {
+            throw new CommitOutcomeUnknownException("Owed items may have been written", unknown);
         }
         throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Owed items could not be written", failure);
     }

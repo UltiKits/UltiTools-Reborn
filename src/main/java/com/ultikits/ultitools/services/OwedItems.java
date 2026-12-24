@@ -78,8 +78,11 @@ public interface OwedItems {
      * @param player who the items are owed to
      * @param items  the items, which are copied. Empty stacks are ignored
      * @param reason a short note for administrators, such as where the items come from
-     * @return the outcome. It fails if the items could not be stored, which is also logged with
-     *         the items, listed and serialized. After a lost database connection they may have been stored nevertheless
+     * @return the outcome. It fails if the items could not be stored, and with
+     *         {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException} if they may have been stored
+     *         because the database did not confirm it. Do not give them again in that case: a stored record is
+     *         delivered later. The log says which of the two it was, with the record's id and the items, listed
+     *         and serialized
      * @throws IllegalArgumentException if {@code reason} is blank or too long, or an item cannot be
      *         serialized
      */
