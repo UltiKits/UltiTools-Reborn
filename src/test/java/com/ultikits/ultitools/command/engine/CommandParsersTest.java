@@ -135,6 +135,30 @@ class CommandParsersTest {
         }
     }
 
+    @Test void anExactSharedParserComesBeforeTheOwnersParserForASupertype() throws Exception {
+        var shared = new LevelParser(Level.HARD, 0);
+        TypeParserRegistry.getInstance().register(shared);
+        try {
+            var probe = new Probe();
+            dispatcher(probe, new SupertypeParser("owned")).execute("probe level anything", source);
+            assertThat(probe.value).isEqualTo(Level.HARD);
+        } finally {
+            TypeParserRegistry.getInstance().unregister(shared);
+        }
+    }
+
+    @Test void theOwnersParserForASupertypeComesBeforeASharedOne() throws Exception {
+        var shared = new SupertypeParser("shared");
+        TypeParserRegistry.getInstance().register(shared);
+        try {
+            var probe = new ShapeProbe();
+            dispatcher(probe, new SupertypeParser("owned")).execute("shapes draw x", source);
+            assertThat(probe.value).isEqualTo(new Square("owned"));
+        } finally {
+            TypeParserRegistry.getInstance().unregister(shared);
+        }
+    }
+
     @Test void theOwnersHighestPriorityParserWins() throws Exception {
         var probe = new Probe();
         dispatcher(probe, new LevelParser(Level.EASY, 0), new LevelParser(Level.HARD, 5)).execute("probe level x", source);
@@ -210,7 +234,9 @@ class CommandParsersTest {
         return CommandTestSupport.clientSuggestions(dispatcher, input, source);
     }
 
-    enum Level { EASY, HARD }
+    interface Shape { }
+    record Square(String parsedBy) implements Shape { }
+    enum Level implements Shape { EASY, HARD }
     @SuppressWarnings("java:S115") // The spelling clash is the case under test.
     enum Twin { ON, on }
     enum Large { V0, V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20 }
@@ -221,6 +247,13 @@ class CommandParsersTest {
         @Override public List<Class<?>> getSupportedTypes() { return List.of(Level.class); }
         @Override public Level parse(String value) { return result; }
         @Override public int getPriority() { return priority; }
+    }
+
+    /** Declares only the supertype, so it serves the subtypes through {@link TypeParser#supports}. */
+    record SupertypeParser(String name) implements TypeParser<Shape> {
+        @Override public Class<Shape> getPrimaryType() { return Shape.class; }
+        @Override public List<Class<?>> getSupportedTypes() { return List.of(Shape.class); }
+        @Override public Shape parse(String value) { return new Square(name); }
     }
 
     static class RefusingParser implements TypeParser<Level> {
@@ -238,6 +271,14 @@ class CommandParsersTest {
         @CmdMapping(format = "picked <level>") public void picked(@CmdParam(value = "level", suggest = "easyOnly") Level level) { value = level; }
         @CmdMapping(format = "twin <twin>") public void twin(@CmdParam("twin") Twin twin) { value = twin; }
         public List<String> easyOnly() { return List.of("easy"); }
+        @Override protected void handleHelp(CommandSender sender) { /* Not used. */ }
+    }
+
+    /** Separate from {@link Probe}, because its command needs a parser to register at all. */
+    @CmdExecutor(alias = "shapes") static class ShapeProbe extends BaseCommandExecutor {
+        Object value;
+        ShapeProbe() { super(ValidatorChain.builder().build()); }
+        @CmdMapping(format = "draw <shape>") public void draw(@CmdParam("shape") Square shape) { value = shape; }
         @Override protected void handleHelp(CommandSender sender) { /* Not used. */ }
     }
 }

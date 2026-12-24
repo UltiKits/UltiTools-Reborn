@@ -14,9 +14,9 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Parser lookup for one command owner: the owner's own beans, then the server-wide registry, then
- * the constants of an enum type. Only the owner's compiled commands reference it, so its parsers
- * are released with those commands.
+ * Parser lookup for one command owner: the owner's own beans, then the server-wide registry, first
+ * for the exact type and then for a supertype, and last the constants of an enum type. Only the
+ * owner's compiled commands reference it, so its parsers are released with those commands.
  */
 record CommandParsers(List<TypeParser<?>> own) {
     static final CommandParsers SHARED = new CommandParsers(List.of());
@@ -40,10 +40,12 @@ record CommandParsers(List<TypeParser<?>> own) {
         for (TypeParser<?> parser : own) {
             if (parser.getSupportedTypes().contains(type)) return parser;
         }
+        TypeParser<?> shared = TypeParserRegistry.getInstance().getParser(type);
+        // A parser for the declared type comes before the owner's parser for one of its supertypes.
+        if (shared != null && shared.getSupportedTypes().contains(type)) return shared;
         for (TypeParser<?> parser : own) {
             if (parser.supports(type)) return parser;
         }
-        TypeParser<?> shared = TypeParserRegistry.getInstance().getParser(type);
         if (shared != null) return shared;
         return type.isEnum() ? constants(type) : null;
     }

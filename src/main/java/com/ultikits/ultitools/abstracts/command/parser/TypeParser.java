@@ -17,9 +17,10 @@ import java.util.List;
  * {@link TypeParserRegistry}, unless commands of other owners should use it too.
  * <p>
  * For a parameter type without a Brigadier or Paper mapping, the owner's parser components are
- * tried first, then {@link TypeParserRegistry}. An enum type that neither serves is read by constant
- * name, ignoring case. To accept only some constants of an enum, supply a parser for it. The
- * parser is chosen when the command is registered.
+ * tried first, then {@link TypeParserRegistry}. A parser that lists the declared type itself, in either
+ * place, comes before one that {@linkplain #supports supports} it through a supertype. An
+ * enum type that neither serves is read by constant name, ignoring case. To accept only some
+ * constants of an enum, supply a parser for it. The parser is chosen when the command is registered.
  * <p>
  * Parsing and suggestions run on the server thread, before cooldowns, usage limits and custom
  * validators, and possibly more than once for one input. Only look up values already in memory: do
