@@ -220,6 +220,7 @@ api-version: 700
 ```
 
 `700` is the integer **UltiTools module API level**, not Paper's `api-version`. An UltiTools module extends `UltiToolsPlugin`, not `JavaPlugin`.
+Set it to the level of the oldest UltiTools release your module supports. Before 7.10.0 the level is the version without its dots: 7.9.0 is `790`. From 7.10.0 on it is major × 10000 + minor × 100 + patch: 7.10.0 is `71000` and 8.0.0 is `80000`.
 
 1. Run `mvn clean package` in your module project and take its JAR from `target/`.
 2. With the server stopped and [UltiTools installed](#for-server-operators), put the module JAR in `plugins/UltiTools/plugins/`. Create the directory if it does not exist yet.

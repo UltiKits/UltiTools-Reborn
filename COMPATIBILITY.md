@@ -925,6 +925,29 @@ and sent as before. With an UltiCloud that does not support it, uploads stay con
 
 ### Module loading (7.9)
 
+As of 7.9.0, the module API level of UltiTools 7.10.0 and later is
+`major * 10000 + minor * 100 + patch`. Previously every level was the version without its dots,
+which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do not change.
+
+| UltiTools version | `api-version` |
+|---|---:|
+| 7.0.0 | `700` |
+| 7.9.0 | `790` |
+| 7.10.0 | `71000` |
+| 7.10.1 | `71001` |
+| 7.11.0 | `71100` |
+| 8.0.0 | `80000` |
+
+Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
+that needs 7.10.0 or later declares the new number. Do not write `800` for 8.0.0: 7.10.0 is at
+71000 and would load that module. External plugin developers do not declare a level, but
+`UltiTools.getPluginVersion()` returns the same numbers, so compare it with `71000` for 7.10.0.
+
+The new levels allow minor and patch numbers up to 99 and major versions up to 9, because UltiCloud
+accepts levels up to 99999. As of 7.9.0, `getPluginVersion()` throws `IllegalArgumentException` for a
+framework build whose version has no level, such as 7.9.10; previously it returned 7910, which is
+above 8.0.0. No such version has been released, and the release scripts refuse to publish one.
+
 ## 7.8
 
 If your module depends on 7.8.0 behavior, declare at least `api-version: 780`.

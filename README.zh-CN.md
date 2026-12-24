@@ -215,6 +215,7 @@ api-version: 700
 ```
 
 `700` 是整数形式的 **UltiTools 模块 API 级别**，不是 Paper 的 `api-version`。UltiTools 模块继承 `UltiToolsPlugin`，而非 `JavaPlugin`。
+请填写模块支持的最旧 UltiTools 版本所对应的级别。7.10.0 之前，级别是去掉点的版本号：7.9.0 对应 `790`。从 7.10.0 起，级别是主版本 × 10000 + 次版本 × 100 + 补丁版本：7.10.0 对应 `71000`，8.0.0 对应 `80000`。
 
 1. 在模块项目中运行 `mvn clean package`，从 `target/` 取得 JAR。
 2. [安装 UltiTools](#服务器运维) 后，在服务器停止时将模块 JAR 放入 `plugins/UltiTools/plugins/`。如果目录不存在，请先创建。
