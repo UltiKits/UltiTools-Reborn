@@ -82,7 +82,8 @@ public interface OwedItems {
      *         {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException} if they may have been stored
      *         because the database did not confirm it. Do not give them again in that case: a stored record is
      *         delivered later. The log says which of the two it was, with the record's id and the items, listed
-     *         and serialized
+     *         and serialized. A callback on the stage may receive either failure inside a
+     *         {@link java.util.concurrent.CompletionException}, so check the type of its {@code getCause()}
      * @throws IllegalArgumentException if {@code reason} is blank or too long, or an item cannot be
      *         serialized
      */
