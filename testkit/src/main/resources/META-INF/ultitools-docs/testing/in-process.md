@@ -251,6 +251,7 @@ class SessionTest {
 
 A `Clock` bean declared by the module or plugin itself is used instead of the framework's and is not moved.
 `System.currentTimeMillis()` and `Instant.now()` without a clock are not moved either.
+The injected `Cooldowns` service does not follow the ticks: a cooldown ends only after its duration has really passed.
 
 Pass a fresh completion stage and signal it after the async work being asserted.
 For config-bound async tasks, advance through the trigger tick and one more tick
