@@ -1,0 +1,23 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "log.lines",
+  "ts": 1761274800000,
+  "payload": {
+    "lines": [
+      {
+        "seq": 1761274800000000,
+        "ts": 1761274800000,
+        "level": "INFO",
+        "message": "Done (3.2s)! For help, type \"help\""
+      },
+      {
+        "seq": 1761274800000001,
+        "ts": 1761274800001,
+        "level": "CMD",
+        "message": "> login ***",
+        "commandId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX"
+      }
+    ]
+  }
+}

@@ -17,6 +17,7 @@ import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -817,6 +818,24 @@ class PluginInstallCommandsTest {
         executor.uninstallPlugin(sender, "test-plugin");
         assertThat(player.nextMessage()).isEqualTo(
                 "§cCould not add the uninstall of test-plugin to the pending changes: read-only journal. Nothing changed.");
+        assertThat(player.nextMessage()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "loaded_and_pending | §cCannot uninstall Twin: it matches the loaded module Twin / blue and modules waiting to be installed (Amber / twin / twin-1.jar). Nothing changed. To uninstall the loaded module, run /upm uninstall blue. To cancel a pending install, run /upm revoke twin.",
+        "loaded_and_pending_revoke_first | §cCannot uninstall Twin: the loaded module Twin / blue shares a name with pending installs (Amber / twin / twin-1.jar). They may be the same module or a different one. Nothing changed. First cancel the pending installs with /upm revoke twin, then run /upm uninstall blue."
+    })
+    @DisplayName("#1648: a refused uninstall names both modules and a command for each")
+    void uninstallSharedWithPendingInstall_replyOffersBothCommands(String key, String expected) {
+        var sender = player;
+        mockedUtils.when(() -> PluginInstallUtils.requestUninstall("Twin", sender)).thenReturn(PendingCommandTestSupport.reply(false,
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused." + key),
+                Arg.string("module", "Twin"), Arg.string("loaded", "Twin / blue"),
+                Arg.string("matches", "Amber / twin / twin-1.jar"), Arg.string("revoke_commands", "/upm revoke twin"),
+                Arg.string("uninstall_command", "/upm uninstall blue")));
+        executor.uninstallPlugin(sender, "Twin");
+        assertThat(player.nextMessage()).isEqualTo(expected);
         assertThat(player.nextMessage()).isNull();
     }
 

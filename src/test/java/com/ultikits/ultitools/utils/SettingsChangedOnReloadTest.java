@@ -344,8 +344,9 @@ class SettingsChangedOnReloadTest {
         var declared = helloCapabilities(1);
         assertThat(declared).contains("link");
         var protocol = CloudSession.current().agentProtocol();
-        assertThat(protocol.acceptedCapabilities())
-                .containsExactlyInAnyOrderElementsOf(declared.stream().filter(name -> !"link".equals(name)).toList());
+        // The stub gateway accepts on-demand only when asked to.
+        assertThat(protocol.acceptedCapabilities()).containsExactlyInAnyOrderElementsOf(declared.stream()
+                .filter(name -> !"link".equals(name) && !"on-demand".equals(name)).toList());
     }
 
     private void assertSecondSocketStayedOpen() throws InterruptedException {

@@ -39,6 +39,7 @@ import java.util.stream.Collectors;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.text.Arg;
@@ -652,6 +653,51 @@ public final class ModuleFileTransactions {
     static <T> T underLock(java.util.function.Supplier<T> work) {
         synchronized (LOCK) {
             return work.get();
+        }
+    }
+
+    /**
+     * Refuses an uninstall whose name selects a loaded module and also matches another module's pending install,
+     * or whose loaded module has no identifier to tell it from a pending install of the same name.
+     *
+     * @param requested the name given to the command
+     * @param module    the loaded module's runtime name
+     * @param key       the loaded module's identifier, or null if it has none of its own
+     * @param identity  the loaded module, whose own pending changes do not conflict
+     * @param names     the names that select the same loaded module and no other
+     * @return the refusal, or null if no other install matches
+     */
+    PluginInstallUtils.PendingResult refuseSharedWithInstall(String requested, String module, String key,
+                                                             RemovedModule identity, List<String> names) {
+        var pending = pending();
+        try {
+            List<Record> installs = pending.otherInstalls(requested, identity);
+            if (installs.isEmpty()) {
+                return null;
+            }
+            var revocations = new ArrayList<String>();
+            for (Record install : installs) {
+                revocations.add("/upm revoke " + StringArgumentType.escapeIfRequired(pending.revokeName(install, module, key)));
+            }
+            String unique = null;
+            for (String name : names) {
+                if (pending.otherInstalls(name, identity).isEmpty()) {
+                    unique = name;
+                    break;
+                }
+            }
+            return PluginInstallUtils.PendingResult.reply(
+                    unique == null ? UpmKeys.UNINSTALL_REFUSED_LOADED_AND_PENDING_REVOKE_FIRST
+                            : UpmKeys.UNINSTALL_REFUSED_LOADED_AND_PENDING,
+                    string("module", requested),
+                    string("loaded", key == null || key.equals(module) ? module : module + " / " + key),
+                    string("matches", ModulePendingTransactions.choices(installs)),
+                    string("revoke_commands", String.join(", ", revocations)),
+                    string("uninstall_command", "/upm uninstall "
+                            + StringArgumentType.escapeIfRequired(unique == null ? requested : unique)));
+        } catch (IOException | SecurityException failure) {
+            return PluginInstallUtils.PendingResult.reply(UpmKeys.UNINSTALL_NOT_RECORDED, string("module", module),
+                    string("error", describe(failure)));
         }
     }
 
@@ -1286,6 +1332,10 @@ public final class ModuleFileTransactions {
                     into.add(value);
                 }
             }
+        }
+
+        boolean hasIdentifier() {
+            return !identifyKeys.isEmpty();
         }
 
         boolean matches(Record record) {

@@ -1,10 +1,12 @@
 package com.ultikits.ultitools.manager;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -17,9 +19,13 @@ import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import org.bukkit.Bukkit;
+
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.websocket.CloudChannel;
+import com.ultikits.ultitools.websocket.CloudRequest;
 import com.ultikits.ultitools.websocket.CloudRequestHandler;
 import com.ultikits.ultitools.websocket.PanelConnectionLog;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
@@ -39,8 +45,14 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
  * {@value #ERRORS_PER_SECOND}). Player events: the join, leave and command payloads come only from
  * {@link AgentEventEncoders} ({@link #playerRefPayload}, {@link #playerCommandPayload}).
  * <p>
- * <b>Only while connected.</b> A line logged while no connection is established is dropped, never buffered for the
- * next one (D-14), and a close clears what the batcher still held. The switches are read for every line and every
+ * <b>Local history.</b> While the server is linked, every redacted line, the last reading of each minute and every
+ * player join and leave are also kept in {@link LocalHistory}, connected or not.
+ * <p>
+ * <b>On demand.</b> On a connection that accepted {@code on-demand}, an {@link OnDemandFeed} replaces the continuous
+ * telemetry, log and player-event feeds described above.
+ * <p>
+ * <b>Uploads only while connected.</b> A line logged while no connection is established is not uploaded later (D-14),
+ * and a close clears what the batcher still held. The switches are read for every line and every
  * frame, so turning one off stops its frames without a new handshake.
  * <p>
  * <b>Threads.</b> {@link #established} and {@link #closed} run on the agent thread; {@link #mainThreadSecond()} on the
@@ -84,11 +96,26 @@ public final class AgentOutboundFeeds {
     private final Supplier<ErrorReportCollector> errors;
     private final UltiPanelLogTransmitter transmitter;
     private final AtomicBoolean flushQueued = new AtomicBoolean();
+    private final LocalHistory history;
+    private final HistoryRequests historyRequests;
+    private final HourlyStats hourly;
+    private final long createdAt;
+    /** Whether the modules have loaded and registered their sensitive commands, so start-up lines can be redacted. */
+    private volatile boolean serverLoaded;
+    /** Whether a connection already got the start-up lines. Agent thread only. */
+    private boolean startupReplayed;
+    /** The reading of the running minute, or {@code null}. Main thread only. */
+    private JsonObject minute;
 
     /** The live channel and its accepted capabilities between welcome and close, or {@code null}. */
     private volatile LiveConnection live;
+    /**
+     * Lines numbered up to {@code logsAfter} were logged before the welcome. {@code onDemand} replaces the continuous
+     * feeds on a connection that accepted {@code on-demand}, and is {@code null} otherwise.
+     */
     private record LiveConnection(CloudChannel channel, Executor executor, boolean logsAccepted,
-                                  boolean errorsAccepted, Object errorReportScope) { }
+                                  boolean errorsAccepted, Object errorReportScope, long logsAfter,
+                                  OnDemandFeed onDemand) { }
     /** The handler this object attached to the root logger, or {@code null}. Guarded by {@code this}. */
     private SystemLogHandler capture;
     /** Main thread only. */
@@ -121,6 +148,11 @@ public final class AgentOutboundFeeds {
         this.logsEnabled = logsEnabled;
         this.errorsEnabled = errorsEnabled;
         this.errors = errors;
+        this.history = new LocalHistory(clock);
+        this.historyRequests = new HistoryRequests(history);
+        this.hourly = new HourlyStats(history, clock, System::nanoTime, () -> ThreadLocalRandom.current()
+                .nextLong(HourlyStats.MIN_DELAY_MS, HourlyStats.MAX_DELAY_MS + 1));
+        this.createdAt = clock.getAsLong();
         this.transmitter = new LiveTransmitter(new UltiPanelLogTransmitter.AgentLineSink() {
             @Override
             public void offer(long timestamp, Level level, String message) {
@@ -128,21 +160,32 @@ public final class AgentOutboundFeeds {
             }
             @Override
             public void offer(long timestamp, Level level, String message, Supplier<String> stack) {
-                if (linesWanted() && logs.enqueue(timestamp, level, message, stack)) {
+                if (!recordsLines()) {
+                    // The transmitter's filter admitted this line before it was formatted.
+                    if (linesWanted() && logs.enqueue(timestamp, level, message, stack)) {
+                        requestFlush();
+                    }
+                    return;
+                }
+                Supplier<String> shared = stack == null ? null : renderOnce(stack);
+                long seq = history.line(timestamp, level, message, shared, null);
+                flushFullBatch(seq);
+                if (uploads(seq) && admitted() && logs.enqueue(timestamp, level, message, shared)) {
                     requestFlush();
                 }
             }
 
             @Override
             public void replay(long timestamp, Level level, String message) {
-                if (linesWanted() && logs.offerReplay(timestamp, level, message)) {
+                long seq = recordsLines() ? history.line(timestamp, level, message, null, null) : 0L;
+                if (uploads(seq) && logs.offerReplay(timestamp, level, message)) {
                     requestFlush();
                 }
             }
 
             @Override
             public boolean accepting() {
-                return linesWanted();
+                return recordsLines() || linesWanted();
             }
         });
     }
@@ -204,7 +247,10 @@ public final class AgentOutboundFeeds {
     public void established(CloudChannel channel, Executor agentThread, boolean logsAccepted, boolean errorsAccepted,
                             Object errorReportScope) {
         logs.reset(channel.limits());
-        this.live = new LiveConnection(channel, agentThread, logsAccepted, errorsAccepted, errorReportScope);
+        long before = history.recording() ? history.lastLineSeq() : 0L;
+        final LiveConnection connection = new LiveConnection(channel, agentThread, logsAccepted, errorsAccepted,
+                errorReportScope, before, null);
+        this.live = connection;
         AgentTelemetry current = telemetry();
         if (current != null) {
             current.onWelcome(channel);
@@ -212,8 +258,201 @@ public final class AgentOutboundFeeds {
         boolean logsOn = logsEnabled.getAsBoolean();
         LogStreamManager.ensureConsoleMirror(logsOn, errorsEnabled.getAsBoolean());
         if (logsOn) {
-            ensureLogCapture();
+            if (history.opened()) {
+                history.run(this::ensureLogCapture);
+                replayStartup(connection);
+            } else {
+                ensureLogCapture();
+            }
         }
+    }
+
+    /** Sends one frame that carries the time of the event it reports. */
+    @FunctionalInterface
+    public interface TimedSender {
+        /**
+         * @param type    the frame's type
+         * @param payload its payload
+         * @param ts      when the event happened, in milliseconds since the epoch
+         * @return whether the frame was handed to the socket
+         */
+        boolean send(String type, JsonObject payload, long ts);
+    }
+
+    /**
+     * A connection that accepted {@code on-demand} was established: nothing but error reports is sent until the
+     * gateway asks with {@code watch.set}, {@code history.request} or {@code snapshot.request}.
+     *
+     * @param channel          the connection's live channel
+     * @param agentThread      the connection's agent thread
+     * @param errorsAccepted   whether the welcome accepted {@code errors}
+     * @param errorReportScope the cloud link permitted to drain error reports through this connection
+     * @param timed            sends a frame with its event's time on this connection
+     */
+    public void establishedOnDemand(CloudChannel channel, Executor agentThread, boolean errorsAccepted,
+                                    Object errorReportScope, TimedSender timed) {
+        logs.reset(channel.limits());
+        this.live = new LiveConnection(channel, agentThread, false, errorsAccepted, errorReportScope, 0L,
+                new OnDemandFeed(channel, timed, history, logsEnabled, telemetry(), System::nanoTime));
+        history.run(hourly::connected);
+        LogStreamManager.ensureConsoleMirror(logsEnabled.getAsBoolean(), errorsEnabled.getAsBoolean());
+        if (logsEnabled.getAsBoolean()) {
+            history.run(this::ensureLogCapture);
+        }
+    }
+
+    /** The gateway acknowledged these envelope ids on the live connection. */
+    public void acknowledged(List<String> ids) {
+        history.run(() -> hourly.acknowledged(ids));
+    }
+
+    /** @return the {@code watch.set} handler; a request for a connection that has ended does nothing */
+    public CloudRequestHandler watchRequests() {
+        return (request, channel) -> {
+            LiveConnection connection = live;
+            if (connection != null && connection.channel() == channel && connection.onDemand() != null) {
+                connection.onDemand().watch(request);
+            }
+        };
+    }
+
+    /** @return the {@code history.request} handler; the caller checks {@link #historyCapability} first */
+    public CloudRequestHandler historyRequests() {
+        return historyRequests;
+    }
+
+    /**
+     * @param request a {@code history.request}
+     * @return the capability the requested kind needs besides {@code on-demand}
+     */
+    public static String historyCapability(CloudRequest request) {
+        return HistoryRequests.capability(request);
+    }
+
+    /**
+     * Records a command sent from the panel as one line of the history, its arguments redacted like every line.
+     *
+     * @param requestId the id of the request that carried the command
+     * @param command   the command line as sent
+     */
+    public void recordCommand(String requestId, String command) {
+        if (recordsLines()) {
+            flushFullBatch(history.line(clock.getAsLong(), Level.INFO,
+                    "> " + UltiPanelLogTransmitter.redactCommand(command), null, requestId));
+        }
+    }
+
+    /** @return whether {@code player.command} may be sent: always, or on demand only while player events are watched */
+    public boolean wantsPlayerCommands() {
+        LiveConnection connection = live;
+        return connection == null || connection.onDemand() == null || connection.onDemand().watchesPlayerEvents();
+    }
+
+    /** Uploads a full batch at once on a connection that is being watched live. */
+    private void flushFullBatch(long seq) {
+        LiveConnection connection = live;
+        if (seq > 0L && connection != null && connection.onDemand() != null
+                && connection.onDemand().completesBatch(seq)) {
+            requestFlush();
+        }
+    }
+
+    /**
+     * Gives the first connection of this run the lines logged before its welcome, as the early capture did before
+     * the history took them over: at most as many as it holds, and only while it would still have held them.
+     */
+    private void replayStartup(LiveConnection connection) {
+        if (startupReplayed) {
+            return;
+        }
+        startupReplayed = true;
+        if (!connection.logsAccepted() || clock.getAsLong() - createdAt > EarlyLogCapture.RELEASE_AFTER_MS) {
+            return;
+        }
+        history.run(() -> {
+            history.lines().stream()
+                    .filter(line -> line.key() >= history.startSeq() && line.key() <= connection.logsAfter()
+                            && !LocalHistory.LEVEL_COMMAND.equals(line.tag()))
+                    .limit(EarlyLogCapture.MAX_RECORDS)
+                    .takeWhile(line -> connection == live)
+                    .forEach(line -> logs.offerReplay(line.time(), AgentLogBatcher.levelOf(line.tag()),
+                            JsonParser.parseString(line.json()).getAsJsonObject().get("message").getAsString()));
+            requestFlush();
+        });
+    }
+
+    /**
+     * The server is linked: its history is recorded from now on, connected or not.
+     *
+     * @param directory where the history files live, or {@code null} to keep the history in memory only
+     * @param serverId  the linked server's id
+     */
+    public void historyOpened(Path directory, String serverId) {
+        history.open(directory, serverId);
+        captureForHistory();
+    }
+
+    /** The server is no longer linked: its history is deleted. */
+    public void historyDiscarded() {
+        history.discard();
+    }
+
+    /** Every plugin and module has loaded, so the start-up lines can be redacted and recorded. */
+    public void serverLoaded() {
+        serverLoaded = true;
+        captureForHistory();
+    }
+
+    /**
+     * Records one join or leave.
+     *
+     * @param type    {@code player.join} or {@code player.leave}
+     * @param payload the event's payload
+     */
+    public void recordPlayer(String type, JsonObject payload) {
+        history.player("player.join".equals(type) ? LocalHistory.EVENT_JOIN : LocalHistory.EVENT_LEAVE, payload,
+                clock.getAsLong());
+        LiveConnection connection = live;
+        if (connection != null && connection.onDemand() != null) {
+            history.run(this::requestFlush);
+        }
+    }
+
+    /** Attaches the log capture without a connection once the start-up lines can be redacted. */
+    private void captureForHistory() {
+        if (serverLoaded && logsEnabled.getAsBoolean()) {
+            history.run(() -> {
+                if (history.recording()) {
+                    LogStreamManager.ensureConsoleMirror(true, errorsEnabled.getAsBoolean());
+                    ensureLogCapture();
+                }
+            });
+        }
+    }
+
+    /** @return whether console lines are kept in the local history now */
+    private boolean recordsLines() {
+        return history.recording() && logsEnabled.getAsBoolean();
+    }
+
+    /** @return whether the live connection takes this line as it is logged; {@code seq} is 0 for an unnumbered line */
+    private boolean uploads(long seq) {
+        LiveConnection connection = live;
+        return linesWanted() && connection != null && (seq == 0L || seq > connection.logsAfter());
+    }
+
+    private static Supplier<String> renderOnce(Supplier<String> stack) {
+        return new Supplier<>() {
+            private String rendered;
+
+            @Override
+            public synchronized String get() {
+                if (rendered == null) {
+                    rendered = stack.get();
+                }
+                return rendered;
+            }
+        };
     }
 
     /**
@@ -249,8 +488,13 @@ public final class AgentOutboundFeeds {
         } else {
             tpsClockPrimed = monitor.primeTpsClock();
         }
+        recordMinute(current);
         LiveConnection connection = live;
         if (connection == null || !connection.channel().isOpen() || !telemetryEnabled.getAsBoolean()) {
+            secondsSampled = 0;
+            return;
+        }
+        if (connection.onDemand() != null && !connection.onDemand().watchesStatus()) {
             secondsSampled = 0;
             return;
         }
@@ -258,7 +502,30 @@ public final class AgentOutboundFeeds {
             monitor.sampleAndPublishState();
             secondsSampled = 0;
         }
-        current.tick(connection.channel());
+        if (connection.onDemand() == null) {
+            current.tick(connection.channel());
+        } else {
+            connection.onDemand().runOnMainThread();
+        }
+    }
+
+    /** Keeps the newest reading of the running minute, stores the one of the minute that ended and counts the hour. */
+    private void recordMinute(AgentTelemetry current) {
+        if (!history.recording() || !telemetryEnabled.getAsBoolean()) {
+            if (minute != null) {
+                history.run(hourly::pause);
+            }
+            minute = null;
+            return;
+        }
+        long at = AgentEventEncoders.seenAt(clock.getAsLong());
+        at -= at % LocalHistory.MINUTE_MS;
+        if (minute != null && minute.get("at").getAsLong() != at) {
+            history.point(minute);
+        }
+        int players = Bukkit.getOnlinePlayers().size();
+        minute = current.minutePoint(at, players);
+        history.run(() -> hourly.reading(players));
     }
 
     /** The agent timer sends due status, buffered logs and pending error reports. */
@@ -282,9 +549,16 @@ public final class AgentOutboundFeeds {
             AgentTelemetry current = telemetry;
             if (periodic && current != null) {
                 monitor.observePause();
-                current.tickStatus(connection.channel());
+                if (connection.onDemand() == null) {
+                    current.tickStatus(connection.channel());
+                }
             }
-            if (logs.flush(connection.channel())) {
+            if (connection.onDemand() != null) {
+                connection.onDemand().run(periodic);
+                if (periodic && telemetryEnabled.getAsBoolean()) {
+                    history.run(() -> hourly.send(connection.channel()));
+                }
+            } else if (logs.flush(connection.channel())) {
                 // Yield to other agent work between frames, including when replay fills many batches.
                 requestFlush();
             }
@@ -304,7 +578,8 @@ public final class AgentOutboundFeeds {
     }
 
     /**
-     * Detaches the log capture and forgets the live connection; at plugin disable. Never waits for a thread.
+     * Detaches the log capture and forgets the live connection; at plugin disable, on the main thread. Waits a
+     * bounded time for the last write of the local history.
      */
     public void shutdown() {
         live = null;
@@ -316,6 +591,12 @@ public final class AgentOutboundFeeds {
                 Logger.getLogger("").removeHandler(attached);
             }
         }
+        if (minute != null) {
+            history.point(minute);
+            minute = null;
+        }
+        history.run(hourly::save);
+        history.shutdown();
     }
 
     /**
@@ -358,17 +639,20 @@ public final class AgentOutboundFeeds {
 
         @Override
         public boolean isLoggable(LogRecord record) {
-            if (!linesWanted()) {
-                return false;
-            }
-            if (logs.admit()) {
-                return true;
-            }
-            if (logs.full()) {
-                requestFlush();
-            }
-            return false;
+            // Every line is recorded; the upload limit then applies to the upload only.
+            return recordsLines() || (linesWanted() && admitted());
         }
+    }
+
+    /** Takes one line from the upload limit. */
+    private boolean admitted() {
+        if (logs.admit()) {
+            return true;
+        }
+        if (logs.full()) {
+            requestFlush();
+        }
+        return false;
     }
 
     /** @return whether a line would be sent: a connection is live, accepted {@code logs}, and the switch is on */
@@ -409,10 +693,18 @@ public final class AgentOutboundFeeds {
         EarlyLogCapture.drainInto(handler.replayHandler(), () -> root.addHandler(handler));
     }
 
-    public synchronized void reloadLogCapture() {
-        if (capture != null) {
-            capture.loadConfiguration();
+    public void reloadLogCapture() {
+        synchronized (this) {
+            if (capture != null) {
+                capture.loadConfiguration();
+            }
         }
+        captureForHistory();
+    }
+
+    /** @return the local history, for tests */
+    LocalHistory history() {
+        return history;
     }
 
     /** @return the batcher, for tests */

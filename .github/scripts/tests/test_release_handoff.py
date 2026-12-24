@@ -858,6 +858,67 @@ class ReleaseReadmeTests(HandoffTestCase):
         self.assertFalse(self.retain.exists())
         self.assertFalse(any("verify" in argv for argv in self.fx.calls("mvn")))
 
+    def write_agent_doc(self, name, text):
+        page = self.fx.work / "src/main/agent-docs" / name
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(text, encoding="utf-8")
+
+    def test_packaged_agent_docs_must_link_to_the_release(self):
+        self.write_readmes()
+        repository = "https://github.com/UltiKits/UltiTools-Reborn"
+        self.write_agent_doc("errors/ULTI-1.md", f"# One\n\nSee [policy]({repository}/blob/v7.7.3/COMPATIBILITY.md).\n")
+        self.write_agent_doc("README.md", f"[Notes]({repository}/tree/v7.7.3)\n"
+                                          f"[Main]({repository}/blob/main/README.md)\n"
+                                          "[Other](https://github.com/other/project/blob/v1.0.0/README.md)\n"
+                                          "Changed in 7.0.0; `7.0.0-SNAPSHOT` was never released.\n")
+        self.assertFalse(self.check_readmes("7.7.3"))
+        self.assertEqual(self.check_readmes("7.7.4").items, [
+            ("agent_docs_version", f"src/main/agent-docs/{location}: expected 7.7.4, found 7.7.3")
+            for location in ("README.md:1", "errors/ULTI-1.md:3")
+        ])
+
+    def test_unpackaged_dot_files_in_agent_docs_are_ignored(self):
+        self.write_readmes()
+        self.write_agent_doc("errors/ULTI-1.md", "# One\n")
+        (self.fx.work / "src/main/agent-docs/.DS_Store").write_bytes(b"\x00\x01Bud1\xff")
+        self.assertFalse(self.check_readmes())
+
+    def test_all_tag_link_forms_are_checked(self):
+        self.write_readmes()
+        for link in ("github.com/UltiKits/UltiTools-Reborn/blob/refs/tags/v7.7.3/README.md",
+                     "raw.githubusercontent.com/UltiKits/UltiTools-Reborn/v7.7.3/README.md",
+                     "raw.githubusercontent.com/UltiKits/UltiTools-Reborn/refs/tags/v7.7.3/README.md"):
+            with self.subTest(link=link):
+                self.write_agent_doc("page.md", f"https://{link}\n")
+                self.assertFalse(self.check_readmes("7.7.3"))
+                self.assertEqual(self.check_readmes("7.7.4").items, [
+                    ("agent_docs_version", "src/main/agent-docs/page.md:1: expected 7.7.4, found 7.7.3")
+                ])
+
+    def test_checked_agent_docs_are_the_packaged_directory(self):
+        directory = runpy.run_path(str(HELPER))["RELEASE_AGENT_DOCS"]
+        self.assertTrue(any((REPO_ROOT / directory).rglob("*.md")))
+        self.assertIn(f"<directory>{directory}</directory>", (REPO_ROOT / "pom.xml").read_text(encoding="utf-8"))
+
+    def test_readme_file_links_must_match_the_release(self):
+        self.write_readmes(english="https://github.com/UltiKits/UltiTools-Reborn/blob/v7.7.3/COMPATIBILITY.md\n")
+        self.assertEqual(self.check_readmes("7.7.4").items, [
+            ("readme_version", "README.md:1: expected 7.7.4, found 7.7.3")
+        ])
+
+    def test_prepare_blocks_stale_agent_docs_before_build(self):
+        page = "src/main/agent-docs/errors/ULTI-6011.md"
+        self.write_agent_doc("errors/ULTI-6011.md",
+                             "https://github.com/UltiKits/UltiTools-Reborn/blob/v7.0.0/COMPATIBILITY.md\n")
+        self.fx.git_raw("add", page)
+        self.fx.git_raw("commit", "-q", "-m", "Stale agent docs")
+        self.fx.git_raw("push", "-q", "origin", "main")
+        result = self.prepare()
+        self.assert_blocked_without_writes(result, "agent_docs_version")
+        self.assertIn(f"{page}:1: expected {VERSION}, found 7.0.0", result.stdout.decode())
+        self.assertFalse(self.retain.exists())
+        self.assertFalse(any("verify" in argv for argv in self.fx.calls("mvn")))
+
     def test_prepare_accepts_matching_readmes_from_outside_checkout(self):
         self.checkout_historical_readmes("v7.1.0", align_version=True)
         result = self.prepare(cwd=self.fx.origin)

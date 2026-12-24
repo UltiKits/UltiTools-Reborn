@@ -1,0 +1,21 @@
+{
+  "expect": "invalid_message",
+  "why": "ttlSeconds 上限 600 秒",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "watch.set",
+    "ts": 1761274800000,
+    "payload": {
+      "action": "start",
+      "data": [
+        "status",
+        "logs",
+        "player_events"
+      ],
+      "rate": "live",
+      "ttlSeconds": 601,
+      "snapshots": true
+    }
+  }
+}
