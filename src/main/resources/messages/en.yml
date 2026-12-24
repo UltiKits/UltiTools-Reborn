@@ -12,6 +12,10 @@ command:
     player_lookup_failed: "<red>Player lookup failed. Try again later."
     player_not_found: "<red>Player not found: <name>"
     execution_failed: "<red>Command execution failed: <error>"
+  argument:
+    duration:
+      invalid: "'<value>' is not a valid length of time. Write a number before each unit, largest unit first: w (weeks), d (days), h (hours), m (minutes), s (seconds). Example: 1d12h30m"
+      too_long: "'<value>' is too long."
   async:
     processing: "<yellow>Processing..."
     timeout: "<red>Command execution timed out; no longer waiting. The command continues running in the background."
@@ -29,6 +33,11 @@ text:
   fallback:
     time_zone: "Fallback language: <language> (system time zone <zone>; set fallback-language in config.yml to override)"
     configured: "Fallback language: <language> (configuration; set fallback-language in config.yml to override)"
+  duration:
+    days: "<count:choice:'0#<count> days|1#<count> day|1<<count> days'>"
+    hours: "<count:choice:'0#<count> hours|1#<count> hour|1<<count> hours'>"
+    minutes: "<count:choice:'0#<count> minutes|1#<count> minute|1<<count> minutes'>"
+    seconds: "<count:choice:'0#<count> seconds|1#<count> second|1<<count> seconds'>"
 startup:
   data_store: "Data Storage Method: <store>"
   enabled: "UltiTools-API enabled, current version: <version>"

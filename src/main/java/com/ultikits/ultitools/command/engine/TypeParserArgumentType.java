@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.command.engine;
 
 import com.mojang.brigadier.LiteralMessage;
+import com.mojang.brigadier.Message;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -28,7 +29,9 @@ final class TypeParserArgumentType<T> implements CustomArgumentType<T, String> {
     @Override public T parse(StringReader reader) throws CommandSyntaxException {
         String value = tokenType.parse(reader);
         try { return parser.parse(value); }
-        catch (TypeParseException error) {
+        catch (DurationTypeParser.Rejected error) {
+            throw new ParserFailure(error.reply()).createWithContext(reader);
+        } catch (TypeParseException error) {
             throw new ParserFailure(error.getMessage()).createWithContext(reader);
         }
     }
@@ -36,6 +39,7 @@ final class TypeParserArgumentType<T> implements CustomArgumentType<T, String> {
 
     /** Keeps module parser failures identifiable when a greedy array resolves its elements. */
     static final class ParserFailure extends SimpleCommandExceptionType {
-        ParserFailure(String message) { super(new LiteralMessage(message)); }
+        ParserFailure(String message) { this(new LiteralMessage(message)); }
+        ParserFailure(Message message) { super(message); }
     }
 }

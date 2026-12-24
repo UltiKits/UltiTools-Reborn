@@ -12,6 +12,10 @@ command:
     player_lookup_failed: "<red>玩家查询出错，请稍后重试。"
     player_not_found: "<red>没找到这个玩家：<name>"
     execution_failed: "<red>命令执行出错: <error>"
+  argument:
+    duration:
+      invalid: "'<value>' 不是有效的时长。每个单位前都要写数字，从大到小排列：w（周）、d（天）、h（小时）、m（分钟）、s（秒）。例如：1d12h30m"
+      too_long: "时长 '<value>' 太长。"
   async:
     processing: "<yellow>处理中..."
     timeout: "<red>命令执行超时，已停止等待，命令仍在后台继续执行"
@@ -29,6 +33,11 @@ text:
   fallback:
     time_zone: "后备语言：<language>（系统时区 <zone>；可在 config.yml 中设置 fallback-language 覆盖）"
     configured: "后备语言：<language>（配置选择；可在 config.yml 中设置 fallback-language 覆盖）"
+  duration:
+    days: "<count> 天"
+    hours: "<count> 小时"
+    minutes: "<count> 分钟"
+    seconds: "<count> 秒"
 startup:
   data_store: "数据存储方式：<store>"
   enabled: "UltiTools-API已启动，当前版本：<version>"

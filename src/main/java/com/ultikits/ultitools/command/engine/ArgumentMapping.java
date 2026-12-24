@@ -3,6 +3,7 @@ package com.ultikits.ultitools.command.engine;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
 import java.lang.reflect.Array;
+import java.time.Duration;
 import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
 import java.util.regex.Pattern;
@@ -50,7 +51,10 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         try { return nativeTypes.type(type); }
         catch (CommandCompilationException absent) {
             var parser = TypeParserRegistry.getInstance().getParser(type);
-            if (parser == null) throw absent;
+            if (parser == null) {
+                if (!type.equals(Duration.class)) throw absent;
+                return new TypeParserArgumentType<>(DurationTypeParser.INSTANCE, tokenType(raw));
+            }
             return new TypeParserArgumentType<>(parser, tokenType(raw));
         }
     }

@@ -16,6 +16,11 @@ public final class FrameworkKeys {
     public static final MessageKey FALLBACK_CONFIGURED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE,
             "text.fallback.configured");
 
+    public static final MessageKey DURATION_DAYS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "text.duration.days");
+    public static final MessageKey DURATION_HOURS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "text.duration.hours");
+    public static final MessageKey DURATION_MINUTES = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "text.duration.minutes");
+    public static final MessageKey DURATION_SECONDS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "text.duration.seconds");
+
     private FrameworkKeys() {
         // Constants only; add keys and both bundled translations together.
     }

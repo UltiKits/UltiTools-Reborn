@@ -23,6 +23,9 @@ public final class CommandKeys {
     public static final MessageKey USAGE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.usage");
     public static final MessageKey ARGUMENT_ERROR = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.reply.argument_error");
 
+    public static final MessageKey DURATION_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.argument.duration.invalid");
+    public static final MessageKey DURATION_TOO_LONG = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.argument.duration.too_long");
+
     private CommandKeys() {
         // Static keys only.
     }

@@ -282,6 +282,9 @@ final class FrameworkReplies {
     }
 
     private static Arg argumentError(Message message) {
+        if (message instanceof DurationTypeParser.LocalizedMessage localized) {
+            return Arg.text("error", localized.text());
+        }
         try {
             return Arg.component("error", MessageComponentSerializer.message().deserialize(message));
         } catch (RuntimeException unavailable) {

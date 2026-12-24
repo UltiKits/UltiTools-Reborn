@@ -8,6 +8,7 @@ import java.text.ChoiceFormat;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.NumberFormat;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -26,6 +27,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.minimessage.Context;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.Tag;
@@ -170,6 +172,7 @@ public final class MessageRenderer {
                 case Arg.Unparsed unparsed -> unparsed.value();
                 case Arg.Numeric numeric -> numeric.value();
                 case Arg.Moment moment -> moment.value();
+                case Arg.Span span -> span.value();
                 case Arg.Localized localized -> localized.value();
             };
             return Component.text(String.valueOf(value));
@@ -181,8 +184,33 @@ public final class MessageRenderer {
             case Arg.Unparsed unparsed -> Component.text(unparsed.value());
             case Arg.Numeric numeric -> Component.text(NumberFormat.getNumberInstance(locale).format(numeric.value()));
             case Arg.Moment moment -> Component.text(defaultTimeFormat(temporal(moment)).withLocale(locale).format(temporal(moment)));
+            case Arg.Span span -> duration(span.value(), locale);
             case Arg.Localized localized -> render(localized.value(), locale);
         };
+    }
+
+    private Component duration(Duration value, Locale locale) {
+        // A negative Duration stores a rounded-down second count; undo that so both signs drop the fraction.
+        Duration whole = Duration.ofSeconds(value.isNegative() && value.getNano() > 0 ? value.getSeconds() + 1 : value.getSeconds());
+        List<Component> units = new ArrayList<>();
+        addUnit(units, FrameworkKeys.DURATION_DAYS, whole.toDaysPart(), locale);
+        addUnit(units, FrameworkKeys.DURATION_HOURS, whole.toHoursPart(), locale);
+        addUnit(units, FrameworkKeys.DURATION_MINUTES, whole.toMinutesPart(), locale);
+        if (units.isEmpty() || whole.toSecondsPart() != 0) {
+            units.add(unit(FrameworkKeys.DURATION_SECONDS, whole.toSecondsPart(), locale));
+        }
+        Component joined = Component.join(JoinConfiguration.separator(Component.space()), units);
+        return whole.isNegative() ? Component.text("-").append(joined) : joined;
+    }
+
+    private void addUnit(List<Component> units, MessageKey key, long amount, Locale locale) {
+        if (amount != 0) {
+            units.add(unit(key, amount, locale));
+        }
+    }
+
+    private Component unit(MessageKey key, long amount, Locale locale) {
+        return render(Text.of(key, Arg.number("count", Math.abs(amount))), locale);
     }
 
     private static DateTimeFormatter defaultTimeFormat(TemporalAccessor value) {
