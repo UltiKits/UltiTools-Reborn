@@ -47,6 +47,8 @@ final class HistoryJournal {
 
     private static final int FORMAT_VERSION = 1;
     private static final String LAST_SEQ = "lastSeq";
+    /** Ends the name of the file a rewrite prepares; a crash can leave one behind. */
+    private static final String TEMPORARY = ".tmp";
     /** Far above one entry; a larger file cannot have been written by {@link #flush}. */
     private static final long MAX_ENTRY_BYTES = 9_000L;
     private static final long REWRITE_PERIOD_NANOS = TimeUnit.DAYS.toNanos(1);
@@ -62,6 +64,8 @@ final class HistoryJournal {
     private final TreeMap<Long, Entry> entries = new TreeMap<>();
     private ArrayDeque<Entry> unwritten = new ArrayDeque<>();
     private long nextSeq;
+    /** The highest number that can be older than the last {@link #load}; -1 before it. */
+    private long loadedSeq = -1L;
     /** The highest number given to an entry, in this run or an earlier one; 0 before the first. */
     private long newest;
     private int left;
@@ -193,6 +197,11 @@ final class HistoryJournal {
         return nextSeq - 1;
     }
 
+    /** @return the number every entry added since the file was read exceeds, or -1 while it has not been read */
+    synchronized long loadedSeq() {
+        return loadedSeq;
+    }
+
     private void prune() {
         long oldest = clock.getAsLong() - maxAgeMs;
         while (!entries.isEmpty()
@@ -219,6 +228,7 @@ final class HistoryJournal {
         synchronized (this) {
             newest = Math.max(newest, last);
             nextSeq = Math.max(nextSeq, Math.max(last + 1, firstSeq));
+            loadedSeq = nextSeq - 1;
             prune();
             // The header is written again when anything was dropped, so it still names the last number.
             rewrite = file != null && (left > 0 || !Files.exists(file));
@@ -340,7 +350,7 @@ final class HistoryJournal {
         header.addProperty("version", FORMAT_VERSION);
         header.addProperty("serverId", serverId);
         header.addProperty(LAST_SEQ, lastSeq);
-        OwnerOnlyAtomicFile.write(file, fileName + ".tmp", out -> {
+        OwnerOnlyAtomicFile.write(file, fileName + TEMPORARY, out -> {
             out.write(header + "\n");
             for (Entry entry : all) {
                 out.write(entry.json() + "\n");
@@ -377,6 +387,7 @@ final class HistoryJournal {
         }
         try {
             Files.deleteIfExists(stored);
+            Files.deleteIfExists(stored.resolveSibling(fileName + TEMPORARY));
         } catch (IOException failure) {
             PanelConnectionLog.log(Level.WARNING, "UltiCloud: the local history file " + fileName
                     + " could not be deleted (" + failure.getClass().getSimpleName()

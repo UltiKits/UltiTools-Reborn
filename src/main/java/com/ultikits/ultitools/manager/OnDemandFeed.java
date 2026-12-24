@@ -53,7 +53,10 @@ final class OnDemandFeed {
 
     /** The last {@code start}, or {@code null} after a {@code stop}. Written on the agent thread. */
     private volatile Watch watch;
-    /** The newest line sent or left to the history. Written on the agent thread. */
+    /**
+     * The newest line sent or left to the history; negative when the watch started before the history was read.
+     * Written on the agent thread.
+     */
     private volatile long lineCursor;
     /** Before this moment the upload limit has no room for a full batch. Written on the agent thread. */
     private volatile long fullBatchAt;
@@ -156,10 +159,15 @@ final class OnDemandFeed {
         return sends(current(), STATUS);
     }
 
+    /** @return whether joins and leaves are being watched */
+    boolean watchesPlayerEvents() {
+        return sends(current(), PLAYER_EVENTS);
+    }
+
     /** @return whether line {@code seq} completes a batch that may leave now */
     boolean completesBatch(long seq) {
         Watch now = current();
-        return sends(now, LOGS) && !now.minute() && seq - lineCursor >= channel.limits().logBatchMaxLines()
+        return sends(now, LOGS) && !now.minute() && lineCursor >= 0 && seq - lineCursor >= channel.limits().logBatchMaxLines()
                 && nanos.getAsLong() - fullBatchAt >= 0;
     }
 
@@ -224,6 +232,12 @@ final class OnDemandFeed {
     }
 
     private void sendEvents() {
+        if (eventCursor < 0) {
+            eventCursor = history.loadedEventSeq();
+        }
+        if (eventCursor < 0) {
+            return;
+        }
         for (HistoryJournal.Entry event : history.eventsAfter(eventCursor)) {
             JsonObject payload = JsonParser.parseString(event.json()).getAsJsonObject();
             payload.remove("ts");
@@ -236,6 +250,12 @@ final class OnDemandFeed {
     }
 
     private void sendLines(int newest) {
+        if (lineCursor < 0) {
+            lineCursor = history.loadedLineSeq();
+        }
+        if (lineCursor < 0) {
+            return;
+        }
         CloudLimits limits = channel.limits();
         refill(limits);
         List<HistoryJournal.Entry> pending = history.newestLinesAfter(lineCursor, newest);

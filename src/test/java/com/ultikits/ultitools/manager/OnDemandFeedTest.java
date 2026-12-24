@@ -53,6 +53,10 @@ class OnDemandFeedTest {
         history = new LocalHistory(millis::get);
         history.open(temp.resolve("history"), "01JTESTSERVER0000000000000");
         LocalHistoryTest.settle(history);
+        connect();
+    }
+
+    private void connect() {
         ServerMonitorManager monitor = new ServerMonitorManager(millis::get, () -> false);
         AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, millis::get, Runnable::run, targets -> { });
         feed = new OnDemandFeed(channel, (type, payload, ts) -> {
@@ -128,6 +132,31 @@ class OnDemandFeedTest {
         assertThat(feed.watchesStatus()).isFalse();
         second(30);
         assertThat(channel.frames()).isEmpty();
+    }
+
+    @Test
+    void aWatchThatComesBeforeTheHistoryIsReadSendsOnlyWhatIsNumberedLater() {
+        line("old line");
+        player("join");
+        history.shutdown();
+        // The clock went back, so the old numbers are above the start of this run.
+        millis.addAndGet(-60_000L);
+        history = new LocalHistory(millis::get);
+        connect();
+        start("live", 180, false, "logs", "player_events");
+        second(1);
+        assertThat(channel.frames()).isEmpty();
+
+        history.open(temp.resolve("history"), "01JTESTSERVER0000000000000");
+        LocalHistoryTest.settle(history);
+        assertThat(history.lines()).hasSize(1);
+        assertThat(history.events()).hasSize(1);
+        player("leave");
+        line("new line");
+        second(1);
+        assertThat(types()).containsExactly("player.leave", "log.lines");
+        assertThat(messages()).containsExactly("new line");
+        assertThat(frames("log.lines").getFirst().getAsJsonObject("payload").has("skipped")).isFalse();
     }
 
     @Test

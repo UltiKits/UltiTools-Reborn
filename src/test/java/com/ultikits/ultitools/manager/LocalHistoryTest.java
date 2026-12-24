@@ -244,6 +244,18 @@ class LocalHistoryTest {
     }
 
     @Test
+    void discardingAlsoDeletesWhatACrashLeftWhileWriting() throws IOException {
+        LocalHistory history = open();
+        Files.createDirectories(directory());
+        for (String name : List.of("logs.jsonl.tmp", "players.jsonl.tmp", "metrics.jsonl.tmp")) {
+            Files.writeString(file(name), "Notch");
+        }
+        history.discard();
+        history.shutdown();
+        assertThat(directory()).isEmptyDirectory();
+    }
+
+    @Test
     void anotherServerAfterDiscardStartsEmptyAndKeepsCounting() {
         LocalHistory history = open();
         long last = history.line(START, Level.INFO, "one", null, null);

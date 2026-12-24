@@ -482,7 +482,7 @@ public final class CloudFeatures {
      * @param commandLine the command line as the player typed it
      */
     void sendPlayerCommand(String commandLine) {
-        if (!capabilities.enabled("events:commands")) {
+        if (!capabilities.enabled("events:commands") || !outbound.wantsPlayerCommands()) {
             return;
         }
         CloudChannel channel = liveChannel();

@@ -11,10 +11,12 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,7 +35,7 @@ import org.mockbukkit.mockbukkit.ServerMock;
 class OnDemandUploadEndToEndTest {
 
     private static final String[] UPLOADS = {"status", "players.snapshot", "plugins.snapshot", "worlds.snapshot",
-        "log.lines", "player.join", "player.leave", "outbox.overflow"};
+        "log.lines", "player.join", "player.leave", "player.command", "outbox.overflow"};
 
     @TempDir
     Path temp;
@@ -59,6 +61,7 @@ class OnDemandUploadEndToEndTest {
         awaitCapture();
         console("before the watch");
         new CloudOutboxListener().onJoin(new PlayerJoinEvent(server.addPlayer("Notch"), (Component) null));
+        playerCommand("/spawn");
         JsonObject recorded = awaitHistory("before the watch");
         session.pass(2500);
         assertThat(uploads()).isEmpty();
@@ -76,11 +79,15 @@ class OnDemandUploadEndToEndTest {
         new CloudOutboxListener().onJoin(new PlayerJoinEvent(server.addPlayer("Alex"), (Component) null));
         assertThat(session.reply("player.join", 1).getAsJsonObject("payload").get("playerName").getAsString())
                 .isEqualTo("Alex");
+        playerCommand("/home");
+        assertThat(session.reply("player.command", 1).getAsJsonObject("payload").get("name").getAsString())
+                .isEqualTo("home");
 
         session.send("watch.set", "stop", null);
         session.pass(500);
         int sent = uploads().size();
         console("after the stop");
+        playerCommand("/spawn");
         session.pass(2500);
         assertThat(uploads()).hasSize(sent);
         awaitHistory("after the stop");
@@ -123,6 +130,32 @@ class OnDemandUploadEndToEndTest {
     }
 
     @Test
+    void theArgumentsOfASensitivePanelCommandAreNeverKept() throws Exception {
+        V2StubSession prepared = new V2StubSession(temp, server).onDemand().realCommands();
+        prepared.config().set("ultipanel.capabilities.commands", true);
+        start(prepared);
+        awaitCapture();
+        for (String typed : List.of("/ login secret", "login\u00A0secret", "/\u00A0Login \u00A0 secret",
+                "say /login secret")) {
+            JsonObject payload = new JsonObject();
+            payload.addProperty("command", typed);
+            session.send("command.execute", null, payload);
+        }
+        JsonObject page = awaitHistory("> say /login ***");
+        List<String> commands = new ArrayList<>();
+        page.getAsJsonArray("lines").forEach(line -> {
+            if ("CMD".equals(line.getAsJsonObject().get("level").getAsString())) {
+                commands.add(line.getAsJsonObject().get("message").getAsString());
+            }
+        });
+        assertThat(commands).containsExactly("> login ***", "> login ***", "> Login ***", "> say /login ***");
+        assertThat(page.toString()).doesNotContain("secret");
+        Path file = session.serverRoot().resolve(".ultikits/history/logs.jsonl");
+        session.await(() -> text(file).contains("> say /login ***"), "the commands on disk");
+        assertThat(text(file)).doesNotContain("secret");
+    }
+
+    @Test
     void anEndedHourIsSentAfterTheWelcomeAndKeptUntilAcknowledged() throws Exception {
         long hourStart = (System.currentTimeMillis() / 3_600_000L - 2L) * 3_600_000L;
         Path file = temp.resolve("server/.ultikits/history/hourly.jsonl");
@@ -136,17 +169,22 @@ class OnDemandUploadEndToEndTest {
                 .getAsJsonObject();
         assertThat(hour.toString()).isEqualTo("{\"hourStart\":" + hourStart
                 + ",\"onlineSeconds\":3600,\"playerPeak\":3,\"playerSeconds\":7200}");
-        session.await(() -> read(file).contains("\"sent\":true"), "the acknowledgement on disk");
+        session.await(() -> text(file).contains("\"sent\":true"), "the acknowledgement on disk");
         session.pass(1500);
         assertThat(session.stub().gateway().received("stats.hourly")).hasSize(1);
     }
 
-    private static String read(Path file) {
+    private static String text(Path file) {
         try {
-            return Files.readString(file);
+            return Files.exists(file) ? Files.readString(file) : "";
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
+    }
+
+    private void playerCommand(String command) {
+        new CloudOutboxListener().onCommand(new PlayerCommandPreprocessEvent(server.addPlayer(), command,
+                new HashSet<>()));
     }
 
     private void start(V2StubSession prepared) throws Exception {
