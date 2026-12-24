@@ -1,0 +1,21 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "log.lines",
+  "ts": 1761274800000,
+  "payload": {
+    "lines": [
+      {
+        "seq": 1761274800000500,
+        "ts": 1761274800500,
+        "level": "INFO",
+        "message": "x"
+      }
+    ],
+    "skipped": {
+      "fromSeq": 1761274800000002,
+      "toSeq": 1761274800000499,
+      "count": 498
+    }
+  }
+}

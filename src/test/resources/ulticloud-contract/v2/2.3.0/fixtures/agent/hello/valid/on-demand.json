@@ -1,0 +1,21 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "hello",
+  "ts": 1761274800000,
+  "payload": {
+    "framework": "7.9.0",
+    "protocol": 2,
+    "capabilities": [
+      "telemetry",
+      "logs",
+      "events:players",
+      "errors",
+      "commands",
+      "on-demand"
+    ],
+    "settings": {
+      "powerActionsEnabled": false
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "expect": "invalid_message",
+  "why": "skipped 只用于带 seq 的日志",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "log.lines",
+    "ts": 1761274800000,
+    "payload": {
+      "lines": [
+        {
+          "ts": 1761274800000,
+          "level": "INFO",
+          "message": "y"
+        }
+      ],
+      "skipped": {
+        "fromSeq": 1761274800000000,
+        "toSeq": 1761274800000000,
+        "count": 1
+      }
+    }
+  }
+}

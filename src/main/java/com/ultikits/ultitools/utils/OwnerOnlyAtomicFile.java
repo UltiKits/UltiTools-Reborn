@@ -21,11 +21,14 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.jetbrains.annotations.ApiStatus;
+
 /**
- * The single atomic, owner-only file writer behind both framework-owned files under {@code <server root>/.ultikits/}:
- * {@link CredentialStore}'s {@code credentials.json} and {@link CloudStateStore}'s {@code cloud-outbox.json}. It was
+ * The single atomic, owner-only file writer behind the framework-owned files under {@code <server root>/.ultikits/}:
+ * {@link CredentialStore}'s {@code credentials.json}, {@link CloudStateStore}'s {@code cloud-outbox.json} and the
+ * local history files. Public only because the history lives in the {@code manager} package; not for module use. It was
  * extracted from {@code CredentialStore.writeLocked} (plan 22-03, S-15) so the durability rule lives in one place;
- * both callers delegate here and neither keeps a copy.
+ * every caller delegates here and none keeps a copy.
  * <p>
  * One write, in order: create the parent directories; create the temporary file in the target's own directory
  * (owner-only, {@code rw-------}, at creation on a POSIX file system, and narrowed again after opening in case an
@@ -40,7 +43,8 @@ import java.util.logging.Logger;
  * cannot judge operator content. Each caller states in its own javadoc why its write path cannot overwrite
  * operator-written configuration (the configuration-layer rule, D-31).
  */
-final class OwnerOnlyAtomicFile {
+@ApiStatus.Internal
+public final class OwnerOnlyAtomicFile {
 
     /** Owner read and write only: the mode of every file this class writes on POSIX (D19-060). */
     static final Set<PosixFilePermission> OWNER_ONLY =
@@ -50,7 +54,7 @@ final class OwnerOnlyAtomicFile {
 
     /** Writes the complete content of the file to {@code out}; the writer is flushed and closed by the caller. */
     @FunctionalInterface
-    interface WriterBody {
+    public interface WriterBody {
         /**
          * @param out the UTF-8 writer on the temporary file
          * @throws IOException if writing fails; the target is then left unchanged
@@ -72,7 +76,7 @@ final class OwnerOnlyAtomicFile {
      *                                         silently replaced by a non-atomic copy
      * @throws IOException                     if any other step fails; the target is then left unchanged
      */
-    static void write(Path target, String tempFileName, WriterBody body) throws IOException {
+    public static void write(Path target, String tempFileName, WriterBody body) throws IOException {
         write(target, tempFileName, body, null);
     }
 

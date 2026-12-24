@@ -100,6 +100,8 @@ public final class StubGateway {
     private volatile String nextWelcomeServerId;
     /** Capabilities every later welcome leaves out of {@code accepted}, so a server sees them refused (#753). */
     private volatile Set<String> refusedCapabilities = Collections.emptySet();
+    /** Whether later welcomes accept {@code on-demand}; off, the stub is a gateway from before contract 2.3.0. */
+    private volatile boolean onDemand;
 
     StubGateway(UltiCloudStub.Contract contract, StubAccessLog log, UltiCloudStub.Credentials credentials,
                 long helloTimeoutMs) {
@@ -378,6 +380,7 @@ public final class StubGateway {
         for (JsonElement capability : hello.getAsJsonObject("payload").getAsJsonArray("capabilities")) {
             String name = capability.getAsString();
             if (contract.knowsCapability(name) && !refusedCapabilities.contains(name)
+                    && (onDemand || !"on-demand".equals(name))
                     && connection.accepted.add(name)) {
                 accepted.add(name);
             }
@@ -613,6 +616,16 @@ public final class StubGateway {
      */
     public void refuseCapabilities(Set<String> capabilities) {
         this.refusedCapabilities = Collections.unmodifiableSet(new LinkedHashSet<>(capabilities));
+    }
+
+    /**
+     * Makes every later welcome accept {@code on-demand}, or leave it out as a gateway from before contract 2.3.0
+     * does (the default).
+     *
+     * @param on whether to accept it
+     */
+    public void acceptOnDemand(boolean on) {
+        this.onDemand = on;
     }
 
     /** @return the open connections as JSON, for the admin status (no credential in it) */

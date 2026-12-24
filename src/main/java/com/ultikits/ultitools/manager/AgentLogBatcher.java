@@ -411,7 +411,7 @@ final class AgentLogBatcher {
      * @param level the JUL level, never {@code null}
      * @return the contract level name
      */
-    private static String levelName(Level level) {
+    static String levelName(Level level) {
         int value = level.intValue();
         if (value >= 1000) {
             return LEVEL_ERROR;
@@ -425,10 +425,20 @@ final class AgentLogBatcher {
         return LEVEL_DEBUG;
     }
 
-    private record SizedLine(String message, int bytes) { }
+    /** @return a JUL level that {@link #levelName} maps back to {@code name} */
+    static Level levelOf(String name) {
+        return switch (name) {
+            case LEVEL_ERROR -> Level.SEVERE;
+            case LEVEL_WARN -> Level.WARNING;
+            case LEVEL_DEBUG -> Level.FINE;
+            default -> Level.INFO;
+        };
+    }
+
+    record SizedLine(String message, int bytes) { }
 
     /** Track both the exact size and the last boundary with room for the suffix in one pass. */
-    private static SizedLine truncate(long ts, String level, String message, int limit) {
+    static SizedLine truncate(long ts, String level, String message, int limit) {
         int bytes = EMPTY_LINE_BYTES + Long.toString(AgentEventEncoders.seenAt(ts)).length() + level.length();
         int cut = 0;
         int cutBytes = bytes;
@@ -475,7 +485,7 @@ final class AgentLogBatcher {
      * still longer than any negotiated line limit, so {@link #truncate} cuts it at the flush and appends
      * {@link #TRUNCATION_SUFFIX} exactly as it would for the whole message.
      */
-    private static String bounded(String message) {
+    static String bounded(String message) {
         int keep = MAX_LINE_MAX_BYTES + 1;
         if (message.length() <= keep
                 || (message.length() <= keep * 2 && message.codePointCount(0, message.length()) <= keep)) {

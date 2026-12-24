@@ -112,6 +112,10 @@ public final class CloudOutboxListener implements Listener {
                     + "carry was not buffered.");
             return;
         }
+        CloudFeatures features = CloudFeatures.installed();
+        if (features != null) {
+            features.recordPlayer(type, payload);
+        }
         CloudSession.current().offerReliableEvent(type, payload);
     }
 
