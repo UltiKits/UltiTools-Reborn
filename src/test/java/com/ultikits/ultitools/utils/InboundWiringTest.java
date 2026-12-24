@@ -222,7 +222,7 @@ class InboundWiringTest {
         assertThat(reply("command.ack", 1).get("replyTo").getAsString()).isEqualTo(id);
         assertThat(reply("command.result", 1).get("replyTo").getAsString()).isEqualTo(id);
 
-        // MockBukkit discards the kick event's result; the 22-11 double restores Paper's kick semantics.
+        // MockBukkit takes a kicked player offline at once; this double restores Paper's kick semantics.
         server.addPlayer(new PlayerActionEndToEndTest.KickablePlayer(server, "Notch_fan"));
         id = send("player.action", "kick-with-reason", null).get("id").getAsString();
         JsonObject action = reply("player.action.result", 1);

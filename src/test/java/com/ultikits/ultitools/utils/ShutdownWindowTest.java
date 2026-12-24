@@ -191,7 +191,7 @@ class ShutdownWindowTest {
         assertRefused(session.send("player.action", "kick-with-reason", null), "player.action.result");
         session.pass(300L);
 
-        assertThat(player.isOnline()).isTrue();
+        assertThat(player.isClosing()).isFalse();
         assertNothingRecordedOrScheduled();
     }
 
