@@ -912,6 +912,23 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Scheduling (7.10)
 
+As of 7.10.0, `Scheduler.serial(name)` runs a module's or connected external plugin's background tasks one at a time,
+in submission order. When the owner unloads, disconnects or the server stops, its queues refuse new work with
+`RejectedExecutionException` and the server thread waits for the tasks already accepted. The wait comes after
+asynchronous commands and open screens, and before `onUnregister()` and `@PreDestroy`. Previously every task that had
+not started was cancelled, and tasks on `async()` had no promised order. `async()` itself is unchanged, so existing
+code does not need to change. To use the new behavior, move writes that must keep their order or survive an unload
+from `async()` to one `serial` queue.
+
+The wait uses the [ten-second allowance for asynchronous commands](#command-feedback-and-asynchronous-unload-as-of-700)
+of the same unload and adds nothing to it. At server stop all modules share one allowance. An external plugin that is
+disabled before UltiTools has its own. A command that uses the whole allowance leaves none for the queues. After that,
+tasks that have not started are cancelled and lost, and a running task is no longer waited for. The server log then has
+one WARNING per queue, `Ordered background work of <owner> did not finish before unload`, with the queue's name and the
+number of dropped tasks. Submit final writes before the unload begins. `onUnregister()`, `@PreDestroy` and an external
+plugin's `onDisable()` are too late, so write directly there. A queued task must not wait for `global()`, `region(...)`
+or `entity(...)` work, because the server thread cannot run it during the wait.
+
 ### Events and panel (7.10)
 
 ### Module loading and components (7.10)
@@ -2678,7 +2695,8 @@ default `watchdog.early-warning-delay` of 10000 milliseconds in `config/paper-gl
 framework's waiting call stack. This warning is not a crash: the server continues running after the
 wait. An unanswered UI store leaves the session with `OWNER_UNLOADED` and `UNKNOWN_KEPT_BY_STORE`.
 Investigate the unfinished command body or the store that did not answer, not the server itself.
-Command waiting and UI save waiting have independent allowances; if both use their full allowances,
+As of 7.10.0, a queue from `Scheduler.serial(name)` with unfinished work can cause the same wait and warning, within
+the command allowance. Command waiting and UI save waiting have independent allowances; if both use their full allowances,
 server shutdown or a live module unload can wait about **twenty seconds**, excluding other cleanup.
 Paper can repeat the warning during a live-unload wait (default `watchdog.early-warning-every`:
 5000 milliseconds). These early
