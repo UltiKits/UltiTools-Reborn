@@ -6,10 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Factories that share the bean name {@code shared}; tests assemble each class on its own. */
-public final class BeanNameFactories {
-    private BeanNameFactories() {
-    }
-
+public class BeanNameFactories {
     public static final class Product {}
 
     @Configuration
