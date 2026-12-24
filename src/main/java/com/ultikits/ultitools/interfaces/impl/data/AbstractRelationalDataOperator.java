@@ -430,7 +430,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private void warnNarrowColumns(Map<String, String> definitions) {
         for (ColumnMapping mapping : columns) {
-            String stored = definitions.getOrDefault(columnKey(mapping.columnName), "");
+            String stored = Objects.requireNonNullElse(definitions.get(columnKey(mapping.columnName)), "");
             String declared = mapping.field.getAnnotation(Column.class).type();
             if (ColumnWidth.isNarrower(stored, declared)) {
                 LOGGER.warning("MySQL column " + tableName + "." + mapping.columnName + " is " + stored + ", but "
