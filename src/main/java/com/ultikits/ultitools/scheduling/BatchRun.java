@@ -75,18 +75,21 @@ public final class BatchRun<T> {
 
     /** Synchronized because runs of a repeating async task may overlap. */
     private synchronized void runBatch() {
-        for (int handled = 0; handled < batchSize && processed.get() < items.size() && isRunning(); handled++) {
-            T item = items.get(processed.getAndIncrement());
-            try {
-                action.accept(item);
-            } catch (Throwable failure) { // NOPMD - one failing item must not stop the others
-                if (failed.getAndIncrement() == 0) {
-                    throw failure; // The scheduler logs it with the owner's name; the next tick goes on.
+        try {
+            for (int handled = 0; handled < batchSize && processed.get() < items.size() && isRunning(); handled++) {
+                T item = items.get(processed.getAndIncrement());
+                try {
+                    action.accept(item);
+                } catch (Throwable failure) { // NOPMD - one failing item must not stop the others
+                    if (failed.getAndIncrement() == 0) {
+                        throw failure; // The scheduler logs it with the owner's name; the next tick goes on.
+                    }
                 }
             }
-        }
-        if (processed.get() == items.size()) {
-            done.complete(null);
+        } finally {
+            if (processed.get() == items.size()) {
+                done.complete(null);
+            }
         }
     }
 

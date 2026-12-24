@@ -23,7 +23,8 @@ import java.util.stream.Collectors;
  *
  * <p>The countdown moves once per second. On a tick context a second is 20 ticks, so it stretches when
  * the server lags, like every other delay there. On an entity context, seconds in which the entity is
- * unavailable are not counted.
+ * unavailable are not counted. On the async context, a callback that runs for longer than a second can
+ * hold the count until it returns, so hand long work to another task.
  *
  * <p>A failure in either callback is logged by the scheduler with the owner's name and does not stop
  * the countdown. Configuration reloads do not affect a countdown: to apply changed times, cancel it and

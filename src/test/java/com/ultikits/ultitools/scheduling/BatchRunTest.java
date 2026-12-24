@@ -90,13 +90,35 @@ class BatchRunTest {
     }
 
     @Test
-    void aFailureOfTheLastItemStillCompletesTheRun() {
+    void aFailureOfTheLastItemStillCompletesTheRunInTheSameTick() {
         BatchRun<Integer> run = BatchRun.start(scheduler.global(), List.of(1), 5, item -> {
             throw new AssertionError("last item");
         });
-        engine.advanceTicks(2);
+        engine.advanceTicks(1);
+        assertThat(run.cancel()).isFalse();
         assertThat(run.completion().toCompletableFuture()).isCompleted();
         assertThat(run.failed()).isOne();
+        assertThat(engine.warnings()).hasSize(1);
+    }
+
+    @Test
+    void theRepeatingTaskBehindARunEndsWithIt() {
+        AtomicReference<TaskHandle> handle = new AtomicReference<>();
+        TaskContext context = mock(TaskContext.class, call -> {
+            Object result = call.getMethod().invoke(scheduler.global(), call.getArguments());
+            handle.set((TaskHandle) result);
+            return result;
+        });
+        BatchRun.start(context, SEVEN, 7, handled::add);
+        assertThat(handle.get().state()).isEqualTo(TaskState.SCHEDULED);
+        engine.advanceTicks(1);
+        assertThat(handled).isEqualTo(SEVEN);
+        assertThat(handle.get().state()).isEqualTo(TaskState.CANCELLED);
+
+        BatchRun<Integer> stopped = BatchRun.start(context, SEVEN, 7, handled::add);
+        assertThat(handle.get().state()).isEqualTo(TaskState.SCHEDULED);
+        stopped.cancel();
+        assertThat(handle.get().state()).isEqualTo(TaskState.CANCELLED);
     }
 
     @Test
