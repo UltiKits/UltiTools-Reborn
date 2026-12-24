@@ -332,6 +332,8 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             }
         }
 
+        // The question is whether two containers returned the same bean, not two equal ones.
+        @SuppressWarnings("PMD.CompareObjectsWithEquals")
         private void inject(Object instance) {
             for (Class<?> type = instance.getClass(); type != Object.class; type = type.getSuperclass()) {
                 for (var field : type.getDeclaredFields()) {
