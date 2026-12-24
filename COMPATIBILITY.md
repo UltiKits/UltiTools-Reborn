@@ -924,8 +924,19 @@ A load or reload then replaces a violating value in the file with the field's de
 memory, logs one warning and lists it in the reload report. The file is not changed. Without the
 attribute a violation still refuses the load or reload, so existing modules and external plugins
 behave as before. A panel edit that violates is refused either way. The declared default must exist
-and satisfy the field's constraints, or the configuration class is refused at load. Keep the default
+and satisfy the field's constraints, or the configuration class is refused at load. Keep `REFUSE`
 for money and permissions, where running on another value can do more harm than not loading.
+
+While the default stands in for an invalid value on such a setting, the running value cannot be
+written over it. `saveOperatorChange` and `saveOperatorMapEntry` throw `ConfigWriteRefusedException`,
+whose reason names the key, and `save()` leaves the setting out and logs that. Show the reason in your
+command: the operator corrects the file and reloads, or sets the whole setting to a valid value in
+the panel. A setting without `USE_DEFAULT` is written as before, including one whose value could not
+be read or whose `@NotEmpty` container is empty.
+
+Known limitation: the fallback applies to what the file holds, not to the result of merging it with
+unsaved changes. If the file holds a valid map and your code added entries in memory that exceed its
+`@Size`, the reload is refused, with or without `USE_DEFAULT`. Save or drop the entries, then reload.
 
 As of 7.10.0, a configuration class can override `check(ConfigProblems)` to compare its settings after
 a load, a reload or a panel edit (#1855). `refuse` has the outcome of a violated constraint, and `warn`
@@ -933,7 +944,10 @@ accepts the values and lists the text in the reload report. `save()`, `saveOpera
 `saveOperatorMapEntry` do not run it. Do not change fields in `check`: a later `save()` may write such
 a change to the file. When one panel edit changes several settings, they are now judged together, so a
 combination that is only valid as a whole is accepted, and one that is only invalid as a whole is
-refused before the file is written.
+refused before the file is written. The edit is judged with the running values. If the file changed
+since it was last read, a panel edit of a class that overrides `check` is therefore refused until the
+configuration is reloaded; other classes accept such an edit as before. The server log now names the
+full reason when a panel edit is refused by validation; the panel still shows only the kind of rule.
 
 ### Scheduling (7.10)
 

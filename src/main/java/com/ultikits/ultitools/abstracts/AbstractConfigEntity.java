@@ -124,6 +124,14 @@ public abstract class AbstractConfigEntity {
     @Getter(AccessLevel.NONE)
     final List<String> loadWarnings = new ArrayList<>();
 
+    /**
+     * The settings whose value in the file is invalid while the declared default stands in for it (#1855). The running
+     * value was never the file's, so no operator write may put it there; the next load that reads a valid value, or a
+     * panel edit that writes one, ends it.
+     */
+    @Getter(AccessLevel.NONE)
+    final Set<Field> invalidInFile = new LinkedHashSet<>();
+
     /** The {@link #check} warnings of the panel edit being applied, logged only once that edit takes effect. */
     @Getter(AccessLevel.NONE)
     List<String> editWarnings = List.of();
@@ -284,6 +292,10 @@ public abstract class AbstractConfigEntity {
      * uses anchors, aliases or merge keys, has a layout the write could not keep byte for byte outside the named keys,
      * or changed while the write was being prepared - this throws {@link ConfigWriteRefusedException} naming the reason;
      * the file keeps its bytes and the in-memory values stay as the module set them, still unsaved.
+     * <p>
+     * As of 7.10.0 it also refuses while a named setting runs on its declared default because the file holds an invalid
+     * value ({@link com.ultikits.ultitools.annotations.config.OnViolation#USE_DEFAULT}): the module never read that
+     * value, so writing would lose it. The operator corrects the file and reloads first.
      *
      * @param entryPaths the {@link ConfigEntry#path()} of each setting to write (the field name for an entry declared
      *                   without a path), at least one
@@ -319,6 +331,9 @@ public abstract class AbstractConfigEntity {
      * they are. A map that is empty in the file ({@code {}}), or that the change empties, is owned as a whole, since its
      * key line changes with its first or last entry. As of 7.8.0, a nested write can also expand an empty map
      * when it creates every missing map down to the named key. No sibling from memory is included.
+     * <p>
+     * As of 7.10.0 it is also refused while the map runs on its declared default because the file holds an invalid one,
+     * as {@link #saveOperatorChange(String...)} is.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKeys   the keys from that map down to the entry, one whole key each; usually just the entry's key
@@ -809,6 +824,7 @@ public abstract class AbstractConfigEntity {
         private final boolean deferred = deferInitialization;
         private final PendingInitialization initialization = pendingInitialization;
         private final Set<String> warningKeys = new LinkedHashSet<>(warnedCommentKeys);
+        private final Set<Field> invalid = new LinkedHashSet<>(invalidInFile);
         private PanelCheckpoint() {
             for (Field field : fields) { values.add(ReflectionUtil.getFieldValue(AbstractConfigEntity.this, field)); }
         }
@@ -819,6 +835,7 @@ public abstract class AbstractConfigEntity {
             lastLoadUnparseable = protectedFile; initializationWriteFailed = writeFailed; lastInitIncomplete = incomplete;
             deferInitialization = deferred; pendingInitialization = initialization;
             warnedCommentKeys.clear(); warnedCommentKeys.addAll(warningKeys);
+            invalidInFile.clear(); invalidInFile.addAll(invalid);
         }
     }
 
@@ -981,7 +998,8 @@ public abstract class AbstractConfigEntity {
      * {@link ConfigProblems#warn(String)} accepts the values and tells the operator. An exception thrown here also ends
      * the load, reload or edit. A panel edit may call it several times with candidate values that are then discarded, and
      * its warnings are logged only when the edit is applied. {@link #save()} and {@link #saveOperatorChange(String...)}
-     * do not call it.
+     * do not call it. An edit is checked against the running values, so a class that overrides this method refuses panel
+     * edits while its file differs from what was last read, until it is reloaded.
      * <p>
      * Only read this configuration's settings here. Do not change, save or reload them: a field changed here counts as a
      * module change that a later {@link #save()} may write over the operator's value. Do not depend on other

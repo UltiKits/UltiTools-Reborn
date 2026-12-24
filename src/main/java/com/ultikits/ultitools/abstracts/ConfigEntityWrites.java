@@ -206,6 +206,11 @@ final class ConfigEntityWrites {
             // A typed map key the file now holds in several spellings cannot be mapped to one entry: no change of the
             // setting is written, whatever the module's value holds (#673, case 52).
             if (reportedSeveralSpellings(read, field, leaves)) { continue; }
+            if (entity.invalidInFile.contains(field)) {
+                // The declared default stands in for the file's invalid value, so nothing here started from the file.
+                for (List<String> leaf : leaves) { unwritten.add(entity.configValidation().describeKey(field, leaf)); }
+                continue;
+            }
             // The setting is written where the file holds it (a flat dotted key stays flat); one now written twice is not
             // the value the module started from and is not written (#612).
             boolean twice = entity.configSettings().heldTwice(read, field);
@@ -275,6 +280,7 @@ final class ConfigEntityWrites {
         Map<List<String>, Set<String>> removals = new LinkedHashMap<>();
         for (ModuleChange change : applied) {
             Field field = change.field;
+            if (change.leaf.isEmpty()) { entity.invalidInFile.remove(field); }
             // Detach each baseline once. Startup rollback and panel checkpoints retain the prior objects.
             if (change.leaf.isEmpty()) {
                 entity.savedSnapshot.put(field, PlainData.copy(change.effective));
@@ -426,6 +432,7 @@ final class ConfigEntityWrites {
                 Field field = declaredEntry(entryPath);
                 if (!named.contains(field)) { named.add(field); }
             }
+            for (Field field : named) { refuseInvalidInFile(field); }
             List<ModuleChange> changes = new ArrayList<>();
             for (Field field : named) {
                 changes.add(new ModuleChange(field, Collections.<String>emptyList(), entity.configSettings().keys(field), entity.configSettings().plainValue(field, true),
@@ -462,6 +469,7 @@ final class ConfigEntityWrites {
                         "The map keys " + entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), leaf) + " of '" + entryPath + "' in file '"
                                 + entity.configFilePath + "' reach inside an entry that is not a map; name the entry itself"));
             }
+            refuseInvalidInFile(field);
             Object mine = entity.configSettings().plainValue(field, true);
             leaf = spelledLeaf(field, leaf, mine);
             List<String> path = new ArrayList<>(entity.configSettings().keys(field)); path.addAll(leaf);
@@ -591,6 +599,11 @@ final class ConfigEntityWrites {
         for (List<String> leaf : leaves) { named.add(entity.configValidation().describeKey(field, leaf)); }
         warnNotWritten(named, severalSpellingsReason(field, ambiguous));
         return true;
+    }
+
+    /** The running default was never in the file, so an operator's command must not write it over what the file holds (#1855). */
+    private void refuseInvalidInFile(Field field) throws ConfigWriteRefusedException {
+        if (entity.invalidInFile.contains(field)) { throw refused(entity.configValidation().invalidInFileReason(field)); }
     }
 
     private void requireOperatorWriteThread(String operation) {

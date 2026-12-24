@@ -10,7 +10,8 @@ import java.io.IOException;
  * The gate refuses rather than overwrite what an operator wrote (maintainer decision of 2026-10-04: operator-written
  * configuration is never overwritten automatically): a file it cannot read or parse, a file using YAML anchors, aliases
  * or merge keys, a layout the write could not keep byte for byte outside the keys it changes, or a file that changed
- * while the write was being prepared. The file keeps its bytes and the in-memory value the module set stays as it is;
+ * while the write was being prepared. As of 7.10.0 it also refuses to write a setting that runs on its declared default
+ * because the file holds an invalid value ({@code OnViolation.USE_DEFAULT}). The file keeps its bytes and the in-memory value the module set stays as it is;
  * {@link #getReason()} names why, as a phrase without any configuration value, so it can be shown to the operator.
  *
  * @since 6.3.0

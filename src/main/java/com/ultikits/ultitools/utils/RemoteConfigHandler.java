@@ -29,9 +29,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -477,22 +479,27 @@ final class RemoteConfigHandler {
      * Fills in the entity's refusal of every change that has no problem yet. The changes are tried together first, since
      * settings that depend on each other may be valid only as one edit (#1855). When that fails, each is judged alone, and
      * those that pass alone are written only if they also pass together: the reload would refuse them after the write.
+     * The panel is told the class of rule only, so the entity's full reasons go to the server log, once per edit.
      */
     private void addEntityRefusals(AbstractConfigEntity entity, List<Change> changes, List<String> problems) {
         List<Change> open = withoutProblem(changes, problems);
         boolean repeated = open.stream().map(change -> change.key).distinct().count() < open.size();
-        if (open.isEmpty() || !repeated && entityRefusal(entity, open) == null) {
+        if (open.isEmpty() || !repeated && entityRefusal(entity, open, new HashSet<>()) == null) {
             return;
         }
+        Set<String> reasons = new LinkedHashSet<>();
         for (int i = 0; i < changes.size(); i++) {
             if (problems.get(i) == null) {
-                problems.set(i, entityRefusal(entity, List.of(changes.get(i))));
+                problems.set(i, entityRefusal(entity, List.of(changes.get(i)), reasons));
             }
         }
         List<Change> rest = withoutProblem(changes, problems);
-        String together = rest.size() < 2 ? null : entityRefusal(entity, rest);
+        String together = rest.size() < 2 ? null : entityRefusal(entity, rest, reasons);
         if (together != null) {
             problems.replaceAll(problem -> problem == null ? together : problem);
+        }
+        for (String reason : reasons) {
+            LOGGER.warning("UltiCloud: configuration edit refused: " + reason);
         }
     }
 
@@ -514,8 +521,10 @@ final class RemoteConfigHandler {
      * the configuration layer's own message echoes the offending value and speaks of a module that
      * refused to load, which is not what happened to a panel edit. Only the error code - the class of
      * rule that refused - is forwarded.</p>
+     *
+     * @param reasons receives the full reason on one line, for the server log; secret-shaped settings are redacted in it
      */
-    private String entityRefusal(AbstractConfigEntity entity, List<Change> changes) {
+    private String entityRefusal(AbstractConfigEntity entity, List<Change> changes, Set<String> reasons) {
         JsonObject proposal = new JsonObject();
         for (Change change : changes) {
             proposal.add(change.key, change.value);
@@ -524,18 +533,19 @@ final class RemoteConfigHandler {
             entity.validateProposedProperties(proposal);
             return null;
         } catch (ConfigurationException refusal) {
-            LOGGER.fine("UltiCloud: configuration value refused for " + proposal.keySet() + ": "
-                    + refusal.getErrorCode());
+            reasons.add(String.valueOf(refusal.getMessage()).replaceAll("[\\p{Cntrl}\\u2028\\u2029\\u0085]+", " "));
             return refusalText(refusal);
         } catch (RuntimeException failure) {
-            LOGGER.fine("UltiCloud: configuration value check failed for " + proposal.keySet() + ": "
-                    + failure.getClass().getName());
+            reasons.add("the check of " + proposal.keySet() + " failed with " + failure.getClass().getName());
             return "the value could not be used";
         }
     }
 
     private static String refusalText(ConfigurationException refusal) {
         ErrorCode code = refusal.getErrorCode();
+        if (code == ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD) {
+            return "reload the module first: its file changed since the last load, or could not be loaded";
+        }
         return code == null ? "the module refused this value"
                 : "the module refused this value (" + code.getDefaultMessage().toLowerCase(Locale.ROOT) + ")";
     }

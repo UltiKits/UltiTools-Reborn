@@ -27,6 +27,9 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -527,14 +530,60 @@ class RemoteConfigUpdateTest {
         configs.register(module, bounds);
         boolean valid = changes.contains("9");
 
-        dispatchUpdateOn(PATH.replace("config.yml", "bounds.yml"), version(), "[" + changes + "]");
+        List<String> logged = new ArrayList<>();
+        try (var ignored = captureHandlerLog(logged)) {
+            dispatchUpdateOn(PATH.replace("config.yml", "bounds.yml"), version(), "[" + changes + "]");
+        }
 
+        assertThat(logged.stream().filter(line -> line.contains("low is above high")))
+                .as("the check's reason is in the server log once").hasSize(valid ? 0 : 1);
         JsonObject payload = payload("config.update.result");
+        assertThat(payload.toString()).doesNotContain("low is above high");
         assertThat(payload.get("status").getAsString()).isEqualTo(valid ? "ok" : "partial");
         assertThat(payload.getAsJsonObject("data").getAsJsonArray("keys")).hasSize(2).allSatisfy(key ->
                 assertThat(key.getAsJsonObject().get("ok").getAsBoolean()).isEqualTo(valid));
         assertThat(read()).isEqualTo(valid ? "low: 6\nhigh: 9\n" : "low: 1\nhigh: 5\n");
         assertThat(bounds.low).isEqualTo(valid ? 6 : 1);
+    }
+
+    private static AutoCloseable captureHandlerLog(List<String> lines) {
+        Logger logger = Logger.getLogger(RemoteConfigHandler.class.getName());
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord line) {
+                lines.add(line.getMessage());
+            }
+
+            @Override
+            public void flush() {
+                // Lines are kept as they arrive.
+            }
+
+            @Override
+            public void close() {
+                // The test owns the list.
+            }
+        };
+        logger.addHandler(handler);
+        return () -> logger.removeHandler(handler);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"high: 2|low|3", "high: 9|low|8", "high: 2|high|5"})
+    void anEditOfAFileTheModuleHasNotReadIsRefusedWhenItsSettingsAreCheckedTogether(String scenario) throws Exception {
+        file = folder.resolve("bounds.yml");
+        Files.writeString(file, "low: 1\nhigh: 5\n");
+        configs.register(module, new Bounds());
+        String[] parts = scenario.split("\\|");
+        Files.writeString(file, "low: 1\n" + parts[0] + "\n");
+
+        dispatchUpdateOn(PATH.replace("config.yml", "bounds.yml"), version(),
+                "[{\"key\":\"" + parts[1] + "\",\"value\":" + parts[2] + "}]");
+
+        JsonObject key = payload("config.update.result").getAsJsonObject("data").getAsJsonArray("keys").get(0).getAsJsonObject();
+        assertThat(key.get("ok").getAsBoolean()).isFalse();
+        assertThat(key.get("message").getAsString()).startsWith("reload the module first");
+        assertThat(read()).isEqualTo("low: 1\n" + parts[0] + "\n");
     }
 
     @ConfigEntity("bounds.yml")

@@ -20,11 +20,18 @@ public enum OnViolation {
 
     /**
      * Runs on the field's declared default in memory. One WARNING names the file, the key, the violation and the default,
-     * and the reload report lists the same text, so {@code /ul reload} shows it to whoever ran it. The file is never
-     * changed, and a later save does not write the default over the operator's value.
+     * and the reload report lists the same text, so {@code /ul reload} shows it to whoever ran it. A value on such a
+     * field that cannot be read at all is treated the same way.
      * <p>
-     * Only a value read from the file is replaced. An edit from the panel that violates the constraint is still refused,
-     * and so is a reload that keeps an invalid value the code itself put into the field.
+     * The file is not changed. While the default stands in, {@code save()} does not write the setting, and
+     * {@code saveOperatorChange} and {@code saveOperatorMapEntry} throw
+     * {@link com.ultikits.ultitools.config.ConfigWriteRefusedException}, because writing would lose what the operator
+     * wrote. A command that changes the setting should show that reason: the operator corrects the file and reloads, or
+     * sets the whole setting to a valid value in the panel.
+     * <p>
+     * Only a value read from the file is replaced. An edit from the panel that violates the constraint is still refused.
+     * So is a reload whose result is invalid because of a change the code made in memory and did not save, including
+     * entries it added to a map that is valid in the file.
      * <p>
      * The declared default must exist and satisfy every constraint on the field; otherwise the configuration class is
      * refused at load as a declaration error, whatever the file holds. When a value also violates a constraint on the same

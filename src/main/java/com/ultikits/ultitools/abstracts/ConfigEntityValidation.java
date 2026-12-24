@@ -272,7 +272,8 @@ final class ConfigEntityValidation {
      */
     private String validateSingleField(Field field) throws IllegalAccessException {
         boolean hideText = isSecretShapedFieldName(field.getName()) || entity.validatingEdit && secretSetting(field);
-        List<Violation> violations = violations(field, field.get(entity), false, hideText);
+        // An edit's refusal reaches the server log and the panel, so a number under a secret-shaped key is hidden as well.
+        List<Violation> violations = violations(field, field.get(entity), entity.validatingEdit && secretSetting(field), hideText);
         return violations.isEmpty() ? null : validationLocation(field) + " " + violations.getFirst().problem();
     }
 
@@ -434,10 +435,11 @@ final class ConfigEntityValidation {
      * field now holds (the load records the bound value after this call) and the file's value stays the one last read,
      * so {@link AbstractConfigEntity#save()} finds no module change to write and never puts the default over the operator's empty value.
      *
-     * @param field the setting just bound, already made accessible
-     * @param raw   the value as the file holds it
+     * @param field     the setting just bound, already made accessible
+     * @param raw       the value as the file holds it
+     * @param fallbacks receives the problem, for the load to report
      */
-    void useDeclaredDefaultIfEmpty(Field field, Object raw) {
+    void useDeclaredDefaultIfEmpty(Field field, Object raw, List<ConfigEntityLoading.Fallback> fallbacks) {
         if (field.getAnnotation(NotEmpty.class) == null) { return; }
         String kind = containerKind(field);
         if (kind == null || !isEmptyContainer(ReflectionUtil.getFieldValue(entity, field))) { return; }
@@ -445,21 +447,22 @@ final class ConfigEntityValidation {
         ReflectionUtil.setFieldValue(entity, field, declaredDefault(field));
         boolean secret = isSecretShapedFieldName(field.getName()) || containsSecret(raw) || containsSecret(declared);
         for (String key : entity.configSettings().keys(field)) { secret |= isSecretShapedFieldName(key); }
-        warnLoaded(ErrorCode.CONFIG_VALIDATION_FAILED,
+        fallbacks.add(new ConfigEntityLoading.Fallback(ErrorCode.CONFIG_VALIDATION_FAILED,
                 "File '" + entity.configFilePath + "', key '" + entity.configSettings().fieldPath(field) + "': the " + kind + " is empty (found "
-                        + oneLine(secret, raw) + ") but the setting is declared @NotEmpty; using the declared default "
-                        + oneLine(secret, declared) + " in memory (the file is not changed)");
+                        + oneLine(secret, raw) + ") but the setting is declared @NotEmpty", usingDefault(secret, declared)));
     }
 
     /**
      * A value just read from the file that violates only constraints declared {@link OnViolation#USE_DEFAULT} is replaced
      * by the declared default in memory, with one WARNING (#1855). A value that also violates a refusing constraint is
      * left for {@link #validate()} to refuse. As with {@link #useDeclaredDefaultIfEmpty}, nothing here writes, and the
-     * setting's baseline becomes the default, so a save never puts it over the operator's value.
+     * setting's baseline becomes the default, so a save never puts it over the operator's value. Unlike an empty value,
+     * this one holds something to lose, so an operator write of the setting is refused too ({@link #invalidInFileReason}).
      *
-     * @param field the setting just bound, already made accessible
+     * @param field     the setting just bound, already made accessible
+     * @param fallbacks receives the problem, for the load to report
      */
-    void useDeclaredDefaultIfInvalid(Field field) {
+    void useDeclaredDefaultIfInvalid(Field field, List<ConfigEntityLoading.Fallback> fallbacks) {
         if (!usesDefaultOnViolation(field)) { return; }
         Object declared = entity.declaredDefaults.get(field);
         boolean secret = secretSetting(field) || containsSecret(declared);
@@ -468,13 +471,35 @@ final class ConfigEntityValidation {
             return;
         }
         ReflectionUtil.setFieldValue(entity, field, declaredDefault(field));
-        warnLoaded(ErrorCode.CONFIG_VALIDATION_FAILED,
+        entity.invalidInFile.add(field);
+        fallbacks.add(new ConfigEntityLoading.Fallback(ErrorCode.CONFIG_VALIDATION_FAILED,
                 "File '" + entity.configFilePath + "', key '" + entity.configSettings().fieldPath(field) + "': "
-                        + String.join("; ", violations.stream().map(Violation::problem).toList())
-                        + "; using the declared default " + oneLine(secret, declared) + " in memory (the file is not changed)");
+                        + String.join("; ", violations.stream().map(Violation::problem).toList()), usingDefault(secret, declared)));
     }
 
-    private static boolean usesDefaultOnViolation(Field field) {
+    private static String usingDefault(boolean secret, Object declared) {
+        return "using the declared default " + oneLine(secret, declared) + " in memory (the file is not changed)";
+    }
+
+    /** Why the running value of a setting in {@link AbstractConfigEntity#invalidInFile} is not written; never a value. */
+    String invalidInFileReason(Field field) {
+        return "the value of " + describeKey(field, List.of()) + " in the file is invalid and the declared default is in use;"
+                + " correct the file and reload it first";
+    }
+
+    /** Whether the configuration class compares its settings itself, so that a stale one can make an edit invalid. */
+    boolean overridesCheck() {
+        for (Class<?> type = entity.getClass(); type != AbstractConfigEntity.class; type = type.getSuperclass()) {
+            for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+                if ("check".equals(method.getName()) && Arrays.equals(method.getParameterTypes(), new Class<?>[] {ConfigProblems.class})) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean usesDefaultOnViolation(Field field) {
         return field.getAnnotation(Range.class) instanceof Range range && range.onViolation() == OnViolation.USE_DEFAULT
                 || field.getAnnotation(Size.class) instanceof Size size && size.onViolation() == OnViolation.USE_DEFAULT
                 || field.getAnnotation(Pattern.class) instanceof Pattern pattern && pattern.onViolation() == OnViolation.USE_DEFAULT;
