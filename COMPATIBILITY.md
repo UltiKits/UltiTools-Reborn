@@ -905,16 +905,20 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 As of 7.9.0, SQLite and MySQL bind a `Character` as text for modules and connected
 external plugins. This covers mapped `char` and `Character` fields in inserts, batches
 and updates, and `Character` arguments to `WhereCondition` and `update(column, value, id)`.
-Previously MySQL in strict mode rejected the write with error 1366, and without strict mode
-it stored empty text with a warning. SQLite already stored text and JSON is unchanged.
-Remove any workaround that mapped the field as a `String` only if you want to, since both
-forms store the same text. If you ran MySQL without strict mode, correct the empty values
-with SQL. An empty value in a `VARCHAR` column cannot be read into a character field.
+Previously MySQL rejected the write with error 1366 on UTF-8 tables, including the ones
+the framework creates. This also applied when the server's `sql_mode` was empty, because
+the driver enables strict mode for the framework's connections. SQLite already stored text
+and JSON is unchanged. You can keep a workaround that maps the field as a `String`, since
+both forms store the same text. A `latin1` table accepted the write but stored Java-serialized
+bytes, which start with `AC ED` and cannot be read as a character. Back up such a table and
+correct those values with SQL. The last two bytes hold the original character in UTF-16.
 Conditions keep the column's collation, so `eq("grade", 'a')` can also match `A` on MySQL.
 
 As of 7.9.0, a `char` or `Character` field on a MySQL `CHAR` column reads empty text as a
 space, because MySQL drops trailing spaces from `CHAR` values. Previously reading such a
-row failed. No action is needed.
+row failed. On a column with a NO PAD collation such as `utf8mb4_0900_ai_ci`, the space reads
+back but `eq("grade", ' ')` matches nothing in `getAll`, `exist`, `del` and `updateIf`. Use
+`VARCHAR(1)` or the framework's default collation `utf8mb4_unicode_520_ci` if you compare spaces.
 
 As of 7.9.0, a SQLite or MySQL operator that fails to add a missing mapped column reads the
 table again and opens if the column now exists. Previously, when two servers sharing a

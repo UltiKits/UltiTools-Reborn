@@ -1236,6 +1236,28 @@ class ConditionValueParityTest {
             assertThat(operator.getAll()).isEmpty();
         }
 
+        @Test
+        void charactersSurviveGroupedInsertInTransaction() throws Exception {
+            var manager = new DataSourceTransactionManager(pool);
+            operator.setTransactionManager(manager);
+            List<ValueRow> batch = CHARACTERS.stream().map(this::characterRow).toList();
+            manager.begin();
+            try {
+                long before = insertStatements(manager.getConnection());
+                operator.insertAll(batch);
+                // One statement for all rows proves that this did not fall back to the JDBC batch.
+                assertThat(insertStatements(manager.getConnection()) - before).isOne();
+                manager.commit();
+            } finally {
+                if (manager.hasActiveTransaction()) {
+                    manager.rollback();
+                }
+            }
+            for (int i = 0; i < batch.size(); i++) {
+                assertCharacter(batch.get(i).getId(), CHARACTERS.get(i));
+            }
+        }
+
         private long insertStatements(Connection connection) throws SQLException {
             try (var statement = connection.createStatement();
                  var result = statement.executeQuery("SHOW SESSION STATUS LIKE 'Com_insert'")) {
