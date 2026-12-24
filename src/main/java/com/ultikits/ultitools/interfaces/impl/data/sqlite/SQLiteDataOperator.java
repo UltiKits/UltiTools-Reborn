@@ -8,7 +8,6 @@ import javax.sql.DataSource;
 
 import org.jetbrains.annotations.ApiStatus;
 import org.sqlite.SQLiteErrorCode;
-import org.sqlite.SQLiteException;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
@@ -186,20 +185,16 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
     }
 
     /**
-     * In WAL mode SQLite refuses to turn a read into a write once another connection has committed.
+     * A transaction that has read cannot start to write while another connection is writing or, in
+     * WAL mode, after another connection has committed. SQLite then answers busy, usually at once.
      *
      * @since 7.10.0
      */
     @Override
     @ApiStatus.Internal
-    protected boolean isStaleSnapshot(SQLException failure) {
-        for (Throwable cause : failure) {
-            if (cause instanceof SQLiteException sqlite
-                    && sqlite.getResultCode() == SQLiteErrorCode.SQLITE_BUSY_SNAPSHOT) {
-                return true;
-            }
-        }
-        return false;
+    protected boolean isWriteConflict(SQLException failure) {
+        // The driver reports the primary code, which SQLITE_BUSY_SNAPSHOT shares.
+        return failure.getErrorCode() == SQLiteErrorCode.SQLITE_BUSY.code;
     }
 
     @Override

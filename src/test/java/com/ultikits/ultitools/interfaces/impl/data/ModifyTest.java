@@ -198,6 +198,24 @@ class ModifyTest {
         }
 
         @Test
+        void hooksRunOnEveryAttemptAndTheirChangesAreStored() {
+            wallets.insert(new Wallet(ID, "alice", 100));
+            List<Integer> loads = new ArrayList<>();
+
+            assertThat(wallets.modify(ID, row -> {
+                loads.add(row.getLoads());
+                if (loads.size() == 1) {
+                    write(ID, other -> other.setNote("other"));
+                }
+                return true;
+            })).isEqualTo(ModifyResult.WRITTEN);
+
+            assertThat(loads).containsExactly(1, 1);
+            // One from the other writer's update, one from the attempt that was written.
+            assertThat(wallets.getById(ID).getUpdates()).isEqualTo(2);
+        }
+
+        @Test
         void refusesANullId() {
             assertThatThrownBy(() -> wallets.modify(null, row -> true)).isInstanceOf(DataAccessException.class);
         }
@@ -347,6 +365,88 @@ class ModifyTest {
         }
 
         @Test
+        void anotherOpenTransactionThatCommitsIsAConflict() throws Exception {
+            contendWithAnOpenTransaction(true);
+            assertThat(wallets.getById(ID).getCash()).isEqualTo(500);
+        }
+
+        @Test
+        void anotherOpenTransactionThatRollsBackIsAConflict() throws Exception {
+            contendWithAnOpenTransaction(false);
+            assertThat(wallets.getById(ID).getCash()).isEqualTo(100);
+        }
+
+        /** The other transaction has written the row and is still open when {@code modify} writes. */
+        private void contendWithAnOpenTransaction(boolean commit) throws Exception {
+            wallets.insert(new Wallet(ID, "alice", 100));
+            CountDownLatch written = new CountDownLatch(1);
+            CountDownLatch end = new CountDownLatch(1);
+            AtomicInteger runs = new AtomicInteger();
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                List<java.util.concurrent.Future<?>> other = new ArrayList<>();
+                assertThatThrownBy(() -> wallets.transaction((Runnable) () -> {
+                    ModifyResult result = wallets.modify(ID, row -> {
+                        runs.incrementAndGet();
+                        other.add(executor.submit(() -> wallets.transaction((Callable<Void>) () -> {
+                            wallets.update("cash", 500, ID);
+                            written.countDown();
+                            await(end);
+                            if (!commit) {
+                                throw new IllegalStateException("other rolls back");
+                            }
+                            return null;
+                        })));
+                        await(written);
+                        row.setCash(0);
+                        return true;
+                    });
+                    end.countDown();
+                    assertThat(result).isEqualTo(ModifyResult.CONTENDED);
+                    if (!commit) {
+                        assertThatThrownBy(() -> other.getFirst().get(30, TimeUnit.SECONDS))
+                                .hasMessageContaining("other rolls back");
+                        // SQLite can write here again, so this row shows whether the rollback is complete.
+                        wallets.insert(new Wallet("half", "alice", 1));
+                    }
+                    throw new IllegalStateException("start over");
+                })).hasMessage("start over");
+                if (commit) {
+                    other.getFirst().get(30, TimeUnit.SECONDS);
+                }
+            } finally {
+                end.countDown();
+            }
+            assertThat(runs).hasValue(1);
+            assertThat(wallets.getById("half")).isNull();
+        }
+
+        private void await(CountDownLatch latch) {
+            try {
+                assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+
+        /** Outside a transaction a busy database is still a storage failure, as for every other write. */
+        @Test
+        void aBusyDatabaseOutsideATransactionStillThrows() throws SQLException {
+            wallets.insert(new Wallet(ID, "alice", 100));
+            AtomicInteger runs = new AtomicInteger();
+            try (var other = pool.getConnection(); var statement = other.createStatement()) {
+                statement.execute("BEGIN IMMEDIATE");
+                try {
+                    assertThatThrownBy(() -> wallets.modify(ID, row -> runs.incrementAndGet() > 0))
+                            .isInstanceOf(DataAccessException.class).hasMessageContaining("Failed to modify entity");
+                } finally {
+                    statement.execute("ROLLBACK");
+                }
+            }
+            assertThat(runs).hasValue(1);
+        }
+
+        @Test
         void everyColumnTypeComparesWithWhatWasRead() throws SQLException {
             DataOperator<SqliteTypes> rows = new SQLiteDataOperator<>(pool, SqliteTypes.class);
             SqliteTypes row = new SqliteTypes();
@@ -437,6 +537,35 @@ class ModifyTest {
         @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // contendInTransaction asserts the result.
         void aConflictInsideATransactionIsReportedAfterOneAttempt() {
             contendInTransaction(this);
+        }
+
+        /** {@code CONTENDED} does not undo earlier writes. Throwing does, and then the whole can run again. */
+        @Test
+        void throwingOnAConflictUndoesEarlierWritesSoTheTransactionCanRunAgain() {
+            wallets.insert(new Wallet("buyer", "alice", 100));
+            wallets.insert(new Wallet("seller", "bob", 0));
+            AtomicInteger runs = new AtomicInteger();
+            Runnable purchase = () -> wallets.transaction((Runnable) () -> {
+                assertThat(new WalletService(wallets).withdraw("buyer", 10)).isEqualTo(ModifyResult.WRITTEN);
+                ModifyResult paid = wallets.modify("seller", row -> {
+                    if (runs.incrementAndGet() == 1) {
+                        write("seller", other -> other.setCash(5));
+                    }
+                    row.setCash(row.getCash() + 10);
+                    return true;
+                });
+                if (paid != ModifyResult.WRITTEN) {
+                    throw new IllegalStateException("start over");
+                }
+            });
+
+            assertThatThrownBy(purchase::run).hasMessage("start over");
+            assertThat(wallets.getById("buyer").getCash()).isEqualTo(100);
+            assertThat(wallets.getById("seller").getCash()).isEqualTo(5);
+
+            purchase.run();
+            assertThat(wallets.getById("buyer").getCash()).isEqualTo(90);
+            assertThat(wallets.getById("seller").getCash()).isEqualTo(15);
         }
 
         @Test

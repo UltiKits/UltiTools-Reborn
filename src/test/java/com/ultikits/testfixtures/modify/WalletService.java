@@ -39,6 +39,9 @@ public final class WalletService {
         private long cash;
         @Column("note")
         private String note;
+        @Column("updates")
+        private long updates;
+        private transient int loads;
 
         public Wallet() {
             // For deserialization.
@@ -48,6 +51,24 @@ public final class WalletService {
             setId(id);
             this.owner = owner;
             this.cash = cash;
+        }
+
+        @Override
+        public void onLoad() {
+            loads++;
+        }
+
+        @Override
+        public void onUpdate() {
+            updates++;
+        }
+
+        public int getLoads() {
+            return loads;
+        }
+
+        public long getUpdates() {
+            return updates;
         }
 
         public String getOwner() {

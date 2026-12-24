@@ -339,10 +339,14 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * <p>
      * <b>Attempts.</b> Outside a transaction the built-in operators make up to 10 attempts without
      * waiting in between, then return {@link ModifyResult#CONTENDED}. Inside an active transaction
-     * they make one, because a second read there can return the same old values: on
-     * {@code CONTENDED}, let the transaction end and run all of it again. On SQLite, that result
-     * inside a transaction can also mean that another connection wrote a different row since the
-     * transaction's first read. SQLite then refuses every later write in that transaction.
+     * they make one, because a second read there can return the same old values.
+     * {@code CONTENDED} is a result, not an exception, so a transaction that then returns normally
+     * still commits everything it wrote before. To start over, throw an exception so that the
+     * transaction rolls back, and then run all of it again.
+     * <p>
+     * SQLite locks the whole database file. Inside a transaction there, {@code CONTENDED} can
+     * also mean that another connection has written a different row since the transaction's first
+     * read, or is writing one now. Later writes in that transaction can then fail too.
      * <p>
      * <b>Columns that cannot be compared.</b> A MySQL {@code FLOAT} column does not reliably compare
      * equal to the value it returned, so on a table where a mapped column is a {@code FLOAT} this

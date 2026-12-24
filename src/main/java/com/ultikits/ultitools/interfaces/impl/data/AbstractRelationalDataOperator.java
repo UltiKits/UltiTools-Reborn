@@ -1771,15 +1771,15 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * Whether a write failed only because another connection committed after the active
-     * transaction's first read.
+     * Whether a write in the active transaction was refused only because another connection has
+     * written, or is writing, since the transaction's first read.
      *
      * @param failure the failure of the write
-     * @return {@code true} if nothing was written because the transaction's snapshot is out of date
+     * @return {@code true} if nothing was written because of another writer
      * @since 7.10.0
      */
     @ApiStatus.Internal
-    protected boolean isStaleSnapshot(SQLException failure) {
+    protected boolean isWriteConflict(SQLException failure) {
         return false;
     }
 
@@ -1802,7 +1802,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             return queryRunner.update(sql.toString(), params.toArray()) > 0;
         } catch (SQLException e) {
-            if (isStaleSnapshot(e)) {
+            if (queryManager().hasActiveTransaction() && isWriteConflict(e)) {
                 return false;
             }
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to modify entity", e);

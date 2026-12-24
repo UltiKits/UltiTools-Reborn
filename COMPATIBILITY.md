@@ -912,8 +912,10 @@ A third-party `DataOperator` that does not override the method throws `Unsupport
 
 - A table with a mapped MySQL `FLOAT` column is refused with a `DataAccessException`, because a stored
   `FLOAT` does not reliably equal the value read from it. Change the column to `DOUBLE` or `DECIMAL`.
-- Inside a transaction there is one attempt. After `CONTENDED`, let the transaction end and run all of it
-  again. On SQLite that result can also come from a write to another row since the transaction's first read.
+- Inside a transaction there is one attempt. `CONTENDED` is a result, not an exception, so a transaction
+  that then returns normally still commits what it wrote before. To start over, throw an exception so that
+  the transaction rolls back, and then run all of it again. On SQLite that result can also come from another
+  connection that has written a different row since the transaction's first read, or is writing one now.
 
 ### Commands (7.10)
 
