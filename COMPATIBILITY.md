@@ -935,8 +935,8 @@ Existing methods behave as before: a one-shot entity task that falls due on the 
 ### Services and helpers (7.10)
 
 As of 7.10.0, `EconomyUtils.purchase(scheduler, player, price, onFailure, delivery)` charges a player,
-delivers on the player's next tick and refunds a delivery that never started because the player left, your
-module was unloaded, your plugin disconnected or the server stopped (#1880). Module authors and connected
+delivers on the player's next tick and refunds a delivery that never started because the player left or
+died, your module was unloaded, your plugin disconnected or the server stopped (#1880). Module authors and connected
 external plugins use it the same way. Existing `EconomyUtils` methods are unchanged. If you replace your own
 code for this, note the following:
 

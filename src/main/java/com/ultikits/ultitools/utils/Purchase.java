@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import java.math.BigDecimal;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -64,14 +65,14 @@ final class Purchase {
                 return PurchaseResult.DECLINED;
             }
         } catch (Throwable failure) {
-            warn("could not check whether " + buyer() + " can pay " + price + ". Nothing was taken.", failure);
+            warn("could not check whether " + buyer() + " can pay " + amount() + ". Nothing was taken.", failure);
             return PurchaseResult.DECLINED;
         }
         try {
             return economy.withdraw(player, price) ? null : PurchaseResult.DECLINED;
         } catch (Throwable failure) {
             // The exception may come from after the balance changed, so this is not a refusal.
-            warn("charging " + buyer() + " " + price + " failed with an exception, so the money may or may not have "
+            warn("charging " + buyer() + " " + amount() + " failed with an exception, so the money may or may not have "
                     + "been taken. Nothing was delivered or refunded. Check the balance in " + charged + ".", failure);
             return PurchaseResult.CHARGE_UNKNOWN;
         }
@@ -79,6 +80,11 @@ final class Purchase {
 
     private void deliver() {
         if (!claimed.compareAndSet(false, true)) {
+            return;
+        }
+        // Paper runs entity tasks until the death animation ends, although the inventory is already dropped.
+        if (player.isDead()) {
+            refund("the delivery did not start: the player is dead");
             return;
         }
         try {
@@ -122,9 +128,14 @@ final class Purchase {
             result.complete(PurchaseResult.REFUNDED);
             return;
         }
-        warn("could not confirm the refund of " + price + " to " + buyer() + ": " + problem + ". It was due because "
+        warn("could not confirm the refund of " + amount() + " to " + buyer() + ": " + problem + ". It was due because "
                 + why + ". Check the balance in " + charged + " and correct it by hand.", cause);
         result.complete(PurchaseResult.REFUND_UNCONFIRMED);
+    }
+
+    /** The price without an exponent, for the administrator who corrects the balance. */
+    private String amount() {
+        return BigDecimal.valueOf(price).toPlainString();
     }
 
     private String buyer() {

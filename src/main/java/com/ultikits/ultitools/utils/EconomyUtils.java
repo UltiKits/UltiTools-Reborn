@@ -306,7 +306,7 @@ public final class EconomyUtils {
      *
      * <p>Pass the {@link Scheduler} injected into your module or into your connected external plugin; both
      * behave the same. The delivery runs as {@link com.ultikits.ultitools.scheduling.TaskContext#runOrElse}
-     * describes. It does not start if the player leaves or is on the death screen, if your module is unloaded
+     * describes. It does not start if the player leaves or has died and not respawned, if your module is unloaded
      * or your plugin disconnects, or if the server stops first. The player is then refunded, whatever
      * {@code onFailure} says. A delivery that starts and throws is logged, and {@code onFailure} decides about
      * the money. A delivery counts as done when it returns, so do not only start asynchronous work in it.
@@ -316,7 +316,9 @@ public final class EconomyUtils {
      *
      * <p>Vault does not promise that an economy plugin may be called from other threads, so this method must
      * be called on the server thread, and charges and refunds on it too. The returned stage completes on it:
-     * before this method returns if nothing was taken, otherwise when the delivery or refund is over. During
+     * before this method returns if nothing was taken, otherwise when the delivery or refund is over. The one
+     * exception is an owner that is unloaded on another thread, which the framework itself never does: the
+     * stage then completes there, with {@link PurchaseResult#REFUND_UNCONFIRMED}. During
      * an unload your scheduler already refuses tasks, so do the work in the dependent action directly.
      *
      * <p><b>When the server stops.</b> A purchase whose delivery has not started is refunded while your

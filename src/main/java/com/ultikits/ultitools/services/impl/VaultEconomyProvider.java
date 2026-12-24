@@ -100,7 +100,8 @@ public final class VaultEconomyProvider implements EconomyProvider {
             return null;
         }
         Economy economy = registration.getProvider();
-        return economy.isEnabled() ? "'" + economy.getName() + "'" : "'" + economy.getName() + "' (disabled)";
+        return "'" + economy.getName() + "' (registered by " + registration.getPlugin().getName()
+                + (economy.isEnabled() ? ")" : ", disabled)");
     }
 
     @Override

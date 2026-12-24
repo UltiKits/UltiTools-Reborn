@@ -171,6 +171,21 @@ class PurchaseTest {
         assertThat(balance).isEqualTo(100);
     }
 
+    @ParameterizedTest
+    @EnumSource(FailedDelivery.class)
+    void playerWhoDiedIsRefundedEvenThoughPaperStillRunsTheTaskDuringTheDeathAnimation(FailedDelivery onFailure) {
+        // MockBukkit retires the task of a dead player and Paper does not yet, so run the body directly.
+        Runnable[] task = new Runnable[1];
+        useContext((body, callback) -> task[0] = body);
+        CompletableFuture<PurchaseResult> result = buy(onFailure, () -> events.add("delivered"));
+        player.setHealth(0);
+        task[0].run();
+        assertThat(result).isCompletedWithValue(PurchaseResult.REFUNDED);
+        assertThat(events).isEmpty();
+        assertThat(balance).isEqualTo(100);
+        assertThat(logged).isEmpty();
+    }
+
     @Test
     void failedDeliveryIsRefundedOnlyIfTheCallerChoseThat() {
         CompletableFuture<PurchaseResult> refunded = buy(FailedDelivery.REFUND, () -> {
@@ -238,6 +253,30 @@ class PurchaseTest {
         engine.retire(third);
         assertThat(result).isCompletedWithValue(PurchaseResult.REFUND_UNCONFIRMED);
         assertThat(messages()).singleElement().asString().contains("active economy is now none");
+    }
+
+    @Test
+    void refundNeverReachesAnotherPluginsEconomyOfTheSameName() {
+        Economy other = register("Main Economy", ServicePriority.Lowest, MockBukkit.createMockPlugin("OtherBank"));
+        CompletableFuture<PurchaseResult> result = buy(FailedDelivery.REFUND, () -> events.add("delivered"));
+        server.getServicesManager().unregister(Economy.class, economy);
+        engine.retire(scheduler);
+        assertThat(result).isCompletedWithValue(PurchaseResult.REFUND_UNCONFIRMED);
+        verify(other, never()).depositPlayer(any(OfflinePlayer.class), anyDouble());
+        assertThat(messages()).singleElement().asString()
+                .contains("active economy is now 'Main Economy' (registered by OtherBank)",
+                        "Check the balance in 'Main Economy' (registered by Vault)");
+    }
+
+    @Test
+    void largeAmountsAreLoggedInFull() {
+        balance = 20_000_000;
+        CompletionStage<PurchaseResult> stage = EconomyUtils.purchase(scheduler, player, 10_000_000,
+                FailedDelivery.REFUND, () -> events.add("delivered"));
+        server.getServicesManager().unregister(Economy.class, economy);
+        engine.retire(scheduler);
+        assertThat(stage.toCompletableFuture()).isCompletedWithValue(PurchaseResult.REFUND_UNCONFIRMED);
+        assertThat(messages()).singleElement().asString().contains("the refund of 10000000 to Buyer");
     }
 
     @Test
@@ -311,6 +350,10 @@ class PurchaseTest {
     }
 
     private Economy register(String name, ServicePriority priority) {
+        return register(name, priority, vault);
+    }
+
+    private Economy register(String name, ServicePriority priority, Plugin owner) {
         Economy created = mock(Economy.class);
         when(created.getName()).thenReturn(name);
         when(created.isEnabled()).thenReturn(true);
@@ -318,7 +361,7 @@ class PurchaseTest {
                 .thenAnswer(call -> balance >= call.<Double>getArgument(1));
         when(created.withdrawPlayer(any(OfflinePlayer.class), anyDouble())).thenAnswer(call -> move(-call.<Double>getArgument(1)));
         when(created.depositPlayer(any(OfflinePlayer.class), anyDouble())).thenAnswer(call -> move(call.getArgument(1)));
-        server.getServicesManager().register(Economy.class, created, vault, priority);
+        server.getServicesManager().register(Economy.class, created, owner, priority);
         return created;
     }
 

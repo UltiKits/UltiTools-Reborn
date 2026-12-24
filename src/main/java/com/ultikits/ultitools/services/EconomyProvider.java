@@ -72,8 +72,8 @@ public interface EconomyProvider {
      * a refund still reaches the economy that took the money: when the server stops, a provider can be
      * unregistered or disabled before its callers are.
      *
-     * @return the active provider's name, marked if the provider reports itself disabled, or {@code null}
-     *         when {@link #getState()} is not {@link State#AVAILABLE}
+     * @return the active provider's name and the plugin that registered it, marked if the provider reports
+     *         itself disabled, or {@code null} when {@link #getState()} is not {@link State#AVAILABLE}
      */
     default String describeActiveProvider() {
         return getProviderName();
