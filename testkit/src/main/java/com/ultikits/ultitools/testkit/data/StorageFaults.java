@@ -81,7 +81,10 @@ public interface StorageFaults {
          * Fails without writing anything.
          *
          * <p>The framework leaves the text of a driver's exception out of its own, because such a text can
-         * contain row values. Look for the class, SQLState or error code of {@code failure} there, not its message.
+         * contain row values. Check the SQLState or error code of the first {@code SQLException} in the
+         * {@code getCause()} chain instead. {@code commit()} is the exception: the cause of the
+         * {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException} is {@code failure} itself,
+         * with its message.
          *
          * @param failure what the database driver throws
          */

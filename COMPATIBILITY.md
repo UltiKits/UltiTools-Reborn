@@ -908,7 +908,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Additional changes in 7.10.1
 
-This patch only fixes defects and adds no public API.
+This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Data and storage (7.10.1)
 
@@ -933,16 +933,26 @@ This patch only fixes defects and adds no public API.
   but writing that entity back is now refused.
 - As of 7.10.1, the exception of a failed SQL statement does not contain the values of the statement. This holds for
   its message, causes, next exceptions and suppressed exceptions, so also for logs and error reports. It contains the
-  SQL text with its placeholders, the SQLState and the error code, with the name of the key, column or table where the
-  database gives one in a known form. A missing permission, a read-only server and a lost connection have a fixed
-  description or the class of the cause. An error of `getById`, `deleteById` or `modify` names the table instead of
-  the id. The standard `java.sql` exception types, SQLState, error codes, SQLite result codes, `BatchUpdateException`
-  update counts and `UniqueConstraintException#columns()` are unchanged. A driver's own subclass is replaced by its
-  closest standard type, and causes that are not an `SQLException` are left out. If MySQL reports errors in a language
-  whose text does not end with the name of the index, such as Japanese, `columns()` is empty, as before. In a test, a
-  text that is passed to `StorageFaults`' `failWith` or `applyThenFailWith` is left out too; check for the class,
-  SQLState or error code of that exception. Code that searched these messages for text of the database should check
-  the type, SQLState or error code. To see a refused value, log it where the write is made.
+  SQL text with its placeholders and, on MySQL, the SQLState and the error code, on SQLite the name of the result
+  code, with the name of the key, column or table where the database gives one in a known form. A missing permission,
+  a read-only server and a lost connection have a fixed description or the class of the cause. An error of `getById`,
+  `deleteById` or `modify` names the table instead of the id. The standard `java.sql` exception types, SQLState, error
+  codes, SQLite result codes, `BatchUpdateException` update counts and `UniqueConstraintException#columns()` are
+  unchanged. A driver's own subclass is replaced by its closest standard type, and causes that are not an
+  `SQLException` are left out. If MySQL reports errors in a language whose text does not end with the name of the
+  index, such as Japanese, `columns()` is empty, as before. To see a refused value, log it where the write is made.
+  - Code that searched these messages for text of the database should take the first `SQLException` in the `getCause()`
+    chain of the `DataAccessException` and check its `getErrorCode()`. This is the same for single writes, batches and
+    reads, on SQLite and MySQL, but the numbers differ: a repeated unique value is 1062 on MySQL, and any violated
+    constraint is 19 on SQLite. `DataAccessException#getErrorCode()` is the framework's own code, not this number.
+  - On MySQL, `getSQLState()` of the same exception works too. On SQLite it is `null`.
+  - The type of that exception is often only `SQLException`. The more specific one, such as
+    `SQLIntegrityConstraintViolationException` on MySQL or `org.sqlite.SQLiteException`, is then its
+    `getNextException()`, or the `getCause()` of a `BatchUpdateException`.
+  - In a test, the message of an exception that is passed to `StorageFaults`' `failWith` or `applyThenFailWith` is left
+    out too. Check its SQLState or error code in the same way. The exception is replaced by one of its closest
+    `java.sql` type, and the name of its class is only in the message of that one. For `commit()`, the
+    `CommitOutcomeUnknownException` still has your own exception, with its message, as its cause.
 
 #### Commands (7.10.1)
 
@@ -1012,7 +1022,8 @@ As of 7.10.1, a `@UsageLimit` lock (`SENDER` or `ALL`) belongs to one command ca
 until that call is done. Until then, the next call gets the ordinary lock message instead. The lock
 is released when the body returns or throws, when the body is refused or cancelled before it starts,
 and when its module or connected external plugin unloads or the server stops. This applies to
-modules and connected external plugins without a code change.
+modules and connected external plugins without a code change, except for a subclass of
+`UsageLockValidator` that already declares one of the two methods named below.
 
 The timeout of `@AsyncCommand` still only sends its notice. The body keeps running and keeps its
 lock. **A body that never returns therefore keeps its lock until its module or plugin unloads, the
@@ -1035,6 +1046,12 @@ running body. Remove any quit listener of yours that calls it, unless overlappin
 acceptable. A subclass of `UsageLockValidator` that overrides `onComplete`, `onRefused` or
 `releaseLock` must call the `super` method. Otherwise the lock of a call the framework ran stays
 held until its module or plugin unloads.
+
+7.10.1 also adds two `public final` methods to `UsageLockValidator` that only the framework calls:
+`void holdUntilDone(Object, Object)` and `void releaseLocksOf(Object)`. If a subclass in your module or
+external plugin already declares a non-private instance method with the same name, parameters and return
+type, that class loaded before but no longer loads once the server runs 7.10.1. The error is
+`IncompatibleClassChangeError`. Rename your method and recompile.
 
 As of 7.10.1, `CommandValidator#onRefused` is also called, for each validator that passed, when a
 command body was queued but is cancelled before it starts. A validator that undoes something in
