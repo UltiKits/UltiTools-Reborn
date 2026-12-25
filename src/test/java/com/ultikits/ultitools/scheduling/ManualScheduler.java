@@ -192,6 +192,9 @@ public final class ManualScheduler implements Scheduler {
             retiring.forEach(ManualTask::retire);
         }
 
+        /** Puts an entity back, as Paper does with a player who respawns; tasks retired meanwhile stay retired. */
+        public synchronized void restore(Entity entity) { retired.remove(entity); }
+
         @Override
         public synchronized void unload(String owner) {
             ManualScheduler scheduler = owners.get(owner);

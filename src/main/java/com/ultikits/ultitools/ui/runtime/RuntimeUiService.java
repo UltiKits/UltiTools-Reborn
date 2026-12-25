@@ -137,12 +137,15 @@ final class RuntimeUiService implements UiService, ContainerHost {
         List<ItemStack> stacks = ContainerHost.deliveryStacks(items);
         runtime.checkThread();
         List<PendingDelivery> earlier;
+        boolean immediate;
         synchronized (runtime.lock) {
             if (unloaded) { return false; }
+            immediate = unloading; // This is the unloading thread, where deliver does not wait for an entity task.
             earlier = pendingDeliveries.stream()
                     .filter(delivery -> delivery.player.getUniqueId().equals(player.getUniqueId())).toList();
         }
-        if (!player.isOnline() || runtime.lane(player).isRetired()) { return false; }
+        ViewerLane lane = runtime.lane(player);
+        if (!player.isOnline() || lane.isRetired() || (!immediate && lane.isOutOfWorld())) { return false; }
         ItemStack[] storage = player.getInventory().getStorageContents();
         earlier.forEach(delivery -> new DeliveryWork(player, delivery.items).fits(storage));
         return new DeliveryWork(player, stacks).fits(storage);
@@ -223,7 +226,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
             }
             DeliveryWork work = new DeliveryWork(player, items);
             try {
-                // A dead player's inventory is discarded on respawn, so a quit return must not go there.
+                // As ContainerSpec.Builder#returnDuringQuit documents, a dead player's quit returns go to the handler.
                 if (player.isOnline() && !lane.isRetired() && !(quitting && player.isDead())) { work.give(!quitting); }
             } catch (Throwable failure) {
                 runtime.warn(owner(), "Item delivery failed", failure);

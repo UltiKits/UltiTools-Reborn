@@ -217,6 +217,9 @@ public final class UiRuntime implements AutoCloseable {
         services.forEach(service -> service.settleQuitReturns(id));
     }
 
+    /** Inside the respawn event: what is delivered from now on reaches the player, who returns in this same tick. */
+    public void respawning(Player player) { lane(player).respawning(); }
+
     /** Handles a viewer quitting; continuations move to the global pump. */
     public void quit(Player player) {
         // A module's own quit listener may have ended a container after the first pass.

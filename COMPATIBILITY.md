@@ -916,6 +916,22 @@ This patch only fixes defects and adds no public API.
 
 #### User interfaces (7.10.1)
 
+- As of 7.10.1, a player who missed a delivery on the death screen receives items again after the respawn (#1950).
+  The server removes a dead player's entity about one second after the death. If `UiService#deliver`, `show` or a
+  container return was used for the player after that, every later `deliver` reported all items as undelivered and
+  `canDeliver` answered `false`, until the player left and joined again. The same happened after the end credits.
+  Module authors and external plugin developers need no change.
+  - The result of a delivery during the death screen is unchanged. In the first second the items are given, and the
+    player still has them after the respawn. Later they are undelivered: keep them and deliver again after
+    `PlayerPostRespawnEvent`, or use `OwedItems`, which does that for you.
+  - `canDeliver` now answers `false` while the entity is removed, also when no delivery was tried before. Previously
+    it could answer `true` although `deliver` then gave nothing. Inside `PlayerRespawnEvent` it still answers for the
+    player who is about to return.
+  - If another delivery failed in the tick before the respawn, one made within the same tick as the respawn can
+    still be undelivered. `canDeliver` answers `false` at that moment, and the next tick works.
+  - Documentation correction: `ContainerSpec.Builder#returnDuringQuit` said that a respawn discards the inventory.
+    It does not: the inventory is emptied at the death. A dead player's items still go to the undelivered handler.
+
 #### Configuration (7.10.1)
 
 #### Module loading (7.10.1)
