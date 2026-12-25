@@ -131,7 +131,10 @@ public class UltiTools extends JavaPlugin {
             Arrays.asList("plugins", "logs"));
     private static final List<String> EDITABLE_ROOTS_COMMENT = Arrays.asList(
             "Directories the panel's file API may read/write/delete within, subject to the capability switches above.",
-            "面板文件 API 可以在其中读取/写入/删除的目录，仍受上方能力开关约束。");
+            "面板文件 API 可以在其中读取/写入/删除的目录，仍受上方能力开关约束。",
+            "Edit this file (UltiTools' own config.yml) on the server: "
+                    + "the panel can read it but never write or delete it.",
+            "本文件（UltiTools 自己的 config.yml）要在服务器上本地编辑：面板可以读取，但不能写入或删除。");
 
     private static final List<String> ACTION_LOG_SIZE_COMMENT = Arrays.asList(
             "Rotation size (bytes) for the active file, "

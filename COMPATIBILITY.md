@@ -908,7 +908,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Additional changes in 7.10.1
 
-This patch only fixes defects and adds no public API.
+This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Data and storage (7.10.1)
 
@@ -917,6 +917,42 @@ This patch only fixes defects and adds no public API.
   switched back on. That case now logs a warning, discards the connection and reports the assigned rows as usual.
   If the commit and the rollback both fail, the message says that the ids may already be stored and that the next
   start checks again. This covers tables of modules and of external plugins; no action is needed.
+- As of 7.10.1, a write that would store NaN or an infinity throws `DataAccessException` (`ULTI-3007`) before anything
+  is stored, on JSON, SQLite and MySQL. The message names the table, the row and the field. This also covers a finite
+  number that is too large for a `float` field, and a number inside a mapped list or object. A `BigDecimal` or
+  `BigInteger` inside a `Map<String, Object>` or `List<Object>` counts by what the field would read back: `1e400`
+  there reads as an infinity, so it is refused, but a `BigDecimal`, `BigInteger`, `Number` or `JsonElement` field
+  keeps it. It applies to every write: `insert`, `insertIfAbsent`, `insertAll`, `update` of an entity or of one
+  column, `updateIf`, `updateAll` and `modify`. A batch with one such number stores no row. Previously the result
+  depended on the storage type. Check a computed number with `Double.isFinite` before writing it, and catch
+  `DataAccessException` instead of `IllegalArgumentException`.
+- As of 7.10.1, reading a row that already holds an infinity throws `DataAccessException` (`ULTI-3007`) that names the
+  table, the row and the field. Correct the value in the database, or replace it with `update(column, value, id)`. If
+  two fields of a JSON row have such a value, use `update(entity)` with a complete entity, because a write of one
+  column is refused for the other. A finite number that is too large for its `float` field still reads as an infinity,
+  but writing that entity back is now refused.
+- As of 7.10.1, the exception of a failed SQL statement does not contain the values of the statement. This holds for
+  its message, causes, next exceptions and suppressed exceptions, so also for logs and error reports. It contains the
+  SQL text with its placeholders and, on MySQL, the SQLState and the error code, on SQLite the name of the result
+  code, with the name of the key, column or table where the database gives one in a known form. A missing permission,
+  a read-only server and a lost connection have a fixed description or the class of the cause. An error of `getById`,
+  `deleteById` or `modify` names the table instead of the id. The standard `java.sql` exception types, SQLState, error
+  codes, SQLite result codes, `BatchUpdateException` update counts and `UniqueConstraintException#columns()` are
+  unchanged. A driver's own subclass is replaced by its closest standard type, and causes that are not an
+  `SQLException` are left out. If MySQL reports errors in a language whose text does not end with the name of the
+  index, such as Japanese, `columns()` is empty, as before. To see a refused value, log it where the write is made.
+  - Code that searched these messages for text of the database should take the first `SQLException` in the `getCause()`
+    chain of the `DataAccessException` and check its `getErrorCode()`. This is the same for single writes, batches and
+    reads, on SQLite and MySQL, but the numbers differ: a repeated unique value is 1062 on MySQL, and any violated
+    constraint is 19 on SQLite. `DataAccessException#getErrorCode()` is the framework's own code, not this number.
+  - On MySQL, `getSQLState()` of the same exception works too. On SQLite it is `null`.
+  - The type of that exception is often only `SQLException`. The more specific one, such as
+    `SQLIntegrityConstraintViolationException` on MySQL or `org.sqlite.SQLiteException`, is then its
+    `getNextException()`, or the `getCause()` of a `BatchUpdateException`.
+  - In a test, the message of an exception that is passed to `StorageFaults`' `failWith` or `applyThenFailWith` is left
+    out too. Check its SQLState or error code in the same way. The exception is replaced by one of its closest
+    `java.sql` type, and the name of its class is only in the message of that one. For `commit()`, the
+    `CommitOutcomeUnknownException` still has your own exception, with its message, as its cause.
 
 #### Commands (7.10.1)
 
@@ -982,6 +1018,54 @@ This patch only fixes defects and adds no public API.
     be lost ([Data and storage (7.10)](#data-and-storage-710), #1981).
   - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
 
+As of 7.10.1, a `@UsageLimit` lock (`SENDER` or `ALL`) belongs to one command call and stays held
+until that call is done. Until then, the next call gets the ordinary lock message instead. The lock
+is released when the body returns or throws, when the body is refused or cancelled before it starts,
+and when its module or connected external plugin unloads or the server stops. This applies to
+modules and connected external plugins without a code change, except for a subclass of
+`UsageLockValidator` that already declares one of the two methods named below.
+
+The timeout of `@AsyncCommand` still only sends its notice. The body keeps running and keeps its
+lock. **A body that never returns therefore keeps its lock until its module or plugin unloads, the
+server restarts, or your code calls `UsageLockValidator#clearPlayerLocks(playerId)`; with `ALL` that
+blocks the command for every player.** Give every external call in such a body, such as an HTTP
+request or a database query, its own time limit.
+
+As of 7.10.1, an executor that overrides `executeCommand` and passes its own copy of the context to
+`super.executeCommand` holds and releases the lock of the call that was validated, even when the
+copy names another player or method. Pass on the validation result you received; the lock belongs to
+it. If the override runs the command itself instead of calling `super.executeCommand`, or passes
+`null` for that result, the framework cannot tell when the call ends, and quitting releases its
+lock. The same applies until an override that calls `super.executeCommand` later has called it: if
+the player quits in between, the body then runs without the lock.
+
+As of 7.10.1, `UsageLockValidator#savePlayerData`, which the framework calls when a player quits,
+keeps the locks described above and releases only the player's others, such as one your code took
+with `acquireLock`. `clearPlayerLocks` still releases every lock of the player, including that of a
+running body. Remove any quit listener of yours that calls it, unless overlapping bodies are
+acceptable. A subclass of `UsageLockValidator` that overrides `onComplete`, `onRefused` or
+`releaseLock` must call the `super` method. Otherwise the lock of a call the framework ran stays
+held until its module or plugin unloads.
+
+7.10.1 also adds two `public final` methods to `UsageLockValidator` that only the framework calls:
+`void holdUntilDone(Object, Object)` and `void releaseLocksOf(Object)`. If a subclass in your module or
+external plugin already declares a non-private instance method with the same name, parameters and return
+type, that class loaded before but no longer loads once the server runs 7.10.1. The error is
+`IncompatibleClassChangeError`. Rename your method and recompile.
+
+As of 7.10.1, `CommandValidator#onRefused` is also called, for each validator that passed, when a
+command body was queued but is cancelled before it starts. A validator that undoes something in
+`onRefused` needs no change.
+
+As of 7.10.1, a checked exception that a validator throws without declaring it, which Kotlin and
+Lombok's `@SneakyThrows` allow, does not keep the remaining validators' `onComplete` or `onRefused`
+from running. It is still rethrown unchanged afterwards.
+
+**Known limitation:** if another plugin cancels the tasks UltiTools has queued with Paper, for
+example with `Bukkit.getAsyncScheduler().cancelTasks(plugin)` on the UltiTools plugin, the framework is
+not told. A command body cancelled that way keeps its lock until its module or plugin unloads.
+Cancel only your own plugin's tasks.
+
 #### User interfaces (7.10.1)
 
 - As of 7.10.1, a player who missed a delivery on the death screen receives items again after the respawn (#1950).
@@ -1012,6 +1096,31 @@ This patch only fixes defects and adds no public API.
   the inventory of the ended connection and were lost. Now `deliver` reports them as undelivered, `canDeliver`
   answers `false` and `show` ends with `DISCONNECTED`. The new connection is not affected. Module authors and external
   plugin developers: after asynchronous work, get the player again with `Bukkit.getPlayer(uuid)`.
+
+- As of 7.10.1, a storage container gives back to each player at most what they put in minus what they took out. This
+  applies to a refused commit and to the end of a `RETURN_TO_CONTRIBUTORS` container. Put-ins and take-outs of similar
+  items by the same player offset each other in any order.
+  - If one player takes baseline items out and another puts similar items in, those restore the baseline and are not
+    given back. If the first player puts theirs back as well, the second player's credit returns.
+    In the same way, items that one player takes out of another's put-ins and puts back stay credited to the other.
+    When a `RETURN_TO_CONTRIBUTORS` container ends, items that restored the baseline go to the undelivered handler under
+    the nil UUID, like the rest of the baseline.
+  - `ContainerChanges#putInBy()` reports these net amounts, so they can add up to less than `putIn()`. `putIn()`,
+    `takenOut()` and `isEmpty()` are unchanged: a change of the layout alone is still written to the store.
+  - A commit that answers `UNCHANGED` starts this account again, like one that answers `WRITTEN`.
+  - A refused commit still does not take back items that a viewer took out and kept.
+  - Module authors and external plugin developers need no change, unless their code expects the amounts of `putInBy()`
+    to add up to `putIn()`. A journal of `putInBy()` now holds what the container would give back.
+
+- As of 7.10.1, items that `UiService#deliver` or a container return drops because the inventory is full belong to the
+  recipient: no other player can pick them up until they despawn. The framework sets `Item#setOwner` before the item
+  spawns, so `ItemSpawnEvent` listeners see the owner and can change it.
+  - The owner stays set when the recipient leaves the server. Hoppers, hopper minecarts and mobs that collect items
+    ignore it, and the item despawns at the usual time. `Delivery#dropped()` therefore still does not mean that the
+    player has the item.
+  - Items the server itself drops, for example a cursor item when a screen closes with a full inventory, are unchanged.
+  - Module authors and external plugin developers: if another player is meant to pick up the overflow, drop the items
+    yourself with `World#dropItemNaturally` instead of delivering them.
 
 #### Configuration (7.10.1)
 
@@ -1045,6 +1154,27 @@ This patch only fixes defects and adds no public API.
   rule on that line: it is written or removed only while it holds the value last read; otherwise it stays and one warning
   names the change as not written. `BigDecimal` keys written with another number of decimals are still not found; see the
   known limits of typed map keys. Applies to modules and connected external plugins. Nothing to do.
+- As of 7.10.1, UltiTools' own `config.yml` is changed on the server only. A `files.write` or `files.delete` request
+  for that file is answered `path_not_allowed`. The file keeps its bytes, and the remote action log records one
+  `DENIED` entry. No setting turns this off.
+  - The rule follows the data folder UltiTools really uses and the file a request really reaches: a linked folder,
+    `config.yml` being a link itself, a hard link under another name and a different letter case are all recognised.
+  - It also covers every file beside it whose name starts with `config.yml.`, such as a backup. A `config.update` for
+    a registered module configuration that leads to this file is refused too.
+  - A write through any symbolic link that leads to the file is refused. A delete is refused for the symbolic links
+    UltiTools itself passes on its way to the file. Any other symbolic link to it can still be deleted: only the link
+    is removed, and the configuration stays as it was.
+  - Reading and listing the file are unchanged, and so is every other plugin's or module's configuration,
+    including one named `config.yml`.
+  - **Operators:** edit `plugins/UltiTools/config.yml` on the server, then run `/ul reload` or restart. Some settings
+    take effect only after a restart.
+  - **Module authors and external plugin developers:** nothing to do.
+  - Known limitation: this rule needs a filesystem that reports a stable file identity. On a filesystem that does not,
+    keep `ultipanel.capabilities.file-write` and `ultipanel.capabilities.file-delete` off.
+  - Known limitation: while UltiTools' `config.yml` cannot be examined, because it is a looping symbolic link or its
+    folder is not accessible, `files.write` and `config.update` for every other existing file are refused as well, and
+    so is `files.delete` except for symbolic links. The answer still names UltiTools' `config.yml`. Repair the link or
+    the folder's permissions on the server.
 
 #### Module loading (7.10.1)
 
@@ -1095,6 +1225,19 @@ This patch only fixes defects and adds no public API.
     store that cannot be used it still returns the instance there. In `onEnable()` it is `null` in both cases.
 
 #### Services and helpers (7.10.1)
+
+As of 7.10.1, `EconomyUtils.deposit`, `withdraw` and `transfer` accept finite amounts greater than zero. For every
+other amount they return `false`, and nothing is passed to the economy plugin. `getBalance` and `has` are unchanged.
+This applies equally to module authors and connected external plugins. No code change is needed if you check the
+returned value.
+
+As of 7.10.1, the framework's email service sends over SSL or STARTTLS only when the server's certificate comes from a
+trusted issuer and is valid for the name in `email.smtp.host`. Otherwise sending and `testConnection()` return
+`false`. If only the name does not match, `getLastError()` and the log name the setting. This affects server owners
+who configured an IP address, or an alias that the certificate does not cover. Set `email.smtp.host` to a DNS name
+that the certificate covers, then restart the server: `/ul reload` does not rebuild the mail session. An IP address
+listed in the certificate's alternative names is not accepted. Module authors and connected external plugins that use
+`EmailService` need no code change. A replacement `EmailService` implementation is not affected.
 
 #### Test kit (7.10.1)
 
@@ -1963,9 +2106,8 @@ acquired it. This applies to modules and connected external plugins without a co
 Previously a lock was matched by player and method. If a player quit while an asynchronous
 body was running, reconnected and ran the command again, the first body released the second
 call's lock when it finished, and a third call could run beside the second. Now the third
-call gets the ordinary lock message until the second body finishes. Quitting still clears
-the player's locks and does not stop a running body, so the first and second bodies can still
-overlap. If they must not, keep your own guard for as long as the body runs.
+call gets the ordinary lock message until the second body finishes. As of 7.10.1 the lock
+stays held [until the call is done](#commands-7101), also when its player quits.
 
 As of 7.9.0, code that calls `UsageLockValidator` directly must release a lock with the
 `CommandContext` that acquired it or one derived from it through `toBuilder()`,

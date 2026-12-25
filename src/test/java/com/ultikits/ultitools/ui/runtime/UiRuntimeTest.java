@@ -43,6 +43,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -54,12 +55,17 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import net.kyori.adventure.key.Key;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -419,7 +425,7 @@ class UiRuntimeTest {
         when(recipient.getWorld()).thenReturn(world);
         Item spawned = mock(Item.class);
         when(spawned.isValid()).thenReturn(true);
-        when(world.dropItemNaturally(eq(null), any(ItemStack.class))).thenReturn(spawned);
+        when(world.dropItemNaturally(eq(null), any(ItemStack.class), any())).thenReturn(spawned);
 
         CompletionStage<Delivery> pending = service.deliver(recipient, List.of(new ItemStack(Material.COBBLESTONE, 192)));
         settle();
@@ -427,7 +433,7 @@ class UiRuntimeTest {
         assertThat(delivery.dropped()).containsExactly(full, full, full);
         assertThat(delivery.given()).isEmpty();
         assertThat(delivery.undelivered()).isEmpty();
-        verify(world, times(3)).dropItemNaturally(null, full);
+        verify(world, times(3)).dropItemNaturally(eq(null), eq(full), any());
     }
 
     @Test void oversizedDeliveryReportsLegalInventoryStacks() {
@@ -452,8 +458,8 @@ class UiRuntimeTest {
         when(spawned.isValid()).thenReturn(true);
         ItemStack overflow = new ItemStack(Material.STONE, 6);
         ItemStack next = new ItemStack(Material.DIRT, 5);
-        when(world.dropItemNaturally(eq(null), eq(overflow))).thenReturn(refused);
-        when(world.dropItemNaturally(eq(null), eq(next))).thenReturn(spawned);
+        when(world.dropItemNaturally(eq(null), eq(overflow), any())).thenReturn(refused);
+        when(world.dropItemNaturally(eq(null), eq(next), any())).thenReturn(spawned);
 
         CompletionStage<Delivery> pending = service.deliver(recipient, List.of(new ItemStack(Material.STONE, 8), next));
         settle();
@@ -461,6 +467,20 @@ class UiRuntimeTest {
         assertThat(delivery.given()).containsExactly(new ItemStack(Material.STONE, 2));
         assertThat(delivery.undelivered()).containsExactly(overflow);
         assertThat(delivery.dropped()).containsExactly(next);
+    }
+    @Test void overflowBelongsToTheRecipientBeforeItSpawns() {
+        AtomicReference<UUID> ownerAtSpawn = new AtomicReference<>();
+        Plugin listener = MockBukkit.createMockPlugin("SpawnListener");
+        Bukkit.getPluginManager().registerEvent(ItemSpawnEvent.class, new Listener() { }, EventPriority.LOWEST,
+                (ignored, event) -> ownerAtSpawn.set(((ItemSpawnEvent) event).getEntity().getOwner()), listener);
+        for (int slot = 0; slot < 36; slot++) { viewer.getInventory().setItem(slot, new ItemStack(Material.DIRT, 64)); }
+        ItemStack overflow = new ItemStack(Material.STONE, 6);
+
+        CompletionStage<Delivery> pending = service.deliver(viewer, List.of(overflow));
+        settle();
+
+        assertThat(completed(pending).dropped()).containsExactly(overflow);
+        assertThat(ownerAtSpawn).hasValue(viewer.getUniqueId());
     }
     @Test void unload_flushesOwedDeliveriesBeforeWritesAndRejectsForeignThreadDelivery() {
         runtime.close();

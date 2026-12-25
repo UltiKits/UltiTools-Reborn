@@ -202,12 +202,12 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a write with the current version replaces the content and answers the new version")
     void writeWithCurrentVersionReplacesContent() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         String baseVersion = RemoteFilesEndToEndTest.sha256(Files.readAllBytes(config));
         String content = "enabled: false\n";
 
         JsonObject frame = ContractFixtures.object("fixtures/agent/files.write/valid/with-base-version.json");
-        frame.getAsJsonObject("payload").addProperty("path", "plugins/UltiTools/config.yml");
+        frame.getAsJsonObject("payload").addProperty("path", "plugins/Example/config.yml");
         frame.getAsJsonObject("payload").addProperty("content", content);
         frame.getAsJsonObject("payload").addProperty("baseVersion", baseVersion);
         router.dispatch(frame.toString(), channel);
@@ -215,7 +215,7 @@ class RemoteFileOperationsTest {
         JsonObject payload = only(channel).getAsJsonObject("payload");
         assertThat(payload.get("status").getAsString()).isEqualTo("ok");
         JsonObject data = payload.getAsJsonObject("data");
-        assertThat(data.get("path").getAsString()).isEqualTo("plugins/UltiTools/config.yml");
+        assertThat(data.get("path").getAsString()).isEqualTo("plugins/Example/config.yml");
         assertThat(data.get("sizeBytes").getAsLong()).isEqualTo(content.getBytes(StandardCharsets.UTF_8).length);
         assertThat(data.get("version").getAsString())
                 .isEqualTo(RemoteFilesEndToEndTest.sha256(content.getBytes(StandardCharsets.UTF_8)));
@@ -225,7 +225,7 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a write keeps the file's POSIX permissions")
     void writeKeepsPosixPermissions() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         Set<PosixFilePermission> permissions = EnumSet.of(PosixFilePermission.OWNER_READ,
                 PosixFilePermission.OWNER_WRITE, PosixFilePermission.GROUP_READ);
         try {
@@ -235,7 +235,7 @@ class RemoteFileOperationsTest {
         }
         String baseVersion = RemoteFilesEndToEndTest.sha256(Files.readAllBytes(config));
 
-        router.dispatch(writeRequest("plugins/UltiTools/config.yml", "enabled: false\n", baseVersion).toString(),
+        router.dispatch(writeRequest("plugins/Example/config.yml", "enabled: false\n", baseVersion).toString(),
                 channel);
 
         assertThat(only(channel).getAsJsonObject("payload").get("status").getAsString()).isEqualTo("ok");
@@ -245,12 +245,12 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a stale version is file_changed and the operator's bytes survive")
     void staleVersionLeavesTheFileUntouched() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         String baseVersion = RemoteFilesEndToEndTest.sha256(Files.readAllBytes(config));
-        write("plugins/UltiTools/config.yml", "operator: edit\n");
+        write("plugins/Example/config.yml", "operator: edit\n");
         byte[] operatorBytes = Files.readAllBytes(config);
 
-        router.dispatch(writeRequest("plugins/UltiTools/config.yml", "panel: write\n", baseVersion).toString(),
+        router.dispatch(writeRequest("plugins/Example/config.yml", "panel: write\n", baseVersion).toString(),
                 channel);
 
         assertThat(only(channel).getAsJsonObject("payload").get("code").getAsString()).isEqualTo("file_changed");
@@ -264,17 +264,17 @@ class RemoteFileOperationsTest {
         assertError(writeRequest("plugins/UltiTools/absent.yml", "a: 1\n", any), "not_found");
         assertThat(tmp.resolve("plugins/UltiTools/absent.yml")).doesNotExist();
 
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         byte[] untouched = Files.readAllBytes(config);
         String current = RemoteFilesEndToEndTest.sha256(untouched);
-        assertError(writeRequest("plugins/UltiTools/config.yml", "a\u0000b", current), "file_not_editable");
+        assertError(writeRequest("plugins/Example/config.yml", "a\u0000b", current), "file_not_editable");
         assertThat(Files.readAllBytes(config)).isEqualTo(untouched);
     }
 
     @Test
     @DisplayName("an operator-pinned read-only file is write_denied and stays byte-identical")
     void readOnlyFileIsWriteDenied() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         try {
             Files.setPosixFilePermissions(config, EnumSet.of(PosixFilePermission.OWNER_READ,
                     PosixFilePermission.GROUP_READ, PosixFilePermission.OTHERS_READ));
@@ -284,7 +284,7 @@ class RemoteFileOperationsTest {
         byte[] untouched = Files.readAllBytes(config);
         String baseVersion = RemoteFilesEndToEndTest.sha256(untouched);
 
-        router.dispatch(writeRequest("plugins/UltiTools/config.yml", "enabled: false\n", baseVersion).toString(),
+        router.dispatch(writeRequest("plugins/Example/config.yml", "enabled: false\n", baseVersion).toString(),
                 channel);
 
         assertThat(only(channel).getAsJsonObject("payload").get("code").getAsString()).isEqualTo("write_denied");
@@ -333,7 +333,7 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("two concurrent writes with the same version: exactly one wins, the other is file_changed")
     void concurrentWritesWithTheSameVersionHaveOneWinner() throws Exception {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         String baseVersion = RemoteFilesEndToEndTest.sha256(Files.readAllBytes(config));
 
         CountDownLatch inside = new CountDownLatch(1);
@@ -351,9 +351,9 @@ class RemoteFileOperationsTest {
         RecordingChannel second = new RecordingChannel();
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Thread one = new Thread(() -> dispatchQuietly(
-                writeRequest("plugins/UltiTools/config.yml", "winner: one\n", baseVersion), first, failure));
+                writeRequest("plugins/Example/config.yml", "winner: one\n", baseVersion), first, failure));
         Thread two = new Thread(() -> dispatchQuietly(
-                writeRequest("plugins/UltiTools/config.yml", "winner: two\n", baseVersion), second, failure));
+                writeRequest("plugins/Example/config.yml", "winner: two\n", baseVersion), second, failure));
 
         one.start();
         assertThat(inside.await(10, TimeUnit.SECONDS)).isTrue();
@@ -379,7 +379,7 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a files.write that passed its version check never overwrites a config.update committed meanwhile")
     void fileWriteDoesNotOverwriteAConfigUpdateCommittedAfterItsVersionCheck() throws Exception {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         String baseVersion = RemoteFilesEndToEndTest.sha256(Files.readAllBytes(config));
         // config.update loads the file and checks its own baseVersion before it reaches the writer.
         String configBase = ConfigDocument.load(config).fingerprint();
@@ -400,7 +400,7 @@ class RemoteFileOperationsTest {
         AtomicReference<OperatorFileWriter.Result> configResult = new AtomicReference<>();
         CountDownLatch configDone = new CountDownLatch(1);
         Thread fileWriter = new Thread(() -> dispatchQuietly(
-                writeRequest("plugins/UltiTools/config.yml", "enabled: true\nfrom: files\n", baseVersion),
+                writeRequest("plugins/Example/config.yml", "enabled: true\nfrom: files\n", baseVersion),
                 panelWrite, failure));
         Thread configWriter = new Thread(() -> {
             try {
@@ -525,10 +525,10 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a completed write is recorded as allowed with its path and never its content")
     void completedWriteIsAuditedWithoutContent() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         String baseVersion = RemoteFilesEndToEndTest.sha256(Files.readAllBytes(config));
 
-        router.dispatch(writeRequest("plugins/UltiTools/config.yml", "secret: hunter2\n", baseVersion).toString(),
+        router.dispatch(writeRequest("plugins/Example/config.yml", "secret: hunter2\n", baseVersion).toString(),
                 channel);
 
         assertThat(only(channel).getAsJsonObject("payload").get("status").getAsString()).isEqualTo("ok");
@@ -536,7 +536,7 @@ class RemoteFileOperationsTest {
         RemoteActionLog.Entry entry = audit.get(0);
         assertThat(entry.getCapability()).isEqualTo(Capability.FILE_WRITE.name());
         assertThat(entry.getAction()).isEqualTo("files.write");
-        assertThat(entry.getTarget()).isEqualTo("plugins/UltiTools/config.yml");
+        assertThat(entry.getTarget()).isEqualTo("plugins/Example/config.yml");
         assertThat(entry.getActor()).isEqualTo("panel");
         assertThat(entry.getVerdict()).isEqualTo(RemoteActionLog.Verdict.ALLOWED);
         assertThat(entry.getReason()).isNull();
@@ -563,11 +563,11 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a stale version is recorded as denied, not as a completed write")
     void staleVersionIsAuditedAsDenied() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
         String baseVersion = RemoteFilesEndToEndTest.sha256(Files.readAllBytes(config));
-        write("plugins/UltiTools/config.yml", "operator: edit\n");
+        write("plugins/Example/config.yml", "operator: edit\n");
 
-        router.dispatch(writeRequest("plugins/UltiTools/config.yml", "panel: write\n", baseVersion).toString(),
+        router.dispatch(writeRequest("plugins/Example/config.yml", "panel: write\n", baseVersion).toString(),
                 channel);
 
         assertThat(audit).hasSize(1);
@@ -579,9 +579,9 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a served read and a served listing are each one allowed entry with the path, never the content")
     void servedReadsAndListingsAreAuditedAsAllowed() throws IOException {
-        write("plugins/UltiTools/config.yml", "secret: hunter2\n");
+        write("plugins/Example/config.yml", "secret: hunter2\n");
 
-        router.dispatch(readRequest("plugins/UltiTools/config.yml").toString(), channel);
+        router.dispatch(readRequest("plugins/Example/config.yml").toString(), channel);
         assertThat(only(channel).getAsJsonObject("payload").get("status").getAsString()).isEqualTo("ok");
         channel.clear();
         router.dispatch(listRequest("plugins").toString(), channel);
@@ -591,7 +591,7 @@ class RemoteFileOperationsTest {
         assertThat(only(channel).getAsJsonObject("payload").get("status").getAsString()).isEqualTo("ok");
 
         assertThat(audit).hasSize(3);
-        assertAudit(0, "files.read", "plugins/UltiTools/config.yml", RemoteActionLog.Verdict.ALLOWED);
+        assertAudit(0, "files.read", "plugins/Example/config.yml", RemoteActionLog.Verdict.ALLOWED);
         assertAudit(1, "files.list", "plugins", RemoteActionLog.Verdict.ALLOWED);
         assertAudit(2, "files.list", "", RemoteActionLog.Verdict.ALLOWED);
         for (RemoteActionLog.Entry entry : audit) {
@@ -630,10 +630,10 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("while the server disables, reads and listings are answered but not recorded; a write still is")
     void readsWhileDisablingAreAnsweredButNotAudited() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "a: 1\n");
+        Path config = write("plugins/Example/config.yml", "a: 1\n");
         disabling = true;
 
-        router.dispatch(readRequest("plugins/UltiTools/config.yml").toString(), channel);
+        router.dispatch(readRequest("plugins/Example/config.yml").toString(), channel);
         assertThat(only(channel).getAsJsonObject("payload").get("status").getAsString()).isEqualTo("ok");
         assertError(readRequest(".ultikits/credentials.json"), "path_not_allowed");
         assertError(listRequest(".ultikits"), "path_not_allowed");
@@ -644,7 +644,7 @@ class RemoteFileOperationsTest {
 
         // A write the shutdown gate admitted before the disable started is still recorded when it completes.
         channel.clear();
-        router.dispatch(writeRequest("plugins/UltiTools/config.yml", "a: 2\n",
+        router.dispatch(writeRequest("plugins/Example/config.yml", "a: 2\n",
                 RemoteFilesEndToEndTest.sha256(Files.readAllBytes(config))).toString(), channel);
         assertThat(audit).hasSize(1);
         assertThat(audit.get(0).getAction()).isEqualTo("files.write");
@@ -680,10 +680,10 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a file is deleted and answers an empty data object")
     void deleteRemovesTheFile() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\n");
 
         JsonObject frame = ContractFixtures.object("fixtures/agent/files.delete/valid/file.json");
-        frame.getAsJsonObject("payload").addProperty("path", "plugins/UltiTools/config.yml");
+        frame.getAsJsonObject("payload").addProperty("path", "plugins/Example/config.yml");
         router.dispatch(frame.toString(), channel);
 
         JsonObject payload = only(channel).getAsJsonObject("payload");
@@ -712,14 +712,14 @@ class RemoteFileOperationsTest {
     @Test
     @DisplayName("a completed delete is allowed in the action log and a refused one is denied")
     void deleteAuditsItsDecision() throws IOException {
-        write("plugins/UltiTools/config.yml", "enabled: true\n");
+        write("plugins/Example/config.yml", "enabled: true\n");
 
-        router.dispatch(deleteRequest("plugins/UltiTools/config.yml").toString(), channel);
+        router.dispatch(deleteRequest("plugins/Example/config.yml").toString(), channel);
 
         assertThat(audit).hasSize(1);
         assertThat(audit.get(0).getCapability()).isEqualTo(Capability.FILE_DELETE.name());
         assertThat(audit.get(0).getAction()).isEqualTo("files.delete");
-        assertThat(audit.get(0).getTarget()).isEqualTo("plugins/UltiTools/config.yml");
+        assertThat(audit.get(0).getTarget()).isEqualTo("plugins/Example/config.yml");
         assertThat(audit.get(0).getVerdict()).isEqualTo(RemoteActionLog.Verdict.ALLOWED);
 
         Files.createDirectories(tmp.resolve("plugins/UltiTools/lang"));

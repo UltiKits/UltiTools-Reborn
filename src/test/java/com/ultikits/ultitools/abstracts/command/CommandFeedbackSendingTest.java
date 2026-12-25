@@ -40,7 +40,6 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 @ExtendWith(CommandTestExtension.class)
@@ -49,7 +48,7 @@ class CommandFeedbackSendingTest {
     void executeAsyncBodiesExplicitly() {
         when(CommandRuntime.scheduler().async().run(any(Runnable.class))).thenAnswer(call -> {
             call.getArgument(0, Runnable.class).run();
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         });
     }
 
