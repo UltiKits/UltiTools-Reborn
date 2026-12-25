@@ -629,29 +629,10 @@ final class AgentTelemetry implements CloudRequestHandler {
             if (plugins.size() >= MAX_PLUGIN_ENTRIES) {
                 break;
             }
-            if (element == null || !element.isJsonObject()) {
-                continue;
+            JsonObject plugin = pluginEntry(element);
+            if (plugin != null) {
+                plugins.add(plugin);
             }
-            JsonObject source = element.getAsJsonObject();
-            String name = nonEmpty(cutCodePoints(text(source, "name"), MAX_PLUGIN_NAME_CODE_POINTS));
-            if (name == null) {
-                continue;
-            }
-            String version = nonEmpty(cutCodePoints(text(source, "version"), MAX_VERSION_CODE_POINTS));
-
-            JsonObject plugin = new JsonObject();
-            plugin.addProperty("name", name);
-            plugin.addProperty("version", version == null ? UNKNOWN_PLUGIN_VERSION : version);
-            JsonElement description = source.get("description");
-            String text = description == null || description.isJsonNull() ? null : description.getAsString();
-            String trimmed = nonEmpty(cutCodePoints(text, MAX_DESCRIPTION_CODE_POINTS));
-            if (trimmed == null) {
-                plugin.add("description", JsonNull.INSTANCE);
-            } else {
-                plugin.addProperty("description", trimmed);
-            }
-            plugin.addProperty("enabled", bool(source, "enabled"));
-            plugins.add(plugin);
         }
         JsonObject payload = new JsonObject();
         payload.add("plugins", plugins);
@@ -659,6 +640,32 @@ final class AgentTelemetry implements CloudRequestHandler {
             inventory.describe(payload, channel.limits().maxFrameBytes());
         }
         return payload;
+    }
+
+    private static JsonObject pluginEntry(JsonElement element) {
+        if (element == null || !element.isJsonObject()) {
+            return null;
+        }
+        JsonObject source = element.getAsJsonObject();
+        String name = nonEmpty(cutCodePoints(text(source, "name"), MAX_PLUGIN_NAME_CODE_POINTS));
+        if (name == null) {
+            return null;
+        }
+        String version = nonEmpty(cutCodePoints(text(source, "version"), MAX_VERSION_CODE_POINTS));
+
+        JsonObject plugin = new JsonObject();
+        plugin.addProperty("name", name);
+        plugin.addProperty("version", version == null ? UNKNOWN_PLUGIN_VERSION : version);
+        JsonElement description = source.get("description");
+        String text = description == null || description.isJsonNull() ? null : description.getAsString();
+        String trimmed = nonEmpty(cutCodePoints(text, MAX_DESCRIPTION_CODE_POINTS));
+        if (trimmed == null) {
+            plugin.add("description", JsonNull.INSTANCE);
+        } else {
+            plugin.addProperty("description", trimmed);
+        }
+        plugin.addProperty("enabled", bool(source, "enabled"));
+        return plugin;
     }
 
     /**
