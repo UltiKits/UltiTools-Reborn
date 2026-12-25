@@ -81,7 +81,7 @@ final class PendingPlayerLookup {
         }
         try {
             lookup.resolveAndDispatch();
-        } catch (RuntimeException | Error failure) {
+        } catch (Throwable failure) {
             lookup.refuse(failure);
             throw failure;
         }

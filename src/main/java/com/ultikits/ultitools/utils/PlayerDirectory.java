@@ -89,6 +89,9 @@ final class PlayerDirectory implements CloudRequestHandler, Listener {
     /** One stored order; {@code complete} is false when it was made while the index was being built. */
     private record Listing(Query query, List<UUID> ids, boolean complete) { }
 
+    /** Where a page starts in a stored order; {@code id} is {@code null} while the order is not stored yet. */
+    private record Page(String id, int from, Listing listing) { }
+
     /** What only the server thread can read about an online player. */
     private record Live(PlayerFiles.Statistics statistics, Long ping) { }
 
@@ -294,39 +297,46 @@ final class PlayerDirectory implements CloudRequestHandler, Listener {
         Set<UUID> operators = Bukkit.getOperators().stream().map(OfflinePlayer::getUniqueId)
                 .collect(Collectors.toSet());
         Set<UUID> banned = ServerBan.active(System.currentTimeMillis()).keySet();
-        String id = null;
-        int from = 0;
-        Listing listing;
-        if (cursor == null) {
-            listing = new Listing(query, matching(query, operators, banned), now == State.COMPLETE);
-        } else {
-            Matcher parts = CURSOR.matcher(cursor);
-            id = parts.matches() ? parts.group(1) : null;
-            listing = id == null ? null : listings.get(id);
-            from = listing == null ? 0 : Integer.parseInt(parts.group(2));
-            if (listing == null || !listing.query().equals(query) || from >= listing.ids().size()) {
-                channel.replyError(request.id(), result(request), "invalid_cursor",
-                        "This page is no longer available; start again from the first one.", null);
-                return;
-            }
+        Page page = cursor == null
+                ? new Page(null, 0, new Listing(query, matching(query, operators, banned), now == State.COMPLETE))
+                : resume(query, cursor);
+        if (page == null) {
+            channel.replyError(request.id(), result(request), "invalid_cursor",
+                    "This page is no longer available; start again from the first one.", null);
+            return;
         }
+        channel.replyOk(request.id(), result(request), listed(page, limit, operators, banned));
+    }
 
-        int to = Math.min(from + limit, listing.ids().size());
+    /** @return the rows of one page; the order is stored when another page follows */
+    private JsonObject listed(Page page, int limit, Set<UUID> operators, Set<UUID> banned) {
+        Listing listing = page.listing();
+        int to = Math.min(page.from() + limit, listing.ids().size());
         JsonArray rows = new JsonArray();
-        for (UUID uuid : listing.ids().subList(from, to)) {
+        for (UUID uuid : listing.ids().subList(page.from(), to)) {
             rows.add(row(players.get(uuid), operators.contains(uuid), banned.contains(uuid)));
         }
         String next = null;
         if (to < listing.ids().size()) {
-            id = id == null ? store(listing) : id;
-            next = id + "." + to;
+            next = (page.id() == null ? store(listing) : page.id()) + "." + to;
         }
         JsonObject data = new JsonObject();
         data.add("players", rows);
         data.addProperty("nextCursor", next);
         data.addProperty("total", listing.complete() ? Integer.valueOf(listing.ids().size()) : null);
         data.addProperty("indexing", !listing.complete());
-        channel.replyOk(request.id(), result(request), data);
+        return data;
+    }
+
+    /** @return the page a cursor names, or {@code null} when its order is gone or answers another question */
+    private Page resume(Query query, String cursor) {
+        Matcher parts = CURSOR.matcher(cursor);
+        Listing listing = parts.matches() ? listings.get(parts.group(1)) : null;
+        if (listing == null || !listing.query().equals(query)) {
+            return null;
+        }
+        int from = Integer.parseInt(parts.group(2));
+        return from < listing.ids().size() ? new Page(parts.group(1), from, listing) : null;
     }
 
     private List<UUID> matching(Query query, Set<UUID> operators, Set<UUID> banned) {

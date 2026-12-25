@@ -22,7 +22,7 @@ import com.ultikits.ultitools.exceptions.UniqueConstraintException;
  */
 final class UniqueIndexes {
     private static final String SQLITE_FAILURE = "UNIQUE constraint failed: ";
-    private static final Set<Integer> MYSQL_DUPLICATE = Set.of(1062, 1586, 1859);
+    static final Set<Integer> MYSQL_DUPLICATE = Set.of(1062, 1586, 1859);
     private static final int SQLITE_CONSTRAINT = 19;
 
     private final TimeoutAwareQueryRunner runner;
@@ -38,6 +38,11 @@ final class UniqueIndexes {
         this.columnKey = columnKey;
         this.mysql = mysql;
         backing.put("primary", new UniqueKey(table, "PRIMARY", List.of("id")));
+        runner.uniqueIndexes = names();
+    }
+
+    Set<String> names() {
+        return backing.keySet();
     }
 
     void ensure(List<UniqueKey> keys) {
@@ -195,7 +200,7 @@ final class UniqueIndexes {
                 || (original.getErrorCode() == SQLITE_CONSTRAINT && String.valueOf(original.getMessage()).contains(SQLITE_FAILURE));
     }
 
-    /** QueryRunner appends the bound values to its message and keeps the driver's exception behind it. */
+    /** QueryRunner adds the statement to its message and keeps the driver's exception behind it. */
     private static SQLException original(SQLException failure) {
         SQLException original = failure;
         while (original.getNextException() != null) {

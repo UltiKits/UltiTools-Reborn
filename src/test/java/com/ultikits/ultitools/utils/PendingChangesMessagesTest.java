@@ -128,6 +128,22 @@ class PendingChangesMessagesTest {
     }
 
     @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "en|Added to the pending changes: Demo, which is not loaded, will be uninstalled at the next restart, deleting demo-1.jar. Undo with /upm revoke demo.|Undone: Demo stays installed.",
+        "zh|已加入待生效清单：Demo（未加载）将在下次重启时卸载，删除 demo-1.jar。可用 /upm revoke demo 撤销。|已撤销：Demo 保留。"
+    })
+    void repliesForAModuleThatIsNotLoadedDoNotSayItRuns(String language, String queued, String undone) {
+        try (var text = new CommandMessageTestSupport(language)) {
+            var locale = Locale.forLanguageTag(language);
+            assertThat(CommandMessageTestSupport.plain(text.messages().render(UpmKeys.UNINSTALL_QUEUED_NOT_LOADED, locale,
+                    string("module", "Demo"), string("files", "demo-1.jar"), string("revoke_module", "demo")))).isEqualTo(queued);
+            // The undo reply does not know whether the module is loaded, so it is the same for both.
+            assertThat(CommandMessageTestSupport.plain(text.messages().render(UpmKeys.REVOKE_DONE_UNINSTALL, locale,
+                    string("module", "Demo")))).isEqualTo(undone);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"en,pending change record", "zh,待生效变更记录"})
     void unreadableRecordMessageCoversAnyPendingChange(String language, String label) {
         try (var text = new CommandMessageTestSupport(language)) {

@@ -15,7 +15,6 @@ import com.ultikits.ultitools.annotations.command.UsageLimit;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.PluginManager;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -57,7 +56,7 @@ class UsageLockOwnershipTest {
         plugin.when(UltiTools::getInstance).thenReturn(framework);
         when(CommandRuntime.scheduler().async().run(any(Runnable.class))).thenAnswer(call -> {
             submitted.add(workers.submit(call.getArgument(0, Runnable.class)));
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         });
     }
 
@@ -70,28 +69,23 @@ class UsageLockOwnershipTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"sender", "all"})
-    void bodyFromBeforeTheReconnectKeepsTheNewSessionLocked(String mapping) throws Exception {
+    void bodyFromBeforeTheReconnectKeepsItsLock(String mapping) throws Exception {
         dispatch(session(id), mapping);
-        assertThat(executor.bodies).hasSize(1);
         caches.onPlayerQuit(id);
 
         Player reconnected = session(id);
         dispatch(reconnected, mapping);
-        assertThat(executor.bodies).as("quitting frees the lock for the new session").hasSize(2);
+        assertThat(executor.bodies).as("the first body still runs").hasSize(1);
 
         finish(0);
         dispatch(reconnected, mapping);
-        assertThat(executor.bodies).as("the old body must not free the new session's lock").hasSize(2);
-
-        finish(1);
-        dispatch(reconnected, mapping);
-        assertThat(executor.bodies).as("the holder's own completion frees it").hasSize(3);
+        assertThat(executor.bodies).as("the holder's own completion frees it").hasSize(2);
     }
 
     @Test
-    void bodyFromBeforeTheQuitKeepsAnotherPlayersServerWideLock() throws Exception {
+    void bodyWhoseLockWasClearedKeepsAnotherPlayersServerWideLock() throws Exception {
         dispatch(session(id), "all");
-        caches.onPlayerQuit(id);
+        executor.getLockValidator().clearPlayerLocks(id);
         dispatch(session(UUID.randomUUID()), "all");
 
         finish(0);
