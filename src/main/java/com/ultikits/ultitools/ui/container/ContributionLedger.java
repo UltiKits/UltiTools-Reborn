@@ -43,6 +43,7 @@ final class ContributionLedger {
         if (left > 0) { taken.add(StackMath.amount(item, left)); }
         offset(surpluses, deficits, player, item, amount);
     }
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Asks which of the two lists this is; equal content is not the question.
     private void offset(List<Contribution> opposite, List<Contribution> target, UUID player, ItemStack item,
             int amount) {
         int left = takePass(opposite, player, item, amount, true);

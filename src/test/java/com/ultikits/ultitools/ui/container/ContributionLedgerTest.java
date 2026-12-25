@@ -153,6 +153,7 @@ class ContributionLedgerTest {
         assertThat(ledger.snapshot().putInBy().get(second)).containsExactly(stone(1));
     }
     /** Every record the ledger holds, whatever lists it uses. */
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Counts the private lists, whatever they are called.
     private static int records(ContributionLedger ledger) throws ReflectiveOperationException {
         int total = 0;
         for (Field field : ContributionLedger.class.getDeclaredFields()) {
