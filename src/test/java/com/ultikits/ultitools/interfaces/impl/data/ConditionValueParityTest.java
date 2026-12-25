@@ -755,6 +755,7 @@ class ConditionValueParityTest {
 
         @Test
         @DisplayName("every entity write refuses a number that is not finite, names the field and stores nothing")
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertNamesField and assertMeasurementsUnchanged check every write.
         void entityWritesRefuseNonFiniteNumbers() {
             seedMeasurements();
             for (Object value : NON_FINITE) {
