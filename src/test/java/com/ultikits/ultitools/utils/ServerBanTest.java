@@ -8,8 +8,11 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.contract.RecordingChannel;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.bukkit.BanEntry;
 import org.bukkit.BanList;
@@ -35,10 +38,10 @@ class ServerBanTest {
                                          Date expires) {
         PlayerProfile profile = mock(PlayerProfile.class);
         when(profile.getId()).thenReturn(id);
-        when(profile.getName()).thenReturn(name);
         @SuppressWarnings("unchecked")
         BanEntry<PlayerProfile> entry = mock(BanEntry.class);
         when(entry.getBanTarget()).thenReturn(profile);
+        when(entry.getTarget()).thenReturn(name);
         when(entry.getReason()).thenReturn(reason);
         when(entry.getSource()).thenReturn(source);
         when(entry.getCreated()).thenReturn(created);
@@ -110,6 +113,34 @@ class ServerBanTest {
         assertThat(ServerBan.of(entry(ID, "Notch", null, null, null, new Date(NOW)), NOW)).isNull();
         assertThat(ServerBan.of(entry(ID, "Notch", null, null, null, new Date(NOW + 1)), NOW)).isNotNull();
         assertThat(ServerBan.of(entry(null, "Notch", null, null, null, null), NOW)).isNull();
+    }
+
+    /** Paper builds a profile for the target and refuses names no online-mode account can have. */
+    private static BanEntry<PlayerProfile> refusedByPaper(String name) {
+        BanEntry<PlayerProfile> entry = entry(null, null, "griefing", "Console", null, null);
+        when(entry.getBanTarget()).thenThrow(new IllegalArgumentException("invalid characters: " + name));
+        when(entry.getTarget()).thenReturn(name);
+        return entry;
+    }
+
+    private static UUID offlineId(String name) {
+        return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aNameWithoutAProfileNeverHidesTheOtherBans() {
+        String name = "\u5C0F\u660E";
+        BanEntry<PlayerProfile> expired = refusedByPaper("\u00C9ric");
+        when(expired.getExpiration()).thenReturn(new Date(NOW));
+        Map<UUID, ServerBan> bans = ServerBan.active(List.of(refusedByPaper(name), refusedByPaper("has space"),
+                refusedByPaper("other\u00E9"), expired, entry(ID, "Notch", null, null, null, null)),
+                () -> Set.of(offlineId(name), offlineId("has space"), offlineId("\u00C9ric"), ID), NOW);
+        assertThat(bans).as("a ban whose player id cannot be confirmed is left out")
+                .containsOnlyKeys(offlineId(name), offlineId("has space"), ID);
+        JsonObject listed = sent(bans.get(offlineId(name)));
+        assertThat(listed.get("name").getAsString()).isEqualTo(name);
+        assertThat(listed.get("reason").getAsString()).isEqualTo("griefing");
+        assertThat(sent(bans.get(offlineId("has space"))).get("name").isJsonNull()).isTrue();
     }
 
     @Test
