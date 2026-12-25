@@ -619,26 +619,45 @@ class ScheduledTasksTest {
 
     /** Above the size of the write buffers the disk fails while Gson is writing, not at the flush after it. */
     @Test
-    void aFullDiskIsReportedAsSuchWhenTheFileIsLarge() {
+    void aRestartOnAFullDiskIsNotReportedAsDoneWhenTheFileIsLarge() {
         String id = add(task(FIVE, restart(1)));
-        String text = "{\"kind\":\"announce\",\"text\":\"" + "x".repeat(1000) + "\"}";
-        for (int i = 0; i < 6; i++) {
-            add(task(DAILY.formatted("12:00"), text, text, text, text));
-        }
+        addLargeTasks();
         at("05:00:00");
         fillDisk();
         countDown(Duration.ofMinutes(1));
         assertThat(done).isEmpty();
         assertLast(id, "failed", "error");
         assertThat(current(id).lastRun().message()).contains("not restarted", ".ultikits/schedule.json");
-        assertRefused(tasks.save(7, task(FIVE, ANNOUNCE)), "write_denied", null);
-        assertRefused(tasks.delete(7, id), "write_denied", null);
-        assertRefused(tasks.disableAll(), "write_denied", null);
 
         freeDisk();
         assertThat(manualRun(id)).as("the task does not count as running").isNull();
         countDown(Duration.ofMinutes(1));
         assertThat(done).containsExactly("RESTART, stored: true");
+    }
+
+    @Test
+    void disableAllOnAFullDiskIsNotReportedAsStoredWhenTheFileIsLarge() {
+        addLargeTasks();
+        fillDisk();
+        String id = tasks.snapshot().tasks().getFirst().id();
+        assertRefused(tasks.save(6, task(FIVE, ANNOUNCE)), "write_denied", null);
+        assertRefused(tasks.delete(6, id), "write_denied", null);
+        assertRefused(tasks.disableAll(), "write_denied", null);
+        assertRefused(tasks.disableAll(), "write_denied", null);
+
+        freeDisk();
+        assertThat(tasks.disableAll().join()).as("none was still enabled").isZero();
+        tasks.close();
+        tasks = open();
+        assertThat(tasks.snapshot().tasks()).as("the last answer was true after a restart too")
+                .hasSize(6).noneMatch(ScheduledTask::enabled);
+    }
+
+    private void addLargeTasks() {
+        String text = "{\"kind\":\"announce\",\"text\":\"" + "x".repeat(1000) + "\"}";
+        for (int i = 0; i < 6; i++) {
+            add(task(DAILY.formatted("12:00"), text, text, text, text));
+        }
     }
 
     /** Static mocks belong to one thread, so this one is made and closed on the task thread. */
