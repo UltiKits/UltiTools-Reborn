@@ -11,7 +11,7 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -39,7 +39,7 @@ public record FrameworkConfigFile(@Nullable YamlConfiguration settings, @Nullabl
             return file.length() == 0 ? unreadable(Text.of(CONFIG_PROBLEM_EMPTY)) : new FrameworkConfigFile(settings, null);
         } catch (IOException failure) {
             // A link whose target is missing, such as one to a disk that is not mounted, is not a missing file.
-            boolean missing = failure instanceof NoSuchFileException && !Files.isSymbolicLink(path);
+            boolean missing = Files.notExists(path, LinkOption.NOFOLLOW_LINKS);
             return unreadable(missing ? null : Text.of(CONFIG_PROBLEM_NOT_OPENED, Arg.string("error", failure.toString())));
         } catch (InvalidConfigurationException failure) {
             return unreadable(failure.getCause() instanceof MarkedYAMLException yaml && yaml.getProblemMark() != null
