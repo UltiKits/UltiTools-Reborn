@@ -94,6 +94,7 @@ public final class ServerOnlyConfigFile {
      * Walks to the file the way the filesystem does and keeps the entries that decide where it is: the file's
      * own name, each link to it, and each non-directory entry on the way.
      */
+    @SuppressWarnings("PMD.NPathComplexity") // One walk tells every kind of path component apart, as the filesystem does.
     private List<Step> steps() {
         List<Step> steps = new ArrayList<>();
         Deque<Path> pending = new ArrayDeque<>();
