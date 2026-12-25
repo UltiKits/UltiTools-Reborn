@@ -919,6 +919,31 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.11)
 
+- As of 7.11.0, the panel can create an empty file or a directory, move (rename) a file and copy a file inside the
+  editable roots (`files.create`, `files.move`, `files.copy`; capability `files:manage`). They use the existing switch
+  `ultipanel.capabilities.file-write`, which is `false` by default. A server that already has it on allows them after
+  the upgrade; to keep the panel from changing files, set it to `false` and run `/ul reload`.
+  - The `hello` declares `files:manage` whatever the switch says. With it off a request is answered
+    `disabled_by_config`, with the key in `details.setting`.
+  - Nothing is ever overwritten: when the target name exists, the answer is `already_exists` and nothing changes. On a
+    file system that ignores case, a rename that changes only the case is refused the same way.
+  - Source and target are both checked against the editable roots and the protected files, so `a.txt` cannot become
+    `a.jar`. A directory cannot be moved or copied (`is_directory`), and a symbolic link cannot be moved. A copy of a
+    link inside the roots is a copy of the file it leads to.
+  - A move to another file system is refused; copy the file, then delete the original.
+  - A copy keeps the permissions of its source. It is written to a file named `.ultitools-copy-<number>.tmp` beside the
+    target first and gets its name when it is complete. It is given up after 25 seconds, when the server stops, when
+    there is not enough free space, or when the source changes meanwhile; nothing is left then. A source above the
+    panel's file limit may grow, as a log does: the copy ends where the file ended when copying began. Other file
+    requests of the panel wait until a copy has ended. A crash can leave the temporary file; the next copy into the
+    same directory removes it once it is an hour old.
+  - Each request that is decided is one entry in the remote action log, with `<from> -> <to>` as the target of a move or
+    copy.
+  - Modules and external plugins need no change. They are not told about these changes and see them when they next read
+    the file, as after a change made on disk.
+- As of 7.11.0, `files.delete` judges the protected files by the name an entry has on disk as well as by the name in the
+  request.
+
 ### Module loading and components (7.11)
 
 ### Services and helpers (7.11)
