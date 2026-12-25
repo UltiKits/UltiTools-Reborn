@@ -53,8 +53,9 @@
     "className": "com.ultikits.ultitools.utils.UpmKeys",
     "memberName": "UNINSTALL_REFUSED_AMBIGUOUS",
     "kind": "FIELD",
+    "since": "7.10.1",
     "forRemoval": false,
-    "replacement": "since 7.10.1, replaced by UNINSTALL_REFUSED_SEVERAL; retained for binary compatibility.",
+    "replacement": "As of 7.10.1, replaced by UNINSTALL_REFUSED_SEVERAL; retained for binary compatibility.",
     "status": "DEPRECATED"
   }
 ]
