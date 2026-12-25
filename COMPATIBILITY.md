@@ -907,6 +907,26 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.10)
 
+- As of 7.10.0, UltiTools does not start when the store in `datasource.type` cannot be used (#2002). That is the
+  case when MySQL cannot be reached or refuses the login, when `mysql.enable` is `false`, and when the type is
+  unknown or written in different letter case. Previously the server started on the `json` store, which does not
+  contain the data of the configured store. Now UltiTools disables itself before it loads modules and logs the
+  reason. Paper keeps running, but the features of modules and plugins that depend on UltiTools, including login
+  protection, are not in effect.
+  - Server owners: fix `config.yml` or the database and restart. To keep the previous behavior, add
+    `allow-json-fallback: true` under `datasource`. A `config.yml` without the key counts as `false`. What is
+    written to `json` is not merged into the configured store later.
+  - MySQL is tried three times, about one second apart. Each attempt ends after `mysql.connectionTimeout` plus two
+    seconds, so the default settings give up within about 17 seconds. A higher `mysql.connectionTimeout`, such as
+    the 30000 of configurations written before 7.7.2, extends each attempt; `0` removes the limit.
+  - Module authors need no change. The module is not loaded. A module update or new install that was applied at
+    such a start is rolled back at the next one, so run `/upm update` or `/upm install` again.
+  - External plugins: Paper still enables a plugin with `depend: [UltiTools]`, but it closes the class loader of the
+    disabled UltiTools. A first use of `UltiToolsAPI` in `onEnable()` then throws `NoClassDefFoundError`. If the
+    class was already in use, `connect` throws `IllegalStateException`. Do not catch either to continue without
+    storage.
+  - An invalid `mysql.*` value, such as a `connectionTimeout` of 100, no longer stops startup when another store is
+    selected. It is logged as a failed MySQL connection.
 - As of 7.10.0, `DataOperator#insertIfAbsent(entity)` stores a row unless its id is already stored (#1845).
   Its `InsertResult` says `CREATED` or `EXISTED`, or `UNKNOWN` when the MySQL connection was lost before the
   answer arrived. After `UNKNOWN`, `created()` is `false` and `row()` throws, so read the row again before acting

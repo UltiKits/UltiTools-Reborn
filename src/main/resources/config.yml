@@ -5,6 +5,12 @@
 # mysql: 需要配置mysql数据库，性能稳定性最高，但是需要自行创建数据库
 datasource:
   type: "sqlite"
+  # If the store above cannot be used, UltiTools does not start; MySQL is tried three times first.
+  # true starts on the json store instead. json does not contain the data of the configured store,
+  # and what is written to it is not merged back later.
+  # 上面选定的存储用不了时，UltiTools 不启动；MySQL 会先尝试三次。
+  # 设为 true 则改用 json 存储启动：json 里没有原来那个存储的数据，写进去的内容以后也不会合并回去。
+  allow-json-fallback: false
   # 仅对json存储有效，数据自动保存时间（秒），高性能机器可酌情调低
   # 越低数据越不容易丢失，但是性能消耗越大
   # 越高性能消耗越小，但是数据丢失可能性越大

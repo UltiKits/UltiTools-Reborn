@@ -913,6 +913,23 @@ class DataStoreManagerTest {
         }
 
         @Test
+        @DisplayName("拒绝启动时写明后端、原因、后果和修法")
+        void refusedStartupNamesReasonEffectAndFix() {
+            Logger logger = mock(Logger.class);
+
+            DataStoreManager.reportBackendSelection(logger, "mysql", true, false, null);
+
+            assertThat(severeMessages(logger)).containsExactly(
+                    "UltiTools 没有启动。config.yml 里 datasource.type 配置为 'mysql'，但这个数据存储用不了。原因："
+                            + "MySQL 连接失败，数据源不可用（详见上方的连接错误）",
+                    "服务器会继续运行，但依赖 UltiTools 的模块和插件没有启用，它们提供的保护（例如登录保护）现在不生效。"
+                            + "它们随后报出的找不到 com.ultikits.ultitools 类的错误，也是这个原因。",
+                    "请修好 config.yml 或数据库，然后重启服务器。datasource.type 只能逐字写成 json、sqlite 或 mysql。"
+                            + "确实要改用 json 存储启动时，把 datasource.allow-json-fallback 设为 true："
+                            + "json 里没有原来那个存储的数据，写进 json 的内容以后也不会合并回去。");
+        }
+
+        @Test
         @DisplayName("配置与实际一致时不应该打任何日志")
         void matchingBackendShouldStaySilent() {
             // Arrange
@@ -975,6 +992,7 @@ class DataStoreManagerTest {
             var plugin = mock(UltiTools.class);
             var config = new YamlConfiguration();
             config.set("datasource.type", "mysql");
+            config.set("datasource.allow-json-fallback", true);
             when(plugin.getConfig()).thenReturn(config);
             when(plugin.getLogger()).thenReturn(mock(Logger.class));
             doCallRealMethod().when(plugin).getDataStore();

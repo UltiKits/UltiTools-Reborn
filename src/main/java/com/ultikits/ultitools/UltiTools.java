@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -57,6 +58,7 @@ import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.handler.ConsoleMirror;
 import com.ultikits.ultitools.handler.ServerLogRedaction;
 import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.listeners.PendingChangesJoinListener;
@@ -467,7 +469,10 @@ public class UltiTools extends JavaPlugin {
         LegacyLangFolderNotice.report(getDataFolder(), getLogger());
         bootstrap.reportContent(getLogger());
         moduleFileTransactions.flushReports(getLogger(), CommandRuntime.messages());
-        initDataStore();
+        if (!initDataStore()) {
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         // The panel responder registry must exist before any module loads, because a module
         // may claim a responder while it loads. Created after the dependency check, so an early
         // return above creates nothing.
@@ -562,28 +567,76 @@ public class UltiTools extends JavaPlugin {
         }
     }
 
-    private void initDataStore() {
+    /**
+     * Selects the configured data store. When it cannot be used, no store is selected, unless the operator allowed the
+     * json store to take its place.
+     *
+     * @return whether a store was selected; without one the framework must not start
+     */
+    private boolean initDataStore() {
         configManager = new ConfigManager();
+        String storeType = getConfig().getString("datasource.type");
         boolean mysqlEnabled = getConfig().getBoolean("mysql.enable");
-        boolean mysqlAvailable = false;
-        if (mysqlEnabled) {
-            MysqlDataStore mysqlDataStore = new MysqlDataStore();
-            if (mysqlDataStore.getDataSource() != null) {
-                DataStoreManager.register(mysqlDataStore);
-                mysqlAvailable = true;
+        boolean mysqlAvailable = mysqlEnabled && registerMysql("mysql".equals(storeType) ? 3 : 1);
+        DataStoreManager.register(new SQLiteDataStore());
+        DataStore selected = DataStoreManager.getDatastore(storeType);
+        // The lookup answers a type it does not know with a registered json store, so compare what it returned.
+        if (selected == null || !selected.getStoreType().equals(storeType == null ? "json" : storeType)) {
+            selected = getConfig().getBoolean("datasource.allow-json-fallback")
+                    ? DataStoreManager.getDatastore("json") : null;
+        }
+        dataStore = selected;
+        DataStoreManager.reportBackendSelection(getLogger(), storeType, mysqlEnabled, mysqlAvailable,
+                selected == null ? null : selected.getStoreType());
+        return selected != null;
+    }
+
+    /** HikariCP waits one second after a failed connection before it reports it, which spaces the attempts. */
+    private boolean registerMysql(int attempts) {
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            MysqlDataStore mysql = openMysql();
+            if (mysql != null && mysql.getDataSource() != null) {
+                DataStoreManager.register(mysql);
+                return true;
             }
         }
-        DataStoreManager.register(new SQLiteDataStore());
-        String storeType = getConfig().getString("datasource.type");
-        //noinspection DataFlowIssue
-        dataStore = DataStoreManager.getDatastore(storeType);
-        if (dataStore == null) {
-            dataStore = DataStoreManager.getDatastore("json");
+        return false;
+    }
+
+    /**
+     * Opens the MySQL pool within {@code mysql.connectionTimeout} plus two seconds. The driver applies that timeout to
+     * the login only: a server that stops answering after it holds the driver for {@code mysql.socketTimeout}.
+     * Interrupting a virtual thread closes the socket it waits on, so the attempt ends here instead of later.
+     *
+     * @return the store, whose data source is {@code null} after a failed connection, or {@code null} without an answer
+     */
+    private @Nullable MysqlDataStore openMysql() {
+        int connectionTimeout = getConfig().getInt("mysql.connectionTimeout", 3000);
+        // HikariCP reads 0 as no limit.
+        Duration limit = Duration.ofMillis((connectionTimeout == 0 ? Integer.MAX_VALUE : connectionTimeout) + 2000L);
+        var opened = new CompletableFuture<MysqlDataStore>();
+        Thread worker = Thread.ofVirtual().name("ultitools-mysql-startup")
+                .uncaughtExceptionHandler((thread, failure) -> opened.completeExceptionally(failure)).start(() -> {
+            MysqlDataStore store = new MysqlDataStore();
+            if (!opened.complete(store) && store.getDataSource() != null) {
+                store.destroyAllOperators();
+            }
+        });
+        try {
+            if (!worker.join(limit)) {
+                worker.interrupt();
+                // Enough for the closed socket to be reported. A host name lookup cannot be interrupted.
+                worker.join(Duration.ofMillis(500));
+            }
+        } catch (InterruptedException interrupted) {
+            worker.interrupt();
+            Thread.currentThread().interrupt();
         }
-        // The backend the configuration asked for and the one actually obtained can be two
-        // different things, and this fallback used to be completely silent. See issue #183.
-        DataStoreManager.reportBackendSelection(getLogger(), storeType, mysqlEnabled, mysqlAvailable,
-                dataStore.getStoreType());
+        if (opened.complete(null)) {
+            getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_MYSQL_CONNECTION_FAILED,
+                    Arg.string("error", "not connected within " + limit.toMillis() + " ms")));
+        }
+        return opened.join();
     }
 
     /**

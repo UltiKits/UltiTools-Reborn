@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,7 +81,7 @@ class PluginManagerAopWiringTest {
     // proof) -- same "fake JDBC-capable DataStore" pattern TransactionalRollbackEndToEndTest
     // uses for its own tracer test, needed here because a mocked JdbcTransactionManager cannot
     // run a real begin()/setTimeout()/commit() cycle.
-    private static DataSource timedH2DataSource;
+    private static HikariDataSource timedH2DataSource;
 
     @BeforeAll
     static void initTimedH2DataSource() {
@@ -91,6 +92,11 @@ class PluginManagerAopWiringTest {
         // connection; an empty-string password reads as a hardcoded credential to static
         // analysis. There is no credential here.
         timedH2DataSource = new HikariDataSource(config);
+    }
+
+    @AfterAll
+    static void closeDataSource() {
+        timedH2DataSource.close();
     }
 
     @BeforeEach

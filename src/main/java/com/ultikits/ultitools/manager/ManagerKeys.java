@@ -48,6 +48,9 @@ public final class ManagerKeys {
     public static final MessageKey DATASTORE_REASON_NO_PROVIDER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.reason.no_provider");
     public static final MessageKey DATASTORE_DOWNGRADED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.downgraded");
     public static final MessageKey DATASTORE_PLAYER_DATA_STORE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.player_data_store");
+    static final MessageKey DATASTORE_STARTUP_REFUSED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.startup_refused");
+    static final MessageKey DATASTORE_STARTUP_REFUSED_EFFECT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.startup_refused_effect");
+    static final MessageKey DATASTORE_STARTUP_REFUSED_FIX = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.startup_refused_fix");
     public static final MessageKey DATASTORE_FLUSH_RATE_NEGATIVE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.flush_rate_negative");
     public static final MessageKey UPDATE_CHECKING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "update.checking");
     public static final MessageKey UPDATE_FRAMEWORK_AVAILABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "update.framework_available");

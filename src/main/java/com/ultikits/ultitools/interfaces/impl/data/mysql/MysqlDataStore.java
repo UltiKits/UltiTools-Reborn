@@ -80,9 +80,9 @@ public class MysqlDataStore implements DataStore {
         var settings = UltiTools.getInstance().getConfig();
         MysqlConfig mysqlConfig = new MysqlConfig(settings);
 
-        HikariConfig config = buildConfig(mysqlConfig);
         try {
-            dataSource = new HikariDataSource(config);
+            // Building the configuration already rejects values such as a connectionTimeout below 250.
+            dataSource = new HikariDataSource(buildConfig(mysqlConfig));
             guardedPool = new MysqlAcquisitionGuard(dataSource, settings.getLong("mysql.failFastMillis", 5000), System::nanoTime);
         } catch (Exception e) {
             UltiTools.getInstance().getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_MYSQL_CONNECTION_FAILED, Arg.string("error", String.valueOf(e.getMessage()))));

@@ -113,6 +113,9 @@ datastore:
     no_provider: "no registered data store provides that type"
   downgraded: "Data store downgraded: datasource.type in config.yml is '<configured>', but '<actual>' is actually in use. Reason: <reason>"
   player_data_store: "Player data will be read from and written to the '<store>' store. Data is not shared between backends - if this is not what you want, stop the server, fix config.yml and restart."
+  startup_refused: "UltiTools did not start. datasource.type in config.yml is '<configured>', but this data store cannot be used. Reason: <reason>"
+  startup_refused_effect: "The server keeps running, but the modules and plugins that depend on UltiTools are not active. The protection they provide, such as login protection, is not in effect. Errors they report next about missing com.ultikits.ultitools classes have the same cause."
+  startup_refused_fix: "Fix config.yml or the database, then restart the server. datasource.type must be exactly json, sqlite or mysql. To start on the json store instead, set datasource.allow-json-fallback to true: json does not contain the data of the configured store, and what is written to it is not merged back later."
   flush_rate_negative: "datasource.flushRate in config.yml is <value>, so periodic JSON flushes are off; normal shutdown still attempts a final flush. Set it to a positive number of seconds and restart the server."
 update:
   checking: "Checking for updates..."
