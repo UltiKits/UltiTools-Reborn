@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ultikits.ultitools.ui.ContainerChanges;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import java.lang.reflect.Field;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.bukkit.Material;
@@ -35,6 +37,34 @@ class ContributionLedgerTest {
         assertThat(ledger.snapshot().putIn()).isEmpty();
         assertThat(ledger.snapshot().takenOut()).containsExactly(stone(2));
     }
+    @Test void puttingTheBaselineBackCreditsOnlyTheExcess() {
+        ContributionLedger ledger = new ContributionLedger();
+        ledger.take(first, stone(5), 5);
+        ledger.put(first, stone(2));
+        ContributionLedger staged = ledger.copy();
+        staged.put(first, stone(4));
+        assertThat(staged.snapshot().putInBy()).containsOnlyKeys(first);
+        assertThat(staged.snapshot().putInBy().get(first)).containsExactly(stone(1));
+        assertThat(ledger.snapshot().putInBy()).isEmpty();
+    }
+    @Test void anotherPlayersPutInRestoresTheBaselineUntilTheTakerPutsItBack() {
+        ContributionLedger ledger = new ContributionLedger();
+        ledger.take(first, stone(5), 5);
+        ledger.put(second, stone(5));
+        assertThat(ledger.snapshot().putInBy()).isEmpty();
+        ledger.put(first, stone(5));
+        assertThat(ledger.snapshot().putInBy()).containsOnlyKeys(second);
+        assertThat(ledger.snapshot().putInBy().get(second)).containsExactly(stone(5));
+    }
+    @Test void puttingBackAnotherPlayersItemsRestoresThatPlayersCredit() {
+        ContributionLedger ledger = new ContributionLedger();
+        ledger.put(first, stone(5));
+        ledger.take(second, stone(5), 5);
+        ledger.put(second, stone(5));
+        assertThat(ledger.snapshot().putInBy()).containsOnlyKeys(first);
+        assertThat(ledger.snapshot().putInBy().get(first)).containsExactly(stone(5));
+        assertThat(ledger.snapshot().takenOut()).isEmpty();
+    }
     @Test void snapshotsAreIndependentImmutableAndMergedBySimilarity() {
         ContributionLedger ledger = new ContributionLedger();
         ItemStack contributed = stone(3);
@@ -64,6 +94,72 @@ class ContributionLedgerTest {
         assertThat(ledger.snapshot().isEmpty()).isFalse();
         ledger.take(first, new ItemStack(Material.DIRT, 2), 2);
         assertThat(ledger.snapshot().takenOut()).isEqualTo(List.of(stone(8), new ItemStack(Material.DIRT, 2)));
+    }
+    @Test void passingItemsBetweenTwoPlayersDoesNotGrowTheRecords() throws ReflectiveOperationException {
+        ContributionLedger ledger = new ContributionLedger();
+        for (int pass = 0; pass < 2000; pass++) {
+            ledger.put(first, stone(1));
+            ledger.take(second, stone(1), 1);
+            assertThat(records(ledger)).as("pass %d", pass).isLessThanOrEqualTo(2);
+        }
+        assertThat(ledger.snapshot().isEmpty()).isTrue();
+        assertThat(ledger.snapshot().putInBy()).isEmpty();
+        ledger.put(second, stone(2003));
+        assertThat(ledger.snapshot().putInBy().get(first)).containsExactly(stone(2000));
+        assertThat(ledger.snapshot().putInBy().get(second)).containsExactly(stone(3));
+    }
+    @Test void itemsOfTwoPlayersPassedToAThirdKeepTheirContributors() {
+        ContributionLedger ledger = new ContributionLedger();
+        for (int pass = 0; pass < 1000; pass++) {
+            ledger.put(first, stone(1));
+            ledger.take(third, stone(1), 1);
+            ledger.put(second, stone(2));
+            ledger.take(third, stone(2), 2);
+        }
+        assertThat(ledger.snapshot().putInBy()).isEmpty();
+        ledger.put(third, stone(2));
+        assertThat(ledger.snapshot().putInBy()).containsOnlyKeys(second);
+        ledger.put(third, stone(1));
+        assertThat(ledger.snapshot().putInBy().get(first)).containsExactly(stone(1));
+        ledger.put(third, stone(3000));
+        assertThat(ledger.snapshot().putInBy().get(first)).containsExactly(stone(1000));
+        assertThat(ledger.snapshot().putInBy().get(second)).containsExactly(stone(2000));
+        assertThat(ledger.snapshot().putInBy().get(third)).containsExactly(stone(3));
+        assertThat(ledger.snapshot().putIn()).containsExactly(stone(3003));
+    }
+    @Test void movingItemsWithinTheContainerDoesNotGrowTheRecords() throws ReflectiveOperationException {
+        ContributionLedger ledger = new ContributionLedger();
+        ItemStack dirt = new ItemStack(Material.DIRT, 5);
+        ledger.put(second, dirt);
+        for (int pass = 0; pass < 2000; pass++) {
+            UUID player = pass % 3 == 0 ? second : first;
+            ledger.take(player, stone(5), 5);
+            ledger.take(player, dirt, 5);
+            ledger.put(player, dirt);
+            ledger.put(player, stone(5));
+            assertThat(records(ledger)).as("pass %d", pass).isLessThanOrEqualTo(8);
+        }
+        assertThat(ledger.snapshot().putInBy()).containsOnlyKeys(second);
+        assertThat(ledger.snapshot().putInBy().get(second)).containsExactly(dirt);
+    }
+    @Test void takingStillReducesTheOldestPutInsOfAnyPlayer() {
+        ContributionLedger ledger = new ContributionLedger();
+        ledger.put(first, stone(1));
+        ledger.put(second, stone(3));
+        ledger.put(first, stone(3));
+        ledger.take(third, stone(1), 1);
+        ledger.take(third, stone(2), 2);
+        assertThat(ledger.snapshot().putInBy().get(first)).containsExactly(stone(3));
+        assertThat(ledger.snapshot().putInBy().get(second)).containsExactly(stone(1));
+    }
+    /** Every record the ledger holds, whatever lists it uses. */
+    private static int records(ContributionLedger ledger) throws ReflectiveOperationException {
+        int total = 0;
+        for (Field field : ContributionLedger.class.getDeclaredFields()) {
+            field.setAccessible(true);
+            if (field.get(ledger) instanceof Collection<?> records) { total += records.size(); }
+        }
+        return total;
     }
     private static ItemStack stone(int amount) { return new ItemStack(Material.STONE, amount); }
 }

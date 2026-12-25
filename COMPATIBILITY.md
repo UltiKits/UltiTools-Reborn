@@ -1054,6 +1054,31 @@ Cancel only your own plugin's tasks.
   answers `false` and `show` ends with `DISCONNECTED`. The new connection is not affected. Module authors and external
   plugin developers: after asynchronous work, get the player again with `Bukkit.getPlayer(uuid)`.
 
+- As of 7.10.1, a storage container gives back to each player at most what they put in minus what they took out. This
+  applies to a refused commit and to the end of a `RETURN_TO_CONTRIBUTORS` container. Put-ins and take-outs of similar
+  items by the same player offset each other in any order.
+  - If one player takes baseline items out and another puts similar items in, those restore the baseline and are not
+    given back. If the first player puts theirs back as well, the second player's credit returns.
+    In the same way, items that one player takes out of another's put-ins and puts back stay credited to the other.
+    When a `RETURN_TO_CONTRIBUTORS` container ends, items that restored the baseline go to the undelivered handler under
+    the nil UUID, like the rest of the baseline.
+  - `ContainerChanges#putInBy()` reports these net amounts, so they can add up to less than `putIn()`. `putIn()`,
+    `takenOut()` and `isEmpty()` are unchanged: a change of the layout alone is still written to the store.
+  - A commit that answers `UNCHANGED` starts this account again, like one that answers `WRITTEN`.
+  - A refused commit still does not take back items that a viewer took out and kept.
+  - Module authors and external plugin developers need no change, unless their code expects the amounts of `putInBy()`
+    to add up to `putIn()`. A journal of `putInBy()` now holds what the container would give back.
+
+- As of 7.10.1, items that `UiService#deliver` or a container return drops because the inventory is full belong to the
+  recipient: no other player can pick them up until they despawn. The framework sets `Item#setOwner` before the item
+  spawns, so `ItemSpawnEvent` listeners see the owner and can change it.
+  - The owner stays set when the recipient leaves the server. Hoppers, hopper minecarts and mobs that collect items
+    ignore it, and the item despawns at the usual time. `Delivery#dropped()` therefore still does not mean that the
+    player has the item.
+  - Items the server itself drops, for example a cursor item when a screen closes with a full inventory, are unchanged.
+  - Module authors and external plugin developers: if another player is meant to pick up the overflow, drop the items
+    yourself with `World#dropItemNaturally` instead of delivering them.
+
 #### Configuration (7.10.1)
 
 - As of 7.10.1, a configuration whose missing keys or comments could not be written when it was registered keeps the values
