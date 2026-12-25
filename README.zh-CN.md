@@ -267,6 +267,7 @@ UltiTools-API 7.10.0 为模块作者和外部插件开发者提供以下工具�
 
 用 [`/upm` 管理模块](https://dev.ultikits.com/zh/guide/advanced/module-versioning#%E5%9C%A8%E6%9C%8D%E5%8A%A1%E5%99%A8%E4%B8%8A%E6%9B%B4%E6%96%B0%E5%92%8C%E5%8D%B8%E8%BD%BD)，将安装、更新或卸载排队到下次重启；安装或更新后的模块未能加载时，UltiTools 会回滚这次变更。
 若需要远程操作，请查阅[面板集成及其能力设置](https://dev.ultikits.com/zh/guide/advanced/panel-integration)。
+UltiTools 自己的 `plugins/UltiTools/config.yml` 要在服务器上本地编辑：面板可以读取这个文件，但不能写入或删除。
 
 浏览[使用 UltiTools 开发的模块列表](https://doc.ultikits.com/module/)，并查看模块作者的发布说明，确认是否有其他要求。
 

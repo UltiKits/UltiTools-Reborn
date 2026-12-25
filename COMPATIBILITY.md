@@ -1045,6 +1045,27 @@ This patch only fixes defects and adds no public API.
   rule on that line: it is written or removed only while it holds the value last read; otherwise it stays and one warning
   names the change as not written. `BigDecimal` keys written with another number of decimals are still not found; see the
   known limits of typed map keys. Applies to modules and connected external plugins. Nothing to do.
+- As of 7.10.1, UltiTools' own `config.yml` is changed on the server only. A `files.write` or `files.delete` request
+  for that file is answered `path_not_allowed`. The file keeps its bytes, and the remote action log records one
+  `DENIED` entry. No setting turns this off.
+  - The rule follows the data folder UltiTools really uses and the file a request really reaches: a linked folder,
+    `config.yml` being a link itself, a hard link under another name and a different letter case are all recognised.
+  - It also covers every file beside it whose name starts with `config.yml.`, such as a backup. A `config.update` for
+    a registered module configuration that leads to this file is refused too.
+  - A write through any symbolic link that leads to the file is refused. A delete is refused for the symbolic links
+    UltiTools itself passes on its way to the file. Any other symbolic link to it can still be deleted: only the link
+    is removed, and the configuration stays as it was.
+  - Reading and listing the file are unchanged, and so is every other plugin's or module's configuration,
+    including one named `config.yml`.
+  - **Operators:** edit `plugins/UltiTools/config.yml` on the server, then run `/ul reload` or restart. Some settings
+    take effect only after a restart.
+  - **Module authors and external plugin developers:** nothing to do.
+  - Known limitation: this rule needs a filesystem that reports a stable file identity. On a filesystem that does not,
+    keep `ultipanel.capabilities.file-write` and `ultipanel.capabilities.file-delete` off.
+  - Known limitation: while UltiTools' `config.yml` cannot be examined, because it is a looping symbolic link or its
+    folder is not accessible, `files.write` and `config.update` for every other existing file are refused as well, and
+    so is `files.delete` except for symbolic links. The answer still names UltiTools' `config.yml`. Repair the link or
+    the folder's permissions on the server.
 
 #### Module loading (7.10.1)
 

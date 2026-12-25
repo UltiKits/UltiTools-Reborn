@@ -44,7 +44,8 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
  * so the whole 6.3.0 guard set applies to protocol v2 exactly as it applied to v1: the editable
  * roots, the protected server files and extensions, the credential basenames and glob patterns,
  * the remote action log's directory and (since plan 22-07) the framework's own
- * {@code .ultikits/} state directory. This class never builds a {@link File} from a request path
+ * {@code .ultikits/} state directory. A write or a delete is also refused for the framework's own
+ * {@code config.yml}, which can still be read. This class never builds a {@link File} from a request path
  * on its own; it acts only on the operand the guard returns.</p>
  *
  * <p><b>Every file decision is recorded.</b> Protocol v1 recorded one {@code RemoteActionLog}
@@ -457,7 +458,7 @@ final class RemoteFileOperations implements CloudRequestHandler {
             return;
         }
 
-        FileOperationManager.ResolvedTarget target = files.resolveTarget(path, FileOperationManager.ResolveMode.FOLLOW);
+        FileOperationManager.ResolvedTarget target = files.resolveTarget(path, FileOperationManager.ResolveMode.WRITE);
         if (!target.getDecision().isAllowed()) {
             refuseWrite(channel, request.id(), path, "path_not_allowed", target.getDecision().getMessage());
             return;

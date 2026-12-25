@@ -271,6 +271,7 @@ Use a full restart after changing JARs. `/ul reload` reloads configuration and m
 
 Use [`/upm` module management](https://dev.ultikits.com/guide/advanced/module-versioning#updating-and-uninstalling-on-a-server) to queue installs, updates, or removals for the next restart; if an install or
 update fails to load, UltiTools rolls it back. For optional remote operations, see [panel integration and its capability settings](https://dev.ultikits.com/guide/advanced/panel-integration).
+Edit UltiTools' own `plugins/UltiTools/config.yml` on the server: the panel can read this file but never write or delete it.
 
 Browse [modules built with UltiTools](https://doc.ultikits.com/en/module/) and check the author’s release notes for any additional requirements.
 
