@@ -100,7 +100,10 @@ final class CommandCompleter {
     }
 
     /** Asks Brigadier; a command line nested by {@code execute ... run} is completed, and refused, as its own line. */
-    CompletableFuture<Found> complete(String line, Brigadier brigadier) throws ReflectiveOperationException {
+    CompletableFuture<Found> complete(String typed, Brigadier brigadier) throws ReflectiveOperationException {
+        // The command map ignores the case of a command name, Brigadier does not.
+        int name = Math.max(0, typed.indexOf(' '));
+        String line = typed.substring(0, name).toLowerCase(Locale.ROOT) + typed.substring(name);
         CommandDispatcher<Object> dispatcher = brigadier.dispatcher();
         ParseResults<Object> parsed = dispatcher.parse(line, brigadier.source());
         int nested = 0;
@@ -119,6 +122,23 @@ final class CommandCompleter {
             return new Found(start, line.substring(0, start),
                     suggestions.getList().stream().map(Suggestion::getText).toList());
         });
+    }
+
+    /**
+     * Command names from an event for the first word. The event's buffer starts with a slash that is not part of the
+     * name, and a listener may answer with it; a name that is registered with a slash, such as {@code /wand}, stays.
+     */
+    static List<String> namesFromEvent(List<String> texts) {
+        CommandMap commands = Bukkit.getServer().getCommandMap();
+        List<String> names = new ArrayList<>();
+        for (String text : texts) {
+            String name = text;
+            while (name != null && name.startsWith("/") && commands.getCommand(name) == null) {
+                name = name.substring(1);
+            }
+            names.add(name);
+        }
+        return names;
     }
 
     /** Suggestions from a completer or an event, which replace the last word and may not be filtered by it. */

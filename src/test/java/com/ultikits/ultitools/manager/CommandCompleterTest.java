@@ -81,6 +81,15 @@ class CommandCompleterTest {
     }
 
     @Test
+    void theCommandNameMayBeTypedInAnyCaseAsWhenItRuns() throws Exception {
+        var found = completer.complete("GameMode cre", brigadier).get();
+
+        assertThat(found.start()).isEqualTo(9);
+        assertThat(found.texts()).containsExactly("creative");
+        assertThat(completer.complete("KILL @e[TY", brigadier).get().start()).isEqualTo(8);
+    }
+
+    @Test
     void theReplacementMayStartInsideAWord() throws Exception {
         var found = completer.complete("kill @e[ty", brigadier).get();
 

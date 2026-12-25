@@ -76,6 +76,8 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
     private final ThreadPoolExecutor worker;
     private final AtomicReference<Runnable> serverTask = new AtomicReference<>();
     private final AtomicBoolean serverTaskQueued = new AtomicBoolean();
+    /** The plugin whose asynchronous listener is running; it alone can hold up every later request. */
+    private volatile String asking;
     private Long lastWarning;
 
     /**
@@ -123,8 +125,7 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
         }
         Question question = new Question(request.id(), channel, new TypedLine(input));
         try {
-            timers.schedule(() -> question.fail("The server did not answer in time."), DEADLINE_MS,
-                    TimeUnit.MILLISECONDS);
+            timers.schedule(question::expire, DEADLINE_MS, TimeUnit.MILLISECONDS);
             worker.execute(question);
         } catch (RejectedExecutionException stopping) {
             // The framework is being disabled; the connection closes with it.
@@ -186,9 +187,19 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
             }
         }
 
-        private void fail(String message) {
-            if (answered.compareAndSet(false, true)) {
-                channel.replyError(id, RESULT, "internal_error", message, null);
+        private boolean fail(String message) {
+            if (!answered.compareAndSet(false, true)) {
+                return false;
+            }
+            channel.replyError(id, RESULT, "internal_error", message, null);
+            return true;
+        }
+
+        private void expire() {
+            String plugin = asking;
+            if (channel.isOpen() && fail("The server did not answer in time.")) {
+                warn("the panel got no command suggestions within " + DEADLINE_MS + " ms" + (plugin == null ? ""
+                        : ", waiting for a tab-completion listener of " + plugin));
             }
         }
 
@@ -202,7 +213,7 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
             } catch (InterruptedException stopping) {
                 Thread.currentThread().interrupt();
             } catch (TimeoutException late) {
-                fail("The server did not answer in time.");
+                expire();
             } catch (Exception | Error failure) {
                 warn("a command completer", failure);
                 fail("The suggestions could not be computed.");
@@ -235,7 +246,7 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
                 return;
             }
             if (handled != null) {
-                finish(completer, sender, CommandCompleter.lastWord(line.text, handled), result);
+                finish(completer, sender, CommandCompleter.lastWord(line.text, fromEvent(handled)), result);
                 return;
             }
             CompletableFuture<CommandCompleter.Found> found = completer.complete(line.text);
@@ -260,9 +271,13 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
                 TabCompleteEvent event = new TabCompleteEvent(sender, "/" + line.text, new ArrayList<>(found.texts()));
                 call(event, TabCompleteEvent.getHandlerList());
                 kept = new CommandCompleter.Found(found.start(), found.before(),
-                        event.isCancelled() ? List.of() : event.getCompletions());
+                        event.isCancelled() ? List.of() : fromEvent(event.getCompletions()));
             }
             result.complete(data(kept, completer));
+        }
+
+        private List<String> fromEvent(List<String> texts) {
+            return line.text.indexOf(' ') < 0 ? CommandCompleter.namesFromEvent(texts) : texts;
         }
 
         /** Narrows the suggestions to what the panel may run and the contract carries. */
@@ -330,24 +345,24 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
     private void call(Event event, HandlerList handlers) {
         for (RegisteredListener listener : handlers.getRegisteredListeners()) {
             if (listener.getPlugin().isEnabled()) {
+                String plugin = listener.getPlugin().getName();
+                if (event.isAsynchronous()) {
+                    asking = plugin;
+                }
                 try {
                     listener.callEvent(event);
                 } catch (Exception | Error failure) {
-                    warn("a tab-completion listener of " + listener.getPlugin().getName(), failure);
+                    warn("a tab-completion listener of " + plugin, failure);
+                } finally {
+                    if (event.isAsynchronous()) {
+                        asking = null;
+                    }
                 }
             }
         }
     }
 
-    /** At most once a minute: a broken completer fails again on every key press. */
     private void warn(String what, Throwable failure) {
-        synchronized (this) {
-            long now = System.nanoTime();
-            if (lastWarning != null && now - lastWarning < WARNING_INTERVAL_NANOS) {
-                return;
-            }
-            lastWarning = now;
-        }
         String failed = what;
         Throwable root = failure;
         while (root.getCause() != null) {
@@ -356,7 +371,18 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
             }
             root = root.getCause();
         }
-        PanelConnectionLog.log(Level.WARNING, "UltiCloud: " + failed + " failed while the panel asked for suggestions ("
-                + root.getClass().getName() + "). What was typed is not logged.");
+        warn(failed + " failed while the panel asked for suggestions (" + root.getClass().getName() + ")");
+    }
+
+    /** At most once a minute: a broken completer fails again on every key press. */
+    private void warn(String what) {
+        synchronized (this) {
+            long now = System.nanoTime();
+            if (lastWarning != null && now - lastWarning < WARNING_INTERVAL_NANOS) {
+                return;
+            }
+            lastWarning = now;
+        }
+        PanelConnectionLog.log(Level.WARNING, "UltiCloud: " + what + ". What was typed is not logged.");
     }
 }

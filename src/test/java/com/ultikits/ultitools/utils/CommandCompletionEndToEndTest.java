@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import java.nio.file.Files;
@@ -15,12 +16,15 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -123,6 +127,26 @@ class CommandCompletionEndToEndTest {
         } finally {
             errors.shutdown();
         }
+    }
+
+    @Test
+    void disablingTheFrameworkEndsTheCompletionThread() throws Exception {
+        session.config().set(SETTING, true);
+        AtomicReference<Thread> answering = new AtomicReference<>();
+        server.getPluginManager().registerEvents(new Listener() {
+            @EventHandler
+            public void on(AsyncTabCompleteEvent event) {
+                answering.set(Thread.currentThread());
+            }
+        }, MockBukkit.createMockPlugin());
+        start();
+        complete("warp ", 1);
+        assertThat(answering.get().isAlive()).isTrue();
+
+        session.close();
+
+        answering.get().join(TimeUnit.SECONDS.toMillis(10));
+        assertThat(answering.get().isAlive()).as("an idle thread would live for 30 seconds").isFalse();
     }
 
     private void start() throws Exception {

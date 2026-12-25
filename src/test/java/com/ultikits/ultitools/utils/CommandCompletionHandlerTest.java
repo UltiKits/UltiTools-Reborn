@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 
 import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
 import com.google.gson.JsonObject;
+import com.ultikits.ultitools.commands.tabcomplete.MethodInvocationCompleter;
+import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.manager.CommandCompletionHandler;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
@@ -34,8 +36,11 @@ import java.util.stream.IntStream;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.server.TabCompleteEvent;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.RegisteredListener;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -67,6 +72,7 @@ class CommandCompletionHandlerTest {
     private final BlockingQueue<Runnable> serverThread = new LinkedBlockingQueue<>();
     private final AtomicInteger asked = new AtomicInteger();
     private final List<String> log = new CopyOnWriteArrayList<>();
+    private Plugin listening;
 
     @BeforeEach
     void setUp() {
@@ -217,6 +223,109 @@ class CommandCompletionHandlerTest {
         assertThat(suggestions(complete("o"))).as("a blocked first word from another plugin").isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {"\"\"|0", "/|1", "o|0", "/o|1", "\" /o\"|2"})
+    void aCommandNameAnEventGivesWithTheSlashOfItsBufferIsTheNameWithoutIt(String input, int start) throws Exception {
+        register("minecraft", "op", List.of(), "x");
+        register("shop", "oracle", List.of(), "x");
+        listen(new Listener() {
+            @EventHandler
+            public void on(AsyncTabCompleteEvent event) {
+                event.setCompletions(List.of("/op", "/minecraft:op", "//op", "/oracle"));
+            }
+        });
+
+        JsonObject data = complete(input);
+
+        assertThat(suggestions(data)).containsExactly("oracle");
+        assertThat(data.get("start").getAsInt()).isEqualTo(start);
+    }
+
+    @Test
+    void theSynchronousEventMayGiveNamesWithThatSlashToo() throws Exception {
+        register("minecraft", "op", List.of(), "x");
+        register("shop", "oracle", List.of(), "x");
+        register("edit", "/wand", List.of(), "x");
+        listen(new Listener() {
+            @EventHandler
+            public void on(TabCompleteEvent event) {
+                event.setCompletions(List.of("/op", "/oracle", "//wand", "/wand"));
+            }
+        });
+
+        assertThat(suggestions(complete("o"))).containsExactly("oracle", "/wand");
+        assertThat(suggestions(complete("oracle "))).as("an argument is not a command name")
+                .containsExactly("/op", "/oracle", "//wand", "/wand");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/wand", "//wand"})
+    void aNameThatReallyStartsWithASlashKeepsIt(String given) throws Exception {
+        register("edit", "/wand", List.of(), "x");
+        listen(new Listener() {
+            @EventHandler
+            public void on(AsyncTabCompleteEvent event) {
+                event.setCompletions(List.of(given));
+            }
+        });
+
+        JsonObject data = complete("//wa");
+
+        assertThat(suggestions(data)).containsExactly("/wand");
+        assertThat(data.get("start").getAsInt()).isEqualTo(1);
+    }
+
+    @Test
+    void aListenerOfADisabledPluginIsNotAsked() throws Exception {
+        register("shop", "warp", List.of(), "own");
+        Plugin disabled = mock(Plugin.class);
+        RegisteredListener listener = new RegisteredListener(new Listener() { },
+                (ignored, event) -> ((AsyncTabCompleteEvent) event).setCompletions(List.of("fromDisabled")),
+                EventPriority.NORMAL, disabled, false);
+        AsyncTabCompleteEvent.getHandlerList().register(listener);
+        try {
+            assertThat(suggestions(complete("warp "))).containsExactly("own");
+            when(disabled.isEnabled()).thenReturn(true);
+            assertThat(suggestions(complete("warp "))).containsExactly("fromDisabled");
+        } finally {
+            AsyncTabCompleteEvent.getHandlerList().unregister(listener);
+        }
+    }
+
+    @Test
+    void aFailingSuggestMethodOfARealRequestIsLoggedWithoutWhatWasTyped() throws Exception {
+        var method = new MethodInvocationCompleter.Compiled(this, "suggestFailing");
+        server.getCommandMap().register("shop", new Command("pay") {
+            @Override public boolean execute(CommandSender by, String label, String[] args) { return true; }
+            @Override public List<String> tabComplete(CommandSender by, String alias, String[] args) {
+                return method.complete(TabCompletionContext.builder().sender(by).commandName("pay").args(args)
+                        .currentArgIndex(0).partialArg(args[0]).executorInstance(CommandCompletionHandlerTest.this).build());
+            }
+        });
+        List<LogRecord> records = new CopyOnWriteArrayList<>();
+        Handler capture = new Handler() {
+            @Override public void publish(LogRecord record) { records.add(record); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        Logger logger = Logger.getLogger(MethodInvocationCompleter.class.getName());
+        logger.addHandler(capture);
+        try {
+            assertThat(suggestions(complete("pay " + MARKER))).isEmpty();
+        } finally {
+            logger.removeHandler(capture);
+        }
+        assertThat(records).singleElement().satisfies(record -> {
+            assertThat(record.getThrown()).isNull();
+            assertThat(record.getMessage()).contains("java.lang.IllegalStateException").doesNotContain(MARKER);
+        });
+    }
+
+    @SuppressWarnings("unused") // invoked by name
+    public List<String> suggestFailing(CommandSender by, String partial) {
+        throw new IllegalStateException("bad " + partial);
+    }
+
     @Test
     void aCancelledEventMeansNoSuggestions() throws Exception {
         register("shop", "warp", List.of(), "own");
@@ -293,6 +402,7 @@ class CommandCompletionHandlerTest {
     @Test
     void aBlockedServerThreadGetsOneTaskHoweverMuchIsTyped() throws Exception {
         register("shop", "warp", List.of(), "own");
+        loadWhatTheFirstAnswerLoads();
         long started = System.nanoTime();
         for (int i = 0; i < 60; i++) {
             handler.handle(request("warp " + i), channel);
@@ -313,6 +423,7 @@ class CommandCompletionHandlerTest {
 
     @Test
     void aListenerThatNeverReturnsStillLeavesEveryRequestAnswered() throws Exception {
+        loadWhatTheFirstAnswerLoads();
         CountDownLatch release = new CountDownLatch(1);
         listen(new Listener() {
             @EventHandler
@@ -321,12 +432,17 @@ class CommandCompletionHandlerTest {
             }
         });
         long started = System.nanoTime();
-        handler.handle(request("warp a"), channel);
+        handler.handle(request("warp " + MARKER), channel);
         handler.handle(request("warp b"), channel);
         while (sent.frames().size() < 2) {
             assertThat(System.nanoTime() - started).isLessThan(TimeUnit.MILLISECONDS.toNanos(3000));
             Thread.sleep(10);
         }
+        for (int i = 0; i < 500 && log.isEmpty(); i++) {
+            Thread.sleep(10);
+        }
+        assertThat(log).as("one line that names the plugin").singleElement().asString()
+                .contains("2500 ms", "listener of " + listening.getName()).doesNotContain(MARKER);
         release.countDown();
         register("shop", "warp", List.of(), "own");
         assertThat(suggestions(complete("warp "))).containsExactly("own");
@@ -359,7 +475,14 @@ class CommandCompletionHandlerTest {
     }
 
     private void listen(Listener listener) {
-        server.getPluginManager().registerEvents(listener, MockBukkit.createMockPlugin());
+        listening = MockBukkit.createMockPlugin();
+        server.getPluginManager().registerEvents(listener, listening);
+    }
+
+    /** Checking the first frame loads the contract's schemas, which on a busy machine outlasts what a timing allows. */
+    private void loadWhatTheFirstAnswerLoads() throws InterruptedException {
+        complete("");
+        sent.clear();
     }
 
     private static CloudRequest request(String input) {

@@ -933,10 +933,14 @@ listeners are asked with the same sender that runs panel commands, which has the
   Brigadier redirect such as `tp` for `teleport` has to be listed itself, and suggestions that another plugin supplies
   through an event for the command after `run` are not checked.
 - The typed text can hold a password. The framework never writes it to the log, the action log, the command history or
-  an error report; when a completer or listener fails, it logs only the command or plugin and the exception's type, at
-  most once a minute. A plugin that logs the text itself still does.
+  an error report. When a completer or listener fails, or an answer takes too long, it logs one line at most once a
+  minute, with the command or plugin and the exception's type. A failing `@CmdParam(suggest = ...)` method is logged
+  each time, as in the game, but with the method's name and the exception's type only. A plugin that logs the text
+  itself still does.
 - An answer holds at most 100 suggestions of at most 256 characters each. If a completer or listener takes longer than
   2.5 seconds, the panel gets no suggestions. A completer runs on the server thread and cannot be interrupted.
+- When a listener handles or cancels `AsyncTabCompleteEvent`, the panel shows only what the event holds, or nothing.
+  Paper's own console then still adds Brigadier's suggestions, unless that is switched off in Paper's configuration.
 
 ### Module loading and components (7.11)
 
