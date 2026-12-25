@@ -10,7 +10,7 @@
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <ultitools.version>7.10.1-SNAPSHOT</ultitools.version>
+        <ultitools.version>7.11.0-SNAPSHOT</ultitools.version>
     </properties>
 
     <repositories>

@@ -1,4 +1,15 @@
 {
+  "7.11": [
+    "Data and storage (7.11)",
+    "Commands (7.11)",
+    "User interfaces (7.11)",
+    "Configuration (7.11)",
+    "Scheduling (7.11)",
+    "Events and panel (7.11)",
+    "Module loading and components (7.11)",
+    "Services and helpers (7.11)",
+    "Test kit (7.11)"
+  ],
   "7.10": [
     "Additional changes in 7.10.1",
     "Data and storage (7.10)",
