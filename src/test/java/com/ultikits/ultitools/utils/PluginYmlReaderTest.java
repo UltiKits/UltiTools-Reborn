@@ -2,6 +2,7 @@ package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doThrow;
@@ -31,6 +32,8 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -131,6 +134,48 @@ class PluginYmlReaderTest {
         LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
         assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
                 jar.getName(), "plugin.yml");
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void descriptorThatBreaksTheParserReturnsEmptyAndNamesTheJar(String line) throws Exception {
+        File jar = writePluginYmlJar("name: Broken\nmain: fixture.Broken\napi-version: 700\n" + line);
+
+        LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
+        assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                "Malformed plugin.yml in module JAR '" + jar.getName() + "'");
+    }
+
+    @Test
+    void refusedSignatureIsNotReportedAsAMalformedDescriptor() {
+        SecurityException digest = new SecurityException("digest error for plugin.yml");
+        Reader signed = mock(Reader.class, invocation -> {
+            throw digest;
+        });
+
+        assertThatThrownBy(() -> PluginYmlReader.load(signed)).isSameAs(digest);
+    }
+
+    @Test
+    void anchorsThatDoNotContainThemselvesAreAccepted() throws Exception {
+        File jar = writePluginYmlJar("name: Shared\nauthors: &people [Ann, Bob]\ncredits: [*people, *people]\n"
+                + "defaults: &defaults {a: 1}\nfirst: *defaults\nsecond: *defaults\n");
+
+        assertThat(PluginYmlReader.readFromJarFile(jar).getName()).isEqualTo("Shared");
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void malformedDescriptorInAClassDirectoryNamesItsPath(String line) throws Exception {
+        Path directory = tempDir.toPath().resolve("directory-classes");
+        Files.createDirectories(directory.resolve("fixture"));
+        Files.write(directory.resolve("fixture/Loose.class"), BootstrapFixtures.plainClass("fixture.Loose"));
+        Path descriptor = Files.writeString(directory.resolve("plugin.yml"), "name: Broken\n" + line);
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {directory.toUri().toURL()}, null)) {
+            Class<?> loose = loader.loadClass("fixture.Loose");
+            LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.read(loose));
+            assertThat(warning.getMessage()).contains(descriptor.toString());
+        }
     }
 
     @Test

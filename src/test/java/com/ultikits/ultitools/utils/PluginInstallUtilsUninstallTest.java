@@ -30,6 +30,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.plugin.PluginMock;
@@ -159,6 +161,20 @@ class PluginInstallUtilsUninstallTest {
         assertThat(report.undetermined())
                 .as("a plugin.yml that cannot be parsed says nothing, which is not the same as saying no")
                 .containsExactly(malformed.getAbsolutePath());
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void stateC_pluginYmlThatBreaksTheParser_isUndeterminedAndDoesNotBlockTheUninstall(String line) throws IOException {
+        File jar = writeModuleJar(MODULE_NAME);
+        File malformed = writeJarDeclaring("aa-malformed.jar", "name: Broken\nmain: fixture.Broken\n" + line);
+
+        PendingTestValues.RemovalObservation report = PendingTestValues.queueAndApply(MODULE_NAME);
+
+        assertThat(jar).doesNotExist();
+        assertThat(malformed).exists();
+        assertThat(report.queued()).isTrue();
+        assertThat(report.undetermined()).containsExactly(malformed.getAbsolutePath());
     }
 
     @Test

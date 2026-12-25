@@ -19,6 +19,7 @@ import com.ultikits.testfixtures.externalmessages.MessagesProbePlugin;
 import com.ultikits.testfixtures.externalmessages.MessagesProbePlugin.ProbeBinding;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
@@ -35,6 +36,7 @@ import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.text.internal.TextEngineFixture;
 import java.io.IOException;
+import java.io.StringReader;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -49,6 +51,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.bukkit.Bukkit;
@@ -61,6 +64,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.objenesis.ObjenesisStd;
@@ -256,6 +261,41 @@ class ExternalPluginMessagesTest {
 
         assertThat(renderFor(binding(plugin).messages(), Locale.JAPAN)).isEqualTo("Hello from the plugin");
         assertThat(warnings).contains("External plugin 'InvalidSourceProbe' has invalid source-language 'not-a-locale'; using en");
+    }
+
+    @ParameterizedTest
+    @MethodSource("malformedDescriptors")
+    void descriptorOnlyUltiToolsCannotReadKeepsTheConnectionAndCatalogue(String descriptor, String line,
+            boolean classDirectory) throws Exception {
+        assertThatCode(() -> new PluginDescriptionFile(new StringReader(
+                "name: OddDescriptorProbe\nversion: '1'\nmain: fixture.Main\n" + line)))
+                .as("the server itself accepts this descriptor").doesNotThrowAnyException();
+        JavaPlugin plugin = plugin("OddDescriptorProbe", Map.of(descriptor, "name: OddDescriptorProbe\n" + line,
+                "messages/en.yml", "greeting: Hello from the plugin\n"), classDirectory);
+
+        UltiToolsAPI.connect(plugin);
+
+        assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+        assertThat(renderFor(binding(plugin).messages(), Locale.JAPAN)).isEqualTo("Hello from the plugin");
+        assertThat(warnings).filteredOn(warning -> warning.startsWith("External plugin 'OddDescriptorProbe'"))
+                .singleElement().asString().contains(" has a " + descriptor + " UltiTools cannot read (")
+                .endsWith("; using en as the source language of its messages");
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void descriptorOnlyUltiToolsCannotReadDoesNotStopAPluginWithoutACatalogue(String line) throws Exception {
+        JavaPlugin plugin = plugin("OddDescriptorProbe", Map.of("plugin.yml", "name: OddDescriptorProbe\n" + line));
+
+        UltiToolsAPI.connect(plugin);
+
+        assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+        assertThat(binding(plugin).messages()).isSameAs(frameworkMessages);
+    }
+
+    private static Stream<Arguments> malformedDescriptors() {
+        return Stream.of("plugin.yml", "paper-plugin.yml").flatMap(descriptor -> BootstrapFixtures.malformedDescriptorLines()
+                .flatMap(line -> Stream.of(true, false).map(directory -> Arguments.of(descriptor, line, directory))));
     }
 
     @Test

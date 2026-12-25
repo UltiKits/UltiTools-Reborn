@@ -14,7 +14,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +51,7 @@ public final class PluginYmlReader {
 
     private static final Logger LOGGER = Logger.getLogger(PluginYmlReader.class.getName());
     private static final String PLUGIN_YML_ENTRY = "plugin.yml";
+    private static final String SELF_REFERENCE = "an anchor refers to itself";
 
     private PluginYmlReader() {
         // Utility class - not instantiable.
@@ -193,8 +196,13 @@ public final class PluginYmlReader {
                 return PluginYmlInfo.EMPTY;
             }
             try (InputStream inputStream = jar.getInputStream(entry)) {
-                return parse(inputStream, jarFile.getName(), reportWarning);
+                return parse(inputStream);
             }
+        } catch (InvalidConfigurationException e) {
+            if (reportWarning) {
+                logDescriptorWarning("Malformed plugin.yml", jarFile.getName(), e);
+            }
+            return PluginYmlInfo.EMPTY;
         } catch (Exception e) {
             // Codex review, PR #549 round 2 (P2): a SIGNED module jar with a stale or tampered
             // digest for plugin.yml makes JarFile's own verifier throw SecurityException while
@@ -218,7 +226,7 @@ public final class PluginYmlReader {
         }
         try (InputStream inputStream = Files.newInputStream(descriptor)) {
             return parse(inputStream);
-        } catch (IOException e) {
+        } catch (IOException | InvalidConfigurationException e) {
             LOGGER.log(Level.WARNING, "[UltiTools-API] Unreadable plugin.yml at "
                 + descriptor.toAbsolutePath() + ": " + describe(e));
             return PluginYmlInfo.EMPTY;
@@ -231,7 +239,7 @@ public final class PluginYmlReader {
             URL entryUrl = new URL("jar:" + fileUrl.toExternalForm() + "!/" + PLUGIN_YML_ENTRY);
             JarURLConnection jarConnection = (JarURLConnection) entryUrl.openConnection();
             try (InputStream inputStream = jarConnection.getInputStream()) {
-                return parse(inputStream, moduleJar, true);
+                return parse(inputStream);
             }
         } catch (Exception e) {
             // Missing entry, unreadable archive, or any other JAR-level failure - inert, not
@@ -245,27 +253,71 @@ public final class PluginYmlReader {
         }
     }
 
-    private static PluginYmlInfo parse(InputStream inputStream) {
-        return parse(inputStream, null, true);
-    }
-
-    private static PluginYmlInfo parse(InputStream inputStream, String moduleJar, boolean reportWarning) {
+    /**
+     * Parses a plugin descriptor, whichever plugin it belongs to. Every descriptor the framework reads
+     * goes through here: the YAML parser also fails with unchecked exceptions, and a value that contains
+     * itself overflows the stack, so one bad file would otherwise stop the caller's work on all the others.
+     *
+     * @param reader the descriptor text; the caller closes it
+     * @return the descriptor, with whole keys: a dot does not separate path segments
+     * @throws IOException if the text cannot be read
+     * @throws InvalidConfigurationException if the text is not a usable descriptor, for whatever reason
+     * @throws SecurityException if the text comes from a signed JAR whose digest does not match
+     */
+    @ApiStatus.Internal
+    public static YamlConfiguration load(Reader reader) throws IOException, InvalidConfigurationException {
         YamlConfiguration config = new YamlConfiguration();
         // Permission nodes contain dots, the default separator, and must stay whole keys.
         config.options().pathSeparator('\0');
-        try (Reader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
+        try {
             // Deliberately the instance method, not the static YamlConfiguration.loadConfiguration
             // factory - that swallows IOException/InvalidConfigurationException internally via
             // Bukkit.getLogger(), which requires a live Bukkit server. load(Reader) throws them
-            // directly to this catch instead, so malformed input is deterministic to detect
+            // directly instead, so malformed input is deterministic to detect
             // regardless of whether a Bukkit server happens to be mocked in the calling test.
             config.load(reader);
-        } catch (IOException | InvalidConfigurationException e) {
-            if (reportWarning) {
-                logDescriptorWarning("Malformed plugin.yml", moduleJar, e);
+            Map<Object, Boolean> visited = new IdentityHashMap<>();
+            for (Object value : config.getValues(true).values()) {
+                refuseSelfReference(value, visited);
             }
-            return PluginYmlInfo.EMPTY;
+            return config;
+        } catch (StackOverflowError e) {
+            // The trace is thousands of identical frames; the message says all there is to know.
+            throw new InvalidConfigurationException(SELF_REFERENCE + ", or values are nested too deeply");
+        } catch (SecurityException e) {
+            // Raised while a signed JAR's entry is read: the archive is at fault, not the descriptor's text.
+            throw e;
+        } catch (RuntimeException e) {
+            throw new InvalidConfigurationException("a key is empty or a value is invalid: " + describe(e), e);
         }
+    }
+
+    /**
+     * A list may contain itself through an anchor. It parses, but overflows the stack when it is later rendered
+     * as text.
+     *
+     * @param visited every collection seen so far, mapped to whether it is still being walked
+     */
+    private static void refuseSelfReference(@Nullable Object value, Map<Object, Boolean> visited)
+            throws InvalidConfigurationException {
+        Collection<?> children = value instanceof Map<?, ?> map ? map.values()
+                : value instanceof Collection<?> list ? list : null;
+        if (children == null) {
+            return;
+        }
+        Boolean walking = visited.putIfAbsent(value, true);
+        if (walking == null) {
+            for (Object child : children) {
+                refuseSelfReference(child, visited);
+            }
+            visited.put(value, false);
+        } else if (walking) {
+            throw new InvalidConfigurationException(SELF_REFERENCE);
+        }
+    }
+
+    private static PluginYmlInfo parse(InputStream inputStream) throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = load(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
         String name = config.getString("name");
         String main = config.getString("main");
         List<String> loadAfter = config.getStringList("loadAfter");
@@ -447,6 +499,11 @@ public final class PluginYmlReader {
          */
         public String getApiVersion() {
             return apiVersion;
+        }
+
+        /** The declared {@code identify-string:} as written, or null if absent or unreadable. */
+        @Nullable String getIdentifyString() {
+            return identifyString;
         }
 
         /**
