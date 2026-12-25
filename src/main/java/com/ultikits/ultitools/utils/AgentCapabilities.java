@@ -25,7 +25,8 @@ import com.ultikits.ultitools.entities.Capability;
  * off by the operator" from {@code settings.powerActionsEnabled} while the handler refuses with
  * {@code power_disabled}; {@code link} is always declared, because a player link carries no action that is dangerous
  * to the server. {@code upm:pending} is always declared for listing and revoking pending module changes, with no
- * operator switch. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
+ * operator switch. {@code telemetry:performance} is always declared; its values are sent only with the
+ * telemetry they are part of. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
  * the whole list never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
@@ -50,6 +51,8 @@ final class AgentCapabilities {
     static final String UPM_PENDING = "upm:pending";
     /** Upload only while someone is watching. No switch: what may be uploaded follows the kinds' own switches. */
     static final String ON_DEMAND = "on-demand";
+    /** The {@code performance} fields. Declared whatever the switch: it says what this version can send. */
+    static final String TELEMETRY_PERFORMANCE = "telemetry:performance";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -117,6 +120,7 @@ final class AgentCapabilities {
         names.add(LINK);
         names.add(UPM_PENDING);
         names.add(ON_DEMAND);
+        names.add(TELEMETRY_PERFORMANCE);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -149,7 +153,7 @@ final class AgentCapabilities {
             return false;
         }
         if (POWER.equals(contractCapability) || LINK.equals(contractCapability) || UPM_PENDING.equals(contractCapability)
-                || ON_DEMAND.equals(contractCapability)
+                || ON_DEMAND.equals(contractCapability) || TELEMETRY_PERFORMANCE.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;

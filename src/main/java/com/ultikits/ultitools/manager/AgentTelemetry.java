@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -115,6 +116,7 @@ final class AgentTelemetry implements CloudRequestHandler {
     private final LongSupplier clock;
     private final Executor mainThread;
     private final Consumer<List<String>> snapshotRead;
+    private final Function<CloudChannel, JsonObject> performance;
 
     // Only status crosses threads. Publish the server metadata from the main-thread welcome.
     private CloudChannel statusChannel;
@@ -133,14 +135,18 @@ final class AgentTelemetry implements CloudRequestHandler {
      * @param clock supplies epoch milliseconds for the cadence
      * @param mainThread runs Bukkit sampling and request replies
      * @param snapshotRead records one served request's targets, unless reads are no longer audited
+     * @param performance the {@code performance} object for a {@code status} on this channel, or {@code null} to leave
+     *                    it out; asked for every frame
      */
     AgentTelemetry(ServerMonitorManager monitor, BooleanSupplier telemetryEnabled, LongSupplier clock,
-            Executor mainThread, Consumer<List<String>> snapshotRead) {
+            Executor mainThread, Consumer<List<String>> snapshotRead,
+            Function<CloudChannel, JsonObject> performance) {
         this.monitor = monitor;
         this.telemetryEnabled = telemetryEnabled;
         this.clock = clock;
         this.mainThread = mainThread;
         this.snapshotRead = Objects.requireNonNull(snapshotRead, "snapshotRead");
+        this.performance = Objects.requireNonNull(performance, "performance");
     }
 
     /**
@@ -249,7 +255,12 @@ final class AgentTelemetry implements CloudRequestHandler {
             serverName = Bukkit.getName();
             frameworkVersion = ultitoolsVersion();
         }
-        if (!send(channel, STATUS, statusPayload())) {
+        JsonObject payload = statusPayload();
+        JsonObject load = performance.apply(channel);
+        if (load != null) {
+            payload.add("performance", load);
+        }
+        if (!send(channel, STATUS, payload)) {
             return false;
         }
         lastStatusAt = now;
@@ -490,8 +501,8 @@ final class AgentTelemetry implements CloudRequestHandler {
     }
 
     /**
-     * Builds the contract {@code status} payload: exactly its ten fields, every value inside the
-     * schema bounds. Bukkit state comes from the monitor's sample; memory, uptime, TPS and CPU are
+     * Builds the contract {@code status} payload: exactly its ten required fields, every value inside
+     * the schema bounds. Bukkit state comes from the monitor's sample; memory, uptime, TPS and CPU are
      * JVM readings taken here (all four are safe off the main thread).
      */
     private JsonObject statusPayload() {
