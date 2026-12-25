@@ -432,12 +432,13 @@ public class UltiTools extends JavaPlugin {
     private @Nullable Text findConfigProblem() {
         try (Reader reader = new InputStreamReader(Files.newInputStream(configFile().toPath()), StandardCharsets.UTF_8)) {
             new YamlConfiguration().load(reader);
-            return null;
+            // Zero bytes is what a full disk or a power loss leaves; a file with only comments was written that way.
+            return configFile().length() == 0 ? Text.of(CONFIG_PROBLEM_EMPTY) : null;
         } catch (NoSuchFileException missing) {
             return null;
         } catch (IOException failure) {
             return Text.of(CONFIG_PROBLEM_NOT_OPENED, Arg.string("error", failure.toString()));
-        } catch (InvalidConfigurationException | RuntimeException failure) {
+        } catch (InvalidConfigurationException | RuntimeException | StackOverflowError failure) { // An anchor in itself.
             return failure.getCause() instanceof MarkedYAMLException yaml && yaml.getProblemMark() != null
                     ? Text.of(CONFIG_PROBLEM_POSITION, Arg.number("line", yaml.getProblemMark().getLine() + 1),
                             Arg.number("column", yaml.getProblemMark().getColumn() + 1))
@@ -846,7 +847,7 @@ public class UltiTools extends JavaPlugin {
             return false;
         }
         if (server.getKeys(false).isEmpty()) {
-            return false; // An empty or comment-only file sets nothing and stays as the operator left it (#2008).
+            return false; // A file with only comments sets nothing and stays as the operator left it (#2008).
         }
         Map<List<String>, Object> missing = new LinkedHashMap<>();
         Map<List<String>, List<String>> comments = new LinkedHashMap<>();

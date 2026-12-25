@@ -19,6 +19,7 @@ public final class UltiToolsKeys {
     static final MessageKey STARTUP_REFUSED_EFFECT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.startup_refused_effect");
     static final MessageKey CONFIG_PROBLEM_POSITION = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_problem.position");
     static final MessageKey CONFIG_PROBLEM_NOT_SETTINGS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_problem.not_settings");
+    static final MessageKey CONFIG_PROBLEM_EMPTY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_problem.empty");
     static final MessageKey CONFIG_PROBLEM_NOT_OPENED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_problem.not_opened");
     static final MessageKey RELOAD_CONFIG_UNREADABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.config_unreadable");
 

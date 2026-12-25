@@ -46,8 +46,8 @@ import com.ultikits.ultitools.utils.TestHelper;
         TestHelper.UltiToolsStateExtension.class})
 class UnreadableConfigStartupTest {
     private static final String SECRET = "specimen-secret";
-    private static final String NOT_SETTINGS = "it does not contain 'key: value' settings saved as UTF-8 text";
-    private static final String NOT_SETTINGS_ZH = "内容不是以 UTF-8 保存的“键: 值”设置";
+    private static final String NOT_SETTINGS = "it does not contain valid 'key: value' settings saved as UTF-8 text";
+    private static final String NOT_SETTINGS_ZH = "内容不是以 UTF-8 保存的有效“键: 值”设置";
 
     @TempDir
     Path root;
@@ -77,7 +77,7 @@ class UnreadableConfigStartupTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"- " + SECRET + "\n", SECRET})
+    @ValueSource(strings = {"- " + SECRET + "\n", SECRET, "'': " + SECRET + "\n", "a: &self {b: *self, c: " + SECRET + "}\n"})
     void contentWithoutSettingsStopsStartup(String content) throws Exception {
         refuses(content.getBytes(StandardCharsets.UTF_8), NOT_SETTINGS, NOT_SETTINGS_ZH);
     }
@@ -85,6 +85,18 @@ class UnreadableConfigStartupTest {
     @Test
     void utf16FileStopsStartup() throws Exception {
         refuses(("mysql:\n  password: " + SECRET + "\n").getBytes(StandardCharsets.UTF_16), NOT_SETTINGS, NOT_SETTINGS_ZH);
+    }
+
+    /** What a full disk or a power loss leaves behind; before 7.10.1 a start filled in the panel keys at once. */
+    @Test
+    void emptyFileStopsStartup() throws Exception {
+        refuses(new byte[0], "it is empty (0 bytes)", "文件是空的（0 字节）");
+    }
+
+    @Test
+    void fileOfNulBytesStopsStartup() throws Exception {
+        refuses(new byte[4096], NOT_SETTINGS, NOT_SETTINGS_ZH);
+        assertThat(messages(Level.SEVERE)).noneMatch(line -> line.indexOf('\0') >= 0);
     }
 
     @Test
@@ -113,7 +125,7 @@ class UnreadableConfigStartupTest {
 
     /** Such a file sets nothing, so the defaults apply; it is still the operator's file and stays as it is. */
     @ParameterizedTest
-    @ValueSource(strings = {"", "\n", "# only a comment\n"})
+    @ValueSource(strings = {"\n", "# only a comment\n"})
     void fileWithoutAnySettingStartsOnTheDefaultsAndIsNotFilled(String content) throws Exception {
         boot(target -> Files.writeString(target, content), framework -> {
             assertThat(framework.isEnabled()).isTrue();
@@ -158,6 +170,10 @@ class UnreadableConfigStartupTest {
             assertThat(messages(Level.SEVERE)).containsExactly(file + problem);
             assertNoSecret();
 
+            assertThat(reload(framework, "")).last().asString().startsWith(file + " was not reloaded: it is empty (0 bytes). ");
+            assertThat(file).isEmptyFile();
+            assertThat(framework.getConfig().getString("datasource.type")).isEqualTo("json");
+
             assertThat(reload(framework, "language: zh\n")).hasSize(1);
             assertThat(framework.getConfig().getString("language")).isEqualTo("zh");
         });
@@ -185,12 +201,14 @@ class UnreadableConfigStartupTest {
                 "The server keeps running, but the modules and plugins that depend on UltiTools are not active. The"
                         + " protection they provide, such as login protection, is not in effect. Errors they report next"
                         + " about missing com.ultikits.ultitools classes have the same cause.",
-                "Fix the file, then restart the server. UltiTools did not change it and did not fall back to its default"
-                        + " settings, because they can select a different data store.",
+                "Fix the file or restore it from a backup, then restart the server. UltiTools did not change it and did not"
+                        + " fall back to its default settings, because they can select a different data store. If you want"
+                        + " the default settings, delete the file and restart.",
                 "UltiTools 没有启动，因为读不出 " + file + " 里的设置。原因：" + reasonZh + "。",
                 "服务器会继续运行，但依赖 UltiTools 的模块和插件没有启用，它们提供的保护（例如登录保护）现在不生效。"
                         + "它们随后报出的找不到 com.ultikits.ultitools 类的错误，也是这个原因。",
-                "请修好这个文件，然后重启服务器。UltiTools 没有改动它，也没有改用默认设置启动，因为默认设置可能选中另一个数据存储。");
+                "请修好这个文件或从备份恢复，然后重启服务器。UltiTools 没有改动它，也没有改用默认设置启动，因为默认设置可能选中"
+                        + "另一个数据存储。想要默认设置，就删掉这个文件再重启。");
         assertNoSecret();
 
         assertThat(framework.isEnabled()).isFalse();

@@ -60,10 +60,11 @@ startup:
   legacy_lang_folders: "UltiTools 7.0 no longer reads lang/ folders: <folders>. Write any translations you changed to messages/\\<locale>.yml in the new format."
   legacy_lang_folders_more: "and <count:'0'> more"
   config_refused: "UltiTools did not start, because it cannot read its settings from <file>. Reason: <reason>."
-  config_refused_fix: "Fix the file, then restart the server. UltiTools did not change it and did not fall back to its default settings, because they can select a different data store."
+  config_refused_fix: "Fix the file or restore it from a backup, then restart the server. UltiTools did not change it and did not fall back to its default settings, because they can select a different data store. If you want the default settings, delete the file and restart."
   config_problem:
     position: "invalid YAML at line <line:'0'>, column <column:'0'>; the mistake is there or above it"
-    not_settings: "it does not contain 'key: value' settings saved as UTF-8 text"
+    not_settings: "it does not contain valid 'key: value' settings saved as UTF-8 text"
+    empty: "it is empty (0 bytes)"
     not_opened: "it cannot be opened (<error>)"
 module:
   duplicate_main_class: "These JAR files all declare the same module main class <main_class>: <jars>. The module's classes load only from <loaded_from>; the other copies are not loaded."
