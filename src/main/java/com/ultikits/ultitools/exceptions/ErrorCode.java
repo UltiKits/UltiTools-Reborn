@@ -323,8 +323,9 @@ public enum ErrorCode {
             "Check the named JAR and the first scan cause, then replace an unreadable archive or "
                     + "supply the dependency required by the entity classes."),
     MODULE_CLASSES_SKIPPED(6017, "Classes were skipped during startup scanning",
-            "Correct the named classes' packaging or names, supply missing runtime dependencies, or "
-                    + "rebuild against the running API; then restart to scan the corrected JAR."),
+            "Correct the named classes' packaging or names, supply missing runtime dependencies, "
+                    + "rebuild against the running API, or update UltiTools-API if the JAR was built for a "
+                    + "newer version; then restart to scan the corrected JAR."),
     MODULE_LEGACY_LOAD_ORDER_ACTIVE(6018, "Legacy module order bypasses dependency resolution",
             "Remove -Dultitools.useLegacyPluginLoading=true from the server launch options and "
                     + "correct any dependency errors reported on the next start."),

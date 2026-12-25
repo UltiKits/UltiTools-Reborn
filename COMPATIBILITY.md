@@ -912,6 +912,12 @@ This patch only fixes defects and adds no public API.
 
 #### Data and storage (7.10.1)
 
+- As of 7.10.1, the log of the SQLite id repair for rows without an id says that nothing was changed only when
+  that is certain (#1972). Previously it also said so after the ids were stored but auto-commit could not be
+  switched back on. That case now logs a warning, discards the connection and reports the assigned rows as usual.
+  If the commit and the rollback both fail, the message says that the ids may already be stored and that the next
+  start checks again. This covers tables of modules and of external plugins; no action is needed.
+
 #### Commands (7.10.1)
 
 #### User interfaces (7.10.1)
@@ -919,6 +925,14 @@ This patch only fixes defects and adds no public API.
 #### Configuration (7.10.1)
 
 #### Module loading (7.10.1)
+
+- As of 7.10.1, a class that does not match the installed UltiTools-API is no longer reported as `built against an
+  older UltiTools-API version`, because the failure does not show which side is older (#1989). The startup scan
+  summary (`ULTI-6017`, modules and external plugins) and the refusal of a module's main class (`ULTI-6011`) now say
+  `not compatible with the installed UltiTools-API version`, name the missing class or member, and say what to do
+  for a JAR built for a newer version and for an older one. A module that declares a higher `api-version` than the
+  installed one is still told that it requires a newer UltiTools-API. What is skipped or refused is unchanged.
+  Update log filters that match the old text.
 
 #### Start-up (7.10.1)
 
