@@ -15,26 +15,53 @@ import org.jetbrains.annotations.ApiStatus;
 final class ContributionLedger {
     private final List<Contribution> entries = new ArrayList<>();
     private final List<ItemStack> taken = new ArrayList<>();
+    // Per player, put-ins minus take-outs: a similar item is in one of the two lists, never in both.
+    private final List<Contribution> surpluses = new ArrayList<>();
+    private final List<Contribution> deficits = new ArrayList<>();
 
     ContributionLedger copy() {
         ContributionLedger copy = new ContributionLedger();
-        entries.forEach(entry -> copy.put(entry.player, entry.item));
+        copy.entries.addAll(copies(entries));
         copy.taken.addAll(StackMath.copies(taken));
+        copy.surpluses.addAll(copies(surpluses));
+        copy.deficits.addAll(copies(deficits));
         return copy;
+    }
+    private static List<Contribution> copies(List<Contribution> source) {
+        return source.stream().map(entry -> new Contribution(entry.player, entry.item)).toList();
     }
 
     void put(UUID player, ItemStack item) {
-        if (!item.isEmpty()) { entries.add(new Contribution(player, StackMath.copy(item))); }
+        if (item.isEmpty()) { return; }
+        entries.add(new Contribution(player, StackMath.copy(item)));
+        offset(deficits, surpluses, player, item, item.getAmount());
     }
     void take(UUID player, ItemStack item, int amount) {
-        int left = takePass(player, item, amount, true);
-        left = takePass(player, item, left, false);
+        int left = takePass(entries, player, item, amount, true);
+        left = takePass(entries, player, item, left, false);
         entries.removeIf(entry -> entry.item.isEmpty());
         if (left > 0) { taken.add(StackMath.amount(item, left)); }
+        offset(surpluses, deficits, player, item, amount);
     }
-    private int takePass(UUID player, ItemStack item, int count, boolean own) {
+    private void offset(List<Contribution> opposite, List<Contribution> target, UUID player, ItemStack item,
+            int amount) {
+        int left = takePass(opposite, player, item, amount, true);
+        opposite.removeIf(entry -> entry.item.isEmpty());
+        if (left <= 0) { return; }
+        for (int index = target.size() - 1; index >= 0; index--) {
+            Contribution latest = target.get(index);
+            if (!latest.item.isSimilar(item)) { continue; }
+            if (latest.player.equals(player)) {
+                latest.item = StackMath.amount(item, StackMath.count(latest.item) + left);
+                return;
+            }
+            if (target == surpluses) { break; } // Joining an earlier entry would change which put-ins are the oldest.
+        }
+        target.add(new Contribution(player, StackMath.amount(item, left)));
+    }
+    private static int takePass(List<Contribution> from, UUID player, ItemStack item, int count, boolean own) {
         int left = count;
-        for (Contribution entry : entries) {
+        for (Contribution entry : from) {
             if (left == 0) { break; }
             if (entry.player.equals(player) == own && entry.item.isSimilar(item)) {
                 int removed = Math.min(left, StackMath.count(entry.item));
@@ -45,11 +72,15 @@ final class ContributionLedger {
         return left;
     }
     ContainerChanges snapshot() {
+        // What one player still holds of the container is covered by the others' oldest put-ins, then by the baseline.
+        List<Contribution> credits = copies(surpluses);
+        deficits.forEach(entry -> takePass(credits, entry.player, entry.item, StackMath.count(entry.item), false));
         Map<UUID, List<ItemStack>> by = new LinkedHashMap<>();
-        entries.forEach(entry -> by.computeIfAbsent(entry.player, ignored -> new ArrayList<>()).add(entry.item));
+        credits.stream().filter(entry -> !entry.item.isEmpty())
+                .forEach(entry -> by.computeIfAbsent(entry.player, ignored -> new ArrayList<>()).add(entry.item));
         return new Changes(entries.stream().map(entry -> entry.item).toList(), taken, by);
     }
-    void clear() { entries.clear(); taken.clear(); }
+    void clear() { entries.clear(); taken.clear(); surpluses.clear(); deficits.clear(); }
 
     private static final class Contribution {
         final UUID player;
