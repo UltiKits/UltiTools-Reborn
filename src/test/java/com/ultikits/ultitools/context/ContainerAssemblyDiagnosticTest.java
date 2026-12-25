@@ -648,6 +648,7 @@ class ContainerAssemblyDiagnosticTest {
     @Test
     void finalContractClassUnavailableFixTextMentionsRebuild() {
         assertThat(MODULE_DEPENDENCY_CLASS_UNAVAILABLE.getFixText())
+                .contains("update UltiTools-API if the module was built for a newer version")
                 .contains("rebuild the module against the running UltiTools-API");
     }
 
