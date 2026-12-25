@@ -41,6 +41,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.AgentOutboundFeeds;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.entities.Capability;
+import com.ultikits.ultitools.manager.CommandCompletionHandler;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.PluginManager;
@@ -80,7 +81,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
- * {@code history.request} (contract 2.3.0).
+ * {@code history.request} (contract 2.3.0), {@code command.complete} (contract 2.4.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -140,6 +141,9 @@ public final class CloudFeatures {
 
     private final AgentOutboundFeeds outbound;
 
+    /** Shared by every connection, so at most one completion is on the server thread; {@code null} when not bound. */
+    private final CommandCompletionHandler commandCompletion;
+
     /** Cancels the main-thread sampling task, or {@code null} before the server is linked. Guarded by {@code this}. */
     private Runnable mainTimerCancel;
 
@@ -159,6 +163,9 @@ public final class CloudFeatures {
                 () -> capabilities.enabled("logs"), () -> capabilities.enabled("errors"),
                 bindings.errors == null ? () -> null : bindings.errors, bindings.clock, bindings.mainThread,
                 this::recordSnapshotRead);
+        this.commandCompletion = bindings.commands == null || bindings.mainThread == null ? null
+                : new CommandCompletionHandler(bindings.commands, () -> bindings.switches.test(Capability.COMMANDS),
+                        bindings.mainThread, timers);
     }
 
     /**
@@ -276,6 +283,9 @@ public final class CloudFeatures {
             cancel.run();
         }
         outbound.shutdown();
+        if (commandCompletion != null) {
+            commandCompletion.shutdown();
+        }
     }
 
     /**
@@ -576,6 +586,7 @@ public final class CloudFeatures {
             router.register("command.execute",
                     new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling,
                             outbound::recordCommand));
+            router.register(CommandCompletionHandler.TYPE, commandCompletion);
         }
     }
 
