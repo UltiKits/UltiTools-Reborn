@@ -922,6 +922,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   - A stage added with `Async` can still be refused. The unload does not wait for other thread pools, such as the
     default one. The tasks of the owner now end before its last changes are stored, so a stage that such a change
     submits to `scheduler.async()` is refused. Previously it could still run when only one module was unloaded.
+    The future of that stage fails with `RejectedExecutionException`, which is not logged. Submit work that must not
+    be missed with `runOrElse`, in a stage without `Async`: it reports `OWNER_UNLOADED`.
   - `@PreDestroy` and `unregisterSelf()` run after that, and `change` still throws there.
   - A refused change now logs a warning with the entity and the player's UUID, because the exception may end in a
     future that nobody reads. The warning about storage that did not finish now ends with the players concerned.

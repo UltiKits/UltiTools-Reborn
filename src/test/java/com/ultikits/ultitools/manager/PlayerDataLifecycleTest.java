@@ -25,6 +25,7 @@ import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.scheduling.NotRunReason;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.utils.EconomyUtils;
@@ -345,6 +346,30 @@ class PlayerDataLifecycleTest {
         assertThat(handedOut).isNotDone();
     }
 
+    /** The owner's tasks are over before its last changes, so what such a change submits must fail visibly. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aStageSubmittedToTheOwnersSchedulerDuringTheUnloadFails(boolean module) throws Exception {
+        UUID id = server.addPlayer().getUniqueId();
+        var host = attach(module);
+        var ran = new CopyOnWriteArrayList<String>();
+        var paid = host.service().settings.change(id, row -> {
+            awaitRefusal(host.scheduler().async());
+            return TradeSettingsService.addTrade(row);
+        });
+        var stage = paid.thenRunAsync(() -> ran.add("stage"), host.scheduler().async());
+        var direct = paid.thenRun(() -> host.scheduler().async().run(() -> ran.add("run")));
+        var reported = paid.thenRun(() -> host.scheduler().async().runOrElse(() -> ran.add("runOrElse"),
+                reason -> ran.add(reason.name())));
+        host.unload().run();
+
+        assertThat(paid).isCompletedWithValue(ModifyResult.WRITTEN);
+        assertThat(List.of(stage, direct)).allSatisfy(future -> assertThat(future).failsWithin(1, TimeUnit.SECONDS)
+                .withThrowableThat().withCauseInstanceOf(RejectedExecutionException.class));
+        assertThat(reported).isCompleted();
+        assertThat(ran).containsExactly("OWNER_UNLOADED");
+    }
+
     /** The same at a server stop, read back from what reached the disk. */
     @ParameterizedTest
     @CsvSource({"DELIVERY,CHANGE,true", "DELIVERY,CHANGE,false", "PAYMENT,CHANGE,true", "PAYMENT,CHANGE,false",
@@ -403,9 +428,13 @@ class PlayerDataLifecycleTest {
 
     /** Returns once the owner's queues take no more work, which is when its unload waits for them. */
     private static void awaitRefusal(Scheduler scheduler) {
+        awaitRefusal(scheduler.serial("probe"));
+    }
+
+    private static void awaitRefusal(TaskContext context) {
         try {
             while (true) {
-                scheduler.serial("probe").execute(() -> { });
+                context.execute(() -> { });
                 TimeUnit.MILLISECONDS.sleep(5);
             }
         } catch (RejectedExecutionException closed) {
