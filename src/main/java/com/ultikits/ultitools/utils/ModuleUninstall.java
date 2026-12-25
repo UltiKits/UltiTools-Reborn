@@ -1008,25 +1008,29 @@ final class ModuleUninstall {
         if (identity.loaded.isEmpty() && archive.answersTo(identity.requested)) {
             return EntryState.THIS_MODULES; // The argument was checked to name one module only.
         }
-        Set<String> own = new java.util.HashSet<>();
-        identity.loaded.forEach(module -> addNormalized(own, module.getIdentifyString()));
-        Set<String> rivals = new java.util.HashSet<>();
-        archives.forEach((file, other) -> {
-            if (identity.ownJars.contains(canonicalPathOf(file)) || identity.loaded.isEmpty() && other.answersTo(identity.requested)) {
-                addNormalized(own, other.identifier);
-            } else if (archive.declaredName.equals(other.declaredName)) {
-                addNormalized(rivals, other.identifier);
-            }
-        });
         boolean shared = identity.otherNames.contains(archive.declaredName);
+        Set<String> own = identifiersOf(identity, archives);
         if (shared) {
             own.removeAll(identity.recorded.bystanderIds);
         }
         if (archive.identifier != null && !own.isEmpty()) {
             return own.contains(archive.identifier) ? EntryState.THIS_MODULES : EntryState.NOT_THIS_MODULES;
         }
-        rivals.removeAll(own);
-        return shared || !rivals.isEmpty() ? EntryState.UNDETERMINED : EntryState.THIS_MODULES;
+        return shared || archives.values().stream().filter(other -> archive.declaredName.equals(other.declaredName))
+                .anyMatch(other -> other.identifier != null && !own.contains(other.identifier))
+                ? EntryState.UNDETERMINED : EntryState.THIS_MODULES;
+    }
+
+    /** The identifiers that the module reports or its JARs declare. */
+    private Set<String> identifiersOf(ModuleIdentity identity, Map<File, ArchiveIdentity> archives) {
+        Set<String> own = new java.util.HashSet<>();
+        identity.loaded.forEach(module -> addNormalized(own, module.getIdentifyString()));
+        archives.forEach((file, archive) -> {
+            if (identity.loaded.isEmpty() ? archive.answersTo(identity.requested) : identity.ownJars.contains(canonicalPathOf(file))) {
+                addNormalized(own, archive.identifier);
+            }
+        });
+        return own;
     }
 
     /**
