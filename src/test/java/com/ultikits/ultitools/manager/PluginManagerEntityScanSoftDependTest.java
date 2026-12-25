@@ -44,7 +44,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * UltiEconomy#20 / UltiTools-Reborn#550: {@code PluginManager.scanEntitiesInJar}'s entity scan
- * must not log a SEVERE "skipped class...built against an older API" line for a class that fails
+ * must not log a SEVERE skipped-class summary line for a class that fails
  * to load only because it references a type belonging to a plugin the module's own {@code
  * plugin.yml} declares under {@code softdepend:}, when that plugin is absent or disabled -- while
  * every other candidate load failure (undeclared dependency or broken reference) must

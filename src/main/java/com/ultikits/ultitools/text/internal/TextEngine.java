@@ -144,8 +144,14 @@ public final class TextEngine implements AutoCloseable {
             logger.log(Level.WARNING, "Could not inspect the message catalogue of external plugin '" + pluginName + "'", unreadable);
             return null;
         }
-        return source == null ? null : prepareCatalogue(MessageKey.namespaceFor(pluginName), pluginName,
+        if (source == null) {
+            return null;
+        }
+        Prepared prepared = prepareCatalogue(MessageKey.namespaceFor(pluginName), pluginName,
                 codeSource, overrideDirectory, source.sourceLanguage(), true);
+        return source.descriptorProblem() == null ? prepared : new Prepared(pluginName, codeSource, overrideDirectory,
+                withDiagnostic(prepared.loaded(), catalogueOwner(pluginName, true) + " has " + source.descriptorProblem()
+                        + "; using en as the source language of its messages"));
     }
 
     private void checkModulePreparation(String namespace, String pluginName) {

@@ -97,7 +97,8 @@ final class ModuleEntityDiscovery {
         File jar = source.path().toFile();
         return scanEntities(source, List.of(""), owner, externalPluginName == null ? jar.getName() : externalPluginName,
                 (externalPluginName == null ? PluginYmlReader.Startup.read(jar)
-                        : PluginYmlReader.readFromJarFile(jar)).getSoftDepend(), externalPluginName != null);
+                        : PluginYmlReader.readFromExternalJar(jar, externalPluginName)).getSoftDepend(),
+                externalPluginName != null);
     }
 
     private Set<Class<?>> scanEntities(PluginCodeSource source, List<String> scanPackages,
@@ -197,7 +198,7 @@ final class ModuleEntityDiscovery {
                 // The class exists only to integrate with an optional
                 // plugin the module itself declared as softdepend: -- Bukkit's own softdepend:
                 // contract is "this plugin may be absent; the dependent must tolerate it", so this
-                // is not the "module was built against an older UltiTools-API version" signal
+                // is not the "module is not compatible with the installed UltiTools-API version" signal
                 // ModuleScanDiagnostics' SEVERE summary exists to report. Deliberately excluded
                 // from that accumulator entirely, not merely logged twice.
                 logger.get().log(Level.FINE,
