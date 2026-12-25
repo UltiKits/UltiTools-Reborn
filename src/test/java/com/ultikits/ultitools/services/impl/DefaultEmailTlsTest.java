@@ -50,17 +50,18 @@ class DefaultEmailTlsTest {
             "SSL, other.invalid, true",
             "SSL, localhost, false"
     })
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The check helper asserts the result, the login and the error text.
     void needsATrustedCertificateForTheConfiguredHost(String mode, String certificateName, boolean trusted,
                                                       @TempDir Path dir) throws Exception {
         boolean implicit = mode.equals("SSL");
         KeyStore keys = certificate(dir, certificateName);
         var keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         keyManagers.init(keys, STORE_PASSWORD.toCharArray());
-        var server = SSLContext.getInstance("TLS");
+        var server = SSLContext.getInstance("TLSv1.3");
         server.init(keyManagers.getKeyManagers(), null, null);
         var trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         trustManagers.init(trusted ? keys : null);
-        var client = SSLContext.getInstance("TLS");
+        var client = SSLContext.getInstance("TLSv1.3");
         client.init(null, trustManagers.getTrustManagers(), null);
         boolean matches = certificateName.equals("localhost");
 
@@ -79,6 +80,7 @@ class DefaultEmailTlsTest {
 
     private static void check(SSLContext context, boolean implicit, boolean trusted, boolean matches,
                               String errorPrefix, Predicate<DefaultEmailService> action) throws Exception {
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- loopback test server; TLS starts on the accepted connection.
         try (var listener = new ServerSocket(0, 5, InetAddress.getByName("localhost"));
              var executor = Executors.newVirtualThreadPerTaskExecutor();
              var framework = mockStatic(UltiTools.class)) {
@@ -115,6 +117,8 @@ class DefaultEmailTlsTest {
 
     private static KeyStore certificate(Path dir, String name) throws Exception {
         Path file = dir.resolve("server.p12");
+        // The arguments are constants of this test and its temporary folder; no shell interprets them.
+        // nosemgrep: java_inject_rule-CommandInjection, java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
         var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
                 "-genkeypair", "-keyalg", "EC", "-dname", "CN=" + name, "-ext", "SAN=dns:" + name,
                 "-keystore", file.toString(), "-storepass", STORE_PASSWORD)
