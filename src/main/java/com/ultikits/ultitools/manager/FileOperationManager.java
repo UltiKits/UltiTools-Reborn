@@ -2,13 +2,17 @@ package com.ultikits.ultitools.manager;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -144,6 +148,9 @@ public class FileOperationManager {
      * without reconstructing the manager.
      */
     private List<File> editableRoots;
+
+    /** Finds the name an existing entry has on disk. */
+    private EntryNames entryNames = FileOperationManager::entryOnDisk;
 
     // All field declarations precede all methods below this point (PMD
     // FieldDeclarationsShouldBeAtStartOfClass) — buildDenyGlobMatchers() used to sit between
@@ -562,8 +569,9 @@ public class FileOperationManager {
      * </ol>
      * In {@link ResolveMode#FOLLOW} the operand is the resolved real object, or the real existing
      * prefix plus the ordinary missing names of a new write target. In {@link ResolveMode#ENTRY}
-     * (delete) the parent is resolved as in follow mode, the terminal name must be an ordinary
-     * name, and the operand is the parent's real path plus that name, not followed.
+     * (delete, the source of a move, every new entry) the parent is resolved as in follow mode, the
+     * terminal name must be an ordinary name, and the operand is the parent's real path plus that
+     * name, not followed. An existing entry is judged by the name it has on disk as well.
      *
      * @param path the requested path, forward- or back-slash separated, with or without a
      *             leading slash
@@ -584,7 +592,67 @@ public class FileOperationManager {
             return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable(
                     "'" + normalized + "' " + e.getMessage()));
         }
-        return containedTarget(normalized, operand);
+        ResolvedTarget target = containedTarget(normalized, operand);
+        if (mode == ResolveMode.ENTRY && target.getDecision().isAllowed()
+                && !Files.notExists(operand, LinkOption.NOFOLLOW_LINKS)) {
+            AccessDecision deny = deniedByNameOnDisk(normalized, operand);
+            return deny != null ? ResolvedTarget.denied(deny) : target;
+        }
+        return target;
+    }
+
+    /** The unconditional deny layer once more, on the name the directory holds for an existing entry. */
+    private AccessDecision deniedByNameOnDisk(String normalized, Path entry) {
+        try {
+            return deniedAtRealPath(entryNames.onDisk(entry), protectedRealLocations());
+        } catch (IOException | DirectoryIteratorException unknown) {
+            return AccessDecision.deniedNonConfigurable("the name of '" + normalized + "' on disk could not be determined");
+        }
+    }
+
+    /** The entry under the name its directory lists; a link is not followed. */
+    private static Path entryOnDisk(Path entry) throws IOException {
+        Path real = entry.toRealPath(LinkOption.NOFOLLOW_LINKS);
+        Object key = fileKey(real);
+        return key == null ? real : listedEntry(real, key);
+    }
+
+    /**
+     * @param entry an entry as it was named
+     * @param key   that entry's file key
+     * @return {@code entry} when its directory lists that name, otherwise the listed entry with the same key
+     * @throws IOException if there is neither, or the directory cannot be read
+     */
+    static Path listedEntry(Path entry, Object key) throws IOException {
+        List<Path> others = new ArrayList<>();
+        try (DirectoryStream<Path> siblings = Files.newDirectoryStream(entry.getParent())) {
+            for (Path sibling : siblings) {
+                if (sibling.getFileName().equals(entry.getFileName())) {
+                    return entry;
+                }
+                others.add(sibling);
+            }
+        }
+        for (Path sibling : others) {
+            if (key.equals(fileKey(sibling))) {
+                return sibling;
+            }
+        }
+        throw new NoSuchFileException(entry.toString());
+    }
+
+    private static Object fileKey(Path entry) throws IOException {
+        return Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
+    }
+
+    /** Replaces how the name on disk is found, for tests. */
+    void useEntryNamesForTesting(EntryNames names) {
+        this.entryNames = names;
+    }
+
+    /** Finds the name an existing entry has on disk. */
+    interface EntryNames {
+        Path onDisk(Path entry) throws IOException;
     }
 
     /**
@@ -637,7 +705,7 @@ public class FileOperationManager {
      */
     private Path resolveEntry(List<String> names) throws UnsafePathException {
         if (names.isEmpty()) {
-            throw new UnsafePathException("names no entry that can be deleted");
+            throw new UnsafePathException("names no entry in a directory");
         }
         String terminal = names.get(names.size() - 1);
         requireOrdinaryName(terminal);
@@ -738,7 +806,7 @@ public class FileOperationManager {
     enum ResolveMode {
         /** Read, write, list and list-child marking: every existing component is followed. */
         FOLLOW,
-        /** Delete: the parent is followed; the terminal entry itself is never followed (D-02). */
+        /** Delete, move and new entries: the parent is followed; the terminal entry itself never is (D-02). */
         ENTRY
     }
 
