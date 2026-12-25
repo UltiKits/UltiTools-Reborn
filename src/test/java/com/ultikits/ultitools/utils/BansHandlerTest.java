@@ -297,6 +297,22 @@ class BansHandlerTest {
     }
 
     @Test
+    @DisplayName("a Chinese name whose id is not the offline-mode one is listed without a name and lifted by id")
+    void chineseNameWithAnotherId() {
+        UUID id = UUID.randomUUID();
+        server.knownNames.put(id, CHINESE);
+        assertThat(code(add(id, CHINESE, "x", null))).isEqualTo("ok");
+        JsonObject data = list(null, null, 50).getAsJsonObject("data");
+        assertThat(data.get("total").getAsInt()).isEqualTo(1);
+        JsonObject listed = data.getAsJsonArray("bans").get(0).getAsJsonObject();
+        assertThat(listed.get("uuid").getAsString()).isEqualTo(id.toString());
+        assertThat(listed.get("name")).isEqualTo(JsonNull.INSTANCE);
+        assertThat(listed.get("reason").getAsString()).isEqualTo("x");
+        assertThat(code(remove(id))).isEqualTo("ok");
+        assertThat(bans.size()).isZero();
+    }
+
+    @Test
     @DisplayName("a ban the game made for a Chinese name is lifted by id and disturbs nobody else's ban")
     void banMadeInGameForAChineseName() {
         UUID id = offlineId(CHINESE);

@@ -49,7 +49,7 @@ class AgentCapabilitiesTest {
         shippedDefaults();
         assertThat(capabilities.helloCapabilities()).containsExactly("telemetry", "logs", "events:players",
                 "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand",
-                "players:bans");
+                "players:directory", "players:bans");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
     }
@@ -95,7 +95,8 @@ class AgentCapabilitiesTest {
     void eachSwitchAddsExactlyItsNames(Capability capability, List<String> names) {
         errors.set(false);
         List<String> before = capabilities.helloCapabilities();
-        assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand", "players:bans");
+        assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand",
+                "players:directory", "players:bans");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
         after.removeAll(before);
@@ -150,8 +151,16 @@ class AgentCapabilitiesTest {
         }
         names = capabilities.helloCapabilities();
         assertThat(names).hasSize(64);
-        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "players:bans", "modules:m00@1.0.0", "modules:m51@1.0.0")
-                .doesNotContain("modules:m52@1.0.0", "modules:m79@1.0.0");
+        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "players:bans", "modules:m00@1.0.0",
+                "modules:m50@1.0.0").doesNotContain("modules:m51@1.0.0", "modules:m79@1.0.0");
+    }
+
+    @Test
+    @DisplayName("the player directory is declared and admitted with monitoring off; its handler answers the switch")
+    void playerDirectoryIsDeclaredWithItsSwitchOff() {
+        assertThat(on).isEmpty();
+        assertThat(capabilities.helloCapabilities()).contains("players:directory").doesNotContain("telemetry");
+        assertThat(capabilities.enabled("players:directory")).isTrue();
     }
 
     @Test

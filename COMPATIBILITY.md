@@ -919,6 +919,24 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.11)
 
+As of 7.11.0, the panel can list everyone who ever played on the server, search them by name and open one player's
+details: first and last visit, play time, deaths, kills, visits, whether they are an operator and the ban in force.
+Previously it only saw the players online. The existing switch `ultipanel.capabilities.monitoring` (default `true`)
+covers this, so a server that has it on also answers for offline players; IP addresses and locations are never sent.
+With the switch off, the answer is `disabled_by_config` and names it. The server declares the capability
+`players:directory` either way. Modules and external plugins need no change.
+
+The first request reads each file in `players/data` of the main world once, on a background thread. Until that is
+done the panel is told that the list is incomplete. After that, joins and quits keep it current. Known limits:
+
+- Players are told apart by UUID. On an offline-mode server a new name is a new UUID, so that person is listed twice.
+- Player files added or deleted by hand while the server runs show up after a restart, or once that player joins.
+- A listing keeps its order while the panel pages through it; someone who joins meanwhile appears when it is reloaded.
+- Visits are the finished ones the server counted (`LEAVE_GAME`), plus the current one; a crash loses one.
+- Deaths, play time and the other counters of someone who has not joined since Minecraft 1.12 are unknown until they do.
+- Paper gives no profile for a banned name that is longer than 16 characters, has a space or is outside printable
+  ASCII. Such a ban is still listed, but its `name` is `null` unless the UUID is the offline-mode one of that name.
+
 - As of 7.11.0, the panel can read the server's own player ban list, ban online and offline players and lift bans
   (`bans.list`, `bans.add`, `bans.remove`; UltiKits/ulticloud#558). Reading follows
   `ultipanel.capabilities.monitoring`. Banning and lifting follow the new switch
@@ -934,8 +952,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   change; when the change is not there, it takes the change back and answers `internal_error`.
 - Known limitation: Paper builds no profile for an offline player whose name is longer than 16 characters or has
   characters outside printable ASCII, which offline-mode servers let join. Such a player is banned under the name the
-  server still remembers in `usercache.json`; when it remembers none, the ban is made by UUID and listed without a
-  name.
+  server still remembers in `usercache.json`, or by UUID alone when it remembers none. The panel lists every such ban
+  and can lift it, but without a name unless the UUID is the offline-mode one of the name.
 - Module authors and external plugin developers need no change: bans made through Bukkit's ban list appear in the
   panel with the source they were given.
 

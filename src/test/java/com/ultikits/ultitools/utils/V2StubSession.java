@@ -211,6 +211,7 @@ public final class V2StubSession implements AutoCloseable {
         bindings.properties = () -> RemoteRequestHandlers.properties(
                 new ServerPropertiesManager(serverRoot.toFile()), bindings.actionLog);
         bindings.modules = Collections::emptyList;
+        bindings.levelDirectory = () -> serverRoot.resolve("world");
         bindings.configs = () -> mock(ConfigManager.class);
         bindings.moduleVersion = name -> "1.2.0";
         PluginInitiationUtils.startAcceptingPanelMessages();

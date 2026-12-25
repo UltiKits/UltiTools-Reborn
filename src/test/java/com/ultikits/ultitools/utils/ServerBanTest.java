@@ -128,15 +128,32 @@ class ServerBanTest {
     }
 
     @Test
-    void aNameWithoutAProfileNeverHidesTheOtherBans() {
+    void aBanWhoseNameHasNoProfileIsListed() {
         String name = "\u5C0F\u660E";
-        BanEntry<PlayerProfile> expired = refusedByPaper("\u00C9ric");
-        when(expired.getExpiration()).thenReturn(new Date(NOW));
+        UUID proxied = UUID.fromString("00000000-0000-0000-0009-01f2a3b4c5d6");
+        UUID expired = UUID.randomUUID();
+        UUID ordinaryExpired = UUID.randomUUID();
+        UUID pardonedMeanwhile = UUID.randomUUID();
+        // Paper returns the record of an id without the name.
+        Map<UUID, BanEntry<PlayerProfile>> byId = Map.of(
+                offlineId(name), entry(null, "", "griefing", "Console", null, null),
+                offlineId("has space"), entry(null, "", null, null, null, null),
+                proxied, entry(null, "", "xray", "Alex", new Date(NOW - 5), new Date(NOW + 5)),
+                expired, entry(null, "", null, null, null, new Date(NOW)));
         Map<UUID, ServerBan> bans = ServerBan.active(List.of(refusedByPaper(name), refusedByPaper("has space"),
-                refusedByPaper("other\u00E9"), expired, entry(ID, "Notch", null, null, null, null)),
-                () -> Set.of(offlineId(name), offlineId("has space"), offlineId("\u00C9ric"), ID), NOW);
-        assertThat(bans).as("a ban whose player id cannot be confirmed is left out")
-                .containsOnlyKeys(offlineId(name), offlineId("has space"), ID);
+                refusedByPaper(".other\u00E9"), entry(ID, "Notch", null, null, null, null),
+                entry(ordinaryExpired, "Old", null, null, null, new Date(NOW))),
+                () -> Set.of(offlineId(name), offlineId("has space"), proxied, expired, ID, ordinaryExpired,
+                        pardonedMeanwhile),
+                id -> {
+                    assertThat(id).isNotIn(ID, ordinaryExpired);
+                    return byId.get(id);
+                }, NOW);
+        assertThat(bans).containsOnlyKeys(offlineId(name), offlineId("has space"), proxied, ID);
+        assertThat(sent(bans.get(proxied)).toString()).as("an id that does not follow from the name")
+                .isEqualTo("{\"uuid\":\"" + proxied + "\",\"name\":null,\"reason\":\"xray\",\"bannedBy\":\"Alex\","
+                        + "\"createdAt\":" + (NOW - 5) + ",\"expiresAt\":" + (NOW + 5)
+                        + ",\"source\":{\"kind\":\"server\"},\"removable\":true}");
         JsonObject listed = sent(bans.get(offlineId(name)));
         assertThat(listed.get("name").getAsString()).isEqualTo(name);
         assertThat(listed.get("reason").getAsString()).isEqualTo("griefing");

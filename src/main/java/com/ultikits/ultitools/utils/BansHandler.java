@@ -201,7 +201,7 @@ final class BansHandler implements CloudRequestHandler {
             refuse(request, channel, uuid, INTERNAL_ERROR, NOT_SAVED);
             return;
         }
-        ServerBan ban = ServerBan.of(uuid, entry, now);
+        ServerBan ban = ServerBan.of(uuid, entry.getTarget(), entry, now);
         JsonObject data = new JsonObject();
         data.add("ban", ban.toJson());
         data.addProperty("kicked", kick(uuid, ban.reason()));
@@ -229,7 +229,7 @@ final class BansHandler implements CloudRequestHandler {
 
     /** The server's list keeps expired bans; they count as no ban. */
     private static boolean inForce(UUID uuid, BanEntry<PlayerProfile> entry, long now) {
-        return entry != null && ServerBan.of(uuid, entry, now) != null;
+        return entry != null && ServerBan.of(uuid, entry.getTarget(), entry, now) != null;
     }
 
     /**
