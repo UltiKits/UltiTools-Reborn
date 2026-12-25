@@ -691,7 +691,7 @@ class TransactionFailurePathsTest {
         }
 
         /** The messages logged at {@code level}. */
-        List<String> messages(java.util.logging.Level level) {
+        List<String> messages(Level level) {
             List<String> found = new ArrayList<>();
             for (java.util.logging.LogRecord record : records) {
                 if (level.equals(record.getLevel())) {
@@ -705,7 +705,7 @@ class TransactionFailurePathsTest {
         List<String> strayRollbackWarnings() {
             List<String> stray = new ArrayList<>();
             for (java.util.logging.LogRecord record : records) {
-                if (record.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()
+                if (record.getLevel().intValue() >= Level.WARNING.intValue()
                         && record.getMessage() != null && record.getMessage().startsWith("Rollback called but no active")) {
                     stray.add(record.getMessage());
                 }
