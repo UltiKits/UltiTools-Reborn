@@ -933,8 +933,9 @@ class TransactionFailurePathsTest {
                     .startsWith("Assigned an id to 3 row(s) of table 'tfp_row'");
             assertThat(log.messages(Level.WARNING)).singleElement().asString()
                     .contains("Failed to restore auto-commit", "tfp_row", "discarding the connection");
-            assertThat(faulty.faults.events).containsSubsequence("commit", "auto-commit-restore-failed", "close");
-            assertThat(faulty.faults.count("close")).as("the discarded connection is closed once").isEqualTo(1);
+            assertThat(faulty.faults.events).containsSubsequence("commit", "auto-commit-restore-failed");
+            assertThat(faulty.faults.afterFirstFailure()).as("the discarded connection is closed once")
+                    .containsExactly("close");
         }
     }
 
