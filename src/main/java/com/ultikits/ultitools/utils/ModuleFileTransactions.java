@@ -683,7 +683,7 @@ public final class ModuleFileTransactions {
             }
             String selected = key == null || key.equals(module) ? module : module + " / " + key;
             if (!unloaded.isEmpty()) {
-                // A module that is not loaded is selected only by its declared name, which is the shared one.
+                // Once the installs are revoked, the argument selects this module alone: anything else was refused before.
                 return PluginInstallUtils.PendingResult.reply(UpmKeys.UNINSTALL_REFUSED_ON_DISK_AND_PENDING,
                         string("module", requested), string("on_disk", selected),
                         string("files", String.join(", ", unloaded.stream().map(File::getName).toList())),

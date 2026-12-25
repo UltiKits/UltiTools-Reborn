@@ -914,6 +914,19 @@ This patch only fixes defects and adds no public API.
 
 #### Commands (7.10.1)
 
+- As of 7.10.1, `/upm uninstall <name>` refuses when the name fits more than one installed module, loaded or not
+  ([#1958](https://github.com/UltiKits/UltiTools-Reborn/issues/1958)). For example, the loaded module `Amber` has the
+  identifier `twin`, and `blue-1.0.jar`, which is not loaded, declares the name `Twin` and the identifier `blue`. Before,
+  `/upm uninstall Twin` queued both JARs for deletion. Now nothing is queued, and the reply lists both modules with a
+  command for each, here `/upm uninstall Amber` and `/upm uninstall blue`. If every name and identifier is shared, it asks
+  you to delete the JAR while the server is stopped. Modules are told apart by `identify-string`: a JAR with another
+  identifier is no longer removed along with a module that has the same name, unless both declare the same main class. A JAR
+  without an identifier still counts as a copy of the module with the same name, but if two modules share that name, it is
+  kept and listed as a file that could not be identified. Module authors: declare an `identify-string` of your own.
+- As of 7.10.1, `/upm uninstall` also finds a module that is not loaded by its identifier, and any module when only the case
+  of the name differs. An exact match always comes first. Before, both were reported as not found.
+  Both changes concern module JARs only, so connected external plugins are not affected.
+
 #### User interfaces (7.10.1)
 
 #### Configuration (7.10.1)

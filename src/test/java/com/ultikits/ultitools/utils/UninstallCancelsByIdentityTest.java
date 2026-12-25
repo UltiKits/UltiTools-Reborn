@@ -501,6 +501,21 @@ class UninstallCancelsByIdentityTest {
         assertThat(pending().list()).isEmpty();
     }
 
+    @Test
+    @DisplayName("#1958: a name that finds the loaded module only when case is ignored can be a pending install's exact name")
+    void differentCaseOfALoadedName_doesNotHideThePendingInstall() throws IOException {
+        File jar = moduleJar(new File(modules, "amber-1.0.jar"), "Amber", "1.0", "a");
+        codeSources.with(loaded("Amber", "a"), jar);
+        queueInstall(new ModuleFileTransactions(dataFolder), "b", "amber");
+        var before = pending().list();
+
+        var request = PluginInstallUtils.requestUninstall("amber", null, codeSources);
+
+        assertThat(PendingTestValues.keys(request)).containsExactly(UpmKeys.UNINSTALL_REFUSED_LOADED_AND_PENDING);
+        assertThat(pending().list()).isEqualTo(before);
+        assertThat(jar).exists();
+    }
+
     private static void assertOnDiskRefusal(PluginInstallUtils.PendingResult result, String onDisk, String matches,
                                             String install) {
         assertThat(result.queued()).isFalse();
