@@ -227,6 +227,7 @@ public final class ManualScheduler implements Scheduler {
         }
 
         private String ownerName() { return owner; }
+        private boolean ownerUnloaded() { return unloaded; }
 
         @Override
         public TaskHandle run(Runnable task) {
@@ -239,6 +240,34 @@ public final class ManualScheduler implements Scheduler {
             Objects.requireNonNull(delay, "delay");
             Objects.requireNonNull(task, "task");
             return submit(delay, Duration.ZERO, ignored -> task.run());
+        }
+
+        @Override
+        public TaskHandle runLater(Duration delay, WhenUnavailable whenUnavailable, Runnable task) {
+            // This clock knows only permanent removal, which ends a task under either policy.
+            Objects.requireNonNull(whenUnavailable, "whenUnavailable");
+            return runLater(delay, task);
+        }
+
+        @Override
+        public TaskHandle runOrElse(Runnable task, Consumer<? super NotRunReason> otherwise) {
+            Objects.requireNonNull(task, "task");
+            Objects.requireNonNull(otherwise, "otherwise");
+            ManualTask handle;
+            synchronized (engine) {
+                handle = new ManualTask(engine, this, ignored -> task.run(),
+                        Math.addExact(engine.now, asynchronous ? 0 : TICK_NANOS), 0, engine.sequence++);
+                handle.otherwise = otherwise;
+                if (unloaded) {
+                    handle.cancel();
+                } else {
+                    engine.tasks.add(handle);
+                    if (entity != null && engine.retired.contains(entity)) {
+                        handle.retire();
+                    }
+                }
+            }
+            return handle;
         }
 
         @Override
@@ -327,6 +356,7 @@ public final class ManualScheduler implements Scheduler {
         private final long period;
         private final long sequence;
         private final CompletableFuture<Void> completion = new CompletableFuture<>();
+        private Consumer<? super NotRunReason> otherwise = reason -> { };
         private long due;
         private TaskState state = TaskState.SCHEDULED;
 
@@ -352,6 +382,7 @@ public final class ManualScheduler implements Scheduler {
                 }
                 state = TaskState.CANCELLED;
                 completion.completeExceptionally(new CancellationException("Owner: " + context.ownerName()));
+                notRun(context.ownerUnloaded() ? NotRunReason.OWNER_UNLOADED : NotRunReason.CANCELLED);
                 return true;
             }
         }
@@ -361,7 +392,16 @@ public final class ManualScheduler implements Scheduler {
                 if (state == TaskState.SCHEDULED || (state == TaskState.RUNNING && isRepeating())) {
                     state = TaskState.RETIRED;
                     completion.completeExceptionally(new TaskRetiredException("Entity removed for " + context.ownerName()));
+                    notRun(NotRunReason.ENTITY_UNAVAILABLE);
                 }
+            }
+        }
+
+        private void notRun(NotRunReason reason) {
+            try {
+                otherwise.accept(reason);
+            } catch (Throwable thrown) {
+                engine.warn("Not-run callback failed for owner {0}", context.ownerName(), thrown);
             }
         }
 

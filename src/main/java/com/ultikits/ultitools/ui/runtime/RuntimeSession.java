@@ -38,21 +38,26 @@ class RuntimeSession<R> implements UiSession<R> {
     final UUID viewerId;
     private final ViewerLane lane;
     private final UiIntent<R> intent;
+    /** The grid that waits behind this session, if it is a question. */
+    final @Nullable RuntimeGridSession asker;
     private final CompletableFuture<UiResult<R>> completion = new CompletableFuture<>();
     @Nullable UiBackend backend;
     private @Nullable TaskHandle timeout;
     private @Nullable UiResult<R> chosen;
     private @Nullable CloseCause cause;
     private boolean shown;
-    private boolean finished;
+    boolean finished;
+    /** Whether an open grid's screen is put away behind a question. */
+    boolean suspended;
 
-    RuntimeSession(RuntimeUiService service, Player viewer, UiIntent<R> intent) {
+    RuntimeSession(RuntimeUiService service, Player viewer, UiIntent<R> intent, @Nullable RuntimeGridSession asker) {
         this.service = service;
         runtime = service.runtime;
         this.viewer = viewer;
         viewerId = viewer.getUniqueId();
         lane = runtime.lane(viewer);
         this.intent = intent;
+        this.asker = asker;
     }
     @Override public Player viewer() { return viewer; }
     @Override public UiIntent<R> intent() { return intent; }
@@ -85,6 +90,21 @@ class RuntimeSession<R> implements UiSession<R> {
         return true;
     }
 
+    /** Ends this session with the reason and cause that {@code grid} already ended with. */
+    final boolean chooseLike(RuntimeGridSession grid) {
+        RuntimeSession<?> ended = grid;
+        UiResult<R> result;
+        CloseCause interruption;
+        synchronized (runtime.lock) {
+            result = new UiResult.Closed<>(((UiResult.Closed<?>) Objects.requireNonNull(ended.chosen, "grid outcome")).reason());
+            interruption = ended.cause;
+        }
+        return choose(result, interruption);
+    }
+    final void interrupt(CloseCause interruption) {
+        if (choose(new UiResult.Closed<>(CloseReason.INTERRUPTED), interruption)) { dispatch(this::closeAndComplete); }
+    }
+
     final void closeAndComplete() {
         UiResult<R> result;
         UiBackend closing;
@@ -93,9 +113,10 @@ class RuntimeSession<R> implements UiSession<R> {
             finished = true;
             runtime.removeLocked(this);
             result = chosen;
-            closing = backend;
+            closing = suspended ? null : backend;
         }
         try {
+            endQuestions();
             if (closing != null) {
                 try { closing.close(this); } catch (Throwable failure) {
                     runtime.warn(service.owner(), "Backend close failed", failure);
@@ -107,7 +128,13 @@ class RuntimeSession<R> implements UiSession<R> {
                 runtime.warn(service.owner(), "Container detach failed", failure);
                 UiRuntime.rethrowFatal(failure);
             } finally {
+                // Coming back would cover the screen, or the death, that took the question away.
+                if (asker != null && result instanceof UiResult.Closed<R> closed
+                        && closed.reason() == CloseReason.INTERRUPTED) {
+                    asker.interrupt(closeCause().orElseThrow());
+                }
                 completion.complete(result);
+                if (asker != null) { asker.questionEnded(); }
             }
         }
     }
@@ -121,19 +148,7 @@ class RuntimeSession<R> implements UiSession<R> {
     final void openTask(ShowOptions options) {
         if (!isOpen()) { return; }
         try {
-            if (!viewer.isOnline()) {
-                takeBindings();
-                requestClose(CloseReason.DISCONNECTED);
-                return;
-            }
-            UiBackend selected = runtime.select(this);
-            if (!isOpen()) { return; }
-            if (selected == null) { requestClose(CloseReason.UNSUPPORTED); return; }
-            takeBindings();
-            runtime.replacePrevious(this);
-            if (!runtime.activate(this, selected)) { return; }
-            selected.open(this, callbacks());
-            if (this instanceof RuntimeGridSession grid) { grid.renderPicture(); }
+            if (!openOnBackend()) { return; }
         } catch (Throwable failure) {
             runtime.warn(service.owner(), "UI open failed", failure);
             requestClose(CloseReason.UNSUPPORTED);
@@ -147,7 +162,34 @@ class RuntimeSession<R> implements UiSession<R> {
         }
     }
 
+    /** Returns whether a backend opened the screen; otherwise the session has ended or is ending. */
+    private boolean openOnBackend() {
+        if (!viewer.isOnline()) {
+            takeBindings();
+            requestClose(CloseReason.DISCONNECTED);
+            return false;
+        }
+        if (asker != null && !asker.isOpen()) {
+            if (chooseLike(asker)) { dispatch(this::closeAndComplete); }
+            return false;
+        }
+        UiBackend selected = runtime.select(this);
+        if (!isOpen()) { return false; }
+        if (selected == null) { requestClose(CloseReason.UNSUPPORTED); return false; }
+        takeBindings();
+        runtime.replacePrevious(this);
+        if (!runtime.activate(this, selected)) { return false; }
+        selected.open(this, callbacks());
+        if (this instanceof RuntimeGridSession grid) { grid.renderPicture(); }
+        return true;
+    }
+
+    void endQuestions() { /* Only a grid can ask. */ }
+    /** Registers with the containers of an accepted grid before its screen opens. Server thread. */
+    void expectBindings() { /* Non-grid intents have no bindings. */ }
     void takeBindings() { /* Non-grid intents have no bindings. */ }
+    /** Whether a shown container wants the quitting viewer's items back before the server saves. */
+    boolean returnsDuringQuit() { return false; }
     void detachBindings() { /* Non-grid intents have no bindings. */ }
     void clicked(GridSlot slot, ClickKind kind, long arrivedAtNanos) { /* Non-grid intents have no grid actions. */ }
 
@@ -179,7 +221,7 @@ class RuntimeSession<R> implements UiSession<R> {
         }
     }
 
-    private UiBackend.BackendCallbacks<R> callbacks() {
+    final UiBackend.BackendCallbacks<R> callbacks() {
         return new UiBackend.BackendCallbacks<>() {
             @Override public void completed(R value) {
                 Objects.requireNonNull(value, "value");
@@ -187,10 +229,7 @@ class RuntimeSession<R> implements UiSession<R> {
             }
             @Override public void closed(CloseReason reason) { requestClose(reason); }
             @Override public void interrupted(CloseCause cause) {
-                Objects.requireNonNull(cause, "cause");
-                if (choose(new UiResult.Closed<>(CloseReason.INTERRUPTED), cause)) {
-                    dispatch(RuntimeSession.this::closeAndComplete);
-                }
+                interrupt(Objects.requireNonNull(cause, "cause"));
             }
             @Override public void shown() {
                 // The answer must not change after the result was delivered, even if an open is still returning.

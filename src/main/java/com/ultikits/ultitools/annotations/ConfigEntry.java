@@ -7,6 +7,22 @@ import java.lang.annotation.Target;
 
 /**
  * Config entry annotation.
+ * <p>
+ * As of 7.10.0 a setting, a list element, a map value or a component of another record can be declared as a record; a
+ * converter registered for the record still comes first. The record is stored as one map:
+ * <ul>
+ *   <li>A component's key is its name. Write {@code @ConfigEntry(path = "display-name")} on the component for another
+ *       key; it is one key without dots, and a component takes no {@link #comment()}.</li>
+ *   <li>Every key is required and may not be empty ({@code key: ~}), unless the component is annotated with a
+ *       {@code @Nullable} from any package; it is then {@code null}.</li>
+ *   <li>A record that cannot be read is refused whole, never filled in: a missing key, a value of another type
+ *       ({@code 2.5} for an {@code int}), an unreadable element of a list inside it, or a constructor that throws. A list
+ *       element or map value is left out, and a setting that is itself a record runs on its declared default. One warning
+ *       names the file, the component and the reason, the reload report repeats it, and the file is not changed.</li>
+ *   <li>The constraint annotations are checked on components, with the outcome they have on a setting.</li>
+ *   <li>A key no component has is reported at each load and reload, and kept with its place and comment when the record
+ *       is written. New keys are written in component order, without those that are {@code null}.</li>
+ * </ul>
  *
  * @see <a href="https://dev.ultikits.com/guide/essentials/config-file">Configuration</a>
  */

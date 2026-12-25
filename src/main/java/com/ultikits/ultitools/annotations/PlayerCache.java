@@ -17,6 +17,8 @@ import java.lang.annotation.Target;
  *   <li>{@code Map<?, UUID>} -- every entry whose VALUE equals the quitting player's UUID is
  *       removed; entries belonging to other players are left intact.</li>
  * </ul>
+ * This only removes entries. To load a stored row for each online player, use
+ * {@link com.ultikits.ultitools.playerdata.PlayerDataService}.
  *
  * @since 6.2.0
  */

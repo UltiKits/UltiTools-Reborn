@@ -16,13 +16,18 @@ import com.ultikits.ultitools.ui.UiSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.BiConsumer;
+import java.util.function.IntConsumer;
+import java.util.function.Supplier;
 import java.util.logging.LogRecord;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.jetbrains.annotations.ApiStatus;
@@ -56,13 +61,20 @@ final class RuntimeUiService implements UiService, ContainerHost {
         Objects.requireNonNull(intent, "intent");
         Objects.requireNonNull(options, "options");
         if (intent instanceof Grid grid && runtime.isServerThread()) { RuntimeGridSession.validateContainers(grid); }
-        RuntimeSession<R> session = newSession(viewer, intent);
+        return start(newSession(viewer, intent), options);
+    }
+    /**
+     * Registers a new session and queues its opening.
+     * @param <R> the answer type
+     */
+    <R> UiSession<R> start(RuntimeSession<R> session, ShowOptions options) {
         if (runtime.add(session)) {
             session.choose(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
             session.closeAndComplete();
-        } else if (!viewer.isOnline()) {
+        } else if (!session.viewer.isOnline()) {
             session.requestClose(CloseReason.DISCONNECTED);
         } else {
+            if (runtime.isServerThread()) { session.expectBindings(); }
             session.dispatch(() -> session.openTask(options));
         }
         return session;
@@ -70,21 +82,39 @@ final class RuntimeUiService implements UiService, ContainerHost {
     @SuppressWarnings("unchecked") // The sealed Grid intent always has Ack as its answer type.
     private <R> RuntimeSession<R> newSession(Player viewer, UiIntent<R> intent) {
         if (intent instanceof Grid grid) { return (RuntimeSession<R>) new RuntimeGridSession(this, viewer, grid); }
-        return new RuntimeSession<>(this, viewer, intent);
+        return new RuntimeSession<>(this, viewer, intent, null);
     }
     @Override public SlotContainer container(ContainerSpec spec) {
         Objects.requireNonNull(spec, "spec");
+        requireLoaded();
+        return runtime.containers.create(ownerIdentity, spec, this);
+    }
+    @Override public CompletionStage<SlotContainer> container(String key,
+            Supplier<? extends CompletionStage<ContainerSpec>> loader) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(loader, "loader");
+        requireLoaded();
+        return runtime.containers.open(ownerIdentity, key, loader, this);
+    }
+    @Override public Optional<SlotContainer> findContainer(String key) {
+        Objects.requireNonNull(key, "key");
+        runtime.checkThread();
+        return runtime.containers.find(ownerIdentity, key);
+    }
+    private void requireLoaded() {
         runtime.checkThread();
         synchronized (runtime.lock) {
             if (unloaded || unloading) { throw new IllegalStateException("Owner unloaded: " + owner()); }
         }
-        return runtime.containers.create(ownerIdentity, spec, this);
     }
 
     @Override public CompletionStage<Delivery> deliver(Player player, List<ItemStack> items) {
+        return deliver(player, items, false);
+    }
+    private CompletionStage<Delivery> deliver(Player player, List<ItemStack> items, boolean duringQuit) {
         Objects.requireNonNull(player, "player");
         List<ItemStack> copies = ContainerHost.deliveryStacks(items);
-        PendingDelivery delivery = new PendingDelivery(player, copies);
+        PendingDelivery delivery = new PendingDelivery(player, copies, duringQuit);
         boolean immediate;
         boolean reject;
         synchronized (runtime.lock) {
@@ -102,6 +132,27 @@ final class RuntimeUiService implements UiService, ContainerHost {
         return delivery.result.minimalCompletionStage();
     }
 
+    @Override public boolean canDeliver(Player player, List<ItemStack> items) {
+        Objects.requireNonNull(player, "player");
+        List<ItemStack> stacks = ContainerHost.deliveryStacks(items);
+        runtime.checkThread();
+        List<PendingDelivery> earlier;
+        synchronized (runtime.lock) {
+            if (unloaded) { return false; }
+            earlier = pendingDeliveries.stream()
+                    .filter(delivery -> delivery.player.getUniqueId().equals(player.getUniqueId())).toList();
+        }
+        if (!player.isOnline() || runtime.lane(player).isRetired()) { return false; }
+        ItemStack[] storage = player.getInventory().getStorageContents();
+        earlier.forEach(delivery -> new DeliveryWork(player, delivery.items).fits(storage));
+        return new DeliveryWork(player, stacks).fits(storage);
+    }
+
+    @Override public boolean owns(Inventory inventory) {
+        return Objects.requireNonNull(inventory, "inventory").getHolder(false) instanceof SessionScreen screen
+                && screen.session() instanceof RuntimeSession<?> session && session.service.equals(this);
+    }
+
     void flushDeliveries() {
         List<PendingDelivery> pending;
         synchronized (runtime.lock) { pending = List.copyOf(pendingDeliveries); }
@@ -110,13 +161,32 @@ final class RuntimeUiService implements UiService, ContainerHost {
         cleanup.finish();
     }
 
+    /** Settles this player's opted-in returns now. A settled return may start another, so look again each time. */
+    void settleQuitReturns(UUID player) {
+        while (true) {
+            Optional<PendingDelivery> next;
+            synchronized (runtime.lock) {
+                next = pendingDeliveries.stream().filter(delivery -> delivery.duringQuit
+                        && delivery.player.getUniqueId().equals(player)).findFirst();
+            }
+            if (next.isEmpty()) { return; }
+            next.get().settle(true);
+        }
+    }
+
     @Override public CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items) {
+        return returnTo(contributor, items, false);
+    }
+    @Override public CompletionStage<Delivery> returnDuringQuit(UUID contributor, List<ItemStack> items) {
+        return returnTo(contributor, items, true);
+    }
+    private CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items, boolean duringQuit) {
         Objects.requireNonNull(contributor, "contributor");
         Player player = Bukkit.getPlayer(contributor);
         if (player == null || !player.isOnline()) {
             return CompletableFuture.completedFuture(undelivered(ContainerHost.deliveryStacks(items))).minimalCompletionStage();
         }
-        return deliver(player, items);
+        return deliver(player, items, duringQuit);
     }
     @Override public void changed(SlotContainer container) { runtime.redraw(Objects.requireNonNull(container, "container")); }
     @Override public void warn(LogRecord record) { runtime.log(Objects.requireNonNull(record, "record")); }
@@ -133,16 +203,19 @@ final class RuntimeUiService implements UiService, ContainerHost {
     private final class PendingDelivery implements Runnable {
         private final Player player;
         private final List<ItemStack> items;
+        private final boolean duringQuit;
         private final ViewerLane lane;
         private final CompletableFuture<Delivery> result = new CompletableFuture<>();
         private boolean started;
 
-        PendingDelivery(Player player, List<ItemStack> items) {
+        PendingDelivery(Player player, List<ItemStack> items, boolean duringQuit) {
             this.player = player;
             this.items = items;
+            this.duringQuit = duringQuit;
             lane = runtime.lane(player);
         }
-        @Override public void run() {
+        @Override public void run() { settle(false); }
+        private void settle(boolean quitting) {
             synchronized (runtime.lock) {
                 if (started) { return; }
                 started = true;
@@ -150,7 +223,8 @@ final class RuntimeUiService implements UiService, ContainerHost {
             }
             DeliveryWork work = new DeliveryWork(player, items);
             try {
-                if (player.isOnline() && !lane.isRetired()) { work.give(); }
+                // A dead player's inventory is discarded on respawn, so a quit return must not go there.
+                if (player.isOnline() && !lane.isRetired() && !(quitting && player.isDead())) { work.give(!quitting); }
             } catch (Throwable failure) {
                 runtime.warn(owner(), "Item delivery failed", failure);
                 UiRuntime.rethrowFatal(failure);
@@ -175,16 +249,24 @@ final class RuntimeUiService implements UiService, ContainerHost {
             dropped = new ArrayList<>(given);
             remaining = new ArrayList<>(items);
         }
-        void give() {
+        void give(boolean dropOverflow) {
             PlayerInventory inventory = player.getInventory();
-            ItemStack[] storage = inventory.getStorageContents();
+            place(inventory.getStorageContents(), inventory::setItem,
+                    dropOverflow ? this::drop : index -> { /* What is left over goes to the undelivered handler. */ });
+        }
+        /** Places the items in {@code storage} only, a copy that then holds them; tells whether nothing was left over. */
+        boolean fits(ItemStack[] storage) {
+            place(storage, (slot, item) -> { /* The copy is the only target. */ }, index -> { /* Nothing drops. */ });
+            return remaining.stream().allMatch(ItemStack::isEmpty);
+        }
+        private void place(ItemStack[] storage, BiConsumer<Integer, ItemStack> write, IntConsumer overflow) {
             for (int index = 0; index < items.size(); index++) {
-                insert(inventory, storage, index, false);
-                insert(inventory, storage, index, true);
-                drop(index);
+                insert(write, storage, index, false);
+                insert(write, storage, index, true);
+                overflow.accept(index);
             }
         }
-        private void insert(PlayerInventory inventory, ItemStack[] storage, int source, boolean empty) {
+        private void insert(BiConsumer<Integer, ItemStack> write, ItemStack[] storage, int source, boolean empty) {
             ItemStack original = items.get(source);
             if (original.isEmpty()) { return; }
             for (int slot = 0; slot < storage.length && !remaining.get(source).isEmpty(); slot++) {
@@ -194,7 +276,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
                 if (moved <= 0) { continue; }
                 int base = previous.isEmpty() ? 0 : previous.getAmount();
                 ItemStack next = amount(original, base + moved);
-                inventory.setItem(slot, next.clone());
+                write.accept(slot, next.clone());
                 storage[slot] = next;
                 int rest = remaining.get(source).getAmount() - moved;
                 remaining.set(source, amount(original, rest));

@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.BiFunction;
 import java.util.logging.Logger;
 
@@ -40,6 +41,9 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
 final class ConfigEntityLoading {
     private static final Object ABSENT_RELOAD_VALUE = new Object();
+
+    /** A problem one value was read with, reported once the merge has decided which value runs. */
+    record Fallback(ErrorCode code, String problem, String outcome) { }
 
     /** Undeclared keys named one per line in a file's start-up diagnostic before the rest are counted (#829). */
     private static final int UNDECLARED_KEYS_LISTED = 10;
@@ -80,15 +84,20 @@ final class ConfigEntityLoading {
     }
 
     /**
-     * Runs {@link AbstractConfigEntity#validateFields()} on the values a load just bound. A reload's refusal says that
-     * fixing the file and reloading again is enough (#595); a refusal at load keeps its wording.
+     * Runs {@link AbstractConfigEntity#validateFields()} and then the class's own check on the values a load just bound.
+     * A reload's refusal says that fixing the file and reloading again is enough (#595); a refusal at load keeps its
+     * wording.
      */
     private void validateLoaded(boolean initialize) {
         entity.validatingReload = !initialize;
         try {
             entity.validateFields();
+            for (String warning : entity.configValidation().check()) {
+                entity.configValidation().warnLoaded(ErrorCode.CONFIG_VALIDATION_FAILED, warning);
+            }
         } finally {
             entity.validatingReload = false;
+            entity.recordLocations.clear();
         }
     }
 
@@ -120,7 +129,10 @@ final class ConfigEntityLoading {
 
     @SuppressWarnings("PMD.NPathComplexity") // Keep protected load, binding, three-way merge and initialization persistence under one monitor.
     void load(boolean initialize) throws IOException {
+        entity.recordLocations.clear();
         entity.warnedCommentKeys.clear();
+        entity.loadWarnings.clear();
+        entity.invalidInFile.clear();
         entity.commentWriteNotAppliedAtLoad = false;
         var path = entity.configOwner.configFile(entity.configFilePath).toPath();
         ConfigLoadResult loaded = initialize ? startupReader.apply(entity.configOwner, path) : ConfigDocument.load(path);
@@ -132,7 +144,7 @@ final class ConfigEntityLoading {
         }
         if (entity.protectFailedLoad(loaded)) {
             if (entity.document == null) { entity.document = ConfigDocument.empty(); }
-            entity.validateFields();
+            validateLoaded(initialize);
             return;
         }
         entity.lastLoadUnparseable = false;
@@ -159,26 +171,29 @@ final class ConfigEntityLoading {
                 continue;
             }
             Object raw = next.get(entity.configSettings().keysIn(next, field));
-            bindLoadedValue(field, raw);
-            entity.configValidation().useDeclaredDefaultIfEmpty(field, raw);
+            List<Fallback> fallbacks = bindLoadedValue(field, raw);
+            entity.configValidation().useDeclaredDefaultIfEmpty(field, raw, fallbacks);
+            entity.configValidation().useDeclaredDefaultIfInvalid(field, fallbacks);
+            boolean changesKept = false;
             // Spelled like the file just read: the raw acknowledgement is refreshed only at the end of this load.
             Object theirs = entity.configSettings().plainValue(field, false, raw);
             baseline.put(field, theirs);
             if (!initialize && entity.savedSnapshot != null && entity.savedSnapshot.containsKey(field)) {
                 Object merged = mergeReload(entity.savedSnapshot.get(field), mine.get(field), theirs, entity.configSettings().declaredType(field),
                         field, new ArrayList<>(), conflicts);
-                try {
-                    Object value = entity.configSettings().registry().fromPlainResult(merged, entity.configSettings().declaredType(field), entity.configFilePath,
-                            entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class)).value();
-                    ReflectionUtil.setFieldValue(entity, field, value);
-                } catch (ConversionException failure) {
-                    throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_MERGED_VALUE_CONVERSION_FAILED,
-                            "Could not bind the merged value of", field, failure);
-                }
+                changesKept = !ConfigEntitySettings.orderedEquals(merged, theirs);
+                // An unchanged record setting keeps the values read above, which know their place in the file.
+                if (changesKept || !entity.configValidation().holdsRecords(field)) { bindMerged(field, merged); }
+            }
+            for (Fallback fallback : fallbacks) {
+                entity.configValidation().warnLoaded(fallback.code(), fallback.problem() + "; " + (changesKept
+                        ? "the running value keeps the changes made in memory since the last load or save (the file is not changed)"
+                        : fallback.outcome()));
             }
         }
         validateLoaded(initialize);
         if (initialize && loaded.state() == ConfigLoadResult.State.LOADED) { warnUndeclaredKeys(loadedPresence); }
+        warnUnknownRecordKeys(next);
         entity.document = next;
         // Recorded before any startup write, which can fail and end this method (#1907).
         entity.lastLoadedPresence = loadedPresence;
@@ -291,6 +306,29 @@ final class ConfigEntityLoading {
         return now.isEmpty() ? "; removed, no replacement" : "; removed, now: " + now;
     }
 
+    /**
+     * Warns about each key of a record in the file that no component has (#1852): a misspelled optional key would
+     * otherwise go unnoticed, so a reload reports it too.
+     */
+    private void warnUnknownRecordKeys(ConfigDocument read) {
+        List<String> warnings = new ArrayList<>();
+        for (Field field : entity.configSettings().configEntryFields()) {
+            List<String> declared = entity.configSettings().keys(field);
+            for (List<String> path : entity.configSettings().registry().unknownRecordKeys(entity.configSettings().declaredType(field),
+                    read.get(entity.configSettings().keysIn(read, field)), entity.configFilePath, declared)) {
+                warnings.add("key " + entity.configValidation().describeKey(field, path.subList(declared.size(), path.size()))
+                        + ": unknown key; it is not used, and the file is not changed");
+            }
+        }
+        for (String warning : warnings.subList(0, Math.min(warnings.size(), UNDECLARED_KEYS_LISTED))) {
+            entity.configValidation().warnLoaded(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED, "File '" + entity.configFilePath + "', " + warning);
+        }
+        if (warnings.size() > UNDECLARED_KEYS_LISTED) {
+            entity.configValidation().warnLoaded(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED, "File '" + entity.configFilePath + "': "
+                    + (warnings.size() - UNDECLARED_KEYS_LISTED) + " more unknown keys (not listed)");
+        }
+    }
+
     /** Traverses only structural maps, reporting an unowned subtree once without inspecting its descendants. */
     private static void collectUndeclaredRoots(Map<?, ?> values, List<String> prefix, Set<List<String>> owned,
             Set<List<String>> structural, List<List<String>> unknown) {
@@ -318,14 +356,7 @@ final class ConfigEntityLoading {
      * @param deleted whether the previous load found the key in the file
      */
     private void bindDeclaredDefault(Field field, boolean deleted) {
-        try {
-            Object value = entity.configSettings().registry().fromPlainResult(entity.declaredDefaults.get(field), entity.configSettings().declaredType(field), entity.configFilePath,
-                    entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class)).value();
-            ReflectionUtil.setFieldValue(entity, field, value);
-        } catch (ConversionException invalidDefault) {
-            throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_DEFAULT_CONVERSION_FAILED,
-                    "Could not bind the declared default of", field, invalidDefault);
-        }
+        ReflectionUtil.setFieldValue(entity, field, entity.configValidation().declaredDefault(field));
         if (deleted) {
             logger.warning("File " + entity.configFilePath + ", key '" + entity.configSettings().fieldPath(field) + "': missing from the file; using the"
                     + " declared default (the file is not changed)");
@@ -458,19 +489,22 @@ final class ConfigEntityLoading {
             conflicts.add("reload conflict at " + entity.configValidation().describeKey(field, leaf) + ": discarded the in-memory value; file wins");
             return theirs;
         }
-        String value = entity.configValidation().secretPath(field, leaf) || entity.configValidation().containsSecret(mine) ? "<redacted>"
+        String value = entity.configValidation().secretPath(field, leaf) || entity.configValidation().containsSecret(field, mine) ? "<redacted>"
                 : mine == ABSENT_RELOAD_VALUE ? "<absent>" : String.valueOf(mine);
         conflicts.add("reload conflict at " + entity.configValidation().describeKey(field, leaf) + ": discarded in-memory value " + value + "; file wins");
         return theirs;
     }
 
     @SuppressWarnings("PMD.NPathComplexity") // Diagnostic traversal distinguishes list positions, whole keys and inherited secret boundaries.
-    private void warnConversion(Field field, ConversionException failure, Object raw, Object fieldRaw) {
+    private Fallback conversionFallback(Field field, ConversionException failure, Object raw, Object fieldRaw, List<String> omitted) {
         List<String> path = failure.path();
+        boolean holdsRecords = entity.configValidation().holdsRecords(field);
+        String outcome = "skipped or using the declared default";
         StringBuilder located = new StringBuilder(entity.configSettings().fieldPath(field));
         Object cursor = fieldRaw;
-        boolean parentSecret = entity.configValidation().isSecretShapedFieldName(field.getName());
-        for (String key : entity.configSettings().keys(field)) { parentSecret |= entity.configValidation().isSecretShapedFieldName(key); }
+        Predicate<String> secretKey = entity.configValidation().secretKeys(field);
+        boolean parentSecret = entity.configValidation().secretSetting(field);
+        if (holdsRecords) { outcome = "using the declared default (the file is not changed)"; }
         for (int i = entity.configSettings().keys(field).size(); i < path.size(); i++) {
             String part = path.get(i);
             if (cursor instanceof List) {
@@ -480,24 +514,27 @@ final class ConfigEntityLoading {
                 located.append('.').append(parentSecret ? "<redacted>" : part);
                 cursor = cursor instanceof Map ? ((Map<?, ?>) cursor).get(part) : null;
             }
-            parentSecret |= entity.configValidation().isSecretShapedFieldName(part);
+            parentSecret |= secretKey.test(part);
+            if (holdsRecords && i == omitted.size() - 1) {
+                outcome = "the whole entry '" + singleLineDiagnostic(located.toString()) + "' is left out (the file is not changed)";
+            }
         }
+        // A record is left out whole, but the value to correct is the one at the failed component (#1852).
+        Object specimen = holdsRecords && path.size() > omitted.size() ? cursor : raw;
         // #825: a quoted map key can hold an escaped line separator, so the key follows the value's single-line policy.
         String key = singleLineDiagnostic(located.toString());
-        boolean secret = entity.configValidation().isSecretShapedFieldName(field.getName());
-        for (String part : path) { secret |= entity.configValidation().isSecretShapedFieldName(part); }
-        String found = raw instanceof Map ? "a map" : raw instanceof List ? "a list"
-                : raw instanceof String ? "text" : raw == null ? "null" : raw.getClass().getSimpleName();
+        String found = specimen instanceof Map ? "a map" : specimen instanceof List ? "a list"
+                : specimen instanceof String ? "text" : specimen == null ? "null" : specimen.getClass().getSimpleName();
         // Container values may hold nested credentials; redact the entire failed specimen.
-        boolean redacted = secret || entity.configValidation().containsSecret(raw);
-        String value = redacted ? "<redacted>" : singleLineDiagnostic(String.valueOf(raw));
+        boolean redacted = entity.configValidation().secretFailure(field, failure) || entity.configValidation().containsSecret(field, specimen);
+        String value = redacted ? "<redacted>" : singleLineDiagnostic(String.valueOf(specimen));
         // #590: the converter is the only code that knows what is wrong; its reason may echo the
         // value, so it is redacted with it, and it is kept on one log line.
         String reason = conversionReason(failure);
         String because = reason == null ? "" : " (reason: " + (redacted ? "<redacted>" : reason) + ")";
-        logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED,
+        return new Fallback(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED,
                 "File '" + entity.configFilePath + "', key '" + key + "', declared as " + ConfigEntityValidation.typeName(failure.declaredType())
-                        + ": found " + found + " " + value + because + "; skipped or using the declared default"));
+                        + ": " + (holdsRecords && specimen == null ? "no value" : "found " + found + " " + value) + because, outcome);
     }
 
     static String conversionReason(ConversionException failure) {
@@ -528,26 +565,37 @@ final class ConfigEntityLoading {
         }
     }
 
-    /** Converts one loaded field, reporting omissions and falling back to its declared default without writing. */
-    private void bindLoadedValue(Field field, Object raw) {
+    /** Converts one loaded field, returning omissions and falling back to its declared default without writing. */
+    private List<Fallback> bindLoadedValue(Field field, Object raw) {
+        List<Fallback> fallbacks = new ArrayList<>();
         try {
             ConversionResult<Object> converted = entity.configSettings().registry().fromPlainResult(raw, entity.configSettings().declaredType(field),
                     entity.configFilePath, entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class));
             ReflectionUtil.setFieldValue(entity, field, converted.value());
+            entity.recordLocations.putAll(converted.records());
             for (ConversionFailure failure : converted.failures()) {
-                warnConversion(field, failure.cause(), failure.raw(), raw);
+                fallbacks.add(conversionFallback(field, failure.cause(), failure.raw(), raw, failure.omitted()));
             }
         } catch (ConversionException failure) {
-            warnConversion(field, failure, raw, raw);
+            fallbacks.add(conversionFallback(field, failure, raw, raw, entity.configSettings().keys(field)));
             // Restore the initially declared default, not a live unsaved value or the last load.
-            try {
-                Object value = entity.configSettings().registry().fromPlainResult(entity.declaredDefaults.get(field), entity.configSettings().declaredType(field),
-                        entity.configFilePath, entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class)).value();
-                ReflectionUtil.setFieldValue(entity, field, value);
-            } catch (ConversionException invalidDefault) {
-                throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_DEFAULT_CONVERSION_FAILED,
-                        "Could not bind the declared default of", field, invalidDefault);
+            ReflectionUtil.setFieldValue(entity, field, entity.configValidation().declaredDefault(field));
+            if (entity.configValidation().usesDefaultOnViolation(field) || entity.configValidation().holdsRecords(field)) {
+                entity.invalidInFile.add(field);
             }
+        }
+        return fallbacks;
+    }
+
+    private void bindMerged(Field field, Object merged) {
+        try {
+            ConversionResult<Object> value = entity.configSettings().registry().fromPlainResult(merged, entity.configSettings().declaredType(field), entity.configFilePath,
+                    entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class));
+            ReflectionUtil.setFieldValue(entity, field, value.value());
+            entity.recordLocations.putAll(value.records());
+        } catch (ConversionException failure) {
+            throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_MERGED_VALUE_CONVERSION_FAILED,
+                    "Could not bind the merged value of", field, failure);
         }
     }
 

@@ -19,7 +19,7 @@ import java.lang.annotation.Target;
  * completion hooks; core commands are drained before framework services shut down. Only actual
  * command waiting consumes the allowance, and repeated shutdown starts do not replenish it.
  * A separate module unload shares a fresh ten-second allowance across that module's executors.
- * This allowance is independent of UI shutdown waiting (up to about twenty seconds combined).
+ * This allowance is independent of the waits for UI storage and for player data.
  * Bodies are never interrupted. Do not block awaiting a tick-thread handoff during that wait:
  * the unload thread owns the tick thread, and scheduling is rejected once the relevant owner retires.
  *

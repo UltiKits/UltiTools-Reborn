@@ -10,8 +10,12 @@ import com.ultikits.ultitools.ui.GridClick;
 import com.ultikits.ultitools.ui.GridItem;
 import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.GridSlot;
+import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.UiBackend;
+import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiResult;
+import com.ultikits.ultitools.ui.UiSession;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -19,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.ApiStatus;
@@ -31,9 +36,10 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
     private Map<GridSlot, ItemStack> picture = Map.of();
     private boolean updateQueued;
     private final Set<SlotContainer> attached = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<SlotContainer> expected = Collections.newSetFromMap(new IdentityHashMap<>());
 
     RuntimeGridSession(RuntimeUiService service, Player viewer, Grid grid) {
-        super(service, viewer, grid);
+        super(service, viewer, grid, null);
         current = grid;
         rendered = grid;
     }
@@ -55,7 +61,61 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
             queue = !updateQueued;
             updateQueued = true;
         }
+        if (runtime.isServerThread()) { expectBindings(); }
         if (queue) { dispatch(this::notifyBackend); }
+    }
+
+    @Override public <R> UiSession<R> ask(UiIntent<R> question, ShowOptions options) {
+        Objects.requireNonNull(question, "question");
+        Objects.requireNonNull(options, "options");
+        if (question instanceof Grid) { throw new IllegalArgumentException("A grid cannot be asked; use UiService.show"); }
+        return service.start(new RuntimeSession<>(service, viewer, question, this), options);
+    }
+
+    /** Puts the screen away for a question. Bindings stay attached, so their containers stay viewed. */
+    void suspend() {
+        UiBackend showing;
+        synchronized (runtime.lock) {
+            if (suspended || !isOpenLocked() || backend == null) { return; }
+            suspended = true;
+            showing = backend;
+        }
+        showing.close(this);
+    }
+
+    /** Queued behind the question's dependents, so what they update, close or ask counts first. */
+    void questionEnded() { if (isOpen()) { dispatch(this::resume); } }
+
+    private void resume() {
+        UiBackend selected;
+        synchronized (runtime.lock) {
+            if (!suspended || !isOpenLocked() || !runtime.questionsLocked(this).isEmpty()) { return; }
+            selected = backend;
+        }
+        if (!viewer.isOnline()) { requestClose(CloseReason.DISCONNECTED); return; }
+        notifyBackend();
+        synchronized (runtime.lock) {
+            if (!isOpenLocked()) { return; }
+            suspended = false;
+        }
+        try {
+            drawPicture();
+            selected.open(this, callbacks());
+            renderPicture();
+        } catch (Throwable failure) {
+            runtime.warn(service.owner(), "Grid reopen after a question failed", failure);
+            requestClose(CloseReason.UNSUPPORTED);
+            UiRuntime.rethrowFatal(failure);
+        }
+    }
+
+    @Override void endQuestions() {
+        List<RuntimeSession<?>> questions;
+        synchronized (runtime.lock) { questions = runtime.questionsLocked(this); }
+        for (RuntimeSession<?> question : questions) {
+            question.chooseLike(this);
+            question.closeAndComplete();
+        }
     }
 
     static void validateContainers(Grid grid) {
@@ -72,6 +132,15 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         return containers;
     }
 
+    @Override void expectBindings() {
+        List<SlotContainer> added;
+        synchronized (runtime.lock) {
+            added = boundContainers(current).stream()
+                    .filter(container -> !attached.contains(container) && expected.add(container)).toList();
+        }
+        added.forEach(container -> runtime.containers.expect(container, this));
+    }
+
     @Override void takeBindings() {
         Grid snapshot;
         synchronized (runtime.lock) {
@@ -79,6 +148,7 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
             snapshot = rendered;
         }
         attachBindings(snapshot);
+        detachExcept(boundContainers(snapshot));
         drawPicture();
     }
 
@@ -89,9 +159,20 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
                 if (!isOpenLocked()) { return; }
                 // Record the attempt first: attach may have side effects before throwing.
                 added = attached.add(container);
+                expected.remove(container);
             }
             if (added) { runtime.containers.attach(container, this); }
         }
+    }
+
+    @Override boolean returnsDuringQuit() {
+        Set<SlotContainer> shown;
+        Set<SlotContainer> waiting;
+        synchronized (runtime.lock) {
+            shown = Set.copyOf(attached);
+            waiting = Set.copyOf(expected);
+        }
+        return Stream.concat(shown.stream(), waiting.stream()).anyMatch(runtime.containers::returnsDuringQuit);
     }
 
     @Override void detachBindings() { detachExcept(Set.of()); }
@@ -99,8 +180,10 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
     private void detachExcept(Set<SlotContainer> retained) {
         List<SlotContainer> removed;
         synchronized (runtime.lock) {
-            removed = attached.stream().filter(container -> !retained.contains(container)).toList();
+            removed = Stream.concat(attached.stream(), expected.stream())
+                    .filter(container -> !retained.contains(container)).toList();
             attached.removeAll(removed);
+            expected.removeAll(removed);
         }
         RuntimeCleanup cleanup = new RuntimeCleanup(runtime, service.owner());
         removed.forEach(container -> cleanup.run("Container detach failed", () -> runtime.containers.detach(container, this)));
@@ -113,21 +196,25 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         UiBackend selected;
         synchronized (runtime.lock) {
             updateQueued = false;
-            if (!isOpenLocked() || backend == null || current == rendered) { // NOPMD - snapshot identity defines an update chain
-                return;
-            }
+            if (!isOpenLocked() || backend == null) { return; }
             previous = rendered;
             next = current;
             selected = backend;
         }
+        if (next == previous) { // NOPMD - snapshot identity defines an update chain
+            detachExcept(boundContainers(next));
+            return;
+        }
         try {
             attachBindings(next);
+            boolean showing;
             synchronized (runtime.lock) {
                 if (!isOpenLocked()) { return; }
                 rendered = next;
+                showing = !suspended;
             }
             drawPicture();
-            selected.update(this, previous, next);
+            if (showing) { selected.update(this, previous, next); }
             detachExcept(boundContainers(next));
             renderPicture();
         } catch (Throwable failure) {
@@ -169,7 +256,7 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
     void renderPicture() {
         UiBackend selected;
         synchronized (runtime.lock) {
-            if (!isOpenLocked()) { return; }
+            if (!isOpenLocked() || suspended) { return; }
             selected = backend;
         }
         if (selected instanceof BoundSlotRenderer renderer) {
@@ -190,7 +277,10 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
     }
 
     private void runAction(GridAction action, GridClick click) {
-        if (!isOpen()) { return; }
+        synchronized (runtime.lock) {
+            // A click queued before the question must not act behind it, or ask twice.
+            if (!isOpenLocked() || suspended || !runtime.questionsLocked(this).isEmpty()) { return; }
+        }
         try { action.onClick(click); } catch (Throwable failure) {
             runtime.warn(service.owner(), "Grid action failed", failure);
             UiRuntime.rethrowFatal(failure);

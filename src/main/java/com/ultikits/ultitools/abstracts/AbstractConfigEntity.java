@@ -25,6 +25,7 @@ import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.config.ConfigProblems;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
@@ -61,6 +62,9 @@ import lombok.Getter;
 public abstract class AbstractConfigEntity {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractConfigEntity.class.getName());
+
+    /** Load problems of one file a reload report names before the rest are counted. */
+    private static final int LOAD_WARNINGS_REPORTED = 10;
 
     final String configFilePath;
     private final List<ConfigChangeListener> changeListeners = new CopyOnWriteArrayList<>();
@@ -116,6 +120,26 @@ public abstract class AbstractConfigEntity {
      */
     @Getter(AccessLevel.NONE)
     boolean fileNotRestored;
+
+    /** What the last load or reload warned about while it kept running, for the reload report; at most one load's worth. */
+    @Getter(AccessLevel.NONE)
+    final List<String> loadWarnings = new ArrayList<>();
+
+    /**
+     * The settings whose value in the file is invalid while the declared default stands in for it (#1855). The running
+     * value was never the file's, so no operator write may put it there; the next load that reads a valid value, or a
+     * panel edit that writes one, ends it.
+     */
+    @Getter(AccessLevel.NONE)
+    final Set<Field> invalidInFile = new LinkedHashSet<>();
+
+    /** Where the file holds each record the load in progress built, by identity; empty at any other time (#1852). */
+    @Getter(AccessLevel.NONE)
+    final Map<Object, List<String>> recordLocations = new java.util.IdentityHashMap<>();
+
+    /** The {@link #check} warnings of the panel edit being applied, logged only once that edit takes effect. */
+    @Getter(AccessLevel.NONE)
+    List<String> editWarnings = List.of();
 
     @Getter(AccessLevel.NONE)
     final Set<String> warnedCommentKeys = ConcurrentHashMap.newKeySet();
@@ -273,6 +297,10 @@ public abstract class AbstractConfigEntity {
      * uses anchors, aliases or merge keys, has a layout the write could not keep byte for byte outside the named keys,
      * or changed while the write was being prepared - this throws {@link ConfigWriteRefusedException} naming the reason;
      * the file keeps its bytes and the in-memory values stay as the module set them, still unsaved.
+     * <p>
+     * As of 7.10.0 it also refuses while a named setting runs on its declared default because the file holds an invalid
+     * value ({@link com.ultikits.ultitools.annotations.config.OnViolation#USE_DEFAULT}): the module never read that
+     * value, so writing would lose it. The operator corrects the file and reloads first.
      *
      * @param entryPaths the {@link ConfigEntry#path()} of each setting to write (the field name for an entry declared
      *                   without a path), at least one
@@ -308,6 +336,9 @@ public abstract class AbstractConfigEntity {
      * they are. A map that is empty in the file ({@code {}}), or that the change empties, is owned as a whole, since its
      * key line changes with its first or last entry. As of 7.8.0, a nested write can also expand an empty map
      * when it creates every missing map down to the named key. No sibling from memory is included.
+     * <p>
+     * As of 7.10.0 it is also refused while the map runs on its declared default because the file holds an invalid one,
+     * as {@link #saveOperatorChange(String...)} is.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKeys   the keys from that map down to the entry, one whole key each; usually just the entry's key
@@ -406,9 +437,23 @@ public abstract class AbstractConfigEntity {
      * change. Either the file and this configuration both take all the values, or neither takes any.
      * <p>
      * The values are checked against the declared types and the {@code @Range}/{@code @NotEmpty}/{@code @Size}/
-     * {@code @Pattern} constraints and then written as {@link #saveOperatorChange(String...)} writes named settings: they
-     * replace what the file holds there, and nothing else in the file changes. Only then are the fields set. As with a
-     * panel edit, change listeners are not called.
+     * {@code @Pattern} constraints, by this configuration's own {@link #check} against the other running values, and then
+     * written as {@link #saveOperatorChange(String...)} writes named settings: they replace what the file holds there, and
+     * nothing else in the file changes. The fields are set only after the write. As with a panel edit, change listeners
+     * are not called.
+     * <p>
+     * <b>When the change is refused.</b> It throws {@link ConfigWriteRefusedException}, and neither the file nor this
+     * configuration changes, in these cases:
+     * <ul>
+     *   <li>the declared default stands in for an invalid value of a named setting in the file, or that setting holds a
+     *       record in the file that could not be read: writing would lose what the operator wrote. The operator corrects
+     *       the file and reloads first</li>
+     *   <li>the class overrides {@link #check} and the file differs from what was last read: reload first, because the
+     *       check would compare the change with values the file no longer holds</li>
+     *   <li>the write gate refuses, as {@link #saveOperatorChange(String...)} documents</li>
+     * </ul>
+     * If {@link #check} itself refuses the values, that is a {@link ConfigurationException}. Its warnings are logged once
+     * the file is written.
      * <p>
      * <b>Pass a new value, not the held one changed.</b> The objects passed become the configuration's values, so do not
      * change them afterwards. To change a list or map, change a copy of it, including any element you change, and pass the
@@ -428,10 +473,10 @@ public abstract class AbstractConfigEntity {
      * @throws IllegalArgumentException     if no setting is given, a path is not a declared entry of this configuration,
      *                                      a value does not fit the declared type, or a value is the held object changed
      *                                      in place; nothing changed
-     * @throws ConfigurationException       if the values violate a validation constraint, or cannot be converted;
-     *                                      nothing changed
+     * @throws ConfigurationException       if the values violate a validation constraint, {@link #check} refuses them, or
+     *                                      they cannot be converted; nothing changed
      * @throws IllegalStateException        if called before {@code init}, or off the server thread while a server runs
-     * @throws ConfigWriteRefusedException  if the configuration write gate refused the write; nothing changed
+     * @throws ConfigWriteRefusedException  in the cases listed above; nothing changed
      * @throws IOException                  if publishing the verified file fails; this configuration is unchanged, and the
      *                                      file is as {@link #saveOperatorChange(String...)} documents
      * @since 7.10.0
@@ -450,6 +495,11 @@ public abstract class AbstractConfigEntity {
      * the entry, so a thread iterating over it is not disturbed. Read the map from the configuration each time instead of
      * keeping a reference to it. The rules of {@link #changeAndSave(Map)} for values, checks and other threads apply. An
      * entry of a map inside the map is written with {@link #saveOperatorMapEntry(String, String...)}.
+     * <p>
+     * It is refused in the cases {@link #changeAndSave(Map)} lists: while the map's declared default stands in for an
+     * invalid map in the file, and while the file differs from what was last read if the class overrides {@link #check}.
+     * A record in the file that could not be read refuses the write only if it lies inside the named entry, for example
+     * in a list. An entry that is itself such a record can be replaced or removed.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKey    the entry's key, one whole key as the file spells it; for a map with another key type than
@@ -495,8 +545,8 @@ public abstract class AbstractConfigEntity {
     /**
      * Removes one entry of a map setting from the file and then from this configuration, because the operator explicitly
      * asked for that change. As {@link #putOperatorEntry(String, String, Object)} otherwise: nothing else in the file
-     * changes, the map is replaced by a copy without the entry, and after any exception nothing changed here. An entry
-     * that neither the file nor the configuration holds is not an error.
+     * changes, the map is replaced by a copy without the entry, it is refused in the same cases, and after any exception
+     * nothing changed here. An entry that neither the file nor the configuration holds is not an error.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKey    as for {@link #putOperatorEntry(String, String, Object)}
@@ -889,8 +939,10 @@ public abstract class AbstractConfigEntity {
             try {
                 List<Field> touchedFields = new ArrayList<>();
                 Map<Field, List<List<String>>> leaves = configPanel().applyAndValidate(jsonObject, touchedFields, new ArrayList<>());
+                List<String> warnings = editWarnings;
                 configWrites().writeOperatorChanges(configWrites().panelChanges(touchedFields, leaves));
                 saved = true;
+                warnEdited(warnings);
             } finally {
                 // A refusal or a failed file replacement leaves the entity exactly as before.
                 if (!saved) { before.restore(); }
@@ -918,7 +970,7 @@ public abstract class AbstractConfigEntity {
                 Map<Field, Object> bound = new LinkedHashMap<>();
                 for (Field field : touched) { bound.put(field, ReflectionUtil.getFieldValue(this, field)); }
                 before.restore();
-                return new PanelWrite(before, changes, target, staged, bound);
+                return new PanelWrite(before, changes, target, staged, bound, editWarnings);
             } catch (IOException | RuntimeException failure) {
                 before.restore(); throw failure;
             }
@@ -940,6 +992,7 @@ public abstract class AbstractConfigEntity {
         private final boolean deferred = deferInitialization;
         private final PendingInitialization initialization = pendingInitialization;
         private final Set<String> warningKeys = new LinkedHashSet<>(warnedCommentKeys);
+        private final Set<Field> invalid = new LinkedHashSet<>(invalidInFile);
         private PanelCheckpoint() {
             for (Field field : fields) { values.add(ReflectionUtil.getFieldValue(AbstractConfigEntity.this, field)); }
         }
@@ -950,6 +1003,7 @@ public abstract class AbstractConfigEntity {
             lastLoadUnparseable = protectedFile; initializationWriteFailed = writeFailed; lastInitIncomplete = incomplete;
             deferInitialization = deferred; pendingInitialization = initialization;
             warnedCommentKeys.clear(); warnedCommentKeys.addAll(warningKeys);
+            invalidInFile.clear(); invalidInFile.addAll(invalid);
         }
     }
 
@@ -962,10 +1016,11 @@ public abstract class AbstractConfigEntity {
         private final OperatorFileWriter.Staged staged;
         private OperatorFileWriter.Result committed;
         private final Map<Field, Object> bound;
+        private final List<String> warnings;
         private PanelWrite(PanelCheckpoint before, List<ConfigEntityWrites.ModuleChange> changes, Path target,
-                OperatorFileWriter.Staged staged, Map<Field, Object> bound) {
+                OperatorFileWriter.Staged staged, Map<Field, Object> bound, List<String> warnings) {
             this.before = before; this.changes = changes; this.target = target;
-            this.staged = staged; this.bound = bound;
+            this.staged = staged; this.bound = bound; this.warnings = warnings;
         }
         /**
          * Publishes this file through the configuration write gate only while it still holds exactly the bytes the
@@ -990,6 +1045,7 @@ public abstract class AbstractConfigEntity {
                 if (committed != null) {
                     configWrites().acknowledgeWritten(committed.readFingerprint(), committed.fingerprint(), committed.document(), changes);
                 }
+                warnEdited(warnings);
             }
         }
         /** Restores a target this write replaced to exactly the bytes it was verified against - through the gate's
@@ -1099,6 +1155,49 @@ public abstract class AbstractConfigEntity {
      */
     protected void validateFields() {
         configValidation().validate();
+    }
+
+    /**
+     * Checks the settings against each other, for example that the default channel is one of the declared channels.
+     * Override it in a module's or a connected external plugin's configuration class; the default accepts everything.
+     * <p>
+     * The framework calls it after every load, reload and panel edit, and in {@link #changeAndSave(Map)},
+     * {@link #putOperatorEntry(String, String, Object)} and {@link #removeOperatorEntry(String, String)}, once each value
+     * satisfies its own annotations and before the values take effect. {@link ConfigProblems#refuse(String)} has the outcome of a violated {@code @Range};
+     * {@link ConfigProblems#warn(String)} accepts the values and tells the operator. An exception thrown here also ends
+     * the load, reload or edit. A panel edit may call it several times with candidate values that are then discarded, and
+     * its warnings are logged only when the edit is applied. {@link #save()} and {@link #saveOperatorChange(String...)}
+     * do not call it. An edit is checked against the running values, so a class that overrides this method refuses panel
+     * edits and those three calls while its file differs from what was last read, until it is reloaded.
+     * <p>
+     * Only read this configuration's settings here. Do not change, save or reload them: a field changed here counts as a
+     * module change that a later {@link #save()} may write over the operator's value. Do not depend on other
+     * configurations either, which may not be loaded yet.
+     *
+     * @param problems receives what is wrong
+     * @since 7.10.0
+     */
+    protected void check(ConfigProblems problems) {
+        // Accepts every configuration unless a subclass checks more.
+    }
+
+    void warnEdited(List<String> warnings) {
+        for (String warning : warnings) { configValidation().warn(ErrorCode.CONFIG_VALIDATION_FAILED, warning); }
+    }
+
+    /** What the last load or reload replaced by a default, skipped or warned about, for the reload report; a long list is
+     * cut, since the server log holds every line.
+     * @return the problems, one line each
+     */
+    @ApiStatus.Internal
+    public final List<String> loadWarnings() {
+        synchronized (this) {
+            if (loadWarnings.size() <= LOAD_WARNINGS_REPORTED) { return List.copyOf(loadWarnings); }
+            List<String> reported = new ArrayList<>(loadWarnings.subList(0, LOAD_WARNINGS_REPORTED));
+            reported.add("File '" + configFilePath + "': " + (loadWarnings.size() - LOAD_WARNINGS_REPORTED)
+                    + " more problems, listed in the server log");
+            return reported;
+        }
     }
 
     // ==================== Configuration Change Listener Support ====================

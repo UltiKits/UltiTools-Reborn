@@ -34,6 +34,7 @@ import com.ultikits.testfixtures.externalconfig.InvalidReloadHookProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
+import com.ultikits.testfixtures.externalconfig.ProbeRecords;
 import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
@@ -946,6 +947,48 @@ class ExternalTypedConfigTest {
     }
 
     @Test
+    void valueReplacedByItsDefaultIsNamedInTheReloadReport() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        var settings = settings(connectedAdapter());
+        Files.writeString(folder.resolve("settings.yml"), "seconds: soon\n");
+        String problem = "File 'settings.yml', key 'seconds', declared as int: found text soon";
+
+        ReloadReport report = UltiToolsAPI.reload(plugin);
+        var sender = mock(CommandSender.class);
+        new UltiToolsCommands().reloadPlugin(sender, NAME);
+        var all = mock(CommandSender.class);
+        new UltiToolsCommands().reloadAll(all);
+
+        assertThat(seconds(settings)).isEqualTo(5);
+        assertThat(report.getPartialReasons()).singleElement().asString().contains(problem)
+                .doesNotContain("\n", "ULTI-");
+        assertThat(commandReplies(sender)).singleElement().asString().contains("reloaded partially", problem);
+        assertThat(replies(all)).anySatisfy(line -> assertThat(line).contains(NAME, problem));
+
+        writeSettings(folder, 6);
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).as("a corrected file leaves nothing to report").isFalse();
+    }
+
+    @Test
+    void recordsInAnExternalPluginsConfigurationAreReadAndReported() throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("records.yml"), "warps:\n  shop:\n    cost: 5\n");
+        loadProbe(List.of(ProbeRecords.class, ProbeRecords.Warp.class));
+        UltiToolsAPI.connect(plugin);
+        var type = loader.loadClass(ProbeRecords.class.getName()).asSubclass(AbstractConfigEntity.class);
+        var settings = connectedAdapter().getContext().getBean(type);
+        var warps = type.getField("warps");
+        assertThat(warps.get(settings)).as("an absent @Nullable component").hasToString("{shop=Warp[cost=5, permission=null]}");
+
+        Files.writeString(folder.resolve("records.yml"), "warps:\n  shop:\n    cost: 2.5\n  mine:\n    cost: 1\n");
+        assertThat(UltiToolsAPI.reload(plugin).getPartialReasons()).singleElement().asString()
+                .contains("File 'records.yml', key 'warps.shop.cost', declared as int: found Double 2.5",
+                        "the whole entry 'warps.shop' is left out");
+        assertThat(warps.get(settings)).hasToString("{mine=Warp[cost=1, permission=null]}");
+    }
+
+    @Test
     void reloadAfterDisconnectThrowsNotConnected() throws Exception {
         loadProbe(List.of());
         UltiToolsAPI.connect(plugin);
@@ -1330,8 +1373,15 @@ class ExternalTypedConfigTest {
             super(new URL[]{own, other}, ExternalTypedConfigTest.class.getClassLoader());
         }
 
+        /** As on a server: neither Paper nor the framework ships the JetBrains annotations a plugin compiles against. */
+        @Override
+        public URL getResource(String name) {
+            return name.startsWith("org/jetbrains/annotations/") ? null : super.getResource(name);
+        }
+
         @Override
         protected synchronized Class<?> loadClass(String type, boolean resolve) throws ClassNotFoundException {
+            if (type.startsWith("org.jetbrains.annotations.")) { throw new ClassNotFoundException(type); }
             if (!type.startsWith(ExternalConfigProbe.class.getPackageName() + ".")) {
                 return super.loadClass(type, resolve);
             }

@@ -50,6 +50,14 @@ public final class PaperSchedulerEngine {
         owned(owner).retire(Objects.requireNonNull(wait, "wait"));
     }
 
+    /**
+     * The first part of {@link #retire(Scheduler, UnloadWait)}: finishes the ordered work, after which only
+     * the owner's other contexts take tasks. For services of the owner that must outlive that work.
+     */
+    public void finishQueues(Scheduler owner, UnloadWait wait) {
+        owned(owner).finishQueues(Objects.requireNonNull(wait, "wait"));
+    }
+
     /** Whether {@link #retire} has begun for this owner; readable from any thread. */
     public boolean isRetired(Scheduler owner) {
         return owned(owner).isRetired();

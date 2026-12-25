@@ -8,7 +8,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.scheduling.NotRunReason;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
@@ -29,6 +31,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -147,6 +150,24 @@ class TaskFailureLoggingTest {
         assertThatCode(this::deliver).doesNotThrowAnyException();
         assertFailed(handle, failure);
         assertWarning(failure);
+    }
+
+    @Test
+    void refusedSubmissionCallsOtherwiseOnceAndIsLoggedInsteadOfThrown() {
+        IllegalPluginAccessException refusal = new IllegalPluginAccessException("disabled");
+        PaperBackend backend = mock(PaperBackend.class);
+        when(backend.global(any(), anyLong())).thenThrow(refusal);
+        Scheduler refusing = new PaperSchedulerEngine(mock(Plugin.class), engine.logger, backend).newOwner("refused");
+        List<NotRunReason> reasons = new ArrayList<>();
+        AtomicInteger runs = new AtomicInteger();
+        TaskHandle handle = refusing.global().runOrElse(runs::incrementAndGet, reasons::add);
+        assertThat(reasons).containsExactly(NotRunReason.SUBMISSION_FAILED);
+        assertFailed(handle, refusal);
+        assertThat(runs).hasValue(0);
+        assertThat(warnings).singleElement().satisfies(record -> {
+            assertThat(record.getMessage()).isEqualTo("[UltiTools-API] Could not submit a scheduled task of refused");
+            assertThat(record.getThrown()).isSameAs(refusal);
+        });
     }
 
     @Test

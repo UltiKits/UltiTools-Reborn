@@ -30,6 +30,10 @@ import java.lang.annotation.Target;
  * value of a kind the annotation cannot read (text under {@code @Range}, a number under {@code @Pattern}) is a violation
  * like any other: the module is refused at load, and a reload is refused with the running values kept. On a field of a value type, a nested class or anything a converter produces it is never checked and not
  * reported (maintainer decision of 2026-10-06): validate such fields in the module's converter.
+ * <p>
+ * As of 7.10.0 it is also checked on a component of a record the framework reads itself (see {@code ConfigEntry}), at any
+ * depth of a setting's value. An empty component always refuses, a list or map included: it has no default of its own. A
+ * component that is {@code null} because its key may be left out is not checked.
  *
  * @see com.ultikits.ultitools.annotations.ConfigEntry
  */

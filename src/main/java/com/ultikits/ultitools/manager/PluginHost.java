@@ -28,6 +28,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginBase;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** A module or an external plugin participating in the same assembly. */
 @ApiStatus.Internal
@@ -95,9 +96,18 @@ final class ModuleHost implements PluginHost {
     private boolean nameStillInUse;
     private boolean reportUnsaved = true;
     private List<AbstractConfigEntity> configEntities = List.of();
+    private final ModulePermissions permissions = new ModulePermissions();
+    private final Object declaredPermissions;
 
     ModuleHost(PluginManager manager, UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> sourceType,
             ClassLoader classLoader) {
+        this(manager, plugin, sourceType, classLoader, null);
+    }
+
+    /** @param declaredPermissions the descriptor's {@code permissions} value, or null when absent */
+    ModuleHost(PluginManager manager, UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> sourceType,
+            ClassLoader classLoader, @Nullable Object declaredPermissions) {
+        this.declaredPermissions = declaredPermissions;
         this.manager = manager;
         this.plugin = plugin;
         this.sourceType = sourceType;
@@ -245,6 +255,10 @@ final class ModuleHost implements PluginHost {
         manager.discardSupersededRegistrations(plugin);
         manager.unregisterSupersededVersions(plugin);
         manager.listModule(plugin);
+        // After registerSelf(), so a module that registers the same nodes in code keeps its own definitions,
+        // and after a superseded copy has withdrawn its nodes.
+        lifetime.push("unregister permission nodes", permissions::unregister);
+        permissions.register(name(), declaredPermissions);
     }
 
     @Override public void registerScheduled(TaskManager tasks, Object bean) { tasks.registerScheduledMethods(plugin, bean); }

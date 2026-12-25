@@ -14,9 +14,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -43,16 +47,36 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
         if (!onContainerThread.getAsBoolean()) { throw new IllegalStateException("Container runtime called off its thread"); }
     }
     @Override public SlotContainer create(UiOwner owner, ContainerSpec spec, ContainerHost host) {
+        return register(owner, spec, host);
+    }
+    private FrameworkSlotContainer register(UiOwner owner, ContainerSpec spec, ContainerHost host) {
         checkThread();
         Objects.requireNonNull(owner, "owner");
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(host, "host");
-        OwnerContainers group = owners.computeIfAbsent(owner, ignored -> new OwnerContainers());
-        if (group.unloading) { throw new IllegalStateException("Owner unloading: " + owner.name()); }
+        OwnerContainers group = openGroup(owner);
         FrameworkSlotContainer container = new FrameworkSlotContainer(this, owner, spec, host, onContainerThread);
         group.containers.add(container);
         return container;
     }
+    private OwnerContainers openGroup(UiOwner owner) {
+        OwnerContainers group = owners.computeIfAbsent(owner, ignored -> new OwnerContainers());
+        if (group.unloading) { throw new IllegalStateException("Owner unloading: " + owner.name()); }
+        return group;
+    }
+    @Override public CompletionStage<SlotContainer> open(UiOwner owner, String key,
+            Supplier<? extends CompletionStage<ContainerSpec>> loader, ContainerHost host) {
+        checkThread();
+        return openGroup(owner).keyed.open(key, loader, spec -> register(owner, spec, host), action -> {
+            if (onContainerThread.getAsBoolean()) { action.run(); } else { host.scheduler().global().run(action); }
+        });
+    }
+    @Override public Optional<SlotContainer> find(UiOwner owner, String key) {
+        checkThread();
+        OwnerContainers group = owners.get(owner);
+        return group == null ? Optional.empty() : group.keyed.find(key);
+    }
+    @Override public boolean returnsDuringQuit(SlotContainer container) { return own(container).returnsDuringQuit(); }
     private FrameworkSlotContainer own(SlotContainer container) {
         checkThread();
         Objects.requireNonNull(container, "container");
@@ -61,6 +85,10 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
     }
     private boolean ownsContainer(SlotContainer container) {
         return container instanceof FrameworkSlotContainer framework && framework.belongsTo(this);
+    }
+    @Override public void expect(SlotContainer container, UiSession<?> session) {
+        checkThread();
+        if (ownsContainer(container)) { own(container).expect(Objects.requireNonNull(session, "session")); }
     }
     @Override public void attach(SlotContainer container, UiSession<?> session) {
         own(container).attach(Objects.requireNonNull(session, "session"));
@@ -85,6 +113,7 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
         group.unloading = true;
         group.deadline = unloadWaitOverride == null ? deadlineNanos
                 : Math.min(deadlineNanos, System.nanoTime() + unloadWaitOverride.toNanos());
+        group.keyed.close(owner.name());
         forEachContainer(group, "Container unload prepare failed", container -> container.prepareUnload(group.deadline));
     }
     @Override public void startUnloadCommits(UiOwner owner) {
@@ -102,10 +131,13 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
             if (group.containers.isEmpty()) { owners.remove(owner); }
         }
     }
-    void ended(UiOwner owner, FrameworkSlotContainer container) {
+    void ended(UiOwner owner, FrameworkSlotContainer container, @Nullable CompletableFuture<?> unanswered) {
         checkThread();
         OwnerContainers group = owners.get(owner);
-        if (group != null) { group.containers.remove(container); }
+        if (group != null) {
+            group.containers.remove(container);
+            group.keyed.ended(container, unanswered);
+        }
     }
     private static void forEachContainer(OwnerContainers group, String step, Consumer<FrameworkSlotContainer> action) {
         VirtualMachineError fatal = null;
@@ -122,6 +154,7 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
     }
     private static final class OwnerContainers {
         final List<FrameworkSlotContainer> containers = new ArrayList<>();
+        final KeyedContainers keyed = new KeyedContainers();
         boolean unloading;
         long deadline;
     }

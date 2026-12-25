@@ -64,13 +64,14 @@ final class ModuleRegistration {
         Map.Entry<String, Class<? extends UltiToolsPlugin>> previous = beginRegistration(manager,
                 name != null ? name : pluginClass.getSimpleName(), pluginClass);
         try {
-            return registerClass(manager, pluginClass, declared);
+            return registerClass(manager, pluginClass, pluginYml);
         } finally {
             endRegistration(manager, previous);
         }
     }
 
-    private boolean registerClass(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass, Integer declared) {
+    private boolean registerClass(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass,
+            PluginYmlReader.PluginYmlInfo descriptor) {
         try (var _ = ConfigManager.beginModuleInitialization(pluginClass)) {
             UltiToolsPlugin plugin;
             try {
@@ -79,7 +80,7 @@ final class ModuleRegistration {
                 logPluginInitializationFailure(pluginClass, pluginClass.getName(), failure);
                 return false;
             }
-            return manager.registerModule(plugin, pluginClass, manager.classLoader, true, declared);
+            return manager.registerModule(plugin, pluginClass, manager.classLoader, true, descriptor);
         }
     }
 
@@ -107,7 +108,7 @@ final class ModuleRegistration {
             releaseRejectedConfigs(manager, plugin);
             return false;
         }
-        return manager.registerModule(plugin, plugin.getClass(), manager.classLoader, false, declared);
+        return manager.registerModule(plugin, plugin.getClass(), manager.classLoader, false, descriptor);
     }
 
     private static PluginYmlReader.PluginYmlInfo moduleDescriptor(Class<?> type, PluginYmlReader.PluginYmlInfo metadata) {

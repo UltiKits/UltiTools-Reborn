@@ -56,6 +56,11 @@ final class ConfigEntityPanel {
                             ? "': it could not be written when it was last loaded"
                             : "': its last load was unreadable or unparseable")));
         }
+        if (checksAgainstStaleValues()) {
+            ErrorCode code = ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD;
+            throw new ConfigurationException(code, ConfigEntityValidation.configDiagnostic(code, "Edit refused for file '"
+                    + entity.configFilePath + "': the file changed since it was last read; reload it first"));
+        }
         Map<Field, Object> proposed = new LinkedHashMap<>();
         Map<Field, List<List<String>>> leaves = new LinkedHashMap<>();
         entity.compositeReads.clear();
@@ -130,6 +135,10 @@ final class ConfigEntityPanel {
             proposed.put(owner, tree);
             if (!whole.contains(owner)) { leaves.computeIfAbsent(owner, ignored -> new ArrayList<>()).add(match); }
         }
+        for (Field owner : leaves.keySet()) {
+            // The other entries of the file's invalid map stay, so an edit of one entry cannot make the setting valid.
+            if (entity.invalidInFile.contains(owner)) { refused.add(entity.configValidation().invalidInFileReason(owner)); }
+        }
         captureCompositeWrites(proposed);
         Map<Field, Object> converted = convertPanelCandidates(proposed, refused);
         if (!refused.isEmpty()) {
@@ -146,6 +155,11 @@ final class ConfigEntityPanel {
         return leaves;
     }
 
+    /** Whether the class's own check would compare an edit with values the file no longer holds. */
+    boolean checksAgainstStaleValues() {
+        return entity.configValidation().overridesCheck() && entity.isFileModifiedSinceSnapshot();
+    }
+
     /** Validates the entity as an edit left it, wording a refusal for the one who proposed the values of {@code touched}. */
     void validateEdit(List<Field> touched) {
         boolean previousEdit = entity.validatingEdit;
@@ -153,6 +167,7 @@ final class ConfigEntityPanel {
         try {
             entity.validateFields();
             validateBindingRanges(touched);
+            entity.editWarnings = entity.configValidation().check();
         } finally {
             entity.validatingEdit = previousEdit;
         }
@@ -217,13 +232,13 @@ final class ConfigEntityPanel {
      * segments, so everything below the first secret-shaped segment is redacted (#673).
      */
     String describeUndeclared(String path) {
-        return "'" + String.join(".", entity.configValidation().displayKeys(false, ConfigEntitySettings.dottedKeys(path))) + "'";
+        return "'" + String.join(".", entity.configValidation().displayKeys(null, ConfigEntitySettings.dottedKeys(path))) + "'";
     }
 
     /** Every reading of an ambiguous panel path, as the real keys of {@code owner}'s map displayed by {@link ConfigEntityValidation#displayKeys}. */
     private List<List<String>> describeReadings(Field owner, List<List<String>> readings) {
         List<List<String>> shown = new ArrayList<>(readings.size());
-        for (List<String> reading : readings) { shown.add(entity.configValidation().displayKeys(entity.configValidation().secretSetting(owner), reading)); }
+        for (List<String> reading : readings) { shown.add(entity.configValidation().displayKeys(owner, reading)); }
         return shown;
     }
 
@@ -236,7 +251,7 @@ final class ConfigEntityPanel {
         if (path.size() >= declared.size() && path.subList(0, declared.size()).equals(declared)) {
             return entity.configValidation().describeKey(field, path.subList(declared.size(), path.size()));
         }
-        return "'" + String.join(".", entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), path)) + "'";
+        return "'" + String.join(".", entity.configValidation().displayKeys(field, path)) + "'";
     }
 
     private static void matchMapPaths(Object node, String remaining, List<String> prefix, List<List<String>> matches) {
@@ -311,7 +326,7 @@ final class ConfigEntityPanel {
             for (Map.Entry<String, Predicate<Long>> range : ranges.entrySet()) {
                 if (!range.getValue().test(seconds)) {
                     violations.add(String.format("key '%s' value %s is out of its binding's range: %s",
-                            path, value, range.getKey()));
+                            path, entity.configValidation().secretSetting(field) ? "<redacted>" : value, range.getKey()));
                 }
             }
         }

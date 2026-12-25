@@ -55,6 +55,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private List<ItemStack> contents;
     private List<ItemStack> baseline;
     private ContainerState state = ContainerState.EDITABLE;
+    private boolean shown;
     private boolean unloading;
     private long unloadDeadline;
     private long sequence;
@@ -91,6 +92,9 @@ public final class FrameworkSlotContainer implements SlotContainer {
     @Override public ContainerKind kind() { return spec.kind(); }
     @ApiStatus.Internal
     public Set<ContainerSpec.StorageGesture> storageGestures() { return spec.storageGestures(); }
+    boolean returnsDuringQuit() { return spec.returnDuringQuit(); }
+    /** The stage of an end that has been requested, or null while the container is in ordinary use. */
+    @Nullable CompletionStage<EndOutcome> ending() { return ending; }
     @Override public ContainerState state() { checkThread(); return state; }
     @Override public ItemStack get(int index) { checkThread(); return StackMath.copy(contents.get(index)); }
     @Override public List<ItemStack> contents() { checkThread(); return StackMath.copies(contents); }
@@ -118,11 +122,17 @@ public final class FrameworkSlotContainer implements SlotContainer {
         return copy;
     }
 
+    /** Counts an accepted session before its screen opens, so that another viewer's close cannot end the container. */
+    void expect(UiSession<?> session) {
+        checkThread();
+        if (!unloading && state != ContainerState.ENDED) { viewers.add(session); }
+    }
     void attach(UiSession<?> session) {
         checkThread();
         if (state == ContainerState.ENDED) { return; }
         if (unloading) { throw new IllegalStateException("Container cannot be viewed: " + owner()); }
         viewers.add(session);
+        shown = true;
     }
     void detach(UiSession<?> session) {
         checkThread();
@@ -130,7 +140,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
         if (!viewers.isEmpty() || state == ContainerState.ENDED) { return; }
         if (unloading) {
             unload();
-        } else if (removed && spec.endWhenUnviewed()) {
+        } else if (removed && shown && spec.endWhenUnviewed()) {
             end();
         }
     }
@@ -341,11 +351,12 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private void clearAndEnd() {
         contents = new ArrayList<>(StackMath.empty(size()));
         baseline = Collections.emptyList();
+        CompletableFuture<?> unanswered = pending == null || pending.answer.isDone() ? null : pending.answer;
         pending = null;
         ledger.clear();
         viewers.clear();
         state = ContainerState.ENDED;
-        runtime.ended(owner, this);
+        runtime.ended(owner, this, unanswered);
         redraw();
     }
 
@@ -394,7 +405,10 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private CompletableFuture<Void> returnBatch(UUID player, List<ItemStack> items) {
         CompletableFuture<Void> settled = new CompletableFuture<>();
         try {
-            host.returnTo(player, ContainerHost.deliveryStacks(items)).whenComplete((delivery, failure) -> onThread(() -> {
+            List<ItemStack> stacks = ContainerHost.deliveryStacks(items);
+            CompletionStage<Delivery> returned = returnsDuringQuit()
+                    ? host.returnDuringQuit(player, stacks) : host.returnTo(player, stacks);
+            returned.whenComplete((delivery, failure) -> onThread(() -> {
                 finishReturn(player, items, delivery, failure);
                 settled.complete(null);
             }));

@@ -3,6 +3,7 @@ package com.ultikits.ultitools.utils;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
 import javax.annotation.Nullable;
@@ -15,13 +16,17 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.concurrent.CompletionStage;
+import java.util.logging.Level;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.services.EconomyProvider;
 import com.ultikits.ultitools.services.impl.VaultEconomyProvider;
 
@@ -287,6 +292,71 @@ public final class EconomyUtils {
     }
 
     /**
+     * Charges a player now, runs the delivery on the player's next tick, and gives the money back if the
+     * delivery never started:
+     *
+     * <pre>{@code
+     * EconomyUtils.purchase(scheduler, player, 100, FailedDelivery.REFUND, () -> give(player))
+     *         .thenAccept(result -> {
+     *             if (result == PurchaseResult.DECLINED) {
+     *                 player.sendMessage("You cannot afford this.");
+     *             }
+     *         });
+     * }</pre>
+     *
+     * <p>Pass the {@link Scheduler} injected into your module or into your connected external plugin; both
+     * behave the same. The delivery runs as {@link com.ultikits.ultitools.scheduling.TaskContext#runOrElse}
+     * describes. It does not start if the player leaves or has died and not respawned, if your module is unloaded
+     * or your plugin disconnects, or if the server stops first. The player is then refunded, whatever
+     * {@code onFailure} says. A delivery that starts and throws is logged, and {@code onFailure} decides about
+     * the money. A delivery counts as done when it returns, so do not only start asynchronous work in it.
+     *
+     * <p>A charge is refunded at most once, and only into the economy that took it. Your code must not refund
+     * as well.
+     *
+     * <p>Vault does not promise that an economy plugin may be called from other threads, so this method must
+     * be called on the server thread, and charges and refunds on it too. The returned stage completes on it:
+     * before this method returns if nothing was taken, otherwise when the delivery or refund is over. The one
+     * exception is an owner that is unloaded on another thread, which the framework itself never does: the
+     * stage then completes there, with {@link PurchaseResult#REFUND_UNCONFIRMED}. During
+     * an unload your scheduler already refuses tasks, so do the work in the dependent action directly.
+     * {@link com.ultikits.ultitools.playerdata.PlayerData#change} is refused then too: write stored rows with
+     * {@link com.ultikits.ultitools.interfaces.DataOperator#modify}, on an operator you got before the unload.
+     *
+     * <p><b>When the server stops.</b> A purchase whose delivery has not started is refunded while your
+     * module or plugin is unloaded. If the economy plugin was disabled before that, the money cannot be given
+     * back and the result is {@link PurchaseResult#REFUND_UNCONFIRMED}, with a warning in the log. An
+     * external plugin avoids this by declaring the economy plugin in {@code softdepend}, because the server
+     * disables dependents first. <b>A crash is not covered:</b> if the server process dies between the charge
+     * and the end of the delivery, there is no refund and no record. Keep your own record if that matters.
+     *
+     * @param scheduler the scheduler of the module or external plugin that sells
+     * @param player    the online player who pays and receives
+     * @param price     the amount to take, finite and greater than zero; deliver free items without this method
+     * @param onFailure what happens to the money if the delivery starts and then throws
+     * @param delivery  gives the player what was bought; runs at most once
+     * @return a stage that always completes normally, with how the purchase ended
+     * @throws IllegalArgumentException if the price is not finite or not greater than zero
+     * @throws IllegalStateException    if called off the server thread; nothing was taken
+     * @since 7.10.0
+     */
+    public static CompletionStage<PurchaseResult> purchase(Scheduler scheduler, Player player, double price,
+                                                           FailedDelivery onFailure, Runnable delivery) {
+        Objects.requireNonNull(scheduler, "scheduler");
+        Objects.requireNonNull(player, "player");
+        Objects.requireNonNull(onFailure, "onFailure");
+        Objects.requireNonNull(delivery, "delivery");
+        if (!Double.isFinite(price) || price <= 0) {
+            throw new IllegalArgumentException("price must be finite and greater than zero: " + price);
+        }
+        if (!Purchase.onServerThread()) {
+            throw new IllegalStateException("A purchase must start on the server thread");
+        }
+        reportIfUnavailable();
+        return new Purchase(provider, scheduler, player, price, onFailure, delivery).start();
+    }
+
+    /**
      * Formats an amount according to the economy's format. As of 7.10.0, an economy plugin whose own
      * formatting returns {@code null} or throws gets the plain two-decimal format instead, and one
      * warning names it. Errors from balance and payment calls are not hidden.
@@ -418,6 +488,16 @@ public final class EconomyUtils {
                 + cause + ". This is the server's environment, not a defect in UltiTools or in '"
                 + moduleName + "'. Install Vault and an economy plugin (e.g. EssentialsX) that "
                 + "registers a Vault economy provider to enable economy features.";
+    }
+
+    /** Logs one warning with its cause, by the same route as {@link #log}. */
+    static void warn(String message, @Nullable Throwable cause) {
+        UltiTools instance = UltiTools.getInstance();
+        if (instance != null && instance.getLogger() != null) {
+            instance.getLogger().log(Level.WARNING, message, cause);
+        } else if (Bukkit.getServer() != null) {
+            Bukkit.getLogger().log(Level.WARNING, message, cause);
+        }
     }
 
     private static void log(String message, boolean info) {

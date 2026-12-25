@@ -22,7 +22,7 @@ import java.lang.annotation.Target;
  * and their validator completion hooks. Core commands drain before framework services shut down.
  * Only actual command waiting consumes the allowance; repeated starts do not replenish it. A separate
  * module unload shares a fresh ten-second allowance across that module's executors, independently of
- * other module unloads. The UI has a separate allowance (up to about twenty seconds combined).
+ * other module unloads. UI storage and player data have separate allowances.
  * Bodies are never interrupted. Do not wait for a tick-thread handoff inside such a body: the unload
  * thread occupies that thread during the wait, and submissions are rejected once the relevant
  * scheduler owner retires.

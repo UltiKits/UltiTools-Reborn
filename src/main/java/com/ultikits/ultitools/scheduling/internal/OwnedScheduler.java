@@ -90,6 +90,11 @@ final class OwnedScheduler implements Scheduler {
         return queuesClosed || retired;
     }
 
+    /** Whether the owner refuses a submission now. During the wait for its queues only the queues refuse work. */
+    boolean refusesWork(boolean serial) {
+        return retired || serial && queuesClosed;
+    }
+
     void checkActive() {
         if (retired) {
             throw new RejectedExecutionException("Owner unloaded: " + name);
@@ -106,6 +111,14 @@ final class OwnedScheduler implements Scheduler {
         }
         try {
             record.schedule(delay);
+        } catch (RejectedExecutionException refused) {
+            if (refusesWork(record.isSerial())) {
+                // The queue closed after the submission had found it open: an unload, not a failure.
+                record.cancel();
+            } else {
+                record.submissionFailed(refused);
+            }
+            throw refused;
         } catch (RuntimeException | Error failure) {
             record.submissionFailed(failure);
             throw failure;
@@ -128,8 +141,11 @@ final class OwnedScheduler implements Scheduler {
         }
     }
 
-    /** Refuses new ordered work, then waits for what was accepted while the owner's other contexts still work. */
-    private void finishQueues(UnloadWait wait) {
+    /**
+     * Refuses new ordered work, then waits for what was accepted while the owner's other contexts still
+     * work. Does nothing the second time.
+     */
+    void finishQueues(UnloadWait wait) {
         List<SerialQueue> closing;
         synchronized (queues) {
             if (queuesClosed) {

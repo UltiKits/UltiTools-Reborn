@@ -12,13 +12,13 @@ import com.ultikits.ultitools.ui.GridSlot;
 import com.ultikits.ultitools.ui.SlotBinding;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
+import com.ultikits.ultitools.ui.runtime.SessionScreen;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.bukkit.Bukkit;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import net.kyori.adventure.text.Component;
@@ -27,7 +27,7 @@ import org.jetbrains.annotations.NotNull;
 
 /** One session's screen identity and last backend snapshot. The inventory holds display copies only. */
 @ApiStatus.Internal
-public final class ChestScreen implements InventoryHolder {
+public final class ChestScreen implements SessionScreen {
     private static final long DOUBLE_CLICK_NANOS = 250_000_000L;
     private final GridSession session;
     private final BackendCallbacks<?> callbacks;
@@ -56,7 +56,7 @@ public final class ChestScreen implements InventoryHolder {
     }
 
     @Override public @NotNull Inventory getInventory() { return inventory; }
-    GridSession session() { return session; }
+    @Override public GridSession session() { return session; }
     BackendCallbacks<?> callbacks() { return callbacks; }
     Grid grid() { return grid; }
     void grid(Grid next) { grid = next; }
@@ -173,6 +173,8 @@ public final class ChestScreen implements InventoryHolder {
             }
         } finally { reopening = false; }
     }
+
+    boolean closed() { return closed; }
 
     void close() {
         closed = true;
