@@ -8,19 +8,21 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.net.JarURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -31,6 +33,13 @@ import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.nodes.CollectionNode;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.NodeTuple;
+import org.yaml.snakeyaml.nodes.Tag;
 
 /**
  * Reads a module's own {@code plugin.yml} from its code source or matching resource directory, given only a
@@ -175,15 +184,23 @@ public final class PluginYmlReader {
      * @since 6.3.0
      */
     public static PluginYmlInfo readFromJarFile(File jarFile) {
-        return readFromJarFile(jarFile, true);
+        return readFromJarFile(jarFile, (problem, failure) -> logDescriptorWarning(problem, jarFile.getName(), failure));
     }
 
     @ApiStatus.Internal
     public static PluginYmlInfo readFromStagedJar(File jarFile) {
-        return readFromJarFile(jarFile, false);
+        return readFromJarFile(jarFile, (problem, failure) -> { });
     }
 
-    private static PluginYmlInfo readFromJarFile(File jarFile, boolean reportWarning) {
+    /** Reads the JAR of a plugin that is not a module; it needs no {@code main:} here, only its softdepend list. */
+    @ApiStatus.Internal
+    public static PluginYmlInfo readFromExternalJar(File jarFile, String pluginName) {
+        return readFromJarFile(jarFile, (problem, failure) -> LOGGER.log(Level.WARNING, "[UltiTools-API] External plugin '"
+                + pluginName + "': " + problem + " in " + jarFile.getName() + ": " + describe(failure)
+                + "; UltiTools cannot read its softdepend list"));
+    }
+
+    private static PluginYmlInfo readFromJarFile(File jarFile, BiConsumer<String, Exception> report) {
         if (jarFile == null || !jarFile.isFile()) {
             return PluginYmlInfo.EMPTY;
         }
@@ -199,9 +216,7 @@ public final class PluginYmlReader {
                 return parse(inputStream);
             }
         } catch (InvalidConfigurationException e) {
-            if (reportWarning) {
-                logDescriptorWarning("Malformed plugin.yml", jarFile.getName(), e);
-            }
+            report.accept("Malformed plugin.yml", e);
             return PluginYmlInfo.EMPTY;
         } catch (Exception e) {
             // Codex review, PR #549 round 2 (P2): a SIGNED module jar with a stale or tampered
@@ -212,9 +227,7 @@ public final class PluginYmlReader {
             // subsequent jar's load instead of refusing only this one malformed jar. Matches
             // read(Class)'s own catch-all posture above for the identical reason stated in this
             // class's own javadoc: a single bad archive must never take the whole graph down.
-            if (reportWarning) {
-                logDescriptorWarning("Unreadable plugin.yml", jarFile.getName(), e);
-            }
+            report.accept("Unreadable plugin.yml", e);
             return PluginYmlInfo.EMPTY;
         }
     }
@@ -266,51 +279,63 @@ public final class PluginYmlReader {
      */
     @ApiStatus.Internal
     public static YamlConfiguration load(Reader reader) throws IOException, InvalidConfigurationException {
+        StringWriter text = new StringWriter();
+        reader.transferTo(text);
         YamlConfiguration config = new YamlConfiguration();
         // Permission nodes contain dots, the default separator, and must stay whole keys.
         config.options().pathSeparator('\0');
         try {
+            // First, because YamlConfiguration only notices by running out of stack, which can take seconds.
+            refuseSelfReference(compose(text.toString()), new IdentityHashMap<>());
             // Deliberately the instance method, not the static YamlConfiguration.loadConfiguration
             // factory - that swallows IOException/InvalidConfigurationException internally via
             // Bukkit.getLogger(), which requires a live Bukkit server. load(Reader) throws them
             // directly instead, so malformed input is deterministic to detect
             // regardless of whether a Bukkit server happens to be mocked in the calling test.
-            config.load(reader);
-            Map<Object, Boolean> visited = new IdentityHashMap<>();
-            for (Object value : config.getValues(true).values()) {
-                refuseSelfReference(value, visited);
-            }
+            config.load(new StringReader(text.toString()));
             return config;
+        } catch (YAMLException e) {
+            throw new InvalidConfigurationException(e);
         } catch (StackOverflowError e) {
             // The trace is thousands of identical frames; the message says all there is to know.
             throw new InvalidConfigurationException(SELF_REFERENCE + ", or values are nested too deeply");
-        } catch (SecurityException e) {
-            // Raised while a signed JAR's entry is read: the archive is at fault, not the descriptor's text.
-            throw e;
         } catch (RuntimeException e) {
             throw new InvalidConfigurationException("a key is empty or a value is invalid: " + describe(e), e);
         }
     }
 
+    /** Parses with the limits {@link YamlConfiguration} uses, so that this accepts whatever it accepts. */
+    private static @Nullable Node compose(String text) {
+        LoaderOptions options = new LoaderOptions();
+        options.setMaxAliasesForCollections(Integer.MAX_VALUE);
+        options.setCodePointLimit(Integer.MAX_VALUE);
+        options.setNestingDepthLimit(100);
+        return new Yaml(options).compose(new StringReader(text));
+    }
+
     /**
-     * A list may contain itself through an anchor. It parses, but overflows the stack when it is later rendered
-     * as text.
+     * Refuses a mapping or list that contains itself through an anchor. {@link YamlConfiguration} overflows the
+     * stack on such a mapping, and on such a list as soon as it is rendered as text. A merge key is skipped: it
+     * copies entries, so naming its own mapping there is harmless.
      *
-     * @param visited every collection seen so far, mapped to whether it is still being walked
+     * @param visited every node seen so far, mapped to whether it is still being walked
      */
-    private static void refuseSelfReference(@Nullable Object value, Map<Object, Boolean> visited)
+    private static void refuseSelfReference(@Nullable Node node, Map<Node, Boolean> visited)
             throws InvalidConfigurationException {
-        Collection<?> children = value instanceof Map<?, ?> map ? map.values()
-                : value instanceof Collection<?> list ? list : null;
-        if (children == null) {
+        if (!(node instanceof CollectionNode<?> collection)) {
             return;
         }
-        Boolean walking = visited.putIfAbsent(value, true);
+        Boolean walking = visited.putIfAbsent(node, true);
         if (walking == null) {
-            for (Object child : children) {
-                refuseSelfReference(child, visited);
+            for (Object child : collection.getValue()) {
+                if (child instanceof Node item) {
+                    refuseSelfReference(item, visited);
+                } else if (child instanceof NodeTuple entry && !Tag.MERGE.equals(entry.getKeyNode().getTag())) {
+                    refuseSelfReference(entry.getKeyNode(), visited);
+                    refuseSelfReference(entry.getValueNode(), visited);
+                }
             }
-            visited.put(value, false);
+            visited.put(node, false);
         } else if (walking) {
             throw new InvalidConfigurationException(SELF_REFERENCE);
         }
@@ -347,9 +372,8 @@ public final class PluginYmlReader {
 
     private static void logDescriptorWarning(String action, String moduleJar, Exception failure) {
         String details = describe(failure);
-        LOGGER.log(Level.WARNING, moduleJar == null ? "[UltiTools-API] " + action + ": " + details
-                : new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
-                        action + " in module JAR '" + moduleJar + "': " + details).render());
+        LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                action + " in module JAR '" + moduleJar + "': " + details).render());
     }
 
     private static String describe(Throwable failure) {

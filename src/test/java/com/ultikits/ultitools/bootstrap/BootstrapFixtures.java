@@ -31,7 +31,7 @@ public final class BootstrapFixtures {
      */
     public static Stream<String> malformedDescriptorLines() {
         return Stream.of("'': value\n", "'': {nested: value}\n", "extra: &self {again: *self}\n",
-                "source-language: &self [[*self]]\n");
+                "source-language: &self [[*self]]\n", "extra: &self [{again: *self}]\n");
     }
 
     public static Path jar(Path path, String descriptor, Map<String, byte[]> classes) throws IOException {

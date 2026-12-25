@@ -35,6 +35,7 @@ import com.ultikits.ultitools.text.internal.CatalogueLoader;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.text.internal.TextEngineFixture;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 import java.io.IOException;
 import java.io.StringReader;
 import java.net.URL;
@@ -287,10 +288,20 @@ class ExternalPluginMessagesTest {
     void descriptorOnlyUltiToolsCannotReadDoesNotStopAPluginWithoutACatalogue(String line) throws Exception {
         JavaPlugin plugin = plugin("OddDescriptorProbe", Map.of("plugin.yml", "name: OddDescriptorProbe\n" + line));
 
-        UltiToolsAPI.connect(plugin);
+        List<String> descriptorWarnings = new ArrayList<>();
+        Logger reader = Logger.getLogger(PluginYmlReader.class.getName());
+        reader.setFilter(record -> descriptorWarnings.add(record.getMessage()));
+        try {
+            UltiToolsAPI.connect(plugin);
+        } finally {
+            reader.setFilter(null);
+        }
 
         assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
         assertThat(binding(plugin).messages()).isSameAs(frameworkMessages);
+        assertThat(descriptorWarnings).singleElement().asString()
+                .startsWith("[UltiTools-API] External plugin 'OddDescriptorProbe': Malformed plugin.yml in ")
+                .endsWith("; UltiTools cannot read its softdepend list").doesNotContain("module", "ULTI-6006");
     }
 
     private static Stream<Arguments> malformedDescriptors() {
