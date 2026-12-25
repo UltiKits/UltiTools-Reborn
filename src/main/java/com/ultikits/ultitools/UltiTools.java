@@ -14,15 +14,19 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import java.time.Duration;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.Reader;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
@@ -38,6 +42,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
+import org.yaml.snakeyaml.error.MarkedYAMLException;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
@@ -83,6 +88,8 @@ import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.listeners.UpdateJoinListener;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.CloudOutboxListener;
 import com.ultikits.ultitools.utils.Metrics;
@@ -99,6 +106,7 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
 import lombok.Getter;
 import lombok.Setter;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 /**
  * UltiTools plugin main class.
@@ -255,6 +263,9 @@ public class UltiTools extends JavaPlugin {
     // PMD.FieldDeclarationsShouldBeAtStartOfClass: same rationale as remoteActionLog above.
     @SuppressWarnings("PMD.FieldDeclarationsShouldBeAtStartOfClass")
     private CloudFeatures cloudFeatures;
+    /** Set by {@link #onLoad()} when {@code config.yml} exists but cannot be read; the framework then does not start. */
+    @SuppressWarnings("PMD.FieldDeclarationsShouldBeAtStartOfClass") // Same rationale as remoteActionLog above.
+    private @Nullable Text configProblem;
 
     /**
      * Receives the one module-set decision made by the Paper bootstrapper.
@@ -377,6 +388,10 @@ public class UltiTools extends JavaPlugin {
     @Override
     public void onLoad() {
         saveDefaultConfig();
+        configProblem = findConfigProblem();
+        if (configProblem != null) {
+            return; // onEnable reports it and disables the plugin; nothing may ask for a setting before that.
+        }
         ultiTools = this;
         // #487: keep what the server logs from here on until the panel's log stream starts, so the
         // early boot reaches the panel too; released if the stream does not start in time. Not
@@ -406,6 +421,46 @@ public class UltiTools extends JavaPlugin {
         } catch (RuntimeException | Error failure) {
             releaseStartUpLogging(failure);
             throw failure;
+        }
+    }
+
+    /**
+     * Why the server cannot read an existing {@code config.yml}, or {@code null}. Ask before {@link #reloadConfig()},
+     * which gives every setting of such a file its default and logs the parser's message. That message quotes the
+     * file, possibly a password, so only the position is taken from it (#2008).
+     */
+    private @Nullable Text findConfigProblem() {
+        try (Reader reader = new InputStreamReader(Files.newInputStream(configFile().toPath()), StandardCharsets.UTF_8)) {
+            new YamlConfiguration().load(reader);
+            return null;
+        } catch (NoSuchFileException missing) {
+            return null;
+        } catch (IOException failure) {
+            return Text.of(CONFIG_PROBLEM_NOT_OPENED, Arg.string("error", failure.toString()));
+        } catch (InvalidConfigurationException | RuntimeException failure) {
+            return failure.getCause() instanceof MarkedYAMLException yaml && yaml.getProblemMark() != null
+                    ? Text.of(CONFIG_PROBLEM_POSITION, Arg.number("line", yaml.getProblemMark().getLine() + 1),
+                            Arg.number("column", yaml.getProblemMark().getColumn() + 1))
+                    : Text.of(CONFIG_PROBLEM_NOT_SETTINGS);
+        }
+    }
+
+    private File configFile() {
+        return new File(getDataFolder(), "config.yml");
+    }
+
+    /** Logs the refused start in English and Chinese, because the language setting is in the file. */
+    private void reportUnreadableConfig() {
+        try (var engine = new TextEngine(new ConfiguredLocaleResolver(() -> null, () -> null, getLogger()), getLogger(),
+                UltiTools.class.getProtectionDomain().getCodeSource().getLocation(),
+                getDataFolder().toPath().resolve("messages"))) {
+            var messages = engine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE);
+            var lines = List.of(Text.of(STARTUP_CONFIG_REFUSED, Arg.string("file", configFile().getPath()),
+                    Arg.text("reason", configProblem)), Text.of(STARTUP_REFUSED_EFFECT), Text.of(STARTUP_CONFIG_REFUSED_FIX));
+            for (Locale locale : List.of(Locale.ENGLISH, Locale.CHINESE)) {
+                lines.forEach(line -> getLogger().severe(
+                        PlainTextComponentSerializer.plainText().serialize(messages.render(line, locale))));
+            }
         }
     }
 
@@ -459,6 +514,12 @@ public class UltiTools extends JavaPlugin {
         // Paper bootstrap already applied file transactions and decided this start's module set.
         // Reports still wait for the language, and update observation still follows module loading.
         consumeBootstrap(bootstrap);
+        if (configProblem != null) {
+            reportUnreadableConfig();
+            moduleFileTransactions.flushReports(getLogger(), null);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         this.eventBus = new EventBus();
 
         if (!initDependencies()) {
@@ -737,7 +798,7 @@ public class UltiTools extends JavaPlugin {
      * jar's {@code config.yml}, which {@link #getConfig()} uses as its defaults, answers for the missing keys.
      */
     private void migrateCapabilitiesConfig() {
-        boolean changed = migrateCapabilitiesConfig(new File(getDataFolder(), "config.yml"), getLogger());
+        boolean changed = migrateCapabilitiesConfig(configFile(), getLogger());
         if (changed) {
             reloadConfig();
         }
@@ -783,6 +844,9 @@ public class UltiTools extends JavaPlugin {
                     + " could not read the file again unchanged and parse it as the server does. The built-in defaults"
                     + " answer for the missing keys; the file is unchanged. The next start retries the migration.");
             return false;
+        }
+        if (server.getKeys(false).isEmpty()) {
+            return false; // An empty or comment-only file sets nothing and stays as the operator left it (#2008).
         }
         Map<List<String>, Object> missing = new LinkedHashMap<>();
         Map<List<String>, List<String>> comments = new LinkedHashMap<>();
@@ -1188,8 +1252,11 @@ public class UltiTools extends JavaPlugin {
      */
     @ApiStatus.Internal
     public List<String> reloadPluginsAndReport() throws IOException {
-        // Refresh Bukkit config from disk so language changes are picked up
-        reloadConfig();
+        // Refresh Bukkit config from disk so language changes are picked up; an unreadable file keeps the running values
+        Text problem = findConfigProblem();
+        if (problem == null) {
+            reloadConfig();
+        }
         refreshErrorCapture();
         refreshServerLogRedaction();
         if (remoteActionLog != null) {
@@ -1205,7 +1272,14 @@ public class UltiTools extends JavaPlugin {
         if (features != null) {
             features.onReload();
         }
-        return pluginManager.reloadAllAndReport();
+        List<String> summary = pluginManager.reloadAllAndReport();
+        if (problem != null) {
+            String line = FrameworkMessages.plain(RELOAD_CONFIG_UNREADABLE, Arg.string("file", configFile().getPath()),
+                    Arg.text("reason", problem));
+            getLogger().severe(line);
+            summary.add(line);
+        }
+        return summary;
     }
 
     /** Re-reads framework overrides only on full reload, not during startup fallback initialization. */

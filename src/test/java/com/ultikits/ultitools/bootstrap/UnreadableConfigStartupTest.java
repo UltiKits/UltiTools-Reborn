@@ -1,0 +1,249 @@
+package com.ultikits.ultitools.bootstrap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.mockito.Mockito.mock;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.StreamHandler;
+
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.ModuleContentLedgers;
+import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
+import com.ultikits.ultitools.utils.TestHelper;
+
+/** The production startup and full reload when {@code config.yml} can or cannot be read (#2008). */
+@ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class,
+        TestHelper.UltiToolsStateExtension.class})
+class UnreadableConfigStartupTest {
+    private static final String SECRET = "specimen-secret";
+    private static final String NOT_SETTINGS = "it does not contain 'key: value' settings saved as UTF-8 text";
+    private static final String NOT_SETTINGS_ZH = "内容不是以 UTF-8 保存的“键: 值”设置";
+
+    @TempDir
+    Path root;
+    private final List<LogRecord> log = new CopyOnWriteArrayList<>();
+    private Path file;
+
+    @BeforeEach
+    void cleanState() {
+        MockBukkitHelper.ensureCleanState();
+    }
+
+    @AfterEach
+    void releaseServer() {
+        MockBukkitHelper.safeUnmock();
+    }
+
+    /** The parser quotes the line it stopped at, which here holds the database password. */
+    @ParameterizedTest
+    @CsvSource({
+            "'  password: \"" + SECRET + "\" x\n', 5, 31",
+            "'  password: [" + SECRET + "\n', 6, 1",
+            "'\tpassword: " + SECRET + "\n', 5, 1"})
+    void invalidYamlStopsStartupAndNamesThePosition(String line, int row, int column) throws Exception {
+        refuses(("datasource:\n  type: mysql\nmysql:\n  enable: true\n" + line).getBytes(StandardCharsets.UTF_8),
+                "invalid YAML at line " + row + ", column " + column + "; the mistake is there or above it",
+                "第 " + row + " 行第 " + column + " 列不是有效的 YAML，写错的地方在这里或更前面");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"- " + SECRET + "\n", SECRET})
+    void contentWithoutSettingsStopsStartup(String content) throws Exception {
+        refuses(content.getBytes(StandardCharsets.UTF_8), NOT_SETTINGS, NOT_SETTINGS_ZH);
+    }
+
+    @Test
+    void utf16FileStopsStartup() throws Exception {
+        refuses(("mysql:\n  password: " + SECRET + "\n").getBytes(StandardCharsets.UTF_16), NOT_SETTINGS, NOT_SETTINGS_ZH);
+    }
+
+    @Test
+    void directoryStopsStartup() throws Exception {
+        boot(Files::createDirectory, framework -> {
+            assertRefused(framework, "it cannot be opened (java.io.IOException: Is a directory)",
+                    "文件打不开（java.io.IOException: Is a directory）");
+            assertThat(file).isEmptyDirectory();
+        });
+    }
+
+    @Test
+    void fileWithoutReadPermissionStopsStartup() throws Exception {
+        byte[] content = ("mysql:\n  password: " + SECRET + "\n").getBytes(StandardCharsets.UTF_8);
+        boot(target -> {
+            Files.write(target, content);
+            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("-w-------"));
+            assumeFalse(Files.isReadable(target), "this user reads every file");
+        }, framework -> {
+            assertRefused(framework, "it cannot be opened (java.nio.file.AccessDeniedException: " + file + ")",
+                    "文件打不开（java.nio.file.AccessDeniedException: " + file + "）");
+            assertThat(file.toFile().setReadable(true)).isTrue();
+            assertThat(file).hasBinaryContent(content);
+        });
+    }
+
+    /** Such a file sets nothing, so the defaults apply; it is still the operator's file and stays as it is. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\n", "# only a comment\n"})
+    void fileWithoutAnySettingStartsOnTheDefaultsAndIsNotFilled(String content) throws Exception {
+        boot(target -> Files.writeString(target, content), framework -> {
+            assertThat(framework.isEnabled()).isTrue();
+            assertThat(framework.getDataStore().getStoreType()).isEqualTo("sqlite");
+            assertThat(file).hasBinaryContent(content.getBytes(StandardCharsets.UTF_8));
+        });
+        assertThat(messages(Level.SEVERE)).isEmpty();
+    }
+
+    /** Bukkit replaces the bytes it cannot decode; in a comment that changes no setting. */
+    @Test
+    void commentInAnotherEncodingDoesNotStopStartup() throws Exception {
+        byte[] content = "# 数据存储方式\ndatasource:\n  type: json\n".getBytes(Charset.forName("GBK"));
+        boot(target -> Files.write(target, content), framework -> {
+            assertThat(framework.isEnabled()).isTrue();
+            assertThat(framework.getDataStore().getStoreType()).isEqualTo("json");
+            assertThat(file).hasBinaryContent(content);
+        });
+    }
+
+    @Test
+    void missingFileIsStillCreated() throws Exception {
+        boot(target -> { }, framework -> {
+            assertThat(framework.isEnabled()).isTrue();
+            assertThat(file).content(StandardCharsets.UTF_8).contains("datasource:", "allow-json-fallback: false");
+        });
+    }
+
+    @Test
+    void reloadKeepsTheRunningValuesUntilTheFileIsFixed() throws Exception {
+        String good = "language: en\ndatasource:\n  type: json\nlogging:\n  redact-sensitive-commands: false\n";
+        String broken = "language: zh\nmysql:\n  password: \"" + SECRET + "\" x\n";
+        String problem = " was not reloaded: invalid YAML at line 3, column 31; the mistake is there or above it."
+                + " UltiTools keeps the settings it is running with. Fix the file, then run /ul reload again.";
+        boot(target -> Files.writeString(target, good), framework -> {
+            assertThat(reload(framework, broken)).hasSize(2).last().isEqualTo(file + problem);
+            assertThat(file).hasBinaryContent(broken.getBytes(StandardCharsets.UTF_8));
+            assertThat(framework.isEnabled()).isTrue();
+            assertThat(framework.getConfig().getString("language")).isEqualTo("en");
+            assertThat(framework.getConfig().getString("datasource.type")).isEqualTo("json");
+            assertThat(framework.getConfig().getBoolean("logging.redact-sensitive-commands")).isFalse();
+            assertThat(messages(Level.SEVERE)).containsExactly(file + problem);
+            assertNoSecret();
+
+            assertThat(reload(framework, "language: zh\n")).hasSize(1);
+            assertThat(framework.getConfig().getString("language")).isEqualTo("zh");
+        });
+    }
+
+    private List<String> reload(UltiTools framework, String content) {
+        try {
+            Files.writeString(file, content);
+            return framework.reloadPluginsAndReport();
+        } catch (IOException impossible) {
+            throw new UncheckedIOException(impossible);
+        }
+    }
+
+    private void refuses(byte[] content, String reason, String reasonZh) throws Exception {
+        boot(target -> Files.write(target, content), framework -> {
+            assertRefused(framework, reason, reasonZh);
+            assertThat(file).hasBinaryContent(content);
+        });
+    }
+
+    private void assertRefused(UltiTools framework, String reason, String reasonZh) {
+        assertThat(messages(Level.SEVERE)).containsExactly(
+                "UltiTools did not start, because it cannot read its settings from " + file + ". Reason: " + reason + ".",
+                "The server keeps running, but the modules and plugins that depend on UltiTools are not active. The"
+                        + " protection they provide, such as login protection, is not in effect. Errors they report next"
+                        + " about missing com.ultikits.ultitools classes have the same cause.",
+                "Fix the file, then restart the server. UltiTools did not change it and did not fall back to its default"
+                        + " settings, because they can select a different data store.",
+                "UltiTools 没有启动，因为读不出 " + file + " 里的设置。原因：" + reasonZh + "。",
+                "服务器会继续运行，但依赖 UltiTools 的模块和插件没有启用，它们提供的保护（例如登录保护）现在不生效。"
+                        + "它们随后报出的找不到 com.ultikits.ultitools 类的错误，也是这个原因。",
+                "请修好这个文件，然后重启服务器。UltiTools 没有改动它，也没有改用默认设置启动，因为默认设置可能选中另一个数据存储。");
+        assertNoSecret();
+
+        assertThat(framework.isEnabled()).isFalse();
+        assertThat(UltiTools.getInstance()).isNull();
+        // Nothing that reads a setting ran: services, the data store, modules, commands.
+        assertThat(framework.getDependenceManagers()).isNull();
+        assertThat(framework.getDataStore()).isNull();
+        assertThat(framework.getPluginManager()).isNull();
+        assertThat(framework.getLogStreamManager()).isNull();
+        assertThat(Bukkit.getServicesManager().isProvidedFor(PluginManager.class)).isFalse();
+        assertThat(file.resolveSibling("sqliteDB")).doesNotExist();
+        assertThat(file.resolveSibling("data")).doesNotExist();
+
+        // Paper still enables a plugin that depends on UltiTools.
+        var external = mock(JavaPlugin.class);
+        assertThatThrownBy(() -> UltiToolsAPI.connect(external)).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("it was disabled or did not start; the server log above says why");
+    }
+
+    private void boot(RealFrameworkTestBootTest.ConfigFile config, Consumer<UltiTools> check) throws Exception {
+        var previousLedger = ModuleContentLedgers.current();
+        Logger rootLogger = Logger.getLogger("");
+        var recorder = new StreamHandler() {
+            @Override
+            public synchronized void publish(LogRecord line) {
+                log.add(line);
+            }
+        };
+        try {
+            RealFrameworkTestBootTest.boot(root, target -> {
+                file = target;
+                config.create(target);
+            }, server -> rootLogger.addHandler(recorder), check);
+        } finally {
+            rootLogger.removeHandler(recorder);
+            ModuleContentLedgers.install(previousLedger);
+        }
+        assertThat(messages(Level.WARNING)).as("failed shutdown steps").noneMatch(line -> line.contains("during shutdown"));
+    }
+
+    private void assertNoSecret() {
+        var text = new StringWriter();
+        for (LogRecord line : log) {
+            text.append(line.getMessage()).append('\n');
+            if (line.getThrown() != null) {
+                line.getThrown().printStackTrace(new PrintWriter(text));
+            }
+        }
+        assertThat(text.toString()).doesNotContain(SECRET);
+    }
+
+    private List<String> messages(Level level) {
+        return log.stream().filter(line -> level.equals(line.getLevel())).map(LogRecord::getMessage)
+                .map(line -> line.replaceFirst("^\\[UltiTools\\] ", "")).toList();
+    }
+}

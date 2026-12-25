@@ -922,6 +922,22 @@ This patch only fixes defects and adds no public API.
 
 #### Start-up (7.10.1)
 
+- As of 7.10.1, UltiTools does not start when `plugins/UltiTools/config.yml` exists but the server cannot read
+  settings from it (#2008). That is the case when the file is not valid YAML, does not contain `key: value` settings
+  (for example because it was saved as UTF-16), cannot be opened, or is a directory. Previously UltiTools started on
+  its default settings, so a server configured for MySQL started on an empty SQLite store and wrote new data there.
+  Now UltiTools disables itself before it loads modules, as it does when the
+  [configured store cannot be used](#data-and-storage-710). The console names the file and, for invalid YAML, the
+  line and column, in English and Chinese. Unlike the server's own message, it does not quote the file.
+  - Server owners: fix the file and restart. UltiTools does not change it. A missing file is still created from the
+    defaults, and bytes that are not UTF-8 in a comment still do not stop the start.
+  - `/ul reload` with such a file keeps the settings UltiTools is running with and reports the same position. Modules
+    and external plugins are still reloaded. Previously every framework setting changed to its default.
+  - An empty or comment-only `config.yml` sets nothing, so UltiTools still starts on the defaults. It no longer adds
+    the missing panel keys to such a file.
+  - Module authors and external plugin developers need no code change. What happens to a module, a module update and
+    an external plugin at a refused start is described for #2002 in the same section.
+
 #### Services and helpers (7.10.1)
 
 #### Test kit (7.10.1)

@@ -103,6 +103,13 @@ class RealFrameworkTestBootTest {
      * @param check      receives the framework after its {@code onEnable} returned
      */
     static void boot(Path root, String config, Consumer<ServerMock> beforeLoad, Consumer<UltiTools> check) throws Exception {
+        // Boot with local storage and no external telemetry. The production startup code still runs.
+        boot(root, file -> Files.writeString(file, config + "ultipanel:\n  capabilities:\n    logs: false\n"), beforeLoad, check);
+    }
+
+    /** The same start, with {@code config.yml} left as {@code configFile} creates it. */
+    static void boot(Path root, ConfigFile configFile, Consumer<ServerMock> beforeLoad, Consumer<UltiTools> check)
+            throws Exception {
         ServerMock server = assertDoesNotThrow(() -> MockBukkit.mock());
         try {
             Path plugins = Files.createDirectories(root.resolve("plugins"));
@@ -110,8 +117,7 @@ class RealFrameworkTestBootTest {
             beforeLoad.accept(server);
             PluginDescriptionFile description = description();
             Path data = Files.createDirectory(plugins.resolve(description.getName() + "-" + description.getVersion()));
-            // Boot with local storage and no external telemetry. The production startup code still runs.
-            Files.writeString(data.resolve("config.yml"), config + "ultipanel:\n  capabilities:\n    logs: false\n");
+            configFile.create(data.resolve("config.yml"));
             Path metrics = Files.createDirectory(plugins.resolve("bStats"));
             Files.writeString(metrics.resolve("config.yml"), "enabled: false\nserverUuid: 00000000-0000-4000-8000-000000000001\n");
 
@@ -132,6 +138,11 @@ class RealFrameworkTestBootTest {
         } finally {
             MockBukkitHelper.safeUnmock();
         }
+    }
+
+    @FunctionalInterface
+    interface ConfigFile {
+        void create(Path file) throws IOException;
     }
 
     private record EnabledCycle(UltiTools framework, TabCompletionManager completions, LogStreamManager logStream) {

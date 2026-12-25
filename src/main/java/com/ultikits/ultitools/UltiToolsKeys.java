@@ -14,6 +14,13 @@ public final class UltiToolsKeys {
     public static final MessageKey STARTUP_LEGACY_LANG_FOLDERS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.legacy_lang_folders");
     public static final MessageKey STARTUP_LEGACY_LANG_FOLDERS_MORE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.legacy_lang_folders_more");
     public static final MessageKey RELOAD_FRAMEWORK_OVERRIDES_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.framework_overrides_failed");
+    static final MessageKey STARTUP_CONFIG_REFUSED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_refused");
+    static final MessageKey STARTUP_CONFIG_REFUSED_FIX = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_refused_fix");
+    static final MessageKey STARTUP_REFUSED_EFFECT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.startup_refused_effect");
+    static final MessageKey CONFIG_PROBLEM_POSITION = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_problem.position");
+    static final MessageKey CONFIG_PROBLEM_NOT_SETTINGS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_problem.not_settings");
+    static final MessageKey CONFIG_PROBLEM_NOT_OPENED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.config_problem.not_opened");
+    static final MessageKey RELOAD_CONFIG_UNREADABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.config_unreadable");
 
     private UltiToolsKeys() {
         // Static keys only.
