@@ -25,8 +25,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
 
 /**
  * Staging an update while the server runs (#505): what {@code /upm update} may change (only the
@@ -101,6 +104,18 @@ class ModuleUpdateStagingTest {
         assertThat(snapshot()).isEqualTo(before);
     }
 
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void downloadWhoseDescriptorBreaksTheParser_changesNothing(String line) throws IOException {
+        Map<String, String> before = snapshot();
+
+        ModuleFileTransactions.StageResult result = stage((link, fileName, dir) -> BootstrapFixtures.jar(
+                dir.toPath().resolve(fileName), "name: Demo\nversion: '1.1'\nidentify-string: demo\n" + line, Map.of()));
+
+        assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_WRONG_IDENTITY);
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
     @Test
     void stagedHashReadFailureReportsTheCause() throws IOException {
         Map<String, String> before = snapshot();
@@ -129,6 +144,7 @@ class ModuleUpdateStagingTest {
         ModuleFileTransactions.StageResult result;
         try (org.mockito.MockedConstruction<org.bukkit.configuration.file.YamlConfiguration> yaml =
                 org.mockito.Mockito.mockConstruction(org.bukkit.configuration.file.YamlConfiguration.class,
+                        org.mockito.Mockito.withSettings().defaultAnswer(org.mockito.Mockito.RETURNS_DEEP_STUBS),
                         (config, context) -> org.mockito.Mockito.doThrow(new IOException("metadata read failed"))
                                 .when(config).load(org.mockito.ArgumentMatchers.any(java.io.Reader.class)))) {
             result = stage(downloading("Demo", "1.1", "demo"));

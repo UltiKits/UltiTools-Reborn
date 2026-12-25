@@ -1,6 +1,5 @@
 package com.ultikits.ultitools.abstracts;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -9,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.io.OutputStream;
 import java.net.JarURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
@@ -32,6 +32,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -183,7 +184,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
 
     /**
      * Loads the plugin configuration from plugin.yml
-     * @return YamlConfiguration object with default values if loading fails
+     * @return the descriptor, or an empty configuration if there is none to read
+     * @throws PluginModuleException if the descriptor is malformed
      */
     private YamlConfiguration loadPluginConfiguration() {
         YamlConfiguration admitted = PluginYmlReader.Startup.configuration(getClass());
@@ -195,9 +197,10 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
                 getLogger().error("Cannot find plugin.yml in the plugin jar");
                 return new YamlConfiguration();
             }
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream))) {
-                return YamlConfiguration.loadConfiguration(reader);
-            }
+            return PluginYmlReader.load(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
+        } catch (InvalidConfigurationException e) {
+            throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED, "The plugin.yml of module class '"
+                    + getClass().getName() + "' in '" + resolveJarFileNameForError() + "' is malformed: " + e.getMessage(), e);
         } catch (IOException e) {
             getLogger().error("Failed to load plugin configuration", e);
             return new YamlConfiguration();

@@ -1,10 +1,7 @@
 package com.ultikits.ultitools.utils;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.URI;
 import java.util.function.Function;
 
@@ -23,7 +20,6 @@ import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiTools;
@@ -688,21 +684,9 @@ public class PluginInstallUtils {
             return null;
         }
         for (File jar : jars) {
-            try (java.util.jar.JarFile jarFile = new java.util.jar.JarFile(jar)) {
-                java.util.jar.JarEntry entry = jarFile.getJarEntry("plugin.yml");
-                if (entry == null) {
-                    continue;
-                }
-                try (InputStream is = jarFile.getInputStream(entry);
-                     BufferedReader reader = new BufferedReader(new InputStreamReader(is))) {
-                    YamlConfiguration config = YamlConfiguration.loadConfiguration(reader);
-                    String id = config.getString("identify-string");
-                    if (normalizedIdentifyString.equals(normalizeIdentifyString(id))) {
-                        return jar;
-                    }
-                }
-            } catch (IOException e) {
-                LOGGER.log(Level.FINE, "Skipping unreadable plugin JAR: " + jar.getName(), e);
+            String declared = PluginYmlReader.readFromStagedJar(jar).getIdentifyString();
+            if (normalizedIdentifyString.equals(normalizeIdentifyString(declared))) {
+                return jar;
             }
         }
         return null;

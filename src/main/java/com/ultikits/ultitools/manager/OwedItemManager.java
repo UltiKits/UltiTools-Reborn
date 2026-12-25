@@ -195,7 +195,7 @@ public final class OwedItemManager implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) { deliverAll(event.getPlayer()); }
 
-    /** A dead player receives nothing, because respawning can clear the inventory. */
+    /** A dead player receives nothing, so what is waiting is handed over now. */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onRespawn(PlayerPostRespawnEvent event) { deliverAll(event.getPlayer()); }
 

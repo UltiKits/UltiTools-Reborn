@@ -131,9 +131,15 @@ public interface UiService {
      * Gives {@code items} to {@code player}: into the storage slots of their inventory (never armour or off-hand),
      * then attempts to drop the rest at their feet. Runs in a task of the player's entity context; if that task cannot run because
      * the player has quit, or the player is offline when it runs, nothing is given and every item not yet given is in
-     * {@link Delivery#undelivered()}. During the owner's unload, a call on the unloading thread gives at once, before
-     * it returns; a call from another thread during the unload, or any call after it, gives nothing and returns a
-     * stage already completed with every item undelivered. The stage always completes normally, exactly once.
+     * {@link Delivery#undelivered()}. The same happens on the death screen once the server has removed the dead
+     * player's entity, about one second after the death, and during the end credits; deliver again after the respawn.
+     * What is given before that stays in the inventory. A {@code Player} kept from before a rejoin receives nothing
+     * either, although its {@code isOnline()} is true: get the player again after asynchronous work.
+     * During the owner's unload, a call on the unloading thread
+     * gives at once, before it returns; a call from another thread during the unload, or any call after it, gives
+     * nothing and returns a stage already completed with every item undelivered. A connected external plugin is
+     * unloaded before its {@code onDisable()} runs, so a call from there gives nothing. The stage always completes
+     * normally, exactly once.
      * May be called from any thread.
      */
     CompletionStage<Delivery> deliver(Player player, List<ItemStack> items);
@@ -146,7 +152,8 @@ public interface UiService {
      * <p>This is not a reservation. The inventory can change before the items are given, so ask right before taking
      * payment, call {@code deliver} in the same handler, and still handle {@link Delivery#dropped()} and
      * {@link Delivery#undelivered()}. Call on the server thread.
-     * @return false also if the player is offline or the owner has unloaded
+     * @return false also if the player is offline, their entity is removed or the object is from before a rejoin (see
+     *     {@link #deliver}), or if the owner has unloaded
      * @throws IllegalStateException if called off the server thread
      * @throws UnsupportedOperationException from an implementation, such as a test double, that predates this method
      * @since 7.10.0
