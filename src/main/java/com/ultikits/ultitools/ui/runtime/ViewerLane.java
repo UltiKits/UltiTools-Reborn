@@ -14,6 +14,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -25,8 +26,9 @@ public final class ViewerLane {
     private final GlobalPump pump;
     private final Logger logger;
     private final Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
-    private final AtomicReference<Object> submitted = new AtomicReference<>();
+    private final AtomicReference<Ticket> submitted = new AtomicReference<>();
     private volatile boolean retired;
+    private int respawnTick = -1;
 
     /** Creates a lane sharing the runtime's global fallback. */
     public ViewerLane(Scheduler scheduler, Player viewer, GlobalPump pump, Logger logger) {
@@ -49,13 +51,18 @@ public final class ViewerLane {
         return true;
     }
 
+    /** One reserved drain. A hand-off lasts as long as its reservation: the player may be back for the next one. */
+    private static final class Ticket {
+        private volatile boolean handedOff;
+    }
+
     private record Frame(Runnable task) implements Runnable {
         @Override public void run() { task.run(); }
     }
 
     private void schedule() {
         if (tasks.isEmpty()) { return; }
-        Object ticket = new Object();
+        Ticket ticket = new Ticket();
         if (!submitted.compareAndSet(null, ticket)) { return; }
         try {
             if (isRetired()) { handOff(ticket); return; }
@@ -74,17 +81,17 @@ public final class ViewerLane {
         }
     }
 
-    private void handOff(Object ticket) {
-        retired = true;
+    private void handOff(Ticket ticket) {
+        ticket.handedOff = true;
         pump.execute(() -> drain(ticket, true));
     }
 
-    private void retry(Object ticket) {
+    private void retry(Ticket ticket) {
         // A late completion must not release a newer drain's reservation. Never submit from a completion callback.
         if (submitted.compareAndSet(ticket, null) && !tasks.isEmpty()) { pump.execute(this::schedule); }
     }
 
-    private void drain(Object ticket, boolean global) {
+    private void drain(Ticket ticket, boolean global) {
         if (!ticket.equals(submitted.get())) { return; }
         boolean handedOff = false;
         boolean ranFrame = false;
@@ -129,8 +136,21 @@ public final class ViewerLane {
     boolean belongsTo(Player player) { return viewer == player; } // NOPMD - entity identity distinguishes player connections
     boolean wasRetired() { return retired; }
 
-    /** Marks this viewer's entity context retired; an outstanding drain observes this before doing work. */
+    /** Marks this connection ended for good; an outstanding drain observes this before doing work. */
     public void retire() { retired = true; }
-    /** Whether the entity context can no longer deliver items. */
-    public boolean isRetired() { return retired || !viewer.isOnline(); }
+    /**
+     * Whether items cannot be delivered now: the player has quit, or Paper refused the current work because it had
+     * taken the entity out of the world, as on the death screen. The second case ends with that work.
+     */
+    public boolean isRetired() {
+        Ticket current = submitted.get();
+        return retired || !viewer.isOnline() || (current != null && current.handedOff);
+    }
+
+    /** Called inside PlayerRespawnEvent, which Paper fires before it puts the same player back into the world. */
+    void respawning() { respawnTick = Bukkit.getCurrentTick(); }
+    /** Whether Paper would refuse an entity task now. It removes a dead player from the world after the animation. */
+    boolean isOutOfWorld() {
+        return viewer.isDead() && Bukkit.getEntity(viewer.getUniqueId()) == null && respawnTick != Bukkit.getCurrentTick();
+    }
 }

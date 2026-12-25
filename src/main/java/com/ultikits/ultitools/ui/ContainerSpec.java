@@ -195,8 +195,8 @@ public final class ContainerSpec {
          * <p>The option only changes when and how a return happens. It does not end a container that someone else
          * still views or that has {@code endWhenUnviewed(false)}. Other contributors get their items the usual way:
          * on their next tick if online, otherwise through the handler. Nothing is dropped in the world for a quitting
-         * player: what does not fit into their storage slots, everything if they are dead (a respawn discards the
-         * inventory), and everything owed after the event go to the handler.
+         * player: what does not fit into their storage slots, everything if they are dead, and everything owed after
+         * the event go to the handler.
          *
          * @since 7.10.0
          */

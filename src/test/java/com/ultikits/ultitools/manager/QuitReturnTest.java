@@ -128,7 +128,7 @@ class QuitReturnTest {
         assertThat(alice.getWorld().getEntitiesByClass(Item.class)).isEmpty();
     }
 
-    @Test void aDeadPlayersItemsGoToTheHandlerBecauseRespawnDiscardsTheInventory() {
+    @Test void aDeadPlayersItemsGoToTheHandler() {
         show(alice, ui.container(spec(alice, 40).returnDuringQuit(true).build()));
         alice.setHealth(0);
         quit(alice);
