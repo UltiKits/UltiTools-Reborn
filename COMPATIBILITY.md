@@ -934,6 +934,31 @@ As of 7.12.0, the 20 message names that panel protocol 2.5.0 adds belong to the 
 practice it concerns a module or plugin whose own name or identifier is the part before the first dot. Rename the
 action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
 
+#### Transferring files with the panel (7.12)
+
+- As of 7.12.0, the panel can download any unprotected file of up to 10 MiB (10,485,760 bytes) inside the editable roots
+  and upload one there as a new file (`files.download.*`, `files.upload.*`, `files.transfer.abort`; capability `files:transfer`).
+  Downloads use the existing switch `ultipanel.capabilities.file-read`, which is `true` by default, and uploads
+  `ultipanel.capabilities.file-write`, which is `false` by default. A server that already has a switch on allows its
+  direction after the upgrade; to keep the panel from it, set the switch to `false` and run `/ul reload`.
+  - The `hello` declares `files:transfer` whatever the switches say. With one off, a request of its direction is
+    answered `disabled_by_config`, with the key in `details.setting`. A transfer can be aborted with both off.
+  - An upload never replaces a file: when the target name exists, when the upload starts or when it ends, the answer is
+    `already_exists` and nothing changes. The rules of `files.copy` for its target apply, so a `.jar`, any other
+    protected file and a name the framework cleans up are refused (`path_not_allowed`).
+  - An uploaded file appears complete or not at all. It is kept in memory until the panel ends the upload, and its length
+    and SHA-256 are checked first. A download is the file as it was when the download started.
+  - At most two transfers run at a time for one server; a third is answered `rate_limited`. A transfer ends when it is
+    aborted, after 60 seconds without a request, and when the connection or the framework stops; nothing is left then,
+    and it cannot be continued. The two together hold up to 20 MiB of memory.
+  - Known limitation: a crash while a finished upload is being written leaves its temporary file,
+    `.ultitools-copy-<number>.tmp` beside the target, which is never deleted by itself; delete it once no upload or copy
+    is running.
+  - Each upload the panel ends is one entry `files.upload.commit` in the remote action log, refused or not. Downloads,
+    and uploads that never get that far, are not recorded.
+  - Modules and external plugins need no change. They are not told about an uploaded file and see it when they next look,
+    as after a change made on disk.
+
 ### Module loading and components (7.12)
 
 ### Services and helpers (7.12)
