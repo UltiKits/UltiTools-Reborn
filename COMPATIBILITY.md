@@ -920,7 +920,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 ### Events and panel (7.12)
 
 As of 7.12.0, the panel can ask a linked server which loaded chunks hold the most entities and block entities, and of
-which types (`server.scan`). Earlier versions report only the TPS, not what lowers it.
+which types (`server.scan`). Earlier versions do not say where the entities are or which types they are.
 
 - The `hello` declares the new capability `server:scan`, whatever the switches say. There is no new configuration key:
   with `ultipanel.capabilities.monitoring` (default `true`) off, a request is answered `disabled_by_config`, with the
@@ -928,6 +928,8 @@ which types (`server.scan`). Earlier versions report only the TPS, not what lowe
 - Nothing runs until a request arrives. The scan then uses about 2 ms of each tick, and answers after 20 seconds at
   the latest. If it is not finished by then, the answer holds what was counted so far and has `complete: false`.
   Requests that arrive during a scan get its result.
+- One tick of a scan is longer: the server lists a world's loaded chunks in a single call. With 10,000 loaded chunks
+  that takes about 7 ms, at most some 15 ms, in the first scan after a server start, and about 1 to 2 ms in later ones.
 - Only loaded chunks are counted. The scan never loads a chunk.
 - The world keeps changing during a scan. An entity that moves to another chunk can be counted twice or not at all,
   and a chunk that unloads before its turn counts as scanned and empty.

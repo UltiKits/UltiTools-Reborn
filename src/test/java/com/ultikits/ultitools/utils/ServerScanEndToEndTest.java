@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.gson.JsonObject;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.bukkit.Bukkit;
+import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -51,6 +55,23 @@ class ServerScanEndToEndTest {
         assertThat(payload.getAsJsonObject("data").get("complete").getAsBoolean()).isTrue();
         assertThat(session.actions()).isEmpty();
         assertThat(session.stub().accessLog().count("WS-INVALID")).isZero();
+    }
+
+    @Test
+    @DisplayName("disabling UltiTools during a scan stops its task on the server thread")
+    void stopsWhenUltiToolsIsDisabled() throws Exception {
+        session.start(plugin -> Mockito.lenient().when(plugin.isEnabled()).thenReturn(true));
+        var before = Set.copyOf(Bukkit.getScheduler().getPendingTasks());
+        session.send("server.scan", null, null);
+        // No server tick runs meanwhile, so the scan cannot finish.
+        List<BukkitTask> started = List.of();
+        for (int i = 0; started.isEmpty() && i < 1_000; i++) {
+            Thread.sleep(10);
+            started = Bukkit.getScheduler().getPendingTasks().stream().filter(task -> !before.contains(task)).toList();
+        }
+        assertThat(started).hasSize(1);
+        CloudFeatures.installed().shutdown();
+        assertThat(started.get(0).isCancelled()).isTrue();
     }
 
     @Test

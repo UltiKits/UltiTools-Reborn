@@ -47,6 +47,11 @@ final class ServerScanHandler implements CloudRequestHandler {
      * Server-thread time per tick: 4% of a 50 ms tick, and less than half of the 5 ms a scan may add, because one step
      * cannot be interrupted (the server copies a chunk's entities in one call). At a few microseconds a chunk, 10,000
      * chunks take a few seconds.
+     *
+     * <p><b>One tick is longer:</b> the one that lists a world's chunks. {@code World#getLoadedChunks()} is one call, and
+     * the API has no way to list them in parts. For 10,000 loaded chunks it takes about 7 ms, at most some 15 ms, in the
+     * first scan after a start, and 1 to 2 ms once the code is warm. It stays on the server thread because Bukkit does
+     * not promise that it may be called from another one.</p>
      */
     static final long TICK_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
     static final long PROGRESS_NANOS = TimeUnit.SECONDS.toNanos(1);

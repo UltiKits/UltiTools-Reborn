@@ -368,6 +368,21 @@ class ServerScanHandlerTest {
     }
 
     @Test
+    @DisplayName("many types with the same count are listed by id")
+    void ordersManyTiedTypes() {
+        List<EntityType> types = Arrays.stream(EntityType.values()).filter(type -> type != EntityType.UNKNOWN)
+                .limit(60).toList();
+        var chunk = server.world("world").chunk(0, 0);
+        types.forEach(type -> chunk.entities(type, 1));
+        request();
+        runToEnd();
+        List<String> listed = new ArrayList<>();
+        data().getAsJsonArray("entities").forEach(entry ->
+                listed.add(entry.getAsJsonObject().get("type").getAsString()));
+        assertThat(listed).hasSize(60).isSorted();
+    }
+
+    @Test
     @DisplayName("lists stop at 200 types, 25 chunks and 5 types a chunk, keeping the most; what cannot be carried goes")
     void narrowsTheLists() {
         List<Material> many = Arrays.stream(Material.values())
