@@ -88,6 +88,8 @@ final class ConfigEntityWrites {
          * Codex run 1).
          */
         private final Object effective;
+        /** The module's value of the whole setting, whose key order the baseline takes once both hold the same (#1980). */
+        private final Object whole;
         private final boolean readPresent;
         private final Object readValue;
         /**
@@ -106,6 +108,7 @@ final class ConfigEntityWrites {
             this.present = leaf.isEmpty() || ConfigEntitySettings.mapContains(mine, leaf);
             this.value = leaf.isEmpty() ? PlainData.copy(mine) : PlainData.copy(ConfigEntitySettings.mapLeaf(mine, leaf));
             this.effective = PlainData.copy(this.value);
+            this.whole = mine;
             this.readPresent = read != null && read.present && (leaf.isEmpty() || ConfigEntitySettings.mapContains(read.value, leaf));
             this.readValue = read == null ? null : leaf.isEmpty() ? PlainData.copy(read.value) : PlainData.copy(ConfigEntitySettings.mapLeaf(read.value, leaf));
         }
@@ -284,7 +287,7 @@ final class ConfigEntityWrites {
      */
     void acknowledgeWritten(String readFingerprint, String fingerprint, ConfigDocument onDisk, List<ModuleChange> applied) {
         boolean bound = acknowledges(readFingerprint);
-        Set<Field> detached = new LinkedHashSet<>();
+        Map<Field, Object> detached = new LinkedHashMap<>();
         Map<List<String>, Set<String>> removals = new LinkedHashMap<>();
         for (ModuleChange change : applied) {
             Field field = change.field;
@@ -294,7 +297,8 @@ final class ConfigEntityWrites {
                 entity.savedSnapshot.put(field, PlainData.copy(change.effective));
                 entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(true, change.value));
             } else {
-                if (detached.add(field)) {
+                if (!detached.containsKey(field)) {
+                    detached.put(field, change.whole);
                     entity.savedSnapshot.put(field, PlainData.copy(entity.savedSnapshot.get(field)));
                     var read = entity.acknowledgedRaw.get(field);
                     entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(true, read == null ? null : read.value));
@@ -320,6 +324,11 @@ final class ConfigEntityWrites {
                 apply(entity.document, mine, change, removals);
             }
         }
+        // A new entry was patched in after the others. Once the module holds nothing else unsaved there, the baseline takes
+        // the module's key order, as in saveModuleChanges. Not read from the field: writeThenApply still has the old map there.
+        detached.forEach((field, whole) -> {
+            if (PlainData.plainEquals(entity.savedSnapshot.get(field), whole)) { entity.savedSnapshot.put(field, PlainData.copy(whole)); }
+        });
         if (!removals.isEmpty()) { removals.forEach(entity.document::removeEntries); }
         if (bound) {
             entity.document = onDisk;

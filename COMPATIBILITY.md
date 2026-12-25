@@ -928,6 +928,13 @@ This patch only fixes defects and adds no public API.
   reload succeeds, `saveOperatorChange` and the other operator writes are refused with that reason, and the stop message
   says the file could not be written instead of listing its settings as never saved. After that reload, `@Scheduled` and
   `@CmdCD` values bound to it are updated again. Nothing to do.
+- As of 7.10.1, writing one entry of a map setting records the order the module's map holds
+  ([#1980](https://github.com/UltiKits/UltiTools-Reborn/issues/1980)). Before, the record put a new entry last, so a sorted
+  map, a hash map, or a `LinkedHashMap` whose entries were written in another order than they were added was reported as
+  never saved at server stop although the file was right. A later `putOperatorEntry` or `changeAndSave` with the unchanged held object could
+  be refused as changed in place, and a reload after the operator deleted the whole setting did not return to its default.
+  The file itself is written as before: a new entry goes last and no existing line moves. Reordering a map in memory
+  without a write still counts as an unsaved change. Applies to modules and connected external plugins. Nothing to do.
 
 #### Module loading (7.10.1)
 
