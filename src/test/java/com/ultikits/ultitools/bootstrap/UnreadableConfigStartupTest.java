@@ -3,8 +3,11 @@ package com.ultikits.ultitools.bootstrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
+import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -14,9 +17,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -33,8 +41,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+import com.ultikits.testfixtures.unreadableconfig.ReloadedModule;
+import com.ultikits.testfixtures.unreadableconfig.ReloadedPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
@@ -70,7 +84,8 @@ class UnreadableConfigStartupTest {
     @CsvSource({
             "'  password: \"" + SECRET + "\" x\n', 5, 31",
             "'  password: [" + SECRET + "\n', 6, 1",
-            "'\tpassword: " + SECRET + "\n', 5, 1"})
+            "'\tpassword: " + SECRET + "\n', 5, 1",
+            "'  password: !" + SECRET + "\n', 5, 13"})
     void invalidYamlStopsStartupAndNamesThePosition(String line, int row, int column) throws Exception {
         refuses(("datasource:\n  type: mysql\nmysql:\n  enable: true\n" + line).getBytes(StandardCharsets.UTF_8),
                 "invalid YAML at line " + row + ", column " + column + "; the mistake is there or above it",
@@ -78,7 +93,8 @@ class UnreadableConfigStartupTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"- " + SECRET + "\n", SECRET, "'': " + SECRET + "\n", "a: &self {b: *self, c: " + SECRET + "}\n"})
+    @ValueSource(strings = {"- " + SECRET + "\n", SECRET, "'': " + SECRET + "\n", "a: &self {b: *self, c: " + SECRET + "}\n",
+            "a: !!int " + SECRET + "\n"})
     void contentWithoutSettingsStopsStartup(String content) throws Exception {
         refuses(content.getBytes(StandardCharsets.UTF_8), NOT_SETTINGS, NOT_SETTINGS_ZH);
     }
@@ -98,6 +114,52 @@ class UnreadableConfigStartupTest {
     void fileOfNulBytesStopsStartup() throws Exception {
         refuses(new byte[4096], NOT_SETTINGS, NOT_SETTINGS_ZH);
         assertThat(messages(Level.SEVERE)).noneMatch(line -> line.indexOf('\0') >= 0);
+    }
+
+    /** For example a data disk that is not mounted. The server cannot create the default file there either. */
+    @Test
+    void linkToAMissingFolderStopsStartup() throws Exception {
+        Path target = root.resolve("unmounted/config.yml");
+        boot(link -> Files.createSymbolicLink(link, target), framework -> {
+            // Bukkit, which tried to write the bundled file through the link.
+            assertThat(messages(Level.SEVERE)).first().asString().startsWith("Could not save config.yml to ");
+            log.removeIf(line -> line.getMessage().contains("Could not save config.yml to "));
+            assertRefused(framework, "it cannot be opened (java.nio.file.NoSuchFileException: " + file + ")",
+                    "文件打不开（java.nio.file.NoSuchFileException: " + file + "）");
+            assertThat(target.getParent()).doesNotExist();
+        });
+    }
+
+    /** The bootstrap has recorded the removal already, so a later start would not report it again. */
+    @Test
+    void refusedStartStillReportsRemovedContentAndModuleChanges() throws Exception {
+        boot(target -> {
+            Files.write(target, new byte[0]);
+            Path changes = ModuleFileTransactions.transactionsFolder(target.getParent().toFile()).toPath();
+            Files.writeString(Files.createDirectories(changes).resolve("demo.json"), "not a record");
+        }, prepared -> {
+            // The test bootstrap keeps no content record; this is what the production one passes on.
+            var frost = List.of(new ContentEntry("enchantment", "runes:frost"));
+            update(new ContributionLedger.Start(Map.of("Runes", frost), Set.of("Runes"), Set.of()));
+            var removal = update(new ContributionLedger.Start(Map.of(), Set.of(), Set.of()));
+            assertThat(update(new ContributionLedger.Start(Map.of(), Set.of(), Set.of())).removed()).isEmpty();
+            var result = spy(prepared);
+            doReturn(removal).when(result).ledger();
+            return result;
+        }, framework -> {
+            assertThat(framework.isEnabled()).isFalse();
+            assertThat(messages(Level.WARNING)).anyMatch(line -> line.contains("Module 'Runes' is no longer installed")
+                    || line.contains("模块 'Runes'"));
+            assertThat(log).extracting(LogRecord::getMessage)
+                    .anyMatch(line -> line.contains("demo.json could not be read and was skipped: ")
+                            || line.contains("demo.json 无法读取，已跳过："))
+                    .noneMatch(line -> line.contains("ultitools:"));
+        });
+    }
+
+    private ContributionLedger update(ContributionLedger.Start start) {
+        return ContributionLedger.update(file.getParent(), start, Instant.EPOCH, Logger.getAnonymousLogger(),
+                ContributionLedger::writeBytes);
     }
 
     @Test
@@ -180,6 +242,42 @@ class UnreadableConfigStartupTest {
         });
     }
 
+    /** Every module and external plugin reload looks at the file again, for a changed language. */
+    @ParameterizedTest
+    @ValueSource(strings = {"language: zh\nmysql:\n  password: !" + SECRET + "\n", "'': " + SECRET + "\n",
+            "a: &self {b: *self, c: " + SECRET + "}\n", "a: !!int " + SECRET + "\n", ""})
+    void reloadStillReloadsModulesAndExternalPlugins(String broken) throws Exception {
+        boot(target -> Files.writeString(target, "language: en\n"), framework -> {
+            var module = new ReloadedModule(root.resolve("reloaded-module").toString());
+            assertThat(framework.getPluginManager().register(module)).isTrue();
+            var plugin = MockBukkit.loadSimple(ReloadedPlugin.class);
+            UltiToolsAPI.connect(plugin);
+            try {
+                Files.writeString(file, broken);
+                PlayerMock operator = MockBukkit.getMock().addPlayer();
+                operator.setOp(true);
+                new UltiToolsCommands().reloadAll(operator);
+                new UltiToolsCommands().reloadPlugin(operator, "ReloadedModule");
+                new UltiToolsCommands().reloadPlugin(operator, "ReloadedPlugin");
+                var replies = new ArrayList<String>();
+                for (String reply = operator.nextMessage(); reply != null; reply = operator.nextMessage()) {
+                    replies.add(reply);
+                }
+                assertThat(replies).hasSize(5).noneMatch(reply -> reply.contains(SECRET));
+                assertThat(replies.subList(0, 2)).containsExactly("All 1 modules reloaded.", "All 1 external plugins reloaded.");
+                assertThat(replies.get(2)).startsWith(file + " was not reloaded: ");
+                assertThat(replies.subList(3, 5)).allMatch(reply -> !reply.contains("ailed"));
+                assertThat(module.reloads).isEqualTo(2);
+                assertThat(messages(Level.SEVERE)).containsExactly(replies.get(2));
+                assertNoSecret();
+            } catch (IOException impossible) {
+                throw new UncheckedIOException(impossible);
+            } finally {
+                UltiToolsAPI.disconnect(plugin);
+            }
+        });
+    }
+
     private List<String> reload(UltiTools framework, String content) {
         try {
             Files.writeString(file, content);
@@ -230,6 +328,11 @@ class UnreadableConfigStartupTest {
     }
 
     private void boot(RealFrameworkTestBootTest.ConfigFile config, Consumer<UltiTools> check) throws Exception {
+        boot(config, UnaryOperator.identity(), check);
+    }
+
+    private void boot(RealFrameworkTestBootTest.ConfigFile config, UnaryOperator<BootstrapResult> bootstrap,
+                      Consumer<UltiTools> check) throws Exception {
         var previousLedger = ModuleContentLedgers.current();
         Logger rootLogger = Logger.getLogger("");
         var recorder = new StreamHandler() {
@@ -242,7 +345,7 @@ class UnreadableConfigStartupTest {
             RealFrameworkTestBootTest.boot(root, target -> {
                 file = target;
                 config.create(target);
-            }, server -> rootLogger.addHandler(recorder), check);
+            }, server -> rootLogger.addHandler(recorder), bootstrap, check);
         } finally {
             rootLogger.removeHandler(recorder);
             ModuleContentLedgers.install(previousLedger);

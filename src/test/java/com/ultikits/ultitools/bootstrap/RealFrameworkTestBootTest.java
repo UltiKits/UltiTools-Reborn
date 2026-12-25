@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
 
 import org.bukkit.plugin.InvalidDescriptionException;
@@ -110,6 +111,12 @@ class RealFrameworkTestBootTest {
     /** The same start, with {@code config.yml} left as {@code configFile} creates it. */
     static void boot(Path root, ConfigFile configFile, Consumer<ServerMock> beforeLoad, Consumer<UltiTools> check)
             throws Exception {
+        boot(root, configFile, beforeLoad, UnaryOperator.identity(), check);
+    }
+
+    /** The same start, in which the framework receives what {@code bootstrap} makes of the test bootstrap's result. */
+    static void boot(Path root, ConfigFile configFile, Consumer<ServerMock> beforeLoad,
+                     UnaryOperator<BootstrapResult> bootstrap, Consumer<UltiTools> check) throws Exception {
         ServerMock server = assertDoesNotThrow(() -> MockBukkit.mock());
         try {
             Path plugins = Files.createDirectories(root.resolve("plugins"));
@@ -128,7 +135,7 @@ class RealFrameworkTestBootTest {
                     assertThat(prepared.classPathFailure()).isNull();
                     assertThat(prepared.modulesRequiringRealServer()).isEmpty();
                     // MockBukkit's unimplemented operations abort JUnit tests; here they must fail the smoke test.
-                    UltiTools framework = assertDoesNotThrow(() -> MockBukkit.loadWith(UltiTools.class, description, prepared));
+                    UltiTools framework = assertDoesNotThrow(() -> MockBukkit.loadWith(UltiTools.class, description, bootstrap.apply(prepared)));
                     assertThat(framework.getDataFolder()).isEqualTo(data.toFile());
                     check.accept(framework);
                 } finally {

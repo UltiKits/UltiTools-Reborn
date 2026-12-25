@@ -14,14 +14,11 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import java.time.Duration;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.Reader;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -42,7 +39,6 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
-import org.yaml.snakeyaml.error.MarkedYAMLException;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
@@ -388,7 +384,8 @@ public class UltiTools extends JavaPlugin {
     @Override
     public void onLoad() {
         saveDefaultConfig();
-        configProblem = findConfigProblem();
+        // Before the first getConfig(), which gives every setting of an unreadable file its default and logs its content.
+        configProblem = FrameworkConfigFile.read(configFile()).problem();
         if (configProblem != null) {
             return; // onEnable reports it and disables the plugin; nothing may ask for a setting before that.
         }
@@ -424,33 +421,14 @@ public class UltiTools extends JavaPlugin {
         }
     }
 
-    /**
-     * Why the server cannot read an existing {@code config.yml}, or {@code null}. Ask before {@link #reloadConfig()},
-     * which gives every setting of such a file its default and logs the parser's message. That message quotes the
-     * file, possibly a password, so only the position is taken from it (#2008).
-     */
-    private @Nullable Text findConfigProblem() {
-        try (Reader reader = new InputStreamReader(Files.newInputStream(configFile().toPath()), StandardCharsets.UTF_8)) {
-            new YamlConfiguration().load(reader);
-            // Zero bytes is what a full disk or a power loss leaves; a file with only comments was written that way.
-            return configFile().length() == 0 ? Text.of(CONFIG_PROBLEM_EMPTY) : null;
-        } catch (NoSuchFileException missing) {
-            return null;
-        } catch (IOException failure) {
-            return Text.of(CONFIG_PROBLEM_NOT_OPENED, Arg.string("error", failure.toString()));
-        } catch (InvalidConfigurationException | RuntimeException | StackOverflowError failure) { // An anchor in itself.
-            return failure.getCause() instanceof MarkedYAMLException yaml && yaml.getProblemMark() != null
-                    ? Text.of(CONFIG_PROBLEM_POSITION, Arg.number("line", yaml.getProblemMark().getLine() + 1),
-                            Arg.number("column", yaml.getProblemMark().getColumn() + 1))
-                    : Text.of(CONFIG_PROBLEM_NOT_SETTINGS);
-        }
-    }
-
     private File configFile() {
         return new File(getDataFolder(), "config.yml");
     }
 
-    /** Logs the refused start in English and Chinese, because the language setting is in the file. */
+    /**
+     * Logs the refused start in English and Chinese, because the language setting is in the file, and then what the
+     * bootstrap did at this start, which a later start does not report again.
+     */
     private void reportUnreadableConfig() {
         try (var engine = new TextEngine(new ConfiguredLocaleResolver(() -> null, () -> null, getLogger()), getLogger(),
                 UltiTools.class.getProtectionDomain().getCodeSource().getLocation(),
@@ -462,6 +440,8 @@ public class UltiTools extends JavaPlugin {
                 lines.forEach(line -> getLogger().severe(
                         PlainTextComponentSerializer.plainText().serialize(messages.render(line, locale))));
             }
+            FrameworkMessages.using(messages, engine.fallback(), () -> bootstrap.reportContent(getLogger()));
+            moduleFileTransactions.flushReports(getLogger(), messages);
         }
     }
 
@@ -517,7 +497,6 @@ public class UltiTools extends JavaPlugin {
         consumeBootstrap(bootstrap);
         if (configProblem != null) {
             reportUnreadableConfig();
-            moduleFileTransactions.flushReports(getLogger(), null);
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
@@ -1254,7 +1233,7 @@ public class UltiTools extends JavaPlugin {
     @ApiStatus.Internal
     public List<String> reloadPluginsAndReport() throws IOException {
         // Refresh Bukkit config from disk so language changes are picked up; an unreadable file keeps the running values
-        Text problem = findConfigProblem();
+        Text problem = FrameworkConfigFile.read(configFile()).problem();
         if (problem == null) {
             reloadConfig();
         }
