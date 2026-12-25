@@ -89,6 +89,9 @@ ultipanel:
     power-actions: false
     # Whether the panel may kick players, change their game mode or teleport them.
     player-actions: false
+    # Whether the panel may create, change, delete and start scheduled tasks. Reading them follows
+    # `monitoring`. Existing tasks keep running while this is off; `/ul schedule disable all` stops them.
+    schedule: false
 
   commands:
     # Remote command blocklist. Fully operator-editable in both directions — add or remove any

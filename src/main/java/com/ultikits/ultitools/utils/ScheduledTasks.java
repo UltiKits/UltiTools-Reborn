@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -202,6 +203,11 @@ public final class ScheduledTasks implements AutoCloseable {
             throw new Refusal("internal_error", null, "The scheduled tasks could not be read when the server started.");
         }
         return now;
+    }
+
+    /** @return the present moment by the clock and in the time zone the tasks run by */
+    ZonedDateTime now() {
+        return ZonedDateTime.now(clock);
     }
 
     /** @return the next three runs, earliest first; empty while the task is disabled */

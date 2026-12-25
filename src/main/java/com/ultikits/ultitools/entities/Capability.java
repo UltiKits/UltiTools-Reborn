@@ -7,7 +7,7 @@ import java.util.List;
 import com.ultikits.ultitools.UltiTools;
 
 /**
- * The panel-facing remote surface, sliced into ten independently-switchable capabilities plus
+ * The panel-facing remote surface, sliced into eleven independently-switchable capabilities plus
  * the {@link #NONE} sentinel for protocol-level messages.
  * <p>
  * Each config-backed constant owns its own {@code ultipanel.capabilities.*} key, its own D-08
@@ -61,6 +61,16 @@ public enum Capability {
     PLAYER_ACTIONS("player-actions", false, Arrays.asList(
             "Whether the panel may kick players, change their game mode or teleport them.",
             "面板是否可以踢出玩家、修改他们的游戏模式或传送他们。"
+    )),
+    /**
+     * Changing and starting scheduled tasks from the panel; reading them follows {@link #MONITORING}, and saved tasks
+     * keep running while this is off.
+     *
+     * @since 7.12.0
+     */
+    SCHEDULE("schedule", false, Arrays.asList(
+            "Whether the panel may create, change, delete and start scheduled tasks. Existing tasks keep running while this is off.",
+            "面板是否可以新建、修改、删除和手动运行定时任务。关闭后，已有的任务照常运行。"
     )),
 
     /**

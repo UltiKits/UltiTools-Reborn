@@ -80,7 +80,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
- * {@code history.request} (contract 2.3.0).
+ * {@code history.request} (contract 2.3.0), and {@code schedule.*} (contract 2.5.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -318,6 +318,7 @@ public final class CloudFeatures {
         registerAll(router, RemoteRequestHandlers.PROPERTY_TYPES, bindings.properties, worker);
         registerAll(router, PendingChangesHandler.TYPES,
                 () -> bindings.pendingChanges == null ? null : bindings.pendingChanges.apply(shutdown), worker);
+        registerAll(router, ScheduleRequestHandler.TYPES, this::scheduleRequests, worker);
         registerConfig(router);
         registerModules(router, protocol, agent);
         router.register("credential.rotate", new CredentialRotationHandler(rotation));
@@ -628,6 +629,12 @@ public final class CloudFeatures {
         }
     }
 
+    private CloudRequestHandler scheduleRequests() {
+        ScheduledTasks tasks = bindings.schedule == null ? null : bindings.schedule.get();
+        return tasks == null || bindings.power == null ? null : new ScheduleRequestHandler(tasks, bindings.switches,
+                bindings.power.get()::restartSupported, this::recordAction);
+    }
+
     private void registerConfig(AgentMessageRouter router) {
         if (bindings.modules == null || bindings.configs == null || bindings.mainThread == null) {
             return;
@@ -808,6 +815,8 @@ public final class CloudFeatures {
         ShutdownGate.Signal shutdown = ShutdownGate.Signal.OPEN;
         /** The stop and restart of {@code server.power}. */
         Supplier<PowerActionHandler.PowerExecutor> power;
+        /** The scheduled tasks of {@code schedule.*}. */
+        Supplier<ScheduledTasks> schedule;
         /** Receives every action-log entry the remote surface records (commands excepted: their manager records them). */
         Consumer<RemoteActionLog.Entry> actionLog;
         /** How many requests the serial worker may queue behind the running one (then {@code rate_limited}). */
@@ -878,6 +887,7 @@ public final class CloudFeatures {
                 };
             };
             bindings.power = BukkitPowerExecutor::create;
+            bindings.schedule = plugin::getScheduledTasks;
             bindings.actionLog = entry -> {
                 try {
                     RemoteActionLog log = plugin.getRemoteActionLog();

@@ -189,3 +189,6 @@ ultipanel:
     # Whether the panel may kick players, change their game mode or teleport them.
     # 面板是否可以踢出玩家、修改他们的游戏模式或传送他们。
     player-actions: false
+    # Whether the panel may create, change, delete and start scheduled tasks. Existing tasks keep running while this is off.
+    # 面板是否可以新建、修改、删除和手动运行定时任务。关闭后，已有的任务照常运行。
+    schedule: false
