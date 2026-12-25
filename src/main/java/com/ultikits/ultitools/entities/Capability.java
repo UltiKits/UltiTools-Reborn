@@ -63,7 +63,7 @@ public enum Capability {
             "面板是否可以踢出玩家、修改他们的游戏模式或传送他们。"
     )),
     /**
-     * Unlike the switches above, never inserted into an existing {@code config.yml}: absent means off.
+     * Banning players and lifting bans from the panel, in the server's own player ban list.
      *
      * @since 7.11.0
      */
