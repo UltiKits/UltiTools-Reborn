@@ -920,6 +920,18 @@ This patch only fixes defects and adds no public API.
   `NullPointerException`, and an array bound to `<name...>` reached the handler with a `null` element. A parser
   that uses `null` for a failure, as its Javadoc allows, needs no change. A handler that skipped `null` elements
   now does not run if one element is refused; return a marker value from the parser to keep accepting such input.
+- As of 7.10.1, a quoted argument before the one being completed is one entry, without its quotes, in the
+  `String[]` passed to `@CmdParam(suggest = ...)` providers, `TabCompletionContext#getArgs()` and the executor's
+  `suggest` hook (#1951). After `/warp share "my home" `, the array is `share`, `my home` and an empty string.
+  Previously it was `share`, `"my`, `home"` and an empty string, so later indexes shifted. This applies to
+  commands of modules and connected external plugins. Code that strips quotes from an entry needs no change.
+  Remove code that joins the pieces of a quoted argument or corrects the index for them.
+  - `raw = true` arguments keep their quotes, and the text of a `<name...>` parameter is still split at whitespace.
+    A native argument written as several words, such as a `Location`, still takes one entry per word.
+  - If the current argument is an open quote and the first request offers no match, the second request still
+    splits all arguments at whitespace, as described in [Commands (7.10)](#commands-710).
+  - `CommandContext#getRawArgs()`, `getArg` and `getArgCount` are unchanged: they split the typed text at
+    whitespace. Use `getParam` for a parsed value.
 
 #### User interfaces (7.10.1)
 
@@ -1107,9 +1119,10 @@ not find a value returned as `"my shop"`.
 - If one suggestion was meant to fill several arguments, bind the remaining text to `<name...>` instead.
 - `raw = true` and `<name...>` parameters, other argument types and hints shown when `suggest` names no
   method stay unquoted.
-- **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
-  arguments at whitespace, so an index into it shifts after such an argument. Paper's console dispatch and
-  the panel also collapse repeated whitespace inside the quotes before the command is parsed.
+- In 7.10.0, the `String[]` passed to providers and the hook splits earlier quoted arguments at whitespace, so
+  an index into it shifts after such an argument. 7.10.1 fixes this; see [Commands (7.10.1)](#commands-7101).
+- **Known limitation:** Paper's console dispatch and the panel collapse repeated whitespace inside the quotes
+  before the command is parsed.
 
 - As of 7.10.0, a mapping format can end in an optional parameter, such as `<amount> [currency]`. Before, a bracketed parameter was refused with `ULTI-4012`. The method now runs with or without that argument and receives `null` when it is omitted. The parameter must be last and cannot be primitive or greedy, and no other mapping may use a literal at that position. A bracketed word without a matching `@CmdParam` stays a literal. If a format uses `[name]` or `[name...]` as a literal and also has a `<name>` parameter, rename the literal; registration now refuses that format.
 - As of 7.10.0, `@CmdParam(value = "world", byName = true) World world` accepts the name of a loaded world, ignoring case, or its key. Before, a `World` parameter accepted only a resource key; that remains the default. An unknown world gets one framework reply (`command.error.world_not_found`). The option is refused on any other type, including `World[]`. Classes that implement the `CmdParam` interface directly must add `byName()` to recompile; annotation uses need no change.
