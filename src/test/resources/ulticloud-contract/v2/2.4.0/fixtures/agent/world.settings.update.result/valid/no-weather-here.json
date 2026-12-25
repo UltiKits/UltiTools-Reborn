@@ -1,0 +1,19 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "world.settings.update.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "partial",
+    "data": {
+      "results": [
+        {
+          "ok": false,
+          "code": "unknown_setting",
+          "message": "this world has no weather"
+        }
+      ]
+    }
+  }
+}

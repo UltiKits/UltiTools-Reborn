@@ -1,0 +1,9 @@
+{
+  "expect": "invalid_message",
+  "why": "requestId 是整数",
+  "frame": {
+    "type": "command.complete",
+    "requestId": 1.5,
+    "input": "g"
+  }
+}

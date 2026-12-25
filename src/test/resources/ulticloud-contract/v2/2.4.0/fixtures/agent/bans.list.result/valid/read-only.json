@@ -1,0 +1,30 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "bans.list.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "bans": [
+        {
+          "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+          "name": "Notch",
+          "reason": "griefing",
+          "bannedBy": "Console",
+          "createdAt": 1766649600000,
+          "expiresAt": null,
+          "source": {
+            "kind": "server"
+          },
+          "removable": true
+        }
+      ],
+      "nextCursor": null,
+      "total": 1,
+      "writable": false,
+      "setting": "ultipanel.capabilities.player-bans"
+    }
+  }
+}

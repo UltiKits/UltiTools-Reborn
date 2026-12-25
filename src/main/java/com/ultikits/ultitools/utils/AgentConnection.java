@@ -75,7 +75,7 @@ final class AgentConnection {
 
     // =====================================================================================
     // Contract: see PROTOCOL.md section 7 (close codes, client actions and backoff constants),
-    // checked in under src/test/resources/ulticloud-contract/v2/2.3.0/. AgentConnectionTest covers
+    // checked in under src/test/resources/ulticloud-contract/v2/2.4.0/. AgentConnectionTest covers
     // the close-code policy. Nothing outside this section names a raw code.
     // =====================================================================================
 

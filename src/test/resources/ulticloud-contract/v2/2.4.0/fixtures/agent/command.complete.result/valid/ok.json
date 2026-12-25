@@ -1,0 +1,17 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "command.complete.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "start": 9,
+      "suggestions": [
+        "creative"
+      ],
+      "truncated": false
+    }
+  }
+}

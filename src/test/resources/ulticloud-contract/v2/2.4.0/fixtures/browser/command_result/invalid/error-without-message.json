@@ -1,0 +1,14 @@
+{
+  "expect": "invalid_message",
+  "why": "error 与 op_result 的 error 同形：code 与 message 都必填",
+  "frame": {
+    "type": "command_result",
+    "stream": "commands",
+    "commandId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "success": false,
+    "output": [],
+    "error": {
+      "code": "command_blocked"
+    }
+  }
+}

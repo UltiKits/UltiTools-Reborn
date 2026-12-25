@@ -1,0 +1,32 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "world.settings.update",
+  "ts": 1766649600000,
+  "payload": {
+    "world": "world",
+    "changes": [
+      {
+        "target": "rule",
+        "id": "minecraft:keep_inventory",
+        "value": true
+      },
+      {
+        "target": "difficulty",
+        "value": "easy"
+      },
+      {
+        "target": "pvp",
+        "value": false
+      },
+      {
+        "target": "time",
+        "value": 0
+      },
+      {
+        "target": "weather",
+        "value": "thunder"
+      }
+    ]
+  }
+}

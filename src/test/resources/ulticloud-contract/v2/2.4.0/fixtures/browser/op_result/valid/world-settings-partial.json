@@ -1,0 +1,23 @@
+{
+  "type": "op_result",
+  "stream": "commands",
+  "opId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "kind": "world.settings.update",
+  "state": "partial",
+  "result": {
+    "results": [
+      {
+        "ok": true,
+        "code": null,
+        "message": null
+      },
+      {
+        "ok": false,
+        "code": "invalid_value",
+        "message": "must be 0 or more"
+      }
+    ]
+  },
+  "error": null,
+  "finishedAt": "2025-12-25T08:00:00.000Z"
+}

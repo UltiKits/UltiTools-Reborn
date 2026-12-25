@@ -1,0 +1,16 @@
+{
+  "expect": "invalid_message",
+  "why": "插件侧的时间是毫秒",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "bans.add",
+    "ts": 1766649600000,
+    "payload": {
+      "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+      "name": "Notch",
+      "reason": "griefing",
+      "expiresAt": "2025-12-25T08:00:00.000Z"
+    }
+  }
+}

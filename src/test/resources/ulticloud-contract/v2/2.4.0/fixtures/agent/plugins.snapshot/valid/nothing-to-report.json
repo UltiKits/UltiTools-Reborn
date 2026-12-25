@@ -1,0 +1,24 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "plugins.snapshot",
+  "ts": 1766649600000,
+  "payload": {
+    "plugins": [
+      {
+        "name": "Shop",
+        "version": "2.1.0",
+        "description": "A shop",
+        "enabled": false,
+        "details": {
+          "authors": [],
+          "website": null,
+          "depends": [],
+          "softDepends": [],
+          "missing": []
+        }
+      }
+    ],
+    "notLoaded": []
+  }
+}

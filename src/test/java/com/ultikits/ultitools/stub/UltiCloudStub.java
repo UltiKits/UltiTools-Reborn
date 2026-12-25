@@ -612,6 +612,9 @@ public final class UltiCloudStub {
         private static final String YES = "\u662f";
         private static final String NONE = "\u2014";
         private static final Pattern BACKTICKED = Pattern.compile("`([^`]+)`");
+        /** A row of section 4's table of optional fields: the type, the payload field, the capability it needs. */
+        private static final Pattern FIELD_ROW =
+                Pattern.compile("^\\| `[a-z.]+` \\| `[^`]+` \\| `([a-z:-]+)` \\|$");
         private static final char[] CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ".toCharArray();
         private static final SecureRandom RANDOM = new SecureRandom();
         private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -645,6 +648,12 @@ public final class UltiCloudStub {
             for (MessageType type : messages.values()) {
                 if (type.capability() != null && !type.capability().startsWith("modules:")) {
                     names.add(type.capability());
+                }
+            }
+            for (String line : lines) {
+                Matcher field = FIELD_ROW.matcher(line);
+                if (field.matches()) {
+                    names.add(field.group(1));
                 }
             }
             this.capabilities = Collections.unmodifiableSet(names);
@@ -782,7 +791,8 @@ public final class UltiCloudStub {
 
         /**
          * @param capability a capability a plugin declared
-         * @return whether the gateway knows it: a capability named in the message table, or a module
+         * @return whether the gateway knows it: a capability named in the message table or in the table of
+         *         optional fields that need one, or a module
          *         capability {@code modules:<id>@<X.Y.Z>}
          */
         public boolean knowsCapability(String capability) {

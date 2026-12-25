@@ -1,0 +1,36 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "history.request.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "kind": "metrics",
+      "points": [
+        {
+          "at": 1761274800000,
+          "playerCount": 12,
+          "tps": 19.98,
+          "cpuPercent": 35.5,
+          "memUsedMb": 2048
+        },
+        {
+          "at": 1761274860000,
+          "playerCount": 12,
+          "tps": 19.98,
+          "cpuPercent": 35.5,
+          "memUsedMb": 2048,
+          "performance": {
+            "msptAvg": 39.87,
+            "msptMax": 52.4,
+            "entities": 1840,
+            "loadedChunks": 1203
+          }
+        }
+      ],
+      "hasMore": true
+    }
+  }
+}

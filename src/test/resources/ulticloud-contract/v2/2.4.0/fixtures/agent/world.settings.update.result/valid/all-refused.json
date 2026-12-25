@@ -1,0 +1,24 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "world.settings.update.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "partial",
+    "data": {
+      "results": [
+        {
+          "ok": false,
+          "code": "unknown_setting",
+          "message": "must be 0 or more"
+        },
+        {
+          "ok": false,
+          "code": "managed_by_plugin",
+          "message": "must be 0 or more"
+        }
+      ]
+    }
+  }
+}

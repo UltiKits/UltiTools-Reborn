@@ -1,0 +1,26 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "players.search.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "players": [
+        {
+          "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+          "name": "Notch",
+          "online": false,
+          "firstSeenAt": 253402300799999,
+          "lastSeenAt": 253402300799999,
+          "op": false,
+          "banned": true
+        }
+      ],
+      "nextCursor": "p2",
+      "total": 123,
+      "indexing": false
+    }
+  }
+}

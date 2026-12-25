@@ -27,22 +27,22 @@ class ContractSyncTest {
     private static final Path LOCK = ROOT.getParent().resolve("contract.lock.json");
     private static final Path CATALOGUE_ROOT = Paths.get("src/test/resources", ContractFixtures.CATALOGUE_ROOT);
     private static final Path CATALOGUE_LOCK = CATALOGUE_ROOT.getParent().resolve("contract.lock.json");
-    private static final String PROTOCOL_SOURCE_COMMIT = "0a15489056dad516f73c8219ba6f6292109ffc09";
+    private static final String PROTOCOL_SOURCE_COMMIT = "44eebaf26b9fc9bad02f9aa55853683b8e8b6d4b";
     private static final String CATALOGUE_SOURCE_COMMIT = "73f651e70a235b7418cee7f9c5a62d8fcfe3cab8";
     private static final String PROTOCOL_MANIFEST_SHA256 =
-            "559f23ce2db28ae8cb753bec3046ba36d2f8ae868478968b90ef622afd8bb527";
+            "15d27f2f87d1f41e678d4f4facaf7682940cc725be77b611b80b9efacda850bc";
     private static final String CATALOGUE_MANIFEST_SHA256 =
             "66ff7bef1410e6a523d9a9ef3891b7f38f8eed848a5a25e3e84f4cc30fc0089a";
 
     @Test
     void frozenTreeMatchesLockAndJavaVersion() throws Exception {
         JsonObject lock = lock();
-        assertThat(lock.get("contractVersion").getAsString()).isEqualTo("2.3.0");
+        assertThat(lock.get("contractVersion").getAsString()).isEqualTo("2.4.0");
         assertThat(lock.get("manifestSha256").getAsString()).isEqualTo(PROTOCOL_MANIFEST_SHA256);
         assertThat(lock.get("sourceCommit").getAsString()).isEqualTo(PROTOCOL_SOURCE_COMMIT);
         assertThat(lock.get("sourceRef").getAsString()).isEqualTo("main");
         assertThat(lock.get("sourcePath").getAsString())
-                .isEqualTo("packages/contracts/generated/protocol/v2/2.3.0");
+                .isEqualTo("packages/contracts/generated/protocol/v2/2.4.0");
         verify(ROOT, lock, javaVersion());
         assertThat(ContractFixtures.legacyUuidCases()).hasSize(26);
     }

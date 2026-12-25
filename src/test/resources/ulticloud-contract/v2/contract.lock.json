@@ -1,10 +1,10 @@
 {
-  "contractVersion": "2.3.0",
-  "manifestSha256": "559f23ce2db28ae8cb753bec3046ba36d2f8ae868478968b90ef622afd8bb527",
+  "contractVersion": "2.4.0",
+  "manifestSha256": "15d27f2f87d1f41e678d4f4facaf7682940cc725be77b611b80b9efacda850bc",
   "sourceRepository": "UltiKits/ulticloud",
   "sourceRef": "main",
-  "sourceCommit": "0a15489056dad516f73c8219ba6f6292109ffc09",
-  "sourcePath": "packages/contracts/generated/protocol/v2/2.3.0",
+  "sourceCommit": "44eebaf26b9fc9bad02f9aa55853683b8e8b6d4b",
+  "sourcePath": "packages/contracts/generated/protocol/v2/2.4.0",
   "frozen": true,
-  "provenance": "Frozen release 2.3.0 (RELEASES.json), extracted with git archive and never edited."
+  "provenance": "Frozen release 2.4.0 (RELEASES.json), extracted with git archive and never edited."
 }

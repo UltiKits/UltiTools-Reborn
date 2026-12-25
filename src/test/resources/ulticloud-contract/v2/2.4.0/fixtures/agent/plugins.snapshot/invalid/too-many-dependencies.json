@@ -1,0 +1,86 @@
+{
+  "expect": "invalid_message",
+  "why": "依赖最多 50 个",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "plugins.snapshot",
+    "ts": 1766649600000,
+    "payload": {
+      "plugins": [
+        {
+          "name": "Shop",
+          "version": "2.1.0",
+          "description": "A shop",
+          "enabled": false,
+          "details": {
+            "authors": [
+              "alice",
+              "bob"
+            ],
+            "website": "https://example.com/shop",
+            "depends": [
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d",
+              "d"
+            ],
+            "softDepends": [
+              "PlaceholderAPI"
+            ],
+            "missing": [
+              "Vault"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

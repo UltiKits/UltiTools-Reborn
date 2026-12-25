@@ -26,6 +26,7 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.manager.RemoteActionLog;
+import com.ultikits.ultitools.stub.UltiCloudStub;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.utils.V2StubSession;
@@ -204,6 +205,40 @@ class CapabilityGateTracerTest {
                     assertThat(denied.getReason()).as(type).isEqualTo(entry.getKey().refusalMessage());
                 }
             }
+        }
+
+        /**
+         * A contract request for a feature this framework does not have is answered, not thrown, and the connection
+         * lives on. The types come from the contract table, so a request leaves this list when its capability is
+         * declared; {@code backups.*} never is, so the list is never empty.
+         */
+        @Test
+        @DisplayName("a request whose capability this server never declared is refused and the connection stays open")
+        void undeclaredRequestsAreRefusedWithoutClosingTheConnection() throws Exception {
+            start(false);
+            List<String> declared = new ArrayList<>();
+            session.reply("hello", 1).getAsJsonObject("payload").getAsJsonArray("capabilities")
+                    .forEach(name -> declared.add(name.getAsString()));
+            assertThat(declared).as("control: every switch is on").contains("commands", "files:delete");
+            List<UltiCloudStub.MessageType> undeclared = session.stub().contract().messages().stream()
+                    .filter(type -> type.down() && type.capability() != null
+                            && !type.capability().startsWith("modules:") && !declared.contains(type.capability()))
+                    .toList();
+            assertThat(undeclared).extracting(UltiCloudStub.MessageType::type).contains("backups.list");
+
+            int errors = 0;
+            for (UltiCloudStub.MessageType request : undeclared) {
+                String id = session.send(request.type(), null, null).get("id").getAsString();
+                JsonObject refusal = errorFor(id, ++errors);
+                assertThat(refusal.get("code").getAsString()).as(request.type()).isEqualTo("capability_not_accepted");
+                assertThat(refusal.getAsJsonObject("details").get("capability").getAsString()).as(request.type())
+                        .isEqualTo(request.capability());
+            }
+
+            String id = session.send("command.execute", "say", null).get("id").getAsString();
+            assertThat(session.reply("command.result", 1).get("replyTo").getAsString()).isEqualTo(id);
+            assertThat(session.stub().gateway().received("hello")).as("still the first connection").hasSize(1);
+            assertThat(session.stub().gateway().received("error")).hasSize(errors);
         }
 
         /**
