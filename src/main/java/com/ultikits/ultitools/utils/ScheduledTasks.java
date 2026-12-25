@@ -216,6 +216,9 @@ public final class ScheduledTasks implements AutoCloseable {
      */
     CompletableFuture<Saved> save(long revision, JsonObject definition) {
         return submit(() -> {
+            // First what is due by now: the new time is counted from this moment, which would lose that run.
+            long time = clock.millis();
+            tick(time);
             State now = snapshot();
             ScheduledTask task = parsed(definition);
             requireRevision(now, revision);
@@ -228,7 +231,7 @@ public final class ScheduledTasks implements AutoCloseable {
                 requireSwitchedOn(task);
             }
             List<ScheduledTask> tasks = new ArrayList<>(now.tasks());
-            ScheduledTask saved = created ? created(task) : replacing(old, task);
+            ScheduledTask saved = created ? created(task, time) : replacing(old, task, time);
             if (created) {
                 tasks.add(saved);
             } else {
@@ -248,14 +251,12 @@ public final class ScheduledTasks implements AutoCloseable {
         }
     }
 
-    private ScheduledTask created(ScheduledTask task) {
-        long time = clock.millis();
+    private ScheduledTask created(ScheduledTask task, long time) {
         return task.saved(UUID.randomUUID().toString(), time, null, 0L).scheduled(time, clock.getZone());
     }
 
     /** An interval keeps its rhythm unless the task was disabled or its time changed. */
-    private ScheduledTask replacing(ScheduledTask old, ScheduledTask task) {
-        long time = clock.millis();
+    private ScheduledTask replacing(ScheduledTask old, ScheduledTask task, long time) {
         boolean sameRhythm = old.enabled() && old.when().equals(task.when());
         return task.saved(old.id(), sameRhythm ? old.anchor() : time, old.lastRun(), old.fired())
                 .scheduled(time, clock.getZone());
@@ -350,11 +351,14 @@ public final class ScheduledTasks implements AutoCloseable {
 
     /** One look at the clocks. Never throws: that would end the repetition. */
     void tick() {
+        tick(clock.millis());
+    }
+
+    private void tick(long time) {
         try {
             if (state == null) {
                 return;
             }
-            long time = clock.millis();
             if (time < lastSeen) {
                 // The clock was set back: a run it only passed by mistake is due again, one it started is not.
                 update(task -> task.scheduled(time, clock.getZone()));
@@ -398,7 +402,13 @@ public final class ScheduledTasks implements AutoCloseable {
     private Run trigger(ScheduledTask task, long at, boolean manual) {
         Run run = new Run(task.id(), task.name(), at, manual, stopsApplied);
         running.put(run.id, run);
-        server.execute(() -> begin(run));
+        try {
+            server.execute(() -> begin(run));
+        } catch (RuntimeException failure) {
+            // It will never begin, so it must not count as running.
+            running.remove(run.id, run);
+            throw failure;
+        }
         return run;
     }
 
@@ -408,15 +418,7 @@ public final class ScheduledTasks implements AutoCloseable {
         if (stopped(run) || task == null || !task.restarts()) {
             finish(run, failed(run, "cancelled", null));
         } else if (left <= 0) {
-            run.counting = false;
-            // On disk before the restart: afterwards nobody is left to write it. Without it there is no restart.
-            put(run.id, new LastRun(run.at, LastRun.SUCCEEDED, null, null));
-            if (store()) {
-                server.execute(() -> restart(run));
-            } else {
-                finish(run, failed(run, "error", "The server was not restarted, because the result could "
-                        + "not be saved to .ultikits/schedule.json first. Check the disk space and the file permissions."));
-            }
+            endCountdown(run);
         } else {
             long seconds = TimeUnit.NANOSECONDS.toSeconds(left + TimeUnit.SECONDS.toNanos(1) - 1);
             for (int mark : REMINDERS) {
@@ -426,6 +428,25 @@ public final class ScheduledTasks implements AutoCloseable {
                 }
             }
         }
+    }
+
+    /** Hands the restart to the server thread, or ends the run: whatever fails here, the task can run again. */
+    private void endCountdown(Run run) {
+        run.counting = false;
+        String problem = "The server was not restarted, because the result could not be saved to "
+                + ".ultikits/schedule.json first. Check the disk space and the file permissions.";
+        try {
+            // On disk before the restart: afterwards nobody is left to write it. Without it there is no restart.
+            put(run.id, new LastRun(run.at, LastRun.SUCCEEDED, null, null));
+            if (store()) {
+                server.execute(() -> restart(run));
+                return;
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            LOGGER.log(Level.WARNING, "The scheduled task '" + run.name + "' could not restart the server.", failure);
+            problem = "The restart could not be started; see the server log.";
+        }
+        finish(run, failed(run, "error", problem));
     }
 
     private void remind(Run run, int mark, long seconds) {
@@ -524,7 +545,12 @@ public final class ScheduledTasks implements AutoCloseable {
         JsonArray tasks = new JsonArray();
         next.tasks().forEach(task -> tasks.add(task.toStored()));
         root.add("tasks", tasks);
-        OwnerOnlyAtomicFile.write(file, FILE_NAME + ".tmp", out -> GSON.toJson(root, out));
+        try {
+            OwnerOnlyAtomicFile.write(file, FILE_NAME + ".tmp", out -> GSON.toJson(root, out));
+        } catch (RuntimeException failure) {
+            // Gson wraps the IOException of a full disk when the content is larger than the writer's buffer.
+            throw new IOException(failure);
+        }
         unsaved = false;
     }
 
@@ -539,11 +565,12 @@ public final class ScheduledTasks implements AutoCloseable {
             throw new IOException("it is larger than " + MAX_FILE_BYTES + " bytes");
         }
         String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-        PayloadReader in = new PayloadReader(null, ScheduledTask.object(JsonParser.parseString(text)))
-                .keys(new String[] {"version", "revision", "tasks"});
+        PayloadReader in = new PayloadReader(null, ScheduledTask.object(JsonParser.parseString(text)));
+        // Before the names of the fields: a newer version may have added some.
         if (in.integer("version", 1, Integer.MAX_VALUE) != 1) {
             throw new IOException("it was written by a newer version of UltiTools");
         }
+        in.keys(new String[] {"version", "revision", "tasks"});
         long time = clock.millis();
         List<ScheduledTask> tasks = new ArrayList<>();
         for (JsonElement element : in.array("tasks", 0, MAX_TASKS)) {
@@ -729,7 +756,7 @@ public final class ScheduledTasks implements AutoCloseable {
             try {
                 power.restartNow();
                 return;
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException | LinkageError failure) {
                 LOGGER.log(Level.WARNING, "The server could not be restarted.", failure);
                 run.restarting = false;
                 reason = "error";

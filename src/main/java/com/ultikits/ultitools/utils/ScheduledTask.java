@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -125,8 +126,26 @@ public record ScheduledTask(JsonObject definition, When when, List<Action> actio
         if (chars > MAX_TEXT) {
             throw invalid("the commands and announcements are longer than " + MAX_TEXT + " characters");
         }
-        return new ScheduledTask(definition.deepCopy(), parseWhen(in.object("when")), List.copyOf(actions), anchor,
-                lastRun, NEVER, lastRun == null ? 0L : lastRun.at());
+        When when = parseWhen(in.object("when"));
+        return new ScheduledTask(withShortNumbers(definition.deepCopy(), when, actions.getLast()), when,
+                List.copyOf(actions), anchor, lastRun, NEVER, lastRun == null ? 0L : lastRun.at());
+    }
+
+    /** Puts the parsed numbers back: 5 may have arrived as 5.000 with a thousand zeros. */
+    private static JsonObject withShortNumbers(JsonObject definition, When when, Action last) {
+        JsonObject time = definition.getAsJsonObject("when");
+        if (when.time() == null) {
+            time.addProperty("minutes", when.minutes());
+        } else {
+            JsonArray days = new JsonArray();
+            when.days().forEach(days::add);
+            time.add("days", days);
+        }
+        if (RESTART.equals(last.kind())) {
+            definition.getAsJsonArray("actions").asList().getLast().getAsJsonObject()
+                    .addProperty("warnMinutes", last.warnMinutes());
+        }
+        return definition;
     }
 
     private static When parseWhen(JsonObject json) {
