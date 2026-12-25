@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 
 final class AgentMessageTypes {
-    static final String CONTRACT_VERSION = "2.4.0";
+    static final String CONTRACT_VERSION = "2.4.1";
     enum Direction { UP, DOWN, BOTH }
     enum ReplyTo { REQUIRED, FORBIDDEN, OPTIONAL }
 
