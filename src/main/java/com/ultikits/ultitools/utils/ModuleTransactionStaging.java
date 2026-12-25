@@ -12,11 +12,11 @@ import static com.ultikits.ultitools.utils.ModuleTransactionJournal.isDirectChil
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.isJarName;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.readSha256;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -443,9 +443,8 @@ final class ModuleTransactionStaging {
                 return null;
             }
             try (InputStream in = jarFile.getInputStream(entry);
-                 BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-                YamlConfiguration yml = new YamlConfiguration();
-                yml.load(reader);
+                 Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                YamlConfiguration yml = PluginYmlReader.load(reader);
                 String version = yml.getString("version");
                 if (!key.equals(normalize(yml.getString("identify-string")))
                         || version == null || version.trim().isEmpty()) {

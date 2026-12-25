@@ -14,6 +14,7 @@ import java.util.jar.JarOutputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.DisplayName;
@@ -21,7 +22,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
 import com.ultikits.ultitools.entities.PluginEntity;
 import com.ultikits.ultitools.stub.StubCatalogue;
 
@@ -116,6 +120,15 @@ class PluginInstallUtilsTest {
         java.nio.file.Files.write(pluginsFolder.resolve("broken.jar"), "not-a-jar".getBytes(StandardCharsets.UTF_8));
 
         assertThat(PluginInstallUtils.findPluginJar(pluginsFolder.toFile(), "UltiTrade")).isNull();
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void skipsJarsWhoseDescriptorBreaksTheParser(String line, @TempDir Path pluginsFolder) throws Exception {
+        BootstrapFixtures.jar(pluginsFolder.resolve("aa-broken.jar"), "name: Broken\n" + line, Map.of());
+        Path jar = BootstrapFixtures.jar(pluginsFolder.resolve("artifact.jar"), "identify-string: ultitrade\n", Map.of());
+
+        assertThat(PluginInstallUtils.findPluginJar(pluginsFolder.toFile(), "UltiTrade")).isEqualTo(jar.toFile());
     }
 
     @Nested

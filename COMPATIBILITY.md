@@ -920,6 +920,23 @@ This patch only fixes defects and adds no public API.
 
 #### Module loading (7.10.1)
 
+- As of 7.10.1, a `plugin.yml` that breaks the YAML parser affects only its own module
+  ([#1990](https://github.com/UltiKits/UltiTools-Reborn/issues/1990)). It happens when the file has an empty key
+  (`'': value`) or an anchor that refers to itself (`extra: &self {again: *self}`), under any key. Before, one JAR with
+  such an anchor kept UltiTools, every module and every plugin that depends on UltiTools from starting, and the log did
+  not name the JAR; a JAR with either mistake in the modules folder made `/upm uninstall` fail for every module. Now the
+  module is refused, an `ULTI-6006` line names its JAR, the other modules load, and `/upm uninstall` lists the JAR as a
+  file it could not identify. A list that contains itself was accepted under a key UltiTools does not read as text; it is now
+  refused too. Module authors: remove the empty key or the anchor and rebuild. Other descriptors are read as before.
+- As of 7.10.1, a module that code registers directly and whose `plugin.yml` is malformed is refused with a message that
+  names the module class, the JAR and the mistake. Before, invalid YAML was reported as a missing `name:` key.
+- As of 7.10.1, `UltiToolsAPI.connect(this)` succeeds for an external plugin whose descriptor Paper accepts but the YAML
+  parser of UltiTools does not, for the two reasons above. Before, the connection failed if the plugin bundled a
+  `messages/<locale>.yml` file, and an anchor that refers to itself made it fail without one. Now the log
+  names the plugin and the mistake, the bundled messages use English as their source language, and the
+  `softdepend` list is not used when UltiTools explains a class it could not load.
+  External plugin developers: remove the empty key or the anchor to use both again.
+
 #### Start-up (7.10.1)
 
 - As of 7.10.1, UltiTools does not start when `plugins/UltiTools/config.yml` exists but the server cannot read

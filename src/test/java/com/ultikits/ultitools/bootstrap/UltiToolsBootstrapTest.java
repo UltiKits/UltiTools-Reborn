@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedConstruction;
 
@@ -34,6 +36,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.utils.ModuleContentLedger;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 
 import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.bootstrap.PluginProviderContext;
@@ -76,6 +79,36 @@ class UltiToolsBootstrapTest {
             assertThat(result.admission().inspect(current.toFile()).isApiAllowed()).isTrue();
             assertThat(result.classPathFailure()).isNull();
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void bootstrap_malformedDescriptorRefusesOnlyItsOwnModule(String line) throws Exception {
+        Path data = dataFolder();
+        Path modules = ModuleFileTransactions.modulesFolder(data.toFile()).toPath();
+        Path broken = BootstrapFixtures.jar(modules.resolve("broken.jar"),
+                BootstrapFixtures.descriptor("Broken", null) + line, Map.of());
+        Path good = BootstrapFixtures.jar(modules.resolve("good.jar"), BootstrapFixtures.descriptor("Good", "fixture.Good"),
+                Map.of("fixture.Good", BootstrapFixtures.hook("fixture.Good", null)));
+        UltiToolsBootstrap bootstrap = new UltiToolsBootstrap();
+        Logger logger = Logger.getLogger(PluginYmlReader.class.getName());
+        Handler handler = mock(Handler.class);
+        logger.addHandler(handler);
+        try {
+            bootstrap.bootstrap(context(data));
+        } finally {
+            logger.removeHandler(handler);
+        }
+        BootstrapResult result = bootstrap.result();
+        try (ModuleClassLoader loader = result.classLoader()) {
+            assertThat(result.classPathFailure()).isNull();
+            assertThat(result.bootstrapsRun()).isEqualTo(1);
+            assertThat(loader.getURLs()).contains(good.toUri().toURL());
+            assertThat(result.admission().inspect(broken.toFile()).isApiAllowed()).isFalse();
+        }
+        var warning = org.mockito.ArgumentCaptor.forClass(LogRecord.class);
+        verify(handler).publish(warning.capture());
+        assertThat(warning.getValue().getMessage()).contains("plugin.yml").contains("broken.jar");
     }
 
     @Test
