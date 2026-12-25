@@ -149,11 +149,13 @@ class QuotedSuggestionsTest {
                 assertThat(request.getArgs()).containsExactly("pairmany", "my home", "\"a", "b\"", "ma"));
     }
 
-    @Test void quotesInAnEarlierRawArgumentAreKept() {
-        applied("test rawpair \"home\" ma");
-        applied("test rawpair \"my ma");
+    @ParameterizedTest
+    @ValueSource(strings = {"rawpair", "rawcustom"})
+    void quotesInAnEarlierRawArgumentAreKept(String route) {
+        applied("test " + route + " \"home\" ma");
+        applied("test " + route + " \"my ma");
         assertThat(requests).extracting(TabCompletionContext::getArgs).containsExactly(
-                new String[]{"rawpair", "\"home\"", "ma"}, new String[]{"rawpair", "\"my", "ma"});
+                new String[]{route, "\"home\"", "ma"}, new String[]{route, "\"my", "ma"});
     }
 
     @Test void theSecondRequestInsideAnOpenQuoteStillSplitsEarlierQuotedArguments() {
@@ -288,6 +290,12 @@ class QuotedSuggestionsTest {
         public void rawpair(@CmdParam(value = "first", raw = true) String first,
                 @CmdParam(value = "second", suggest = KEY) String second) {
             received = first + "|" + second;
+        }
+
+        @CmdMapping(format = "rawcustom <shop> <second>")
+        public void rawcustom(@CmdParam(value = "shop", raw = true) Shop shop,
+                @CmdParam(value = "second", suggest = KEY) String second) {
+            received = shop.name() + "|" + second;
         }
 
         @CmdMapping(format = "hooktriple <first> <second> <third>")

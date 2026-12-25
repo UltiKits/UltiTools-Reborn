@@ -920,6 +920,7 @@ This patch only fixes defects and adds no public API.
   `NullPointerException`, and an array bound to `<name...>` reached the handler with a `null` element. A parser
   that uses `null` for a failure, as its Javadoc allows, needs no change. A handler that skipped `null` elements
   now does not run if one element is refused; return a marker value from the parser to keep accepting such input.
+  Tab completion offers nothing for the arguments after a refused one, as after a `TypeParseException`.
 - As of 7.10.1, a quoted argument before the one being completed is one entry, without its quotes, in the
   `String[]` passed to `@CmdParam(suggest = ...)` providers, `TabCompletionContext#getArgs()` and the executor's
   `suggest` hook (#1951). After `/warp share "my home" `, the array is `share`, `my home` and an empty string.
