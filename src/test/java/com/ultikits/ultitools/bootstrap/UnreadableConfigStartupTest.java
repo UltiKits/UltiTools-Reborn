@@ -44,6 +44,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 /** The production startup and full reload when {@code config.yml} can or cannot be read (#2008). */
 @ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class,
         TestHelper.UltiToolsStateExtension.class})
+@SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // the assertions are in the callbacks passed to boot
 class UnreadableConfigStartupTest {
     private static final String SECRET = "specimen-secret";
     private static final String NOT_SETTINGS = "it does not contain valid 'key: value' settings saved as UTF-8 text";
