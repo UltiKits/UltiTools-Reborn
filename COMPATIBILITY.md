@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710) and [7.11](#711).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711) and [7.12](#712).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -899,6 +899,47 @@ UltiTools, matches a loaded module, or is already published by another external 
 If the external plugin publishes first, a later module trying to publish that namespace is
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
+
+## 7.12
+
+If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Data and storage (7.12)
+
+### Commands (7.12)
+
+### User interfaces (7.12)
+
+### Configuration (7.12)
+
+### Scheduling (7.12)
+
+### Events and panel (7.12)
+
+As of 7.12.0, the panel can ask a linked server which loaded chunks hold the most entities and block entities, and of
+which types (`server.scan`). Earlier versions report only the TPS, not what lowers it.
+
+- The `hello` declares the new capability `server:scan`, whatever the switches say. There is no new configuration key:
+  with `ultipanel.capabilities.monitoring` (default `true`) off, a request is answered `disabled_by_config`, with the
+  key in `details.setting`. A scan that is running when the switch goes off ends with the same answer.
+- Nothing runs until a request arrives. The scan then uses about 2 ms of each tick, and answers after 20 seconds at
+  the latest. If it is not finished by then, the answer holds what was counted so far and has `complete: false`.
+  Requests that arrive during a scan get its result.
+- Only loaded chunks are counted. The scan never loads a chunk.
+- The world keeps changing during a scan. An entity that moves to another chunk can be counted twice or not at all,
+  and a chunk that unloads before its turn counts as scanned and empty.
+- `entities` includes online players, dropped items and other entities that are not animals or monsters.
+
+Neither modules nor external plugins using `UltiToolsAPI.connect(this)` need a change.
+
+### Module loading and components (7.12)
+
+### Services and helpers (7.12)
+
+### Test kit (7.12)
 
 ## 7.11
 
@@ -1994,6 +2035,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.10.0 | `71000` |
 | 7.10.1 | `71001` |
 | 7.11.0 | `71100` |
+| 7.12.0 | `71200` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
@@ -6084,6 +6126,7 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 | Power | `server.power` (stop, restart) answered by `command.ack` and `server.power.result`, sent before the stop begins; `power_disabled` when the switch is off | `power-actions` |
 | Structured player actions | `player.action` (kick, game mode, teleport to a player or to coordinates) and its result; `player_not_online`, `world_not_found` | `player-actions` |
 | Telemetry and snapshot requests | `status`, `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
+| Chunk scan (7.12.0) | `server.scan`, answered by `op.progress` while it runs and by `server.scan.result`; see [Events and panel (7.12)](#events-and-panel-712) | `monitoring`; `server:scan` is always declared |
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
 | Files with versions | `files.list`, `files.read` (content, `version` = SHA-256 of the raw bytes), `files.write` (requires `baseVersion`, `file_changed` on mismatch), `files.delete` (files only), inside the editable roots | `file-read`, `file-write`, `file-delete` |
