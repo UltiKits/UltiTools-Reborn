@@ -113,10 +113,10 @@ public class DataStoreManager {
      * When the configured and actual types disagree, writes what config asked for, what is
      * actually in use, and why into the log.
      *
-     * <p>The fallback itself is silent: {@link #getDatastore(String)} falls back to json when it
-     * cannot find the requested type, the server starts normally, and what an operator actually
-     * sees is "the server came up but all the player data is gone". The INFO-level
-     * "datasource: json" line in the startup banner does not solve this -- it only reports the
+     * <p>Without a store in use the framework does not start (#2002); the report then says so, names the
+     * consequence and tells how to fix it. With {@code datasource.allow-json-fallback} the server starts on json,
+     * and what an operator sees is "the server came up but all the player data is gone". The INFO-level
+     * "datasource: json" line in the startup banner does not explain this -- it only reports the
      * actual value, never mentioning that config asked for something else. See issue #183.
      *
      * <p>Produces no log at all when config and actual agree (including the default case where
@@ -126,7 +126,7 @@ public class DataStoreManager {
      * @param configured     Configured {@code datasource.type}, may be null
      * @param mysqlEnabled   Whether {@code mysql.enable} is true
      * @param mysqlAvailable Whether the MySQL data source was actually created
-     * @param actual         Store type actually in use
+     * @param actual         Store type actually in use, or {@code null} when startup is refused
      */
     public static void reportBackendSelection(Logger logger, String configured, boolean mysqlEnabled,
                                               boolean mysqlAvailable, String actual) {
@@ -145,6 +145,13 @@ public class DataStoreManager {
             reason = Text.of(DATASTORE_REASON_MYSQL_FAILED);
         } else {
             reason = Text.of(DATASTORE_REASON_NO_PROVIDER);
+        }
+        if (actual == null) {
+            logger.log(Level.SEVERE, FrameworkMessages.plain(DATASTORE_STARTUP_REFUSED,
+                    Arg.string("configured", requested), Arg.text("reason", reason)));
+            logger.log(Level.SEVERE, FrameworkMessages.plain(DATASTORE_STARTUP_REFUSED_EFFECT));
+            logger.log(Level.SEVERE, FrameworkMessages.plain(DATASTORE_STARTUP_REFUSED_FIX));
+            return;
         }
         // The type is compared literally, so a config of 'MySQL' or with stray whitespace also
         // reaches this branch -- quote the original value verbatim so case and whitespace

@@ -113,6 +113,9 @@ datastore:
     no_provider: "没有已注册的数据存储提供该类型"
   downgraded: "数据存储降级：config.yml 里 datasource.type 配置为 '<configured>'，实际使用的是 '<actual>'。原因：<reason>"
   player_data_store: "玩家数据将读写 '<store>' 存储；不同后端之间的数据并不互通，如果这不是你要的，请停服修正 config.yml 后重启"
+  startup_refused: "UltiTools 没有启动。config.yml 里 datasource.type 配置为 '<configured>'，但这个数据存储用不了。原因：<reason>"
+  startup_refused_effect: "服务器会继续运行，但依赖 UltiTools 的模块和插件没有启用，它们提供的保护（例如登录保护）现在不生效。"
+  startup_refused_fix: "请修好 config.yml 或数据库，然后重启服务器。datasource.type 只能逐字写成 json、sqlite 或 mysql。确实要改用 json 存储启动时，把 datasource.allow-json-fallback 设为 true：json 里没有原来那个存储的数据，写进 json 的内容以后也不会合并回去。"
   flush_rate_negative: "config.yml 里 datasource.flushRate 配置为 <value>，JSON 周期落盘已关闭，正常停服时仍会尝试最后一次落盘。请将其设置为正数秒后重启服务器。"
 update:
   checking: "正在检查版本更新..."

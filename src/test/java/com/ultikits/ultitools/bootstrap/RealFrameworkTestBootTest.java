@@ -80,14 +80,38 @@ class RealFrameworkTestBootTest {
     }
 
     private static EnabledCycle runCycle(Path root, Consumer<TabCompletionManager> whileEnabled) throws Exception {
+        var cycle = new AtomicReference<EnabledCycle>();
+        boot(root, "", server -> { }, framework -> {
+            assertThat(framework.isEnabled()).isTrue();
+            assertThat(UltiTools.getInstance()).isSameAs(framework);
+            assertThat(framework.getDependenceManagers()).isNotNull();
+            assertThat(framework.getDataStore()).isInstanceOf(SQLiteDataStore.class);
+            assertThat(framework.getPluginManager()).isNotNull();
+            assertThat(framework.getServerMonitorManager()).isNotNull();
+            assertThat(framework.getLogStreamManager()).isNotNull();
+            var completions = TabCompletionManager.getInstance();
+            whileEnabled.accept(completions);
+            cycle.set(new EnabledCycle(framework, completions, framework.getLogStreamManager()));
+        });
+        return cycle.get();
+    }
+
+    /**
+     * Runs the production startup once with {@code config} at the top of {@code config.yml}, and stops the server.
+     *
+     * @param beforeLoad receives the server before the framework loads
+     * @param check      receives the framework after its {@code onEnable} returned
+     */
+    static void boot(Path root, String config, Consumer<ServerMock> beforeLoad, Consumer<UltiTools> check) throws Exception {
         ServerMock server = assertDoesNotThrow(() -> MockBukkit.mock());
         try {
             Path plugins = Files.createDirectories(root.resolve("plugins"));
             setMockPluginParent(server.getPluginManager(), plugins.toFile());
+            beforeLoad.accept(server);
             PluginDescriptionFile description = description();
             Path data = Files.createDirectory(plugins.resolve(description.getName() + "-" + description.getVersion()));
             // Boot with local storage and no external telemetry. The production startup code still runs.
-            Files.writeString(data.resolve("config.yml"), "ultipanel:\n  capabilities:\n    logs: false\n");
+            Files.writeString(data.resolve("config.yml"), config + "ultipanel:\n  capabilities:\n    logs: false\n");
             Path metrics = Files.createDirectory(plugins.resolve("bStats"));
             Files.writeString(metrics.resolve("config.yml"), "enabled: false\nserverUuid: 00000000-0000-4000-8000-000000000001\n");
 
@@ -100,16 +124,7 @@ class RealFrameworkTestBootTest {
                     // MockBukkit's unimplemented operations abort JUnit tests; here they must fail the smoke test.
                     UltiTools framework = assertDoesNotThrow(() -> MockBukkit.loadWith(UltiTools.class, description, prepared));
                     assertThat(framework.getDataFolder()).isEqualTo(data.toFile());
-                    assertThat(framework.isEnabled()).isTrue();
-                    assertThat(UltiTools.getInstance()).isSameAs(framework);
-                    assertThat(framework.getDependenceManagers()).isNotNull();
-                    assertThat(framework.getDataStore()).isInstanceOf(SQLiteDataStore.class);
-                    assertThat(framework.getPluginManager()).isNotNull();
-                    assertThat(framework.getServerMonitorManager()).isNotNull();
-                    assertThat(framework.getLogStreamManager()).isNotNull();
-                    var completions = TabCompletionManager.getInstance();
-                    whileEnabled.accept(completions);
-                    return new EnabledCycle(framework, completions, framework.getLogStreamManager());
+                    check.accept(framework);
                 } finally {
                     assertDoesNotThrow(MockBukkit::unmock);
                 }

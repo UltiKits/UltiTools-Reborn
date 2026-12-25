@@ -85,7 +85,7 @@ public final class UltiToolsAPI {
     public static void connect(JavaPlugin plugin, Class<?>... additionalEntities) {
         UltiTools instance = UltiTools.getInstance();
         if (instance == null) {
-            throw new IllegalStateException("UltiTools is not loaded! Declare UltiTools as a dependency: dependencies.server.UltiTools in paper-plugin.yml, or depend: [UltiTools] in plugin.yml");
+            throw new IllegalStateException("UltiTools is not loaded! If it is installed, it was disabled or did not start; the server log above says why. Otherwise declare UltiTools as a dependency: dependencies.server.UltiTools in paper-plugin.yml, or depend: [UltiTools] in plugin.yml");
         }
         ExternalPluginAdapter adapter = new ExternalPluginAdapter(plugin);
         if (!reserveConnection(plugin, adapter)) {
