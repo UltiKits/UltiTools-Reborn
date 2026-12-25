@@ -107,6 +107,15 @@ class CommandOutputTest {
     }
 
     @Test
+    void aMessageWhosePiecesDoNotJoinToItsTextKeepsItsText() {
+        // The text itself holds what stands for the first argument while the message is taken apart.
+        Component message = Component.translatable("fixture.key", "odd \uE0F00\uE0F1 %s", NamedTextColor.GRAY)
+                .arguments(Component.text("apple", NamedTextColor.RED));
+
+        assertThat(formatted(message)).isEqualTo(json("[[{'text':'odd \uE0F00\uE0F1 apple'}]]"));
+    }
+
+    @Test
     void selectorsKeybindsAndScoresReadAsInThePlainVersion() {
         Component message = Component.text("x").append(Component.selector("@a"))
                 .append(Component.keybind("key.jump")).append(Component.score("Steve", "kills"));
@@ -259,51 +268,67 @@ class CommandOutputTest {
             CommandOutput plainOutput = output(SensitiveArguments.NONE, message);
             assertThat(plainOutput.lines()).isEqualTo(linesBefore7120(message));
             CommandOutput hiding = output(new SensitiveArguments("login Zq81 pw", 5), message);
-            for (CommandOutput output : List.of(plainOutput, hiding)) {
-                JsonArray formatted = output.formatted(output.lines(), NO_LIMIT);
-                if (formatted != null) {
-                    assertThat(joined(formatted)).isEqualTo(output.lines());
-                    formattedCount++;
-                    if (round % 25 == 0) {
-                        assertFitsTheContract(output.lines(), formatted);
-                    }
-                }
-                if (output == hiding) {
-                    assertThat(String.valueOf(formatted) + output.lines()).doesNotContain("Zq81", "pw");
-                }
-            }
+            formattedCount += bothVersionsReadTheSame(plainOutput, round % 25 == 0);
+            formattedCount += bothVersionsReadTheSame(hiding, round % 25 == 0);
+            assertThat(hiding.formatted(hiding.lines(), NO_LIMIT) + "" + hiding.lines()).doesNotContain("Zq81", "pw");
         }
         assertThat(formattedCount).isGreaterThan(400);
     }
 
+    /** @return 1 when the output has a formatted version, 0 when it has too many segments for one */
+    private static int bothVersionsReadTheSame(CommandOutput output, boolean againstTheSchema) {
+        JsonArray formatted = output.formatted(output.lines(), NO_LIMIT);
+        if (formatted == null) {
+            return 0;
+        }
+        assertThat(joined(formatted)).isEqualTo(output.lines());
+        if (againstTheSchema) {
+            assertFitsTheContract(output.lines(), formatted);
+        }
+        return 1;
+    }
+
     private static Component randomMessage(Random random, int depth) {
+        Component message = randomEvents(random, randomStyle(random, randomContent(random, depth)));
+        for (int i = random.nextInt(4); depth > 0 && i > 0; i--) {
+            message = message.append(randomMessage(random, depth - 1));
+        }
+        return message;
+    }
+
+    private static Component randomContent(Random random, int depth) {
         String[] texts = {"", "a", "Zq", "81", "Zq81 ", "pw", "p", "w", "\n", "\r", "\r\n", "x\ny", "\uD83D\uDE00",
             "\uD83D", "\uDE00", "\u4e2d\u6587", " "};
-        TextComponent.Builder text = Component.text().content(texts[random.nextInt(texts.length)]);
-        Component message = switch (random.nextInt(8)) {
+        return switch (random.nextInt(8)) {
             case 0 -> Component.translatable("fixture.key", "%s has %2$s\n%1$s.").arguments(
                     random.nextInt(depth + 1) == 0 ? Component.text("Zq81") : randomChild(random, depth),
                     randomChild(random, depth));
             case 1 -> Component.keybind("key.jump");
             case 2 -> Component.selector("@Zq81");
-            default -> text.build();
+            default -> Component.text(texts[random.nextInt(texts.length)]);
         };
+    }
+
+    private static Component randomStyle(Random random, Component message) {
+        Component styled = message;
         if (random.nextBoolean()) {
-            message = message.color(random.nextBoolean() ? NamedTextColor.RED : TextColor.color(random.nextInt(0xFFFFFF)));
+            styled = styled.color(random.nextBoolean() ? NamedTextColor.RED : TextColor.color(random.nextInt(0xFFFFFF)));
         }
         if (random.nextInt(3) == 0) {
-            message = message.decoration(TextDecoration.BOLD, random.nextBoolean());
+            styled = styled.decoration(TextDecoration.BOLD, random.nextBoolean());
+        }
+        return styled;
+    }
+
+    private static Component randomEvents(Random random, Component message) {
+        Component active = message;
+        if (random.nextInt(4) == 0) {
+            active = active.hoverEvent(HoverEvent.showText(Component.text("tip Zq81")));
         }
         if (random.nextInt(4) == 0) {
-            message = message.hoverEvent(HoverEvent.showText(Component.text("tip Zq81")));
+            active = active.clickEvent(ClickEvent.runCommand("/login pw"));
         }
-        if (random.nextInt(4) == 0) {
-            message = message.clickEvent(ClickEvent.runCommand("/login pw"));
-        }
-        for (int i = random.nextInt(4); depth > 0 && i > 0; i--) {
-            message = message.append(randomMessage(random, depth - 1));
-        }
-        return message;
+        return active;
     }
 
     private static Component randomChild(Random random, int depth) {

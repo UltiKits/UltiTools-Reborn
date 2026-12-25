@@ -61,8 +61,8 @@ final class CommandOutput {
     /** One printed line: where it stands in the plain text of the message it came in. */
     record Line(String text, Component message, int start) { }
 
-    /** A piece of a message's plain text with one style, already in the contract's form. */
-    private record Run(String text, JsonObject style) { }
+    /** A piece of a message's plain text with one style, already in the contract's form, and where it ends there. */
+    private record Run(String text, JsonObject style, int end) { }
 
     /** @return the message as plain text, translations in the server's language */
     static String plain(Component message) {
@@ -105,14 +105,20 @@ final class CommandOutput {
         JsonArray lines = new JsonArray();
         Component message = null;
         List<Run> runs = List.of();
+        int first = 0;
         long bytes = 2; // the enclosing brackets
         for (int i = 0; i < shown.size(); i++) {
             Line line = printed.get(i);
             if (line.message() != message) {
                 message = line.message();
                 runs = runs(message);
+                first = 0;
             }
-            JsonArray segments = segments(line, runs, shown.get(i).length());
+            // The lines of a message come in order, so what ended before this one is never needed again.
+            while (first < runs.size() - 1 && runs.get(first).end() <= line.start()) {
+                first++;
+            }
+            JsonArray segments = segments(line, runs, first, shown.get(i).length());
             if (segments == null) {
                 return null;
             }
@@ -125,8 +131,12 @@ final class CommandOutput {
         return lines;
     }
 
-    /** The segments of one line, up to {@code length} characters; {@code null} when there are too many. */
-    private JsonArray segments(Line line, List<Run> runs, int length) {
+    /**
+     * The segments of one line, up to {@code length} characters; {@code null} when there are too many.
+     *
+     * @param first the first of {@code runs} that reaches into the line
+     */
+    private JsonArray segments(Line line, List<Run> runs, int first, int length) {
         String text = line.text();
         List<int[]> hidden = sensitive.find(text);
         JsonArray segments = new JsonArray();
@@ -134,12 +144,10 @@ final class CommandOutput {
         StringBuilder joined = new StringBuilder();
         int left = length;
         int at = 0;
-        int runEnd = -line.start();
-        for (int i = 0; i < runs.size() && at < text.length(); i++) {
+        for (int i = first; i < runs.size() && at < text.length(); i++) {
             Run run = runs.get(i);
-            runEnd += run.text().length();
             // The last piece takes whatever is left, so the segments always join to the plain line.
-            int end = i == runs.size() - 1 ? text.length() : Math.min(runEnd, text.length());
+            int end = i == runs.size() - 1 ? text.length() : Math.min(run.end() - line.start(), text.length());
             if (end <= at) {
                 continue;
             }
@@ -186,11 +194,12 @@ final class CommandOutput {
         } catch (RuntimeException unusual) {
             LOGGER.log(Level.FINE, "UltiCloud: a command reply is sent without its style.", unusual);
         }
-        return List.of(new Run(text, new JsonObject()));
+        return List.of(new Run(text, new JsonObject(), text.length()));
     }
 
     private List<Run> styledRuns(Component message) {
         List<Run> runs = new ArrayList<>();
+        int end = 0;
         Deque<Styled> pending = new ArrayDeque<>();
         pending.push(new Styled(message, Style.empty()));
         while (!pending.isEmpty()) {
@@ -199,7 +208,8 @@ final class CommandOutput {
             List<Styled> inside = new ArrayList<>();
             String own = open(next.component().children(List.of()), style, inside);
             if (!own.isEmpty()) {
-                runs.add(new Run(own, style(style)));
+                end += own.length();
+                runs.add(new Run(own, style(style), end));
             }
             for (Component child : next.component().children()) {
                 inside.add(new Styled(child, style));

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.bukkit.command.Command;
@@ -23,6 +24,7 @@ import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.contract.ContractSchemas;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
@@ -139,10 +141,43 @@ class FormattedCommandOutputEndToEndTest {
     }
 
     @Test
+    void aCommandBehindExecuteRunHidesOnlyTheArgumentsOfTheRegisteredOne() throws Exception {
+        registry.register("logadmin");
+        register("execute", sender -> sender.sendMessage(Component.text("execute run logadmin " + SECRET,
+                NamedTextColor.RED)));
+        start();
+        // The shipped blocklist refuses "execute".
+        UltiTools.getInstance().getCommandExecutionManager().setBlockedCommands(Set.of());
+
+        JsonObject data = run("execute run logadmin " + SECRET);
+
+        assertThat(data.get("output")).isEqualTo(JsonParser.parseString("[\"execute run logadmin ***\"]"));
+        assertThat(data.get("formatted")).isEqualTo(JsonParser.parseString(
+                "[[{\"text\":\"execute run logadmin ***\",\"color\":\"#ff5555\"}]]"));
+    }
+
+    @Test
+    void aThousandLinesThatFitKeepTheirColours() throws Exception {
+        register("rows", sender -> {
+            for (int i = 1; i <= 1000; i++) {
+                sender.sendMessage(Component.text("row " + i, NamedTextColor.GREEN));
+            }
+        });
+        start();
+
+        JsonObject data = run("rows");
+
+        assertThat(data.getAsJsonArray("output")).hasSize(1000);
+        assertThat(data.getAsJsonArray("formatted")).hasSize(1000).allSatisfy(line -> assertThat(line.toString())
+                .startsWith("[{\"color\":\"#55ff55\",\"text\":\"row "));
+        assertThat(data.get("truncated").getAsBoolean()).isFalse();
+    }
+
+    @Test
     void aThousandLinesArriveCompletelyWithoutTheFormattedVersion() throws Exception {
         register("flood", sender -> {
             for (int i = 1; i <= 1000; i++) {
-                sender.sendMessage(Component.text("line " + i + " of the long list", NamedTextColor.GREEN));
+                sender.sendMessage(Component.text("flood " + i + " of the long list", NamedTextColor.GREEN));
             }
         });
         start();
@@ -150,7 +185,7 @@ class FormattedCommandOutputEndToEndTest {
         JsonObject data = run("flood");
 
         assertThat(data.getAsJsonArray("output")).hasSize(1000);
-        assertThat(data.getAsJsonArray("output").get(999).getAsString()).isEqualTo("line 1000 of the long list");
+        assertThat(data.getAsJsonArray("output").get(999).getAsString()).isEqualTo("flood 1000 of the long list");
         assertThat(data.get("truncated").getAsBoolean()).isFalse();
         assertThat(data.has("formatted")).isFalse();
     }

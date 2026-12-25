@@ -929,7 +929,7 @@ carried over.
 
 - The `hello` always declares the new capability `commands:formatted`. There is no new configuration key;
   `ultipanel.capabilities.commands` still decides whether commands run. A gateway that does not accept the capability
-  gets the plain lines alone, as before.
+  gets the plain lines alone, as before, and the console does not report the capability as not accepted.
 - The plain lines are always complete first. If both versions together exceed the connection's output limit
   (65,536 bytes), or one line has more than 200 pieces of different style, the result has no colours at all.
 - Click actions that open an `http://` or `https://` address, run or suggest a command, or copy text are kept. Others
@@ -951,7 +951,8 @@ click values. Earlier versions sent the output as printed. Output of any other c
 - An argument of one or two characters is hidden together with the whole word it is in. For `pin 7`, `PIN7 is 7, not 17`
   becomes `*** is ***, not ***`. Hiding only the characters would let a reader guess them from the rest of the word.
 - Arguments are recognized as they were typed, with or without quotes around them. If the command prints an argument in
-  another form (upper case, only a part, encoded), it is not recognized. The end of an argument that the server quotes
+  another form (upper case, only a part, encoded), it is not recognized. That includes escaped quotes: for
+  `"hun\"ter2"` a command that prints the parsed value `hun"ter2` shows it. The end of an argument that the server quotes
   in front of `<--[HERE]` is.
 - Lines the command prints after it returned still go to the server console and the log stream, where only text after a
   registered `/command` is redacted.
@@ -6505,7 +6506,9 @@ creating links. The router intentionally has one handler per protocol message ty
 Large player/world snapshots are capped at 1000/200 entries,
 though their counts can be higher; custom framework version strings must fit the protocol's 64-character bound.
 A command's synchronous output is returned to its requesting sender, not redacted as a log stream; do not print
-another user's secrets in a command reply. Outbound values outside the module bridge are assembled by the
+another user's secrets in a command reply. As of 7.12.0 the arguments of a registered sensitive command are the
+exception (see [Sensitive commands: the output is redacted too](#sensitive-commands-the-output-is-redacted-too-712)).
+Outbound values outside the module bridge are assembled by the
 framework and are not subjected to an additional global strict-JSON pass.
 
 ## Support matrix
