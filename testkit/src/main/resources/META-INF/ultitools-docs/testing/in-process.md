@@ -287,6 +287,31 @@ that tick, not from zero. To assert exact boundaries of a schedule registered
 at startup, put that assertion in a test class of its own with one test method
 so it starts with a fresh server and does not depend on method order.
 
+### When a player leaves
+
+As of v7.10.1, a player who leaves takes the waiting entity tasks along, as on Paper.
+After `player.disconnect()`, `player.kick()` or a ban, every waiting task of that player
+is `RETIRED` and never runs, whether it was submitted through the injected `Scheduler`
+or through Paper's `player.getScheduler()`:
+
+```java
+var player = server.addPlayer();
+var handle = scheduler.entity(player).runLater(Duration.ofSeconds(5), () -> greet(player));
+player.disconnect();
+assertEquals(TaskState.RETIRED, handle.state());
+```
+
+A listener of `PlayerQuitEvent` can still submit a task, which retires right after the
+event. New tasks are accepted again once the player is back: call `player.reconnect()`
+after `disconnect()`, or `server.addPlayer(player)` after a kick, because MockBukkit's
+`reconnect()` returns `false` then. MockBukkit fires no `PlayerQuitEvent` for a kick and
+ignores a cancelled `PlayerKickEvent`; both differ from Paper.
+
+This covers players created by `server.addPlayer()`, `server.addPlayer(name)` and
+`server.setPlayers(count)`. A `new PlayerMock(...)` that the test adds itself, and the
+player that `OfflinePlayerMock.join(server)` creates, keep MockBukkit's scheduler: their
+tasks still run or wait after they leave.
+
 ## Test scheduled work without a server
 
 As of v7.10.0, `com.ultikits.ultitools.testkit.doubles.TestScheduler` gives a
