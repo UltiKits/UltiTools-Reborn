@@ -71,7 +71,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
         if (runtime.add(session)) {
             session.choose(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
             session.closeAndComplete();
-        } else if (!session.viewer.isOnline()) {
+        } else if (!runtime.isConnected(session.viewer)) {
             session.requestClose(CloseReason.DISCONNECTED);
         } else {
             if (runtime.isServerThread()) { session.expectBindings(); }
@@ -138,13 +138,12 @@ final class RuntimeUiService implements UiService, ContainerHost {
         runtime.checkThread();
         List<PendingDelivery> earlier;
         boolean immediate;
+        ViewerLane lane = runtime.lane(player);
         synchronized (runtime.lock) {
             if (unloaded) { return false; }
             immediate = unloading; // This is the unloading thread, where deliver does not wait for an entity task.
-            earlier = pendingDeliveries.stream()
-                    .filter(delivery -> delivery.player.getUniqueId().equals(player.getUniqueId())).toList();
+            earlier = pendingDeliveries.stream().filter(delivery -> delivery.lane.equals(lane)).toList();
         }
-        ViewerLane lane = runtime.lane(player);
         if (!player.isOnline() || lane.isRetired() || (!immediate && lane.isOutOfWorld())) { return false; }
         ItemStack[] storage = player.getInventory().getStorageContents();
         earlier.forEach(delivery -> new DeliveryWork(player, delivery.items).fits(storage));

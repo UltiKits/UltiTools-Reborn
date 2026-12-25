@@ -150,6 +150,8 @@ class DeathDeliveryTest {
         die();
         removeEntity();
         CompletionStage<Delivery> first = ui.deliver(alice, stone(5));
+        clock.advanceTicks(1); // Paper has refused the task, but the framework has not reported it yet.
+        assertThat(first.toCompletableFuture()).isNotDone();
         respawn();
         assertThat(ui.canDeliver(alice, stone(6))).isFalse();
         CompletionStage<Delivery> second = ui.deliver(alice, stone(6));
@@ -167,6 +169,7 @@ class DeathDeliveryTest {
         die();
         removeEntity();
         CompletionStage<Delivery> first = ui.deliver(alice, stone(5));
+        clock.advanceTicks(1);
         respawn();
         CompletionStage<Delivery> second = ui.deliver(alice, stone(6));
         server.getPluginManager().callEvent(new PlayerQuitEvent(alice, Component.empty()));
@@ -182,10 +185,23 @@ class DeathDeliveryTest {
         die();
         removeEntity();
         CompletionStage<Delivery> waiting = ui.deliver(alice, stone(5));
+        clock.advanceTicks(1); // Paper has refused the task, but the framework has not reported it yet.
+        assertThat(waiting.toCompletableFuture()).isNotDone();
         manager.unload(owner);
         assertUndelivered(waiting, 5);
         clock.advanceTicks(3);
         assertThat(stones()).isZero();
+    }
+
+    @Test void aDeliveryInTheTickOfTheRespawnIsGivenAlthoughCanDeliverCouldNotKnow() {
+        die();
+        removeEntity();
+        assertThat(ui.canDeliver(alice, stone(5))).isFalse();
+        CompletionStage<Delivery> pending = ui.deliver(alice, stone(5));
+        respawn();
+        clock.advanceTicks(1);
+        assertThat(done(pending).given()).containsExactlyElementsOf(stone(5));
+        assertThat(stones()).isEqualTo(5);
     }
 
     @Test void aCallDuringTheUnloadGivesAtOnceAlsoOnTheDeathScreenAndCanDeliverAgrees() {
@@ -220,17 +236,16 @@ class DeathDeliveryTest {
 
     private void removeEntity() {
         server.unregisterEntity(alice);
-        clock.retire(alice);
+        clock.remove(alice);
         assertThat(server.getEntity(alice.getUniqueId())).isNull();
         assertThat(alice.isOnline()).isTrue();
     }
 
     /** Paper calls PlayerRespawnEvent first and puts the same player object back into the world after it. */
     private void respawn() {
-        // Paper looks at the entity when a task is due, so one submitted inside the event already runs again.
-        clock.restore(alice);
         alice.respawn();
         server.registerEntity(alice);
+        clock.restore(alice);
         assertThat(alice.isDead()).isFalse();
     }
 

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.runtime;
 
+import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Gesture;
@@ -45,6 +46,8 @@ public final class UiRuntime implements AutoCloseable {
     private final Set<RuntimeSession<?>> sessions = new LinkedHashSet<>();
     private final Map<UUID, RuntimeSession<?>> active = new HashMap<>();
     private final Map<UUID, ViewerLane> lanes = new HashMap<>();
+    /** Player objects whose connection has ended, by identity: after a rejoin their isOnline() is true again. */
+    private final Map<Player, Boolean> ended = new MapMaker().weakKeys().makeMap();
     private boolean closed;
     private final long unloadWaitNanos;
     private final LongSupplier nanoTime;
@@ -109,7 +112,7 @@ public final class UiRuntime implements AutoCloseable {
 
     ViewerLane lane(Player viewer) {
         UUID id = viewer.getUniqueId();
-        boolean online = viewer.isOnline();
+        boolean online = isConnected(viewer);
         synchronized (lock) {
             ViewerLane current = lanes.get(id);
             if (current == null) {
@@ -119,9 +122,13 @@ public final class UiRuntime implements AutoCloseable {
                 current = new ViewerLane(scheduler, viewer, pump, logger);
                 if (online && !closed) { lanes.put(id, current); }
             }
+            if (ended.containsKey(viewer)) { current.retire(); }
             return current;
         }
     }
+
+    /** Whether this very object is a player's live connection; use instead of isOnline(), which a rejoin fools. */
+    boolean isConnected(Player viewer) { return viewer.isOnline() && !ended.containsKey(viewer); }
 
     boolean add(RuntimeSession<?> session) {
         synchronized (lock) {
@@ -217,6 +224,9 @@ public final class UiRuntime implements AutoCloseable {
         services.forEach(service -> service.settleQuitReturns(id));
     }
 
+    /** A joining object is connected. Paper always joins a new one; a mock server can bring the same one back. */
+    public void joined(Player player) { ended.remove(player); }
+
     /** Inside the respawn event: what is delivered from now on reaches the player, who returns in this same tick. */
     public void respawning(Player player) { lane(player).respawning(); }
 
@@ -229,6 +239,7 @@ public final class UiRuntime implements AutoCloseable {
         retired.retire();
         List<RuntimeSession<?>> quitting;
         synchronized (lock) {
+            ended.put(player, true);
             active.remove(id);
             quitting = sessions.stream().filter(session -> session.viewerId.equals(id)).toList();
         }

@@ -5,13 +5,14 @@ import java.util.Objects;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Returns opted-in items before other quit handlers, and retires the viewer lane after all ordinary ones.
- * Also tells the lane about a respawn before other handlers ask for a delivery.
+ * Also reports a join and a respawn to the runtime before other handlers ask for a delivery.
  */
 @ApiStatus.Internal
 public final class UiQuitListener implements Listener {
@@ -19,6 +20,11 @@ public final class UiQuitListener implements Listener {
 
     public UiQuitListener(UiRuntime runtime) {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onJoin(PlayerJoinEvent event) {
+        runtime.joined(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.LOWEST)

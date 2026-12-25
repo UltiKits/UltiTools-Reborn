@@ -92,8 +92,9 @@ class ViewerLaneTest {
     @Test void entityBackAfterAHandOff_runsLaterWorkInItsOwnContext() {
         ViewerLane lane = new ViewerLane(scheduler, viewer, pump, logger);
         List<String> seen = new ArrayList<>();
-        clock.retire(viewer);
+        clock.remove(viewer);
         lane.execute(() -> seen.add("dead, retired=" + lane.isRetired()));
+        clock.advanceTicks(1);
         assertThat(lane.isRetired()).as("the hand-off is still waiting").isTrue();
         clock.advanceTicks(1);
         assertThat(lane.isRetired()).isFalse();
@@ -105,11 +106,12 @@ class ViewerLaneTest {
     @Test void workQueuedWhileAHandOffWaits_joinsItAndRunsOnce() {
         ViewerLane lane = new ViewerLane(scheduler, viewer, pump, logger);
         List<String> seen = new ArrayList<>();
-        clock.retire(viewer);
+        clock.remove(viewer);
         lane.execute(() -> {
             seen.add("first " + lane.isRetired());
             lane.execute(() -> seen.add("nested " + lane.isRetired()));
         });
+        clock.advanceTicks(1);
         clock.restore(viewer);
         lane.execute(() -> seen.add("second " + lane.isRetired()));
         clock.advanceTicks(3);
@@ -119,8 +121,9 @@ class ViewerLaneTest {
     @Test void quitWhileAHandOffWaits_staysRetiredForGood() {
         ViewerLane lane = new ViewerLane(scheduler, viewer, pump, logger);
         AtomicInteger calls = new AtomicInteger();
-        clock.retire(viewer);
+        clock.remove(viewer);
         lane.execute(calls::incrementAndGet);
+        clock.advanceTicks(1);
         clock.restore(viewer);
         lane.retire();
         clock.advanceTicks(3);
