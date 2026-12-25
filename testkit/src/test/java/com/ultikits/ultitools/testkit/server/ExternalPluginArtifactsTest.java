@@ -180,7 +180,7 @@ class ExternalPluginArtifactsTest {
         Path plugin = jar("target/invalid.jar", Map.of("plugin.yml", "depend: [UltiTools]"));
 
         assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN))
-                .hasMessageContaining("ULTI-TEST-SERVER-003", "plugin.yml", "name");
+                .hasMessageContainingAll("ULTI-TEST-SERVER-003", "plugin.yml", "name");
     }
 
     @Test

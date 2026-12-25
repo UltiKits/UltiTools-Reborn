@@ -65,7 +65,7 @@ class ExternalPluginsTest {
         assertThat(MockBukkit.isMocked()).isFalse();
         assertThatThrownBy(() -> assertExternalPluginConnected(plugin))
                 .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("ULTI-TEST-SERVER-019", "KitExternalFixture", "UltiTools does not report it connected");
+                .hasMessageContainingAll("ULTI-TEST-SERVER-019", "KitExternalFixture", "UltiTools does not report it connected");
     }
 
     @Test
@@ -78,7 +78,7 @@ class ExternalPluginsTest {
             try (var api = mockStatic(UltiToolsAPI.class, CALLS_REAL_METHODS)) {
                 api.when(() -> UltiToolsAPI.isConnected(stale)).thenReturn(true);
                 assertThatThrownBy(() -> assertExternalPluginConnected(stale))
-                        .isInstanceOf(AssertionError.class).hasMessageContaining("ULTI-TEST-SERVER-019", "KitExternalFixture");
+                        .isInstanceOf(AssertionError.class).hasMessageContainingAll("ULTI-TEST-SERVER-019", "KitExternalFixture");
             }
         }
     }
@@ -92,7 +92,7 @@ class ExternalPluginsTest {
                     boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
                 }
             }).isInstanceOf(InProcessDiagnostic.Failure.class)
-                    .hasMessageContaining("ULTI-TEST-INPROC-012", "KitExternalFixture")
+                    .hasMessageContainingAll("ULTI-TEST-INPROC-012", "KitExternalFixture")
                     .hasRootCauseMessage("fixture onDisable failed");
             assertThat(MockBukkit.isMocked()).isFalse();
         } finally {
@@ -124,7 +124,7 @@ class ExternalPluginsTest {
             frameworkBoot.when(() -> FrameworkBoot.codeSource(ExternalFixturePlugin.class)).thenReturn(source);
             assertThatThrownBy(() -> boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class)))
                     .isInstanceOf(InProcessDiagnostic.Failure.class)
-                    .hasMessageContaining("ULTI-TEST-SERVER-018", file, problem);
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-018", file, problem);
             assertThat(boot.server().getPluginManager().getPlugin("KitExternalFixture")).isNull();
         }
     }
@@ -135,7 +135,7 @@ class ExternalPluginsTest {
         try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of())) {
             assertThatThrownBy(() -> boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class)))
                     .isInstanceOf(InProcessDiagnostic.Failure.class)
-                    .hasMessageContaining("ULTI-TEST-INPROC-009", "KitExternalFixture", "What happened:",
+                    .hasMessageContainingAll("ULTI-TEST-INPROC-009", "KitExternalFixture", "What happened:",
                             "How to fix: Call UltiToolsAPI.connect(this)", "Where to read:");
         } finally {
             ExternalFixturePlugin.omitConnect(false);
@@ -151,7 +151,7 @@ class ExternalPluginsTest {
             framework.when(UltiTools::getInstance).thenReturn(null);
             assertThatThrownBy(() -> boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class)))
                     .isInstanceOf(InProcessDiagnostic.Failure.class)
-                    .hasMessageContaining("ULTI-TEST-INPROC-010", ExternalFixturePlugin.class.getName(),
+                    .hasMessageContainingAll("ULTI-TEST-INPROC-010", ExternalFixturePlugin.class.getName(),
                             "before UltiTools was enabled", "How to fix:", "Where to read:")
                     .hasRootCauseMessage("UltiTools is not loaded! If it is installed, it was disabled or did not start; "
                             + "the server log above says why. Otherwise declare UltiTools as a dependency: "
@@ -165,7 +165,7 @@ class ExternalPluginsTest {
         try (var plugins = new ExternalPlugins(server, root)) {
             assertThatThrownBy(() -> plugins.enable(ExternalFixturePlugin.class))
                     .isInstanceOf(InProcessDiagnostic.Failure.class)
-                    .hasMessageContaining("ULTI-TEST-INPROC-010", "KitExternalFixture", "before UltiTools is enabled");
+                    .hasMessageContainingAll("ULTI-TEST-INPROC-010", "KitExternalFixture", "before UltiTools is enabled");
         } finally {
             MockBukkit.unmock();
         }

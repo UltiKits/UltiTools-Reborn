@@ -41,7 +41,7 @@ class RealServerAssertionsTest {
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void rejectsMalformedStateReplyRatherThanTreatingItAsAbsence() throws Exception {
         withServer("normal", List.of(), server -> assertThatThrownBy(() -> server.assertModuleLoaded("Invalid Reply"))
-                .hasMessageContaining("ULTI-TEST-SERVER-016", "Invalid module reply"));
+                .hasMessageContainingAll("ULTI-TEST-SERVER-016", "Invalid module reply"));
     }
 
     @Test
@@ -210,7 +210,7 @@ class RealServerAssertionsTest {
             assertThat(server.console("silent")).isEmpty();
             assertThatThrownBy(() -> server.console("unknown")).hasMessageContaining("ULTI-TEST-SERVER-017");
             assertThatThrownBy(() -> server.console("throw"))
-                    .hasMessageContaining("ULTI-TEST-SERVER-017", "fixture command threw");
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-017", "fixture command threw");
             assertThat(Files.readString(server.consoleLog())).contains("unrelated concurrent log");
             server.assertNoErrors();
         });
@@ -222,9 +222,9 @@ class RealServerAssertionsTest {
         withServer("errors", List.of(), server -> {
             assertThatThrownBy(server::assertNoErrors).isInstanceOf(AssertionError.class)
                     .hasMessageContaining("ULTI-TEST-SERVER-015")
-                    .hasMessageContaining("known startup noise", "fixture expected throwable",
+                    .hasMessageContainingAll("known startup noise", "fixture expected throwable",
                             "at example.Fixture.run", "fixture standalone throwable", "after readiness")
-                    .hasMessageContaining("Could not reach update server\njava.net.UnknownHostException: fixture warning cause",
+                    .hasMessageContainingAll("Could not reach update server\njava.net.UnknownHostException: fixture warning cause",
                             "Optional lookup failed\njava.io.IOException: fixture info cause");
         });
     }
@@ -234,7 +234,7 @@ class RealServerAssertionsTest {
     void logAssertionCombinesLiteralAllowListsWithoutHidingOtherEvents() throws Exception {
         withServer("errors", List.of("known startup noise", "fixture standalone throwable", "Could not reach update server"), server -> {
             assertThatThrownBy(() -> server.assertNoErrors("after readiness.*", "fixture info cause"))
-                    .isInstanceOf(AssertionError.class).hasMessageContaining("after readiness", "Optional lookup failed")
+                    .isInstanceOf(AssertionError.class).hasMessageContainingAll("after readiness", "Optional lookup failed")
                     .hasMessageNotContaining("known startup noise")
                     .hasMessageNotContaining("fixture expected throwable")
                     .hasMessageNotContaining("fixture standalone throwable")
@@ -284,14 +284,14 @@ class RealServerAssertionsTest {
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertion runs inside the withServer callback.
     void reportsWhenExternalPluginIsNotEnabledAndConnected() throws Exception {
         withServer("normal", List.of(), "Disconnected", server -> assertThatThrownBy(server::assertExternalPluginConnected)
-                .isInstanceOf(AssertionError.class).hasMessageContaining("ULTI-TEST-SERVER-019", "Disconnected", "console.log"));
+                .isInstanceOf(AssertionError.class).hasMessageContainingAll("ULTI-TEST-SERVER-019", "Disconnected", "console.log"));
     }
 
     @Test
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertion runs inside the withServer callback.
     void externalAssertionExplainsWhenAModuleWasConfigured() throws Exception {
         withServer("normal", List.of(), server -> assertThatThrownBy(server::assertExternalPluginConnected)
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("ULTI-TEST-SERVER-002", "EXTERNAL_PLUGIN"));
+                .isInstanceOf(IllegalStateException.class).hasMessageContainingAll("ULTI-TEST-SERVER-002", "EXTERNAL_PLUGIN"));
     }
 
     private void withServer(String mode, List<String> allowedErrors, Scenario scenario) throws Exception {

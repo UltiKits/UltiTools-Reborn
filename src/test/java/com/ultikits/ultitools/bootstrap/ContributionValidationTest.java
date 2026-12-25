@@ -22,7 +22,7 @@ class ContributionValidationTest {
         var module = new ModuleContributions("My Module", folder.resolve("module.jar"));
         Key foreign = Key.key("minecraft:sharpness");
         assertThatThrownBy(() -> module.enchantments().register(foreign, (builder, tags) -> {}))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("minecraft:sharpness", "my_module");
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContainingAll("minecraft:sharpness", "my_module");
         Key own = Key.key("my_module:edge");
         module.enchantments().register(own, (builder, tags) -> {});
         assertThatThrownBy(() -> module.enchantments().register(own, (builder, tags) -> {}))
@@ -36,7 +36,7 @@ class ContributionValidationTest {
         Key sword = Key.key("minecraft:diamond_sword");
         var values = new ArrayList<>(List.of(sword));
         assertThatThrownBy(() -> module.tags().setTag(RegistryKey.ITEM, planks, values))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("minecraft:planks", "demo");
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContainingAll("minecraft:planks", "demo");
         module.tags().addToTag(RegistryKey.ITEM, planks, values);
         values.clear();
         module.seal();
@@ -67,11 +67,11 @@ class ContributionValidationTest {
         assertThatThrownBy(() -> packs.embedded("missing")).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("datapacks/missing/pack.mcmeta");
         assertThatThrownBy(() -> packs.embedded("wrong")).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("wrong", "JSON object");
+                .hasMessageContainingAll("wrong", "JSON object");
         assertThatThrownBy(() -> packs.embedded("malformed")).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("malformed", "JSON object");
+                .hasMessageContainingAll("malformed", "JSON object");
         packs.embedded("valid");
         assertThatThrownBy(() -> packs.embedded("valid")).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("valid", "already declared");
+                .hasMessageContainingAll("valid", "already declared");
     }
 }

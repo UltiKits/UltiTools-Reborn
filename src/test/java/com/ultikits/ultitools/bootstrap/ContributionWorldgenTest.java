@@ -50,7 +50,7 @@ class ContributionWorldgenTest {
             assertThat(registry.modules()).isEmpty();
             assertThat(result.attempted).isEqualTo(1);
             assertThat(entry.getBootstrapFailure()).isSameAs(result.failures.get(jar))
-                    .hasMessageContaining("land", "data/foo/worldgen/");
+                    .hasMessageContainingAll("land", "data/foo/worldgen/");
         }
     }
 

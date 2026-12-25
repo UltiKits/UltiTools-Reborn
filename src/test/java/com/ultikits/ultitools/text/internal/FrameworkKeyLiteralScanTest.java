@@ -66,7 +66,7 @@ class FrameworkKeyLiteralScanTest {
                     }
                 }
                 """))
-                .isInstanceOf(AssertionError.class).hasMessageContaining("Dynamic.java:3", "non-constant framework key");
+                .isInstanceOf(AssertionError.class).hasMessageContainingAll("Dynamic.java:3", "non-constant framework key");
     }
 
     @Test
@@ -98,7 +98,7 @@ class FrameworkKeyLiteralScanTest {
                     Object message(String path) { return MessageKey.of(NS, path); }
                 }
                 """))
-                .isInstanceOf(AssertionError.class).hasMessageContaining("Dynamic.java:3", "non-constant framework key");
+                .isInstanceOf(AssertionError.class).hasMessageContainingAll("Dynamic.java:3", "non-constant framework key");
     }
 
     @Test
@@ -109,7 +109,7 @@ class FrameworkKeyLiteralScanTest {
                     Object message(String PATH) { return MessageKey.of("ultitools", PATH); }
                 }
                 """))
-                .isInstanceOf(AssertionError.class).hasMessageContaining("Shadow.java:3", "non-constant framework key");
+                .isInstanceOf(AssertionError.class).hasMessageContainingAll("Shadow.java:3", "non-constant framework key");
     }
 
     @Test
@@ -120,7 +120,7 @@ class FrameworkKeyLiteralScanTest {
                     Object message = MessageKey.of("ultitools", PATH);
                 }
                 """))
-                .isInstanceOf(AssertionError.class).hasMessageContaining("Runtime.java:3", "non-constant framework key");
+                .isInstanceOf(AssertionError.class).hasMessageContainingAll("Runtime.java:3", "non-constant framework key");
     }
 
     private static Set<MessageKey> scan(String name, String source) throws Exception {
