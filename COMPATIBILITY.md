@@ -946,14 +946,17 @@ action, and have the panel side send the new `action`. Other actions under the s
   - An upload never replaces a file: when the target name exists, when the upload starts or when it ends, the answer is
     `already_exists` and nothing changes. The rules of `files.copy` for its target apply, so a `.jar`, any other
     protected file and a name the framework cleans up are refused (`path_not_allowed`).
-  - An uploaded file appears complete or not at all. It is kept in memory until the panel ends the upload, and its length
-    and SHA-256 are checked first. A download is the file as it was when the download started.
+  - An uploaded file appears complete or not at all, with the exception for file systems without hard links below. It is
+    kept in memory until the panel ends the upload, and its length and SHA-256 are checked first. A download is the file as it was when the download started.
   - At most two transfers run at a time for one server; a third is answered `rate_limited`. A transfer ends when it is
     aborted, after 60 seconds without a request, and when the connection or the framework stops; nothing is left then,
     and it cannot be continued. The two together hold up to 20 MiB of memory.
-  - Known limitation: a crash while a finished upload is being written leaves its temporary file,
+  - Known limitations: a crash while a finished upload is being written leaves its temporary file,
     `.ultitools-copy-<number>.tmp` beside the target, which is never deleted by itself; delete it once no upload or copy
-    is running.
+    is running. On a file system without hard links, a crash at the moment a file gets its new name can leave an empty
+    file of that name, and what another program writes into that file at that moment is lost, as for a copy. When 64
+    file requests of the panel are already waiting, the request that ends an upload is refused (`rate_limited`) and the
+    upload stays open; it can be ended again within 60 seconds.
   - Each upload the panel ends is one entry `files.upload.commit` in the remote action log, refused or not. Downloads,
     and uploads that never get that far, are not recorded.
   - Modules and external plugins need no change. They are not told about an uploaded file and see it when they next look,

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +32,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.ContractSchemas;
+import com.ultikits.ultitools.manager.FileOperationManager;
 import com.ultikits.ultitools.manager.OutboundTestAccess;
 import com.ultikits.ultitools.websocket.CloudLimits;
 
@@ -170,6 +173,31 @@ class RemoteFileTransfersEndToEndTest {
         session.await(() -> OutboundTestAccess.openTransfers(session.transfers()) == 0, "the transfer to end");
         assertThat(commit(up).get("code").getAsString()).isEqualTo("transfer_not_found");
         assertThat(plugins).isEmptyDirectory();
+    }
+
+    @Test
+    @DisplayName("the production binding serves transfers, idle by a clock that counts milliseconds")
+    void productionBindingAndClock() throws Exception {
+        FileOperationManager files = new FileOperationManager();
+        session.productionTransfers().start(plugin -> when(plugin.getFileOperationManager()).thenReturn(files));
+        byte[] bytes = random(100);
+        String up = openUpload("plugins/a.bin", bytes);
+        session.transfers().expire();
+        ok(chunk(up, 0, bytes));
+
+        LongSupplier production = OutboundTestAccess.clockOf(session.transfers());
+        long outerStart = System.nanoTime();
+        long start = production.getAsLong();
+        long innerStart = System.nanoTime();
+        session.pass(100);
+        long innerNanos = System.nanoTime() - innerStart;
+        long measured = production.getAsLong() - start;
+        long outerNanos = System.nanoTime() - outerStart;
+        assertThat(measured).isBetween(TimeUnit.NANOSECONDS.toMillis(innerNanos) - 1,
+                TimeUnit.NANOSECONDS.toMillis(outerNanos) + 1).isGreaterThan(50);
+
+        ok(abort(up));
+        assertThat(OutboundTestAccess.openTransfers(session.transfers())).isZero();
     }
 
     @Test

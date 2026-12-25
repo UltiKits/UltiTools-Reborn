@@ -40,12 +40,21 @@ public final class OutboundTestAccess {
     }
 
     /** @return how many transfers hold a place and their content */
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reads the one table of open transfers
     public static int openTransfers(RemoteFileTransfers transfers) {
+        return ((Map<?, ?>) read(transfers, "open")).size();
+    }
+
+    /** @return the clock these transfers are idle by, in milliseconds */
+    public static LongSupplier clockOf(RemoteFileTransfers transfers) {
+        return (LongSupplier) read(transfers, "clock");
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reads the state the production wiring gave the transfers
+    private static Object read(RemoteFileTransfers transfers, String name) {
         try {
-            Field open = RemoteFileTransfers.class.getDeclaredField("open");
-            open.setAccessible(true);
-            return ((Map<?, ?>) open.get(transfers)).size();
+            Field field = RemoteFileTransfers.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(transfers);
         } catch (ReflectiveOperationException changed) {
             throw new AssertionError(changed);
         }

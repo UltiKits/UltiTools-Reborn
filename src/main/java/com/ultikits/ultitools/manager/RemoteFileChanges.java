@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystems;
@@ -11,6 +12,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -183,12 +185,15 @@ final class RemoteFileChanges implements CloudRequestHandler {
         });
     }
 
-    /** Lets a file with this content appear at {@code to}, complete from the first moment and never over another. */
+    /** Lets a file with this content appear at {@code to} as {@link #rename} does: never over another. */
     void write(String to, byte[] content) throws IOException {
         place(to, temporary -> {
             try (OutputStream out = disk.open(temporary)) {
                 out.write(content);
             }
+            // Before the name, or a power loss could leave it naming bytes that never reached the disk. A copy is not
+            // forced: it has no size limit, and forcing cannot be stopped by its deadline or by the shutdown.
+            disk.force(temporary);
             return null;
         }, AS_ANY_NEW_FILE);
     }
@@ -415,6 +420,12 @@ final class RemoteFileChanges implements CloudRequestHandler {
 
         OutputStream open(Path temporary) throws IOException {
             return Files.newOutputStream(temporary);
+        }
+
+        void force(Path written) throws IOException {
+            try (FileChannel channel = FileChannel.open(written, StandardOpenOption.WRITE)) {
+                channel.force(true);
+            }
         }
     }
 

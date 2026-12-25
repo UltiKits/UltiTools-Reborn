@@ -126,6 +126,12 @@ public final class V2StubSession implements AutoCloseable {
         return this;
     }
 
+    /** Takes the file transfers from the production binding, with the production clock. */
+    public V2StubSession productionTransfers() {
+        transferClock = null;
+        return this;
+    }
+
     /** @return the file transfers of the newest connection */
     public RemoteFileTransfers transfers() {
         return transfers;
@@ -222,8 +228,10 @@ public final class V2StubSession implements AutoCloseable {
         bindings.monitor = OutboundTestAccess::newMonitor;
         bindings.files = () -> RemoteRequestHandlers.files(new FileOperationManager(), serverRoot.toFile(),
                 bindings.actionLog);
+        var productionTransfers = bindings.transfers;
         bindings.transfers = () -> {
-            transfers = OutboundTestAccess.transfers(serverRoot.toFile(), bindings.actionLog, transferClock);
+            transfers = transferClock == null ? productionTransfers.get()
+                    : OutboundTestAccess.transfers(serverRoot.toFile(), bindings.actionLog, transferClock);
             return transfers;
         };
         bindings.properties = () -> RemoteRequestHandlers.properties(

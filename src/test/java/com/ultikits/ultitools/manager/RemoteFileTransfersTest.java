@@ -24,6 +24,7 @@ import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Logger;
 
@@ -278,6 +279,41 @@ class RemoteFileTransfersTest {
         assertError(commit(id), "write_denied");
         assertEnded(id, other);
         assertThat(tree()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the content is on the disk before the file gets its name; if that fails there is no file")
+    void theContentIsForcedBeforeTheName() throws IOException {
+        List<String> steps = new ArrayList<>();
+        AtomicBoolean broken = new AtomicBoolean();
+        changes.useForTesting(new RemoteFileChanges.Disk() {
+            @Override
+            void force(Path written) throws IOException {
+                steps.add("force " + Files.size(written));
+                if (broken.get()) {
+                    throw new IOException("Input/output error");
+                }
+                super.force(written);
+            }
+
+            @Override
+            void link(Path link, Path existing) throws IOException {
+                steps.add("name");
+                super.link(link, existing);
+            }
+        }, RemoteFileChanges.COPY_DEADLINE_MS);
+        ok(commit(sent("plugins/a.txt")));
+        assertThat(steps).containsExactly("force 7", "name");
+        broken.set(true);
+        assertError(commit(sent("plugins/b.txt")), "write_denied");
+        assertThat(steps).containsExactly("force 7", "name", "force 7");
+        assertThat(tree()).containsExactly("plugins/a.txt");
+    }
+
+    private String sent(String path) {
+        String id = openUpload(path, bytes("content"));
+        ok(sendChunk(id, 0, bytes("content")));
+        return id;
     }
 
     @Test
