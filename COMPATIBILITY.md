@@ -917,19 +917,6 @@ This patch only fixes defects and adds no public API.
   switched back on. That case now logs a warning, discards the connection and reports the assigned rows as usual.
   If the commit and the rollback both fail, the message says that the ids may already be stored and that the next
   start checks again. This covers tables of modules and of external plugins; no action is needed.
-- As of 7.10.1, with the storage type `json`, a module copy from another class loader starts from what the earlier
-  copy stored last (#1981). Before, changes of the earlier copy that were not flushed yet were missing for the new
-  one, and its next flush overwrote them. This applies to a live replacement through `PluginManager.register(...)`,
-  to a module that is unregistered and registered again, and to an external plugin that connects again.
-  - The earlier changes are written to disk when the new copy first opens the table. If that fails, the new copy is
-    refused and the old one keeps running.
-  - If the new copy does not start, what the old copy stores afterwards stays, also in rows that the new copy
-    changed. The old copy does not see what the new one stored before it failed.
-  - Not covered: the new copy does not see a row that the old one stores after the new one opened the table, for
-    example from `onUnregister()`. If both change a row, the later write stays. Not covered either: a copy from a
-    class loader that was used before, when another copy stored something in between. Use a new class loader for each
-    attempt, or restart the server.
-  - Updates installed through `/upm` take effect at a restart and were not affected.
 
 #### Commands (7.10.1)
 
@@ -1200,11 +1187,10 @@ code and cause are unchanged. Code that compares the whole message must accept t
   - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
   - The copy does not see writes by another server until the row is loaded again. `change` starts from the
     stored row, so it does not write such an old copy back.
-  - With the storage type `json`, before 7.10.1, do not replace a running module through `PluginManager#register`
-    with a copy from another class loader. The new copy can miss the last changes of the old one and overwrite them
-    (#1981). This also applies to `getDataOperator`. Restart the server instead. As of 7.10.1, only the cases listed
-    under [Data and storage (7.10.1)](#data-and-storage-7101) remain. Updates installed through `/upm` take effect at
-    a restart and are not affected.
+  - With the storage type `json`, do not replace a running module through `PluginManager#register` with a copy
+    from another class loader. The new copy can miss the last changes of the old one and overwrite them (#1981).
+    This also applies to `getDataOperator` and to earlier versions. Restart the server instead. Updates
+    installed through `/upm` take effect at a restart and are not affected.
 
 ### Commands (7.10)
 

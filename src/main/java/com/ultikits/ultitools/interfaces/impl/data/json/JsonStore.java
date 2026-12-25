@@ -208,21 +208,13 @@ public class JsonStore implements DataStore {
      * the identity is ever read before its committed records are applied. A refused recovery (a
      * damaged record, question 8 option A) fails this request and every later one for the same
      * identity, until a request finds the journal recoverable; other identities are unaffected.
-     * <p>
-     * A module copy from another class loader brings another class for the same table, and so gets an
-     * operator of its own. What the earlier copy's operator has not flushed is written first, so that the
-     * new one reads it (#1981); if that fails, so does this request, and the replacement is refused.
      */
     @SuppressWarnings("unchecked")
     private <T extends BaseDataEntity<String>> DataOperator<T> getOperatorForIdentity(
             Location location, Class<T> dataEntity) {
         JsonTransactionManager manager = transactionManagerFor(location.identity(), location.root());
         manager.journalIdentity().recoverOnce();
-        OperatorKey operatorKey = new OperatorKey(location.identity(), dataEntity);
-        if (!dataOperatorMap.containsKey(operatorKey)) {
-            manager.journalIdentity().checkpointBeforeReopening(location.table(dataEntity));
-        }
-        Cached cached = dataOperatorMap.computeIfAbsent(operatorKey,
+        Cached cached = dataOperatorMap.computeIfAbsent(new OperatorKey(location.identity(), dataEntity),
                 key -> new SimpleJsonDataOperator<>(location.table(dataEntity), dataEntity, manager, lockTable));
         return (SimpleJsonDataOperator<T>) cached;
     }

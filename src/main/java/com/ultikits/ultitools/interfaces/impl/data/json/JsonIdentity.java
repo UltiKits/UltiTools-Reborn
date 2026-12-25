@@ -4,10 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
@@ -153,14 +150,6 @@ public final class JsonIdentity {
         }
     }
 
-    /** Writes pending changes to disk if another operator already has the table that is about to be read. */
-    void checkpointBeforeReopening(String tableDirectory) {
-        String table = tableName(tableDirectory);
-        if (operators.stream().anyMatch(operator -> operator.journalTable().equals(table))) {
-            checkpoint();
-        }
-    }
-
     List<SimpleJsonDataOperator<?>> operators() {
         return operators;
     }
@@ -206,9 +195,7 @@ public final class JsonIdentity {
      *       for one already running;</li>
      *   <li>under the commit gate's write side, capture every dirty key of every operator with its
      *       generation and its committed value or absence, and allocate the checkpoint's sequence
-     *       number K; nothing captured: return without writing anything. If two operators of one
-     *       table, those of a replaced module copy and of its replacement, changed the same key,
-     *       only the later change is written;</li>
+     *       number K; nothing captured: return without writing anything;</li>
      *   <li>write checkpoint record K, then the captured entity files (deleting those of deleted
      *       entries), force the table directories, and delete every record numbered up to K in
      *       ascending order, K last ({@link JsonJournal#checkpoint(long, List)});</li>
@@ -242,7 +229,7 @@ public final class JsonIdentity {
                 gate.unlock();
             }
             fire(STEP_CHECKPOINT_CAPTURED);
-            journal.checkpoint(sequence, entriesOf(latestOfEachRow(captured)));
+            journal.checkpoint(sequence, entriesOf(captured));
             fire(STEP_CHECKPOINT_TRUNCATED);
             for (Captured each : captured) {
                 each.operator.clearDirty(each.key, each.generation);
@@ -256,16 +243,7 @@ public final class JsonIdentity {
         }
     }
 
-    private static Collection<Captured> latestOfEachRow(List<Captured> captured) {
-        Map<List<Object>, Captured> latest = new LinkedHashMap<>();
-        for (Captured each : captured) {
-            latest.merge(List.of(each.operator.journalTable(), each.key), each,
-                    (first, second) -> first.generation > second.generation ? first : second);
-        }
-        return latest.values();
-    }
-
-    private List<JsonJournal.Entry> entriesOf(Collection<Captured> captured) {
+    private List<JsonJournal.Entry> entriesOf(List<Captured> captured) {
         List<JsonJournal.Entry> entries = new ArrayList<>(captured.size());
         for (Captured each : captured) {
             try {

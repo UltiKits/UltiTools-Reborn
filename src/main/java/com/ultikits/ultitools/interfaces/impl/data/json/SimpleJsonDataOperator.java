@@ -378,11 +378,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return lockTable;
     }
 
-    /** This operator's table in journal records, the same for every operator of one table directory. */
-    String journalTable() {
-        return journalTable;
-    }
-
     /** The name of this operator's table for messages: its {@code @Table} value, else the entity's simple name. */
     String tableName() {
         Table table = type.getAnnotation(Table.class);
