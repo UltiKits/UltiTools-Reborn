@@ -1026,9 +1026,13 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   - Nothing new can be put where the framework deletes files by their name: a name that ends in `.tmp-` and 16
     hexadecimal digits or in `.jar.part`, and the directories `plugins/UltiTools/bootstrap`, `messages/reference` and
     those whose name ends in `.ultitools-journal`. Such a target is refused (`path_not_allowed`).
+  - UltiTools' own `config.yml`, and any file beside it whose name starts with `config.yml.`, cannot be created, moved
+    or replaced this way (as of 7.10.1 the panel cannot change it); it can still be copied.
   - Known limitations: a crash during a copy leaves its temporary file, which is never deleted by itself; delete it once
     no copy is running. On a file system without hard links, a crash at the moment a file gets its new name can leave an
-    empty file of that name, and what another program writes into that file at that moment is lost.
+    empty file of that name, and what another program writes into that file at that moment is lost. After a power
+    failure a file that was just copied can be incomplete: a copy is not forced to the disk, because it has no size
+    limit and forcing it cannot be interrupted.
   - Each request that is decided is one entry in the remote action log, with `<from> -> <to>` as the target of a move or
     copy.
   - Modules and external plugins need no change. They are not told about these changes and see them when they next read

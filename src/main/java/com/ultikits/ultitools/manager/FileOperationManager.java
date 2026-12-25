@@ -650,7 +650,7 @@ public class FileOperationManager {
         if (!target.getDecision().isAllowed() || !target.getOperand().isFile()) {
             return target;
         }
-        AccessDecision deny = deniedByNameOnDisk(normalize(path), target.getOperand().toPath());
+        AccessDecision deny = deniedByNameOnDisk(normalize(path), target.getOperand().toPath(), mode);
         return deny != null ? ResolvedTarget.denied(deny) : target;
     }
 
@@ -676,16 +676,23 @@ public class FileOperationManager {
             return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL));
         }
         if (mode == ResolveMode.ENTRY && !Files.notExists(operand, LinkOption.NOFOLLOW_LINKS)) {
-            AccessDecision deny = deniedByNameOnDisk(normalized, operand);
+            AccessDecision deny = deniedByNameOnDisk(normalized, operand, mode);
             return deny != null ? ResolvedTarget.denied(deny) : target;
         }
         return target;
     }
 
-    /** The unconditional deny layer once more, on the name the directory holds for an existing entry. */
-    private AccessDecision deniedByNameOnDisk(String normalized, Path entry) {
+    /**
+     * The unconditional deny layer once more, on the name the directory holds for an existing entry, and for a change
+     * the rule for the framework's own configuration too.
+     */
+    private AccessDecision deniedByNameOnDisk(String normalized, Path entry, ResolveMode mode) {
         try {
-            return deniedAtRealPath(entryNames.onDisk(entry), protectedRealLocations());
+            Path onDisk = entryNames.onDisk(entry);
+            if (mode != ResolveMode.FOLLOW && ServerOnlyConfigFile.locate(serverRoot).covers(onDisk)) {
+                return AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL);
+            }
+            return deniedAtRealPath(onDisk, protectedRealLocations());
         } catch (IOException | DirectoryIteratorException unknown) {
             return AccessDecision.deniedNonConfigurable("the name of '" + normalized + "' on disk could not be determined");
         }
