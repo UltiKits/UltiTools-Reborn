@@ -38,7 +38,7 @@ As of `7.8.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.4` from Mave
 As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Maven Central.
 As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
-As of `7.11.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
+As of `7.11.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -918,6 +918,23 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 ### Scheduling (7.11)
 
 ### Events and panel (7.11)
+
+#### New reserved panel message names (7.11)
+
+As of 7.11.0, the 28 message names that panel protocol 2.4.0 adds belong to the framework:
+
+- `files.create`, `files.move`, `files.copy`;
+- `command.complete`;
+- `server.info`, `server.scan`;
+- `players.search`, `players.get`;
+- `bans.list`, `bans.add`, `bans.remove`;
+- `world.settings.get`, `world.settings.update`, `world.save`;
+- each of these names followed by `.result`.
+
+`PanelResponderRegistry#registerResponder` refuses a responder registered under one of these exact names with
+`ULTI-7003`. Earlier versions accepted it. This applies to module authors and external plugin developers alike; in
+practice it concerns a module or plugin whose own name or identifier is the part before the first dot. Rename the
+action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
 
 ### Module loading and components (7.11)
 
