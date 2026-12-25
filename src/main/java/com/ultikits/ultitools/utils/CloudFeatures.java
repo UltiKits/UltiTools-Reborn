@@ -80,7 +80,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
- * {@code history.request} (contract 2.3.0).
+ * {@code history.request} (contract 2.3.0), {@code players.search} and {@code players.get} (contract 2.4.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -140,6 +140,9 @@ public final class CloudFeatures {
 
     private final AgentOutboundFeeds outbound;
 
+    /** Lives as long as the plugin is enabled, so a reconnect keeps its index; {@code null} when not bound. */
+    private final PlayerDirectory playerDirectory;
+
     /** Cancels the main-thread sampling task, or {@code null} before the server is linked. Guarded by {@code this}. */
     private Runnable mainTimerCancel;
 
@@ -159,6 +162,9 @@ public final class CloudFeatures {
                 () -> capabilities.enabled("logs"), () -> capabilities.enabled("errors"),
                 bindings.errors == null ? () -> null : bindings.errors, bindings.clock, bindings.mainThread,
                 this::recordSnapshotRead);
+        this.playerDirectory = bindings.levelDirectory == null || bindings.mainThread == null ? null
+                : new PlayerDirectory(new PlayerFiles(bindings.levelDirectory), bindings.mainThread,
+                        bindings.listeners, () -> bindings.switches.test(Capability.MONITORING));
     }
 
     /**
@@ -276,6 +282,9 @@ public final class CloudFeatures {
             cancel.run();
         }
         outbound.shutdown();
+        if (playerDirectory != null) {
+            playerDirectory.shutdown();
+        }
     }
 
     /**
@@ -325,6 +334,10 @@ public final class CloudFeatures {
         registerSnapshots(router);
         router.register("watch.set", outbound.watchRequests());
         registerHistory(router, protocol);
+        if (playerDirectory != null) {
+            router.register(PlayerDirectory.SEARCH, playerDirectory);
+            router.register(PlayerDirectory.GET, playerDirectory);
+        }
         // The protocol layer consumes inbound error frames itself; the link channel hears them as reply listener.
         protocol.addReplyListener(playerLinkChannel::onErrorReply);
         protocol.addLifecycleListener(new AgentProtocol.Listener() {
@@ -799,6 +812,10 @@ public final class CloudFeatures {
         Supplier<CommandExecutionManager> commands;
         /** Runs Bukkit work on the server thread, in submission order. */
         Executor mainThread;
+        /** The main world's folder, which holds the player files; {@code null} serves no player directory. */
+        Supplier<Path> levelDirectory;
+        /** Registers a listener with the server. */
+        Consumer<Listener> listeners = listener -> { };
         /** Whether the plugin is being disabled. */
         BooleanSupplier disabling;
         /**
@@ -863,6 +880,8 @@ public final class CloudFeatures {
             bindings.commands = plugin::getCommandExecutionManager;
             bindings.mainThread = runnable -> PluginInitiationUtils.scheduleUnlessDisabling("UltiCloud request",
                     () -> FrameworkScheduling.scheduler().global().run(runnable));
+            bindings.levelDirectory = () -> Bukkit.getServer().getLevelDirectory();
+            bindings.listeners = listener -> Bukkit.getPluginManager().registerEvents(listener, plugin);
             bindings.disabling = () -> !PluginInitiationUtils.isAcceptingPanelMessages();
             bindings.shutdown = PluginInitiationUtils.PANEL_CHANGE_SIGNAL;
             bindings.monitor = plugin::getServerMonitorManager;
