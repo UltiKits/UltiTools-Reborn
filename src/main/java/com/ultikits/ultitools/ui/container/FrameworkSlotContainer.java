@@ -192,6 +192,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private CompletionStage<CommitOutcome> startCommit() {
         ContainerStore store = spec.store().orElseThrow(() -> new IllegalStateException("No store"));
         if (ledger.snapshot().isEmpty()) {
+            ledger.clear(); // The store already holds these items, so the account starts again as after a write.
             return CompletableFuture.completedFuture(CommitOutcome.UNCHANGED).minimalCompletionStage();
         }
         PendingCommit work = new PendingCommit(new ContainerSnapshot(contents, baseline, ++sequence), state,
@@ -320,7 +321,8 @@ public final class FrameworkSlotContainer implements SlotContainer {
             endAfterCommit(result);
         } else {
             ContainerChanges changes = ledger.snapshot();
-            List<ItemStack> unattributed = StackMath.subtract(contents, changes.putIn());
+            List<ItemStack> attributed = changes.putInBy().values().stream().flatMap(List::stream).toList();
+            List<ItemStack> unattributed = StackMath.subtract(contents, attributed);
             CompletionStage<Void> returned = returnContributions(changes);
             undelivered(NIL, unattributed);
             clearAndEnd();

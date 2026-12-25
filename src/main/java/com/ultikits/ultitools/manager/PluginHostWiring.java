@@ -349,9 +349,11 @@ final class PluginHostWiring {
             ledger.push("remove recipes", () -> manager.recipeManager.unload(ownerToken));
         }
         if (manager.taskManager != null) {
-            ledger.push("cancel scheduled tasks", () -> manager.taskManager.cancelAll(ownerToken));
-            // Unwinds before the line above: changes already made are stored on the host's own tasks.
             ledger.push("finish storing player data", () -> manager.playerData.unload(ownerToken));
+            // Unwinds before the line above: a task that will not run can be answered with a change, such as a refund.
+            ledger.push("cancel scheduled tasks", () -> manager.taskManager.cancelAll(ownerToken));
+            // Unwinds before the line above: until here changes are stored on the host's own tasks.
+            ledger.push("store player data without tasks", () -> manager.playerData.beginUnload(ownerToken));
             // Unwinds before the line above: an accepted ordered task can still change player data.
             ledger.push("finish ordered tasks", () -> manager.taskManager.finishOrderedTasks(ownerToken));
         }

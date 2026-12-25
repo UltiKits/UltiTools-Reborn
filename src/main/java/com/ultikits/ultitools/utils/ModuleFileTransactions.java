@@ -683,7 +683,7 @@ public final class ModuleFileTransactions {
             }
             String selected = key == null || key.equals(module) ? module : module + " / " + key;
             if (!unloaded.isEmpty()) {
-                // A module that is not loaded is selected only by its declared name, which is the shared one.
+                // Once the installs are revoked, the argument selects this module alone: anything else was refused before.
                 return PluginInstallUtils.PendingResult.reply(UpmKeys.UNINSTALL_REFUSED_ON_DISK_AND_PENDING,
                         string("module", requested), string("on_disk", selected),
                         string("files", String.join(", ", unloaded.stream().map(File::getName).toList())),
@@ -809,7 +809,7 @@ public final class ModuleFileTransactions {
         record.requestedBy = PendingChanges.Requester.from(sender);
         startup.checkReplacement(previous);
         journal.publish(record, previous);
-        result.queued().add(UpmKeys.UNINSTALL_QUEUED, module, string("revoke_target", record.key),
+        result.queued().add(running ? UpmKeys.UNINSTALL_QUEUED : UpmKeys.UNINSTALL_QUEUED_NOT_LOADED, module, string("revoke_target", record.key),
                 string("files", String.join(", ", record.removals.stream().map(r -> r.name).toList())));
         if (previous != null && Record.UPDATE.equals(previous.type)) {
             result.add(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE, module, string("version", previous.newVersion));

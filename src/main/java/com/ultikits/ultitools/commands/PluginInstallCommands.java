@@ -41,6 +41,7 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.ModuleContent;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
+import com.ultikits.ultitools.utils.ModuleNames;
 import com.ultikits.ultitools.utils.PendingChanges;
 import com.ultikits.ultitools.utils.PendingChanges.PendingChange;
 import com.ultikits.ultitools.utils.UpmKeys;
@@ -543,31 +544,46 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         // A queued change can be refreshed without relying on the unfinished startup scan.
         var journal = instance.getModuleFileTransactions();
         String identify = journal == null ? null : journal.pendingIdentifyString(pluginName);
+        String module = pluginName;
         if (identify == null) {
-            identify = checkedUpdateIdentifier(sender, updateManager, pluginName);
-            if (identify == null) {
+            UpdateInfo update = checkedUpdate(sender, updateManager, pluginName, instance.getPluginManager().getPluginList());
+            if (update == null) {
                 return;
             }
+            identify = update.getIdentifyString();
+            module = update.getPluginName();
         }
-        send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(pluginName)));
-        sendResult(sender, PluginInstallUtils.updateResult(pluginName, PluginInstallUtils.stageUpdate(identify, requester)));
+        send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(module)));
+        sendResult(sender, PluginInstallUtils.updateResult(module, PluginInstallUtils.stageUpdate(identify, requester)));
     }
 
-    /** Returns the identifier from the startup check, or sends the reason no update can be staged. */
-    private static String checkedUpdateIdentifier(CommandSender sender, UpdateManager updateManager, String pluginName) {
+    /** Returns the update the startup check found for the named module, or sends the reason none can be staged. */
+    private static UpdateInfo checkedUpdate(CommandSender sender, UpdateManager updateManager, String requested,
+                                            List<UltiToolsPlugin> loaded) {
         if (sendPendingIfAny(sender, updateManager)) {
             return null;
         }
-        UpdateInfo info = updateManager.getModuleUpdates().get(pluginName);
-        String identify = info == null ? null : info.getIdentifyString();
-        if (identify == null) {
-            if (updateManager.getUnconfirmed().contains(pluginName)) {
-                sendIncompleteIfAny(sender, Collections.singletonList(pluginName));
-            } else {
-                send(sender, UpmKeys.UPDATE_NONE);
-            }
+        List<UltiToolsPlugin> found = ModuleNames.find(requested, loaded);
+        List<String> modules = found.stream().map(module -> ModuleNames.normalize(module.getIdentifyString()) == null
+                ? module.getPluginName() : module.getPluginName() + " / " + module.getIdentifyString()).distinct().toList();
+        if (modules.size() != 1) {
+            send(sender, modules.isEmpty() ? UpmKeys.UPDATE_UNKNOWN_MODULE : UpmKeys.UPDATE_AMBIGUOUS,
+                    string("module", requested), string("modules", String.join(", ", modules)));
+            return null;
         }
-        return identify;
+        String name = found.getFirst().getPluginName();
+        String identify = ModuleNames.normalize(found.getFirst().getIdentifyString());
+        UpdateInfo info = updateManager.getModuleUpdates().get(name);
+        if (identify == null) {
+            send(sender, UpmKeys.UPDATE_NO_IDENTIFIER, string("module", name));
+        } else if (info != null && identify.equals(ModuleNames.normalize(info.getIdentifyString()))) {
+            return info;
+        } else if (info == null && !updateManager.getUnconfirmed().contains(name)) {
+            send(sender, UpmKeys.UPDATE_NONE);
+        } else {
+            sendIncompleteIfAny(sender, Collections.singletonList(name));
+        }
+        return null;
     }
 
     private void updateAllPlugins(CommandSender sender, CommandSender requester, UpdateManager updateManager) {
@@ -611,8 +627,8 @@ public class PluginInstallCommands extends BaseCommandExecutor {
      * @return {@code true} iff the two are judged to refer to the same module
      */
     static boolean isSameModule(UltiToolsPlugin installedPlugin, PluginEntity catalogueEntry) {
-        String moduleIdentify = normalizeIdentifyString(installedPlugin.getIdentifyString());
-        String catalogueIdentify = normalizeIdentifyString(catalogueEntry.getIdentifyString());
+        String moduleIdentify = ModuleNames.normalize(installedPlugin.getIdentifyString());
+        String catalogueIdentify = ModuleNames.normalize(catalogueEntry.getIdentifyString());
         if (moduleIdentify != null && catalogueIdentify != null) {
             // Both sides carry a stable identifier -- AUTHORITATIVE. Never fall through to the
             // name/prefix heuristic below, even when the two identifiers disagree (gate-2 Codex
@@ -651,24 +667,6 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             }
         }
         return null;
-    }
-
-    /**
-     * Trims and lower-cases an identify string, the same normalisation {@code
-     * PluginInstallUtils}'s own (private) {@code normalizeIdentifyString} applies before every
-     * install/update/lookup comparison elsewhere in this package (gate-2 Codex round 1) -- kept as
-     * a small local copy rather than widening that method's visibility, since the transform
-     * itself is a one-line, well-established convention, not shared mutable state.
-     *
-     * @param value the raw identify string, possibly {@code null} or blank
-     * @return the normalised value, or {@code null} if the input was {@code null} or blank
-     */
-    private static String normalizeIdentifyString(String value) {
-        if (value == null) {
-            return null;
-        }
-        String normalized = value.trim().toLowerCase(Locale.ROOT);
-        return normalized.isEmpty() ? null : normalized;
     }
 
     private static String stripVendorPrefix(String runtimeName) {

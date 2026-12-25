@@ -150,7 +150,8 @@ class InMemoryUiService implements UiService {
                 }
                 if (rest > 0) {
                     ItemStack drop = UiTestItems.amount(item, rest);
-                    player.getWorld().dropItemNaturally(player.getLocation(), UiTestItems.copy(drop));
+                    player.getWorld().dropItemNaturally(player.getLocation(), UiTestItems.copy(drop),
+                            spawned -> spawned.setOwner(player.getUniqueId()));
                     dropped.add(drop);
                 }
             }
