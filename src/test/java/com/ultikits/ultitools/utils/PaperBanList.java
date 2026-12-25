@@ -9,13 +9,16 @@ import static org.mockito.Mockito.when;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonIOException;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -40,8 +43,18 @@ final class PaperBanList {
     private final Map<UUID, BanEntry<PlayerProfile>> bans = new ConcurrentHashMap<>();
     private final Path file;
     private final ProfileBanList list = mock(ProfileBanList.class);
-    /** While set, the file cannot be written; it keeps what it holds. */
-    boolean readOnlyFile;
+    /** How a write fails; the change has been made in memory by then, as in Paper. */
+    enum FailedWrite {
+        /** The file keeps what it holds; Paper logs it. */
+        READ_ONLY,
+        /** The file was emptied and nothing fitted; it shows when the file is closed, and Paper logs it. */
+        DISK_FULL_SMALL_FILE,
+        /** The file is cut short; it shows while Gson still writes, whose own exception Paper lets through. */
+        DISK_FULL_LARGE_FILE
+    }
+
+    /** While set, every write of the file fails that way. */
+    FailedWrite failure;
 
     PaperBanList(Path file) {
         this.file = file;
@@ -102,7 +115,7 @@ final class PaperBanList {
 
     private void save() {
         assertThat(Bukkit.isPrimaryThread()).as("the ban list is changed on the main thread").isTrue();
-        if (readOnlyFile) {
+        if (failure == FailedWrite.READ_ONLY) {
             return;
         }
         JsonArray all = new JsonArray();
@@ -110,13 +123,26 @@ final class PaperBanList {
             JsonObject item = new JsonObject();
             item.addProperty("uuid", id.toString());
             item.addProperty("name", entry.getTarget());
+            if (entry.getCreated() != null) {
+                item.addProperty("created", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.ROOT)
+                        .format(entry.getCreated()));
+            }
             item.addProperty("source", entry.getSource());
             item.addProperty("reason", entry.getReason());
             all.add(item);
         });
         try {
             Files.createDirectories(file.getParent());
-            Files.writeString(file, new GsonBuilder().setPrettyPrinting().create().toJson(all));
+            String text = new GsonBuilder().setPrettyPrinting().create().toJson(all);
+            if (failure == FailedWrite.DISK_FULL_SMALL_FILE) {
+                text = "";
+            } else if (failure == FailedWrite.DISK_FULL_LARGE_FILE) {
+                text = text.substring(0, text.length() - 1);
+            }
+            Files.writeString(file, text);
+            if (failure == FailedWrite.DISK_FULL_LARGE_FILE) {
+                throw new JsonIOException(new IOException("No space left on device"));
+            }
         } catch (IOException failure) {
             throw new AssertionError(failure);
         }

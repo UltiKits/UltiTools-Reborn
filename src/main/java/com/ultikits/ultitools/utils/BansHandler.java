@@ -2,6 +2,7 @@ package com.ultikits.ultitools.utils;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonIOException;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.RemoteActionLog;
@@ -11,6 +12,9 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DateTimeException;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
@@ -43,9 +47,11 @@ import org.bukkit.event.player.PlayerKickEvent;
  * the game's own ban command does that on the main thread. A change here therefore runs there too, which also makes
  * the check and the write one step: of two requests for one player only the first changes anything.</p>
  *
- * <p><b>Failed writes.</b> Paper only logs a failed write and keeps the change in memory, where a restart would undo
- * it. Each change is therefore read back from the file; when it is not there, the change is taken back and the
- * request answered {@code internal_error}.</p>
+ * <p><b>Failed writes.</b> Paper changes the list in memory first. A failed write is mostly only logged, and the
+ * change stays in force until a restart undoes it. Each change is therefore read back from the file. When it is not
+ * there it is not taken back, which would need another write: the request is answered {@code internal_error} with a
+ * message that says the change is in force, a banned player is disconnected, and the action log records it as made.
+ * The next write that succeeds saves it too.</p>
  *
  * <p>Package-private framework plumbing; not for module use.</p>
  */
@@ -61,8 +67,12 @@ final class BansHandler implements CloudRequestHandler {
      * case-sensitive text to tell its own bans from others: never translate or change it.
      */
     static final String BANNED_BY = "UltiPanel";
-    static final String NOT_SAVED =
-            "The server could not save its ban list, so nothing was changed. The server log has the cause.";
+    private static final String REPAIR = " The server could not save its ban list, and banned-players.json may be cut"
+            + " short. Free disk space or make the file writable, then ban or lift any one player before the next"
+            + " restart.";
+    static final String BANNED_NOT_SAVED =
+            "The player is banned, but the ban is lost when the server restarts." + REPAIR;
+    static final String LIFTED_NOT_SAVED = "The ban is lifted, but it may return when the server restarts." + REPAIR;
     static final String ALREADY_EXPIRED = "The end of the ban has already passed; nothing was changed.";
 
     private static final String INTERNAL_ERROR = "internal_error";
@@ -73,6 +83,9 @@ final class BansHandler implements CloudRequestHandler {
             .comparing(ServerBan::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
             .thenComparing(ServerBan::uuid);
     private static final Pattern CURSOR = Pattern.compile("(-|[0-9]{1,15}):([0-9a-f-]{36})");
+    /** How the server writes a time into the file. */
+    private static final DateTimeFormatter SAVED_TIME =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z", Locale.ROOT);
     private static final Logger LOGGER = Logger.getLogger(BansHandler.class.getName());
 
     private final Executor mainThread;
@@ -195,35 +208,33 @@ final class BansHandler implements CloudRequestHandler {
                     "The player is already banned; the existing ban was not changed.");
             return;
         }
-        BanEntry<PlayerProfile> entry = list.addBan(target, reason, expires, BANNED_BY);
-        if (!saved(uuid, true)) {
-            list.pardon(target);
-            refuse(request, channel, uuid, INTERNAL_ERROR, NOT_SAVED);
+        boolean saved = write(list, target, () -> list.addBan(target, reason, expires, BANNED_BY));
+        ServerBan ban = ServerBan.of(uuid, target.getName(), list.getBanEntry(target), now);
+        boolean kicked = kick(uuid, ban.reason());
+        record(request, uuid, null);
+        if (!saved) {
+            channel.replyError(request.id(), ADD + ".result", INTERNAL_ERROR, BANNED_NOT_SAVED, null);
             return;
         }
-        ServerBan ban = ServerBan.of(uuid, entry.getTarget(), entry, now);
         JsonObject data = new JsonObject();
         data.add("ban", ban.toJson());
-        data.addProperty("kicked", kick(uuid, ban.reason()));
-        record(request, uuid, null);
+        data.addProperty("kicked", kicked);
         channel.replyOk(request.id(), ADD + ".result", data);
     }
 
     private void unban(CloudRequest request, CloudChannel channel, UUID uuid) {
         BanList<PlayerProfile> list = Bukkit.getBanList(BanList.Type.PROFILE);
         PlayerProfile target = profile(uuid, null);
-        BanEntry<PlayerProfile> current = list.getBanEntry(target);
-        if (!inForce(uuid, current, clock.getAsLong())) {
+        if (!inForce(uuid, list.getBanEntry(target), clock.getAsLong())) {
             refuse(request, channel, uuid, "not_banned", "The player is not banned.");
             return;
         }
-        list.pardon(target);
-        if (!saved(uuid, false)) {
-            current.save();
-            refuse(request, channel, uuid, INTERNAL_ERROR, NOT_SAVED);
+        boolean saved = write(list, target, () -> list.pardon(target));
+        record(request, uuid, null);
+        if (!saved) {
+            channel.replyError(request.id(), REMOVE + ".result", INTERNAL_ERROR, LIFTED_NOT_SAVED, null);
             return;
         }
-        record(request, uuid, null);
         channel.replyOk(request.id(), REMOVE + ".result", new JsonObject());
     }
 
@@ -250,16 +261,33 @@ final class BansHandler implements CloudRequestHandler {
         return profile;
     }
 
+    /** Makes one change and tells whether the file has it; the server has made it in memory either way. */
+    private boolean write(BanList<PlayerProfile> list, PlayerProfile target, Runnable change) {
+        try {
+            change.run();
+        } catch (JsonIOException cutShort) {
+            LOGGER.log(Level.WARNING, "UltiCloud: the server could not write its ban list.", cutShort);
+            return false;
+        }
+        return saved(target.getId(), list.getBanEntry(target));
+    }
+
     /**
-     * Whether the file is complete and has, or no longer has, the player. A quotation mark inside a name or reason is
-     * escaped in the file, so only a record's own id matches.
+     * Whether the file is complete and holds this ban, or none of the player after a lift. The time tells the ban from
+     * an older record of the player that a failed write left behind. A quotation mark inside a name or reason is
+     * escaped in the file, so only a record's own keys match.
      */
-    private boolean saved(UUID uuid, boolean banned) {
+    private boolean saved(UUID uuid, BanEntry<PlayerProfile> ban) {
         try {
             String text = Files.readString(banFile);
-            return text.stripTrailing().endsWith("]")
-                    && Pattern.compile("\"uuid\"\\s*:\\s*\"" + uuid + "\"").matcher(text).find() == banned;
-        } catch (IOException unreadable) {
+            Matcher saved = Pattern.compile("\"uuid\"\\s*:\\s*\"" + uuid
+                    + "\"(?:[\\s\\S]*?\"created\"\\s*:\\s*\"([^\"]*)\")?").matcher(text);
+            if (!text.stripTrailing().endsWith("]") || saved.find() != (ban != null)) {
+                return false;
+            }
+            return ban == null || saved.group(1) != null && OffsetDateTime.parse(saved.group(1), SAVED_TIME)
+                    .toEpochSecond() == Math.floorDiv(ban.getCreated().getTime(), 1000L);
+        } catch (IOException | DateTimeException unreadable) {
             return false;
         }
     }

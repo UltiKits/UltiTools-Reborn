@@ -948,8 +948,13 @@ done the panel is told that the list is incomplete. After that, joins and quits 
   bans made in game. Its source is always `UltiPanel`. IP bans, the whitelist and ban lists that other plugins keep
   themselves are neither read nor changed. A plugin that cancels the kick leaves the player online until they
   disconnect; the ban is in force and the panel is told `kicked: false`.
-- Paper only logs a failure to write `banned-players.json`. The framework reads the file back after each panel
-  change; when the change is not there, it takes the change back and answers `internal_error`.
+- Paper changes its ban list in memory before it writes `banned-players.json`, so a ban or lift takes effect even when
+  the write fails, as with `/ban`. The framework reads the file back after each panel change. When the change is not
+  there, the panel shows a failure whose message says that the change is in force but not saved: a banned player is
+  disconnected and refused, a lifted one can join, the remote action log records the change as made, and trying again
+  answers `already_banned` or `not_banned`. A restart undoes the change, and a full disk can leave the file cut short,
+  so that a restart loses every ban in it. Free disk space or make the file writable, then ban or lift any one player
+  before restarting: that write saves the whole list, earlier changes included.
 - Known limitation: Paper builds no profile for an offline player whose name is longer than 16 characters or has
   characters outside printable ASCII, which offline-mode servers let join. Such a player is banned under the name the
   server still remembers in `usercache.json`, or by UUID alone when it remembers none. The panel lists every such ban

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.entities.Capability;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -416,33 +418,86 @@ class BansHandlerTest {
         assertThat(bans.size()).isZero();
     }
 
-    @Test
-    @DisplayName("a ban the server could not save is taken back, not reported as done, and kicks nobody")
-    void unsavedBan() {
+    @ParameterizedTest
+    @EnumSource(PaperBanList.FailedWrite.class)
+    @DisplayName("a ban the server could not save is in force, and the answer says so")
+    void unsavedBan(PaperBanList.FailedWrite failure) {
         PlayerActionEndToEndTest.KickablePlayer steve = online("Steve");
         bans.put(UUID.randomUUID(), "Other", null, null, null, null);
-        bans.readOnlyFile = true;
+        bans.failure = failure;
         JsonObject answer = add(steve.getUniqueId(), "Steve", "x", null);
         assertThat(code(answer)).isEqualTo("internal_error");
-        assertThat(answer.get("message").getAsString()).isEqualTo(BansHandler.NOT_SAVED);
+        assertThat(answer.get("message").getAsString()).isEqualTo(BansHandler.BANNED_NOT_SAVED);
+        assertThat(bans.get(steve.getUniqueId()).getReason()).isEqualTo("x");
+        assertThat(bans.size()).isEqualTo(2);
+        assertThat(steve.isClosing()).isTrue();
+        assertOneAllowed("bans.add", steve.getUniqueId());
+        assertThat(names(list(null, null, 50).getAsJsonObject("data"))).containsExactlyInAnyOrder("Steve", "Other");
+        assertThat(code(add(steve.getUniqueId(), "Steve", "x", null))).isEqualTo("already_banned");
+    }
+
+    @ParameterizedTest
+    @EnumSource(PaperBanList.FailedWrite.class)
+    @DisplayName("a lift the server could not save has taken effect, and the answer says so")
+    void unsavedLift(PaperBanList.FailedWrite failure) {
+        UUID id = UUID.randomUUID();
+        bans.put(id, "Notch", "by the console", "Server", new Date(NOW - 7), null);
+        bans.put(UUID.randomUUID(), "Other", null, null, null, null);
+        bans.failure = failure;
+        JsonObject answer = remove(id);
+        assertThat(code(answer)).isEqualTo("internal_error");
+        assertThat(answer.get("message").getAsString()).isEqualTo(BansHandler.LIFTED_NOT_SAVED);
+        assertThat(bans.get(id)).isNull();
         assertThat(bans.size()).isEqualTo(1);
-        assertThat(steve.isClosing()).isFalse();
-        assertThat(log).singleElement().extracting(RemoteActionLog.Entry::getVerdict)
-                .isEqualTo(RemoteActionLog.Verdict.DENIED);
+        assertOneAllowed("bans.remove", id);
+        assertThat(names(list(null, null, 50).getAsJsonObject("data"))).containsExactly("Other");
+        assertThat(code(remove(id))).isEqualTo("not_banned");
+    }
+
+    private void assertOneAllowed(String action, UUID id) {
+        assertThat(log).singleElement().satisfies(entry -> {
+            assertThat(entry.getVerdict()).isEqualTo(RemoteActionLog.Verdict.ALLOWED);
+            assertThat(entry.getAction()).isEqualTo(action);
+            assertThat(entry.getTarget()).isEqualTo(id.toString());
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(PaperBanList.FailedWrite.class)
+    @DisplayName("the next change the server can save also saves the ones it could not")
+    void nextWriteSavesEarlierChanges(PaperBanList.FailedWrite failure) throws Exception {
+        UUID banned = UUID.randomUUID();
+        UUID lifted = UUID.randomUUID();
+        UUID next = UUID.randomUUID();
+        bans.put(lifted, "Notch", null, "Server", new Date(NOW - 7), null);
+        bans.failure = failure;
+        assertThat(code(add(banned, "Steve", "x", null))).isEqualTo("internal_error");
+        assertThat(code(remove(lifted))).isEqualTo("internal_error");
+        bans.failure = null;
+        assertThat(code(add(next, "Alex", null, null))).isEqualTo("ok");
+        assertThat(savedIds()).containsExactlyInAnyOrder(banned.toString(), next.toString());
+
+        bans.failure = failure;
+        assertThat(code(remove(banned))).isEqualTo("internal_error");
+        bans.failure = null;
+        assertThat(code(remove(next))).isEqualTo("ok");
+        assertThat(savedIds()).isEmpty();
+    }
+
+    private List<String> savedIds() throws Exception {
+        List<String> ids = new ArrayList<>();
+        JsonParser.parseString(Files.readString(file)).getAsJsonArray()
+                .forEach(item -> ids.add(item.getAsJsonObject().get("uuid").getAsString()));
+        return ids;
     }
 
     @Test
-    @DisplayName("a lift the server could not save puts the ban back as it was")
-    void unsavedLift() {
+    @DisplayName("an older record of the player still in the file does not pass for the ban that was not saved")
+    void olderRecordIsNotTheNewBan() {
         UUID id = UUID.randomUUID();
-        Date created = new Date(NOW - 7);
-        bans.put(id, "Notch", "by the console", "Server", created, null);
-        server.knownNames.put(id, "Notch");
-        bans.readOnlyFile = true;
-        assertThat(remove(id).get("message").getAsString()).isEqualTo(BansHandler.NOT_SAVED);
-        assertThat(bans.get(id).getTarget()).isEqualTo("Notch");
-        assertThat(bans.get(id).getReason()).isEqualTo("by the console");
-        assertThat(bans.get(id).getCreated()).isEqualTo(created);
+        bans.put(id, "Notch", null, "Server", new Date(NOW - 7000), new Date(NOW - 1000));
+        bans.failure = PaperBanList.FailedWrite.READ_ONLY;
+        assertThat(add(id, "Notch", null, null).get("message").getAsString()).isEqualTo(BansHandler.BANNED_NOT_SAVED);
     }
 
     @Test
@@ -452,15 +507,6 @@ class BansHandlerTest {
         bans.put(UUID.randomUUID(), "Alt", "alt of \"uuid\": \"" + id + "\"", null, null, null);
         bans.put(id, "Notch", null, null, null, null);
         assertThat(code(remove(id))).isEqualTo("ok");
-    }
-
-    @Test
-    @DisplayName("a file cut short by a full disk is a failed write even when it holds the player")
-    void truncatedFile() throws Exception {
-        UUID id = UUID.randomUUID();
-        bans.readOnlyFile = true;
-        Files.writeString(file, "[\n  {\n    \"uuid\": \"" + id + "\",\n");
-        assertThat(code(add(id, "Notch", null, null))).isEqualTo("internal_error");
     }
 
     @Test

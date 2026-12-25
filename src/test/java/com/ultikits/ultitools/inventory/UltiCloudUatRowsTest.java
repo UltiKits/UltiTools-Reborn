@@ -117,6 +117,7 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.bans.expiry-and-restart",
             "ultitools.cloud.bans.made-in-game",
             "ultitools.cloud.bans.neg-disabled",
+            "ultitools.cloud.bans.neg-not-saved",
             "ultitools.cloud.snapshot-request",
             "ultitools.cloud.config.edit",
             "ultitools.cloud.config.edit.neg-file-changed",
