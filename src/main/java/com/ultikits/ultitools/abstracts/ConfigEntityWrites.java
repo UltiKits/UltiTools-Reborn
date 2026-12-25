@@ -6,6 +6,7 @@ import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.ArrayList;
@@ -88,6 +89,8 @@ final class ConfigEntityWrites {
          * Codex run 1).
          */
         private final Object effective;
+        /** The module's value of the whole setting, whose key order the baseline takes once both hold the same (#1980). */
+        private final Object whole;
         private final boolean readPresent;
         private final Object readValue;
         /**
@@ -106,6 +109,7 @@ final class ConfigEntityWrites {
             this.present = leaf.isEmpty() || ConfigEntitySettings.mapContains(mine, leaf);
             this.value = leaf.isEmpty() ? PlainData.copy(mine) : PlainData.copy(ConfigEntitySettings.mapLeaf(mine, leaf));
             this.effective = PlainData.copy(this.value);
+            this.whole = mine;
             this.readPresent = read != null && read.present && (leaf.isEmpty() || ConfigEntitySettings.mapContains(read.value, leaf));
             this.readValue = read == null ? null : leaf.isEmpty() ? PlainData.copy(read.value) : PlainData.copy(ConfigEntitySettings.mapLeaf(read.value, leaf));
         }
@@ -121,13 +125,6 @@ final class ConfigEntityWrites {
         private void writeWhole(Object unit) {
             this.present = true;
             this.value = PlainData.copy(unit);
-        }
-
-        /** Addresses the change where the file being written holds the setting ({@code setting}, #612). */
-        private void relocate(List<String> setting) {
-            List<String> located = new ArrayList<>(setting);
-            located.addAll(leaf);
-            this.path = located;
         }
     }
 
@@ -201,6 +198,7 @@ final class ConfigEntityWrites {
         if (entity.savedSnapshot == null) { entity.savedSnapshot = new LinkedHashMap<>(entity.declaredDefaults); }
         List<ModuleChange> writable = new ArrayList<>();
         List<String> unwritten = new ArrayList<>();
+        Map<List<String>, Map<Object, String>> spellings = new HashMap<>();
         for (Field field : fields) {
             Object base = entity.savedSnapshot.get(field);
             Object mine = current.get(field);
@@ -227,8 +225,7 @@ final class ConfigEntityWrites {
             boolean shared = !twice && raw != null && raw.present && raw.value instanceof Map && base instanceof Map
                     && !leaves.getFirst().isEmpty() && roundTrips(field, base, base);
             for (List<String> leaf : leaves) {
-                List<String> path = new ArrayList<>(setting); path.addAll(leaf);
-                ModuleChange change = new ModuleChange(field, leaf, path, mine, raw);
+                ModuleChange change = new ModuleChange(field, leaf, pathIn(read, setting, field, leaf, spellings), mine, raw);
                 if (!twice && startedFromFile(change, base, shared)) { writable.add(change); }
                 else { unwritten.add(entity.configValidation().describeKey(field, leaf)); }
             }
@@ -284,7 +281,7 @@ final class ConfigEntityWrites {
      */
     void acknowledgeWritten(String readFingerprint, String fingerprint, ConfigDocument onDisk, List<ModuleChange> applied) {
         boolean bound = acknowledges(readFingerprint);
-        Set<Field> detached = new LinkedHashSet<>();
+        Map<Field, Object> detached = new LinkedHashMap<>();
         Map<List<String>, Set<String>> removals = new LinkedHashMap<>();
         for (ModuleChange change : applied) {
             Field field = change.field;
@@ -294,7 +291,8 @@ final class ConfigEntityWrites {
                 entity.savedSnapshot.put(field, PlainData.copy(change.effective));
                 entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(true, change.value));
             } else {
-                if (detached.add(field)) {
+                if (!detached.containsKey(field)) {
+                    detached.put(field, change.whole);
                     entity.savedSnapshot.put(field, PlainData.copy(entity.savedSnapshot.get(field)));
                     var read = entity.acknowledgedRaw.get(field);
                     entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(true, read == null ? null : read.value));
@@ -320,6 +318,11 @@ final class ConfigEntityWrites {
                 apply(entity.document, mine, change, removals);
             }
         }
+        // A new entry was patched in after the others. Once the module holds nothing else unsaved there, the baseline takes
+        // the module's key order, as in saveModuleChanges. Not read from the field: writeThenApply still has the old map there.
+        detached.forEach((field, whole) -> {
+            if (PlainData.plainEquals(entity.savedSnapshot.get(field), whole)) { entity.savedSnapshot.put(field, PlainData.copy(whole)); }
+        });
         if (!removals.isEmpty()) { removals.forEach(entity.document::removeEntries); }
         if (bound) {
             entity.document = onDisk;
@@ -710,6 +713,50 @@ final class ConfigEntityWrites {
         return matches.isEmpty() ? key : matches.get(0);
     }
 
+    /**
+     * Where {@code read} holds the entry {@code leaf} of the setting at {@code setting}: each typed map key is spelled as
+     * that file spells it, so {@code 7} addresses the operator's {@code '07':} (#1979). {@link #spelledLeaf} spells the
+     * entry as it was last read, which cannot know a key the operator added or respelled by hand since; the change keeps
+     * that leaf for the entity's own records.
+     * <p>
+     * <b>Why it cannot overwrite operator content.</b> It only finds the line a change is about; it adds no write. Whether
+     * that line may change is decided on it afterwards: an operator's command names the entry, and a save writes it only
+     * while it still holds the value last read. Without this, a write added the same key a second time, and a removal left
+     * the entry in the file and reported success. A key the file holds in several spellings was refused before, and one it
+     * does not hold keeps its text.
+     *
+     * @param spellings the keys of the maps already looked up in {@code read}, by location; one map per read
+     */
+    private List<String> pathIn(ConfigDocument read, List<String> setting, Field field, List<String> leaf,
+            Map<List<String>, Map<Object, String>> spellings) {
+        List<String> path = new ArrayList<>(setting);
+        Type type = entity.configSettings().declaredType(field);
+        for (String key : leaf) {
+            Type keyType = ConversionTypes.argument(type, Map.class, 0);
+            String text = key;
+            if (GenericConverters.bindsKeyText(keyType)) {
+                Map<Object, String> held = spellings.computeIfAbsent(List.copyOf(path), at -> spellingsIn(read.get(at), keyType, at));
+                Object typed = readKey(key, keyType, path);
+                if (typed != null) { text = held.getOrDefault(typed, key); }
+            }
+            path.add(text);
+            type = ConfigEntitySettings.mapValueType(type);
+        }
+        return path;
+    }
+
+    /** The text of each key of {@code level}, when it is a map, by the key it reads back to through {@code keyType}. */
+    private Map<Object, String> spellingsIn(Object level, Type keyType, List<String> location) {
+        Map<Object, String> found = new HashMap<>();
+        if (!(level instanceof Map)) { return found; }
+        for (Object candidate : ((Map<?, ?>) level).keySet()) {
+            String text = String.valueOf(candidate);
+            Object typed = readKey(text, keyType, location);
+            if (typed != null) { found.putIfAbsent(typed, text); }
+        }
+        return found;
+    }
+
     /** The keys of {@code level}, when it is a map, that read back through {@code keyType} to {@code typed}, in map order. */
     private List<String> keysReadingBack(Object level, Object typed, Type keyType, List<String> location) {
         List<String> found = new ArrayList<>();
@@ -866,6 +913,7 @@ final class ConfigEntityWrites {
         ConfigLoadResult loaded = ConfigDocument.load(target);
         if (entity.protectFailedLoad(loaded)) { throw refused("the file cannot be read or parsed"); }
         ConfigDocument read = loaded.state() == ConfigLoadResult.State.LOADED ? loaded.document() : ConfigDocument.empty();
+        Map<List<String>, Map<Object, String>> spellings = new HashMap<>();
         for (ModuleChange change : changes) {
             // Written on the line the file holds the setting on - a flat dotted key stays flat - and refused when the file
             // now holds it twice, since writing one form would leave the other (#612).
@@ -880,7 +928,7 @@ final class ConfigEntityWrites {
                 throw refused("setting '" + entity.configSettings().fieldPath(change.field) + "' cannot be inserted: " + entity.configSettings().unplacedReason(read, change.field)
                         + "; delete one of the forms, then reload");
             }
-            change.relocate(entity.configSettings().keysIn(read, change.field));
+            change.path = pathIn(read, entity.configSettings().keysIn(read, change.field), change.field, change.leaf, spellings);
         }
         for (ModuleChange change : changes) {
             // A field edited inside a composite value is written as the whole value built from what was last read: only

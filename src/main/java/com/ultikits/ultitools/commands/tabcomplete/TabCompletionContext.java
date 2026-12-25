@@ -9,7 +9,11 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
-/** Immutable input metadata for a parameter's completion provider. */
+/**
+ * Immutable input metadata for a parameter's completion provider. As of 7.10.1, a quoted argument before
+ * the current one is one entry of {@code getArgs()}, without its quotes, as described in
+ * {@link com.ultikits.ultitools.annotations.command.CmdParam#suggest()}.
+ */
 @Getter
 @Builder
 @AllArgsConstructor(access = AccessLevel.PACKAGE)

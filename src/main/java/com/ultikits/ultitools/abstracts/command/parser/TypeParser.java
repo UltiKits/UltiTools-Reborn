@@ -53,7 +53,8 @@ public interface TypeParser<T> {
      * a restricted branch and does not call this parser for that match.
      *
      * @param value the string value to parse
-     * @return the parsed value, or null if parsing fails
+     * @return the parsed value, or null if parsing fails. As of 7.10.1, null refuses the command and the
+     *         sender is told that the value is not valid
      * @throws TypeParseException if parsing fails with an error. Its message is shown to the sender;
      *                            use {@link TypeParseException#localized} for a translated reply
      */

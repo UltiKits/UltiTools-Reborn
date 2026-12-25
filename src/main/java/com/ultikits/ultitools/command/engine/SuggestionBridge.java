@@ -88,13 +88,13 @@ final class SuggestionBridge {
             boolean quotable) {
         String suggest = provider.key();
         var input = CommandInput.from(context);
-        String[] args = input.rawArgs();
+        String[] args = input.completionArgs(context, builder.getStart());
         var completion = TabCompletionContext.builder().sender(context.getSource().getSender())
                 .commandName(input.completionLabel()).args(args).currentArgIndex(Math.max(0, args.length - 1))
                 .matchedMethod(provider.access().method()).parameterName(parameter).executorInstance(executor);
         var manager = TabCompletionManager.getInstance();
         if (quotable && provider.suppliesValues()) {
-            return completeQuotable(builder, args, (tokens, partial) -> {
+            return completeQuotable(builder, input, args, (tokens, partial) -> {
                 var request = completion.args(tokens).currentArgIndex(Math.max(0, tokens.length - 1)).partialArg(partial).build();
                 return provider.invocation() == null ? manager.suggest(request, suggest) : provider.invocation().complete(request);
             });
@@ -112,9 +112,10 @@ final class SuggestionBridge {
     private CompletableFuture<Suggestions> fallback(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
             int start, Predicate<String> singleElement, ArgumentType<?> nativeType, boolean quotable, TypeParser<?> parser) {
         var input = CommandInput.from(context);
+        String[] args = input.completionArgs(context, builder.getStart());
         if (quotable) {
             var answered = new AtomicBoolean();
-            var values = completeQuotable(builder, input.rawArgs(), (tokens, partial) -> {
+            var values = completeQuotable(builder, input, args, (tokens, partial) -> {
                 List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), tokens);
                 if (custom != null) answered.set(true);
                 return custom;
@@ -124,7 +125,7 @@ final class SuggestionBridge {
             offerValues(suggestions(parser, context.getSource().getSender()), builder);
             return builder.buildFuture();
         }
-        List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), input.rawArgs());
+        List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), args);
         if (custom != null) return complete(custom, builder, start, singleElement);
         if (parser != null) return complete(suggestions(parser, context.getSource().getSender()), builder, start, singleElement);
         return nativeType.listSuggestions(context, nativeType instanceof OfflinePlayerArgumentType
@@ -133,19 +134,21 @@ final class SuggestionBridge {
 
     /**
      * Offers values for an argument that accepts quotes. Inside an open quote the source first sees the
-     * value typed so far as one argument. If that offers nothing, it sees the tokens split at whitespace
-     * with the quote kept, for sources that filter values they quoted themselves.
+     * value typed so far as one argument. If that offers nothing, it sees all arguments split at whitespace
+     * with the quotes kept, for sources that filter values they quoted themselves.
      */
-    private static CompletableFuture<Suggestions> completeQuotable(SuggestionsBuilder builder, String[] args,
-            BiFunction<String[], String, List<String>> source) {
+    private static CompletableFuture<Suggestions> completeQuotable(SuggestionsBuilder builder, CommandInput input,
+            String[] args, BiFunction<String[], String, List<String>> source) {
         String typed = builder.getRemaining();
         String value = TokenArgumentType.unquotePartial(typed);
+        String[] typedArgs = args;
         if (value != null) {
             String[] tokens = Arrays.copyOf(args, args.length - typed.split("\\s+", -1).length + 1);
             tokens[tokens.length - 1] = value;
             if (offerValues(source.apply(tokens, value), builder)) return builder.buildFuture();
+            typedArgs = input.rawArgs();
         }
-        offerValues(source.apply(args, typed), builder);
+        offerValues(source.apply(typedArgs, typed), builder);
         return builder.buildFuture();
     }
 

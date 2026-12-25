@@ -212,7 +212,7 @@ final class ConfigEntityLoading {
             // On a refusal the declared defaults run in memory and the raw acknowledgement keeps the keys absent.
             OperatorFileWriter.Result result = null;
             try { result = writeInitialization(inserted, bound, next); }
-            catch (IOException failure) { entity.configWrites().noteFailedWrite(failure); throw failure; }
+            catch (IOException failure) { initializationNotPublished(next, baseline, bound, failure); throw failure; }
             catch (RuntimeException failure) { warnGateFailure("insert the missing keys into", failure); }
             if (result != null && result.applied()) { entity.document = result.document(); bound = result.fingerprint(); }
         } else if (entity.deferInitialization) {
@@ -227,10 +227,7 @@ final class ConfigEntityLoading {
             if (result != null && result.applied()) { entity.document = result.document(); bound = result.fingerprint(); }
             else { entity.commentWriteNotAppliedAtLoad = true; }
         }
-        entity.savedSnapshot = baseline;
-        entity.configSettings().acknowledgeRaw(entity.document, entity.configSettings().configEntryFields());
-        // The bytes this entity bound or the gate wrote, never a fresh read: a later edit stays a change on disk.
-        entity.savedFileFingerprint = entityFingerprint(bound);
+        acknowledgeLoad(entity.document, baseline, bound);
         if (!conflicts.isEmpty()) {
             logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
                     "Configuration file '" + entity.configFilePath + "': " + String.join("; ", conflicts)));
@@ -425,7 +422,7 @@ final class ConfigEntityLoading {
                         entity.configComments().addEntryComment(candidate, entry.getKey());
                     }
                     entity.configComments().updateTokenComments(candidate);
-                }, () -> failure -> initializationNotPublished(read, expected, failure));
+                }, () -> failure -> initializationNotPublished(read, entity.savedSnapshot, expected, failure));
     }
 
     private void warnUnplacedDefaults(Map<String, List<String>> unplaced) {
@@ -438,11 +435,29 @@ final class ConfigEntityLoading {
         }
     }
 
-    void initializationNotPublished(ConfigDocument read, String expected, IOException failure) {
+    /**
+     * Records what a load read or its initialization write left in the file: what a reload and a save compare with (#1959).
+     *
+     * @param document    the document the file holds
+     * @param baseline    the values bound from it, and the declared defaults of the settings it lacks
+     * @param fingerprint the bytes this entity bound or the gate wrote, never a fresh read: a later edit stays a change on
+     *                    disk
+     */
+    void acknowledgeLoad(ConfigDocument document, Map<Field, Object> baseline, String fingerprint) {
+        entity.document = document;
+        entity.savedSnapshot = baseline;
+        entity.configSettings().acknowledgeRaw(document, entity.configSettings().configEntryFields());
+        entity.savedFileFingerprint = entityFingerprint(fingerprint);
+    }
+
+    /**
+     * An initialization write that failed: the values that were read stay the baseline, and the file is protected from
+     * every write until a load succeeds. This writes nothing, and the raw acknowledgement keeps the missing keys absent, so
+     * no later save inserts them.
+     */
+    void initializationNotPublished(ConfigDocument read, Map<Field, Object> baseline, String expected, IOException failure) {
         synchronized (entity) {
-            entity.document = read;
-            entity.configSettings().acknowledgeRaw(entity.document, entity.configSettings().configEntryFields());
-            entity.savedFileFingerprint = entityFingerprint(expected);
+            acknowledgeLoad(read, baseline, expected);
             if (failure != null) {
                 entity.protectFile(true);
                 entity.configWrites().noteFailedWrite(failure);

@@ -933,6 +933,25 @@ This patch only fixes defects and adds no public API.
 
 #### Commands (7.10.1)
 
+- As of 7.10.1, a command argument whose `TypeParser` returns `null` is refused with
+  `'<value>' is not a valid value.` in the sender's language, and the handler does not run (#1964). This applies
+  to commands of modules and connected external plugins. Previously a single argument ended in a
+  `NullPointerException`, and an array bound to `<name...>` reached the handler with a `null` element. A parser
+  that uses `null` for a failure, as its Javadoc allows, needs no change. A handler that skipped `null` elements
+  now does not run if one element is refused; return a marker value from the parser to keep accepting such input.
+  Tab completion offers nothing for the arguments after a refused one, as after a `TypeParseException`.
+- As of 7.10.1, a quoted argument before the one being completed is one entry, without its quotes, in the
+  `String[]` passed to `@CmdParam(suggest = ...)` providers, `TabCompletionContext#getArgs()` and the executor's
+  `suggest` hook (#1951). After `/warp share "my home" `, the array is `share`, `my home` and an empty string.
+  Previously it was `share`, `"my`, `home"` and an empty string, so later indexes shifted. This applies to
+  commands of modules and connected external plugins. Code that strips quotes from an entry needs no change.
+  Remove code that joins the pieces of a quoted argument or corrects the index for them.
+  - `raw = true` arguments keep their quotes, and the text of a `<name...>` parameter is still split at whitespace.
+    A native argument written as several words, such as a `Location`, still takes one entry per word.
+  - If the current argument is an open quote and the first request offers no match, the second request still
+    splits all arguments at whitespace, as described in [Commands (7.10)](#commands-710).
+  - `CommandContext#getRawArgs()`, `getArg` and `getArgCount` are unchanged: they split the typed text at
+    whitespace. Use `getParam` for a parsed value.
 - As of 7.10.1, a command that a module registers itself with `CommandManager#register` survives a live replacement
   through `PluginManager.register(...)` with a higher version (#1961). Before, the new copy's registration was refused
   with `ULTI-4017` while the old copy still had the label, and the command disappeared when the old copy was unloaded.
@@ -977,6 +996,37 @@ This patch only fixes defects and adds no public API.
 
 #### Configuration (7.10.1)
 
+- As of 7.10.1, a configuration whose missing keys or comments could not be written when it was registered keeps the values
+  it read as the baseline of the next reload ([#1959](https://github.com/UltiKits/UltiTools-Reborn/issues/1959)). This
+  concerns configurations a module registers itself, directly or by package, after its start-up load; configurations loaded
+  during module start-up or by `UltiToolsAPI.connect(this)` already did this. Before, a key the operator then deleted kept
+  its old value on reload, and a change the module had made in memory was silently replaced by the file's value. Now the
+  deleted key returns to its declared default and the module's change is kept, as the reload merge rule says. A
+  configuration registered on its own is now also protected when its missing keys could not be written: nothing is written
+  to the file until a reload succeeds, `saveOperatorChange` and the other operator writes are refused with that reason, and
+  the stop message says the file could not be written instead of listing its settings as never saved. After that reload,
+  `@Scheduled`, `@CmdCD` and `@EnabledBy` values bound to it are updated again. When only its comments could not be
+  refreshed, one warning says so and the file is not protected, as before. Nothing to do.
+- As of 7.10.1, writing one entry of a map setting records the order the module's map holds
+  ([#1980](https://github.com/UltiKits/UltiTools-Reborn/issues/1980)). Before, the record put a new entry last, so a sorted
+  map, a hash map, or a `LinkedHashMap` whose entries were written in another order than they were added was reported as
+  never saved at server stop although the file was right. A later `putOperatorEntry` or `changeAndSave` with the unchanged
+  held object could be refused as changed in place, and a reload after the operator deleted the whole setting did not
+  return to its default.
+  The file itself is written as before: a new entry goes last and no existing line moves. Reordering a map in memory
+  without a write still counts as an unsaved change. Once an entry of that map is written and no other entry is unsaved,
+  the new order is no longer reported, as after `save()`, and because no write moves existing lines, the next reload
+  returns the map to the file's order. Applies to modules and connected external plugins. Nothing to do.
+- As of 7.10.1, a write of one entry of a map with non-text keys, such as `Map<Integer, Integer>`, finds it by the spelling the
+  file has at that moment ([#1979](https://github.com/UltiKits/UltiTools-Reborn/issues/1979)). Before, the spelling came
+  from the last read, so when the operator had added or respelled a key by hand since (`'07':`), a command removing key `7`
+  reported success and the entry came back on reload; writing key `7` added a second spelling; `MUST_BE_PRESENT` did not
+  find the entry and `MUST_BE_ABSENT` let the write through. Now `removeOperatorEntry`, `putOperatorEntry` and
+  `saveOperatorMapEntry` change or remove the operator's `'07':` line, in the operator's spelling. `save()` follows its usual
+  rule on that line: it is written or removed only while it holds the value last read; otherwise it stays and one warning
+  names the change as not written. `BigDecimal` keys written with another number of decimals are still not found; see the
+  known limits of typed map keys. Applies to modules and connected external plugins. Nothing to do.
+
 #### Module loading (7.10.1)
 
 - As of 7.10.1, a class that does not match the installed UltiTools-API is no longer reported as `built against an
@@ -1008,6 +1058,22 @@ This patch only fixes defects and adds no public API.
 #### Services and helpers (7.10.1)
 
 #### Test kit (7.10.1)
+
+- As of 7.10.1, a player who leaves the server of an `@UltiToolsTest` takes the waiting entity tasks along, as on
+  Paper (#1965). Previously MockBukkit kept them. A task of a living player still ran when it was due, and a
+  repeating task or one submitted with `WhenUnavailable.DEFER` waited forever if the player had left while dead. Now
+  every waiting task ends `RETIRED` without running, `runOrElse` reports `ENTITY_UNAVAILABLE`,
+  `PendingTasks.isPending` is `false`, and new tasks for the player are refused until the player joins again. This
+  applies to `disconnect()`, kicks, bans, refused joins and `ServerMock.setPlayers`, and also to tasks submitted to
+  Paper's `player.getScheduler()` directly.
+  - Module authors and external plugin developers: a test that expected such a task to run after the quit now fails,
+    as the code would on a server. Otherwise no action is needed.
+  - Only players created by `ServerMock.addPlayer()`, `addPlayer(String)` and `setPlayers(int)` are covered. A
+    `PlayerMock` that the test constructs itself, or that `OfflinePlayerMock.join` creates, keeps MockBukkit's behavior.
+    So does a player removed by calling `getPlayerList().clearOnlinePlayers()` directly.
+  - In the callback of a task that a quit or kick ended, `player.isOnline()` is `false` in an in-process test. On a
+    server it is still `true`, although the player's data has already been saved. Do not decide there by `isOnline()`
+    whether to give an item: on a server the item would be lost.
 
 ### Data and storage (7.10)
 
@@ -1184,9 +1250,10 @@ not find a value returned as `"my shop"`.
 - If one suggestion was meant to fill several arguments, bind the remaining text to `<name...>` instead.
 - `raw = true` and `<name...>` parameters, other argument types and hints shown when `suggest` names no
   method stay unquoted.
-- **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
-  arguments at whitespace, so an index into it shifts after such an argument. Paper's console dispatch and
-  the panel also collapse repeated whitespace inside the quotes before the command is parsed.
+- In 7.10.0, the `String[]` passed to providers and the hook splits earlier quoted arguments at whitespace, so
+  an index into it shifts after such an argument. 7.10.1 fixes this; see [Commands (7.10.1)](#commands-7101).
+- **Known limitation:** Paper's console dispatch and the panel collapse repeated whitespace inside the quotes
+  before the command is parsed.
 
 - As of 7.10.0, a mapping format can end in an optional parameter, such as `<amount> [currency]`. Before, a bracketed parameter was refused with `ULTI-4012`. The method now runs with or without that argument and receives `null` when it is omitted. The parameter must be last and cannot be primitive or greedy, and no other mapping may use a literal at that position. A bracketed word without a matching `@CmdParam` stays a literal. If a format uses `[name]` or `[name...]` as a literal and also has a `<name>` parameter, rename the literal; registration now refuses that format.
 - As of 7.10.0, `@CmdParam(value = "world", byName = true) World world` accepts the name of a loaded world, ignoring case, or its key. Before, a `World` parameter accepted only a resource key; that remains the default. An unknown world gets one framework reply (`command.error.world_not_found`). The option is refused on any other type, including `World[]`. Classes that implement the `CmdParam` interface directly must add `byName()` to recompile; annotation uses need no change.
@@ -4076,8 +4143,11 @@ A map declared with non-text keys - `Integer`, `Long`, `Boolean`, `UUID` and the
 written under the key text the file holds: a quoted (`'01'`), whole dotted (`1.0`), exponent (`1.0e10`), alternative
 (`yes`, `off`) or upper-case spelling stays as written. Only a key the file lacks is written in its canonical text, and only
 when that text reads back to the same key (text that would load as a number is quoted, such as `'25565'`). A save, a panel
-edit, `saveOperatorChange` and `saveOperatorMapEntry` therefore never rename, requote, reorder or restructure an existing
-key, and removing an entry removes exactly its line. `saveOperatorMapEntry`, with or without an `EntryPresence` condition,
+edit and a write of one entry therefore never rename, requote, reorder or restructure an existing key, and removing an
+entry removes exactly its line. `saveOperatorChange` and `changeAndSave` with a map setting write the whole map as the
+module holds it, with the spellings of the last read: a key the operator respelled by hand since (`7: 70 # note` to
+`'07': 70 # note`) is replaced by the module's entry and loses its comment on that line. Write the one entry instead, or
+reload first. `saveOperatorMapEntry`, with or without an `EntryPresence` condition,
 accepts the key's canonical text: `saveOperatorMapEntry("limits", "1")` reaches the entry the file spells `'01'`. A key the
 operator respells by hand (`'01'` to `1`) is adopted on the next reload, without a conflict and without a write.
 
@@ -4091,12 +4161,13 @@ module removed that key or emptied the map. The file's other settings are writte
 Known limits of typed map keys. (1) If the operator respells a key by hand (`'01':` to `1:`) while the module holds an
 unsaved change to that same entry, the next reload keeps the file (the operator's bytes win, with the existing conflict
 warning) and the module's unsaved change to that entry is dropped; save module changes before hand-editing that entry.
-(2) If the operator adds a key by hand in one spelling (`'01':`) and the module writes the same key before the next reload,
-a second spelling (`1:`) can be inserted; the file then holds one key in two spellings and further writes of that setting
-are refused with the several-spellings warning above until the operator removes one and reloads, so reload after
-hand-editing map keys before the module writes them. (3) For a `SortedMap` whose key type compares different texts as one key
-(`BigDecimal` `1.0` and `1.00`), the several-spellings check does not detect the two spellings as one key, because it
-matches keys with `equals`; no shipped module uses such a map, so avoid writing one key in two numeric spellings.
+(2) Before 7.10.1, a key the operator added or respelled by hand (`'01':`) was not found by a write before the next
+reload: a removal left it, and a write of the same key could add a second spelling (`1:`). As of 7.10.1 the write uses the
+file's spelling; on an older version, reload after hand-editing map keys before the module writes them.
+(3) For a `SortedMap` whose key type compares different texts as one key (`BigDecimal` `1.0` and `1.00`), the several-spellings check does not detect the two spellings as one key,
+because it matches keys with `equals`. For the same reason a write of one entry does not find a key the operator respelled
+that way since the last read: with `'1.0'` changed to `'1.00'`, a command removing `1.0` returns normally, but the file is
+unchanged and the entry returns on reload. No shipped module uses such a map; avoid writing one key in two numeric spellings.
 
 A declared setting written as a flat dotted key is that setting (#612). When a module declares
 `@ConfigEntry(path = "features.chat")` and the file holds `features.chat: false` instead of `features:` / `chat: false`,
@@ -4293,7 +4364,8 @@ record in `compatibility/archive/6.x/records/6.3.0.md`.
 Package/directory configuration registration buffers initialization writes until every
 entity binds and validates. A refused batch creates no file and changes no existing file, including
 missing-key and language-token comment rewrites. Once accepted, files persist independently; an I/O
-failure preserves earlier successful files and protects the failed entity until a successful reload.
+failure preserves earlier successful files and protects the failed entity until a successful reload. As of 7.10.1 the same
+holds for standalone registration, except that a failure to refresh only its comments logs a warning and protects nothing.
 The flush writes through the write gate (see "Rendering and save fallback") and only while the file still
 holds the bytes read at registration; an edit made in between is kept, with one warning.
 Standalone registration still writes immediately. Framework-internal initialization bridges are not

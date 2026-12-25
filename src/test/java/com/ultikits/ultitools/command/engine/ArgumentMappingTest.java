@@ -65,6 +65,20 @@ class ArgumentMappingTest {
         assertThatThrownBy(() -> type.parse(new StringReader("bad")))
                 .isInstanceOf(CommandSyntaxException.class).hasMessageContaining("custom failure detail");
     }
+    @Test void nullFromACustomParserIsAParseFailure() {
+        var type = new TypeParserArgumentType<>(new NullParser(), new TokenArgumentType());
+        assertThatThrownBy(() -> type.parse(new StringReader("bad"))).isInstanceOf(CommandSyntaxException.class);
+    }
+    @Test void nullElementFromACustomParserRefusesTheWholeArray() {
+        var mapping = new ArgumentMapping(Object[].class, true, StringArgumentType.greedyString(),
+                new StringNativeArgumentTypes(), new TokenArgumentType(), new NullParser());
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
+        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("array")
+                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("items", StringArgumentType.greedyString())
+                        .executes(ctx -> ((Object[]) mapping.value(ctx, "items", false)).length)));
+        var source = mock(CommandSourceStack.class);
+        assertThatThrownBy(() -> dispatcher.execute("array good bad", source)).isInstanceOf(CommandSyntaxException.class);
+    }
     @Test void greedyArrayReadsTypedValuesAndEmptyArray() throws Exception {
         var mapping = ArgumentMapping.of(short[].class, true, false, new StringNativeArgumentTypes(), CommandParsers.SHARED);
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
@@ -80,5 +94,10 @@ class ArgumentMappingTest {
         @Override public Class<Object> getPrimaryType() { return Object.class; }
         @Override public List<Class<?>> getSupportedTypes() { return List.of(Object.class); }
         @Override public Object parse(String value) { throw new TypeParseException("custom failure detail"); }
+    }
+    static class NullParser implements TypeParser<Object> {
+        @Override public Class<Object> getPrimaryType() { return Object.class; }
+        @Override public List<Class<?>> getSupportedTypes() { return List.of(Object.class); }
+        @Override public Object parse(String value) { return "good".equals(value) ? value : null; }
     }
 }
