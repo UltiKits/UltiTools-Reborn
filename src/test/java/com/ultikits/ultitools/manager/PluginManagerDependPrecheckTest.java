@@ -221,7 +221,7 @@ class PluginManagerDependPrecheckTest {
             String message = String.valueOf(logRecord.getMessage());
             assertThat(logRecord.getThrown()).as("trace on: %s", message).isNull();
             assertThat(message).doesNotContain(PrecheckProviderService.class.getSimpleName())
-                    .doesNotContain("older UltiTools-API")
+                    .doesNotContain("installed UltiTools-API version")
                     .doesNotContainIgnoringCase("skipped")
                     .doesNotContain("Cannot initialize plugin");
         }

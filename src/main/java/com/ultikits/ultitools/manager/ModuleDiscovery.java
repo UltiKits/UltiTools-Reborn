@@ -305,9 +305,8 @@ final class ModuleDiscovery {
      * <p>
      * The entity scan's per-module summary in {@link ModuleScanDiagnostics} can also report this
      * cause in the same words ({@link ModuleScanDiagnostics#OLDER_API_CAUSE}). That summary covers any class skipped
-     * during the scan and therefore says "usually"; this method accepts only failures that name the
-     * framework, because here the module is refused outright and the line tells the operator what
-     * to replace.
+     * during the scan; this method accepts only failures that name the framework, because here the
+     * module is refused outright and the line tells the operator what to replace.
      *
      * @param failure the exception caught while loading the declared main class
      * @return the link of the cause chain that names a framework type the module was compiled
@@ -346,8 +345,8 @@ final class ModuleDiscovery {
      * {@code api-version} is above the installed framework's was built for a newer UltiTools-API,
      * so the occurrence identifies the installed and required levels. In every other case -- an {@code api-version} equal
      * to or below the framework's, an absent or non-integer {@code api-version}, or a framework level
-     * that cannot be read -- no comparison says otherwise, and the line keeps the older-module
-     * wording, the cause in practice (an operator upgrading the framework but not the module).
+     * that cannot be read -- the direction is not known (a module built for a newer UltiTools-API may
+     * not have raised its {@code api-version}), so the line names what to do in either case.
      */
     String frameworkApiMismatchRefusal(File pluginJar, PluginYmlReader.PluginYmlInfo ymlInfo,
             String mainClassName, Throwable failure) {
@@ -368,8 +367,8 @@ final class ModuleDiscovery {
                     + ") -- refusing to load. Cause: " + failure.getClass().getName() + ": " + failure.getMessage();
         }
         return "Module '" + pluginJar.getName() + "'" + identity + " declares main: '"
-                + mainClassName + "', but it was " + ModuleScanDiagnostics.OLDER_API_CAUSE
-                + " and is not compatible with this one -- refusing to load. Cause: "
+                + mainClassName + "', but it is " + ModuleScanDiagnostics.OLDER_API_CAUSE
+                + " -- refusing to load. " + ModuleScanDiagnostics.COMPATIBILITY_POINTER + " Cause: "
                 + failure.getClass().getName() + ": " + failure.getMessage();
     }
 
