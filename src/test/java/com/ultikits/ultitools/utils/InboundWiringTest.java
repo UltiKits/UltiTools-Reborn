@@ -172,6 +172,7 @@ class InboundWiringTest {
         FileOperationManager files = new FileOperationManager();
         bindings.files = () -> filesDecorator.apply(RemoteRequestHandlers.files(files, serverRoot.toFile(),
                 actions::add));
+        bindings.transfers = () -> RemoteRequestHandlers.transfers(files, actions::add);
         bindings.properties = () -> RemoteRequestHandlers.properties(
                 new ServerPropertiesManager(serverRoot.toFile()), actions::add);
         bindings.modules = Collections::emptyList;
@@ -209,7 +210,7 @@ class InboundWiringTest {
         assertThat(declared).containsExactly("telemetry", "logs", "events:players", "events:commands", "errors",
                 "commands", "players:actions", "files:read", "config:read", "files:write", "config:write",
                 "properties:read", "properties:write", "power", "link", "upm:pending", "on-demand", "files:manage",
-                "modules:ultimail@1.2.0");
+                "files:transfer", "modules:ultimail@1.2.0");
         assertThat(hello.getAsJsonObject("payload").getAsJsonObject("settings").get("powerActionsEnabled")
                 .getAsBoolean()).isFalse();
     }
@@ -242,6 +243,12 @@ class InboundWiringTest {
                 {"files.create", "file", "files.create.result"},
                 {"files.move", "basic", "files.move.result"},
                 {"files.copy", "basic", "files.copy.result"},
+                {"files.download.open", "basic", "files.download.open.result"},
+                {"files.download.chunk", "first", "files.download.chunk.result"},
+                {"files.upload.open", "basic", "files.upload.open.result"},
+                {"files.upload.chunk", "last-chunk", "files.upload.chunk.result"},
+                {"files.upload.commit", "basic", "files.upload.commit.result"},
+                {"files.transfer.abort", "basic", "files.transfer.abort.result"},
                 {"properties.get", "all", "properties.get.result"},
                 {"properties.update", "motd-and-view-distance", "properties.update.result"},
                 {"config.tree", "empty-payload", "config.tree.result"},

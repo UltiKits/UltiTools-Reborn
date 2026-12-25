@@ -49,7 +49,7 @@ class AgentCapabilitiesTest {
         shippedDefaults();
         assertThat(capabilities.helloCapabilities()).containsExactly("telemetry", "logs", "events:players",
                 "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand",
-                "files:manage");
+                "files:manage", "files:transfer");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
     }
@@ -95,7 +95,8 @@ class AgentCapabilitiesTest {
     void eachSwitchAddsExactlyItsNames(Capability capability, List<String> names) {
         errors.set(false);
         List<String> before = capabilities.helloCapabilities();
-        assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand", "files:manage");
+        assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand", "files:manage",
+                "files:transfer");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
         after.removeAll(before);
@@ -129,6 +130,7 @@ class AgentCapabilitiesTest {
         assertThat(capabilities.enabled("link")).isTrue();
         assertThat(capabilities.enabled("upm:pending")).isTrue();
         assertThat(capabilities.enabled("files:manage")).as("the handler names the switch that is off").isTrue();
+        assertThat(capabilities.enabled("files:transfer")).as("the handler names the switch that is off").isTrue();
         assertThat(capabilities.enabled(AgentProtocol.MODULE_CAPABILITY_SENTINEL)).isTrue();
         assertThat(capabilities.enabled("modules:ultimail@1.2.0")).isTrue();
         assertThat(capabilities.enabled("backups")).isFalse();
@@ -151,8 +153,8 @@ class AgentCapabilitiesTest {
         }
         names = capabilities.helloCapabilities();
         assertThat(names).hasSize(64);
-        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "files:manage", "modules:m00@1.0.0",
-                "modules:m51@1.0.0").doesNotContain("modules:m52@1.0.0", "modules:m79@1.0.0");
+        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "files:manage", "files:transfer",
+                "modules:m00@1.0.0", "modules:m50@1.0.0").doesNotContain("modules:m51@1.0.0", "modules:m79@1.0.0");
     }
 
     @Test

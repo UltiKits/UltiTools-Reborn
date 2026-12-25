@@ -5,12 +5,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
@@ -45,7 +48,8 @@ import org.jetbrains.annotations.ApiStatus;
  * <p><b>Never overwrites.</b> The file system decides in one step who gets the new name: an exclusive create, or a hard
  * link, which fails when the name exists ({@link #rename}). A copy is written to a temporary file in the target's
  * directory first, so a name never shows half a file. Only that last step holds the lock shared with configuration
- * writes; the copying itself does not.</p>
+ * writes; the copying itself does not. {@link RemoteFileTransfers} puts an uploaded file in its place the same way
+ * ({@link #write}).</p>
  */
 @ApiStatus.Internal
 final class RemoteFileChanges implements CloudRequestHandler {
@@ -67,6 +71,12 @@ final class RemoteFileChanges implements CloudRequestHandler {
     private static final String WRITE_DENIED = "write_denied";
     private static final String INTERNAL_ERROR = "internal_error";
     private static final int MAX_PATH_LENGTH = 512;
+    /** What the server gives any new file: its own mask applies; a temporary file is private unless told otherwise. */
+    private static final FileAttribute<?>[] AS_ANY_NEW_FILE =
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix")
+                    ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(
+                            PosixFilePermissions.fromString("rw-rw-rw-"))}
+                    : new FileAttribute<?>[0];
 
     private final FileOperationManager files;
     private final BooleanSupplier running;
@@ -104,9 +114,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
         String target = create ? to : from + " -> " + to;
         int maxBytes = channel.limits().fileMaxBytes();
         try {
-            if (!Capability.FILE_WRITE.isEnabled()) {
-                throw new Refusal(DISABLED, Capability.FILE_WRITE.refusalMessage());
-            }
+            requireEnabled(Capability.FILE_WRITE);
             Result result = switch (type) {
                 case CREATE -> locked(() -> create(to, directory));
                 case MOVE -> locked(() -> move(from, to, maxBytes));
@@ -116,19 +124,28 @@ final class RemoteFileChanges implements CloudRequestHandler {
             data.addProperty("path", to);
             data.addProperty("sizeBytes", result.size);
             data.addProperty("version", result.version);
-            audit.accept(RemoteActionLog.Entry.allowed(Capability.FILE_WRITE, type, target, "panel"));
+            record(type, target, null);
             channel.replyOk(request.id(), type + ".result", data);
         } catch (IOException failure) {
             Refusal refusal = refusalOf(failure);
-            String message = RemoteFileOperations.capped(refusal.getMessage());
-            JsonObject details = null;
-            if (DISABLED.equals(refusal.code)) {
-                details = new JsonObject();
-                details.addProperty("setting", Capability.FILE_WRITE.getConfigPath());
-            }
-            audit.accept(RemoteActionLog.Entry.denied(Capability.FILE_WRITE, type, target, "panel", message));
-            channel.replyError(request.id(), type + ".result", refusal.code, message, details);
+            record(type, target, refusal.getMessage());
+            channel.replyError(request.id(), type + ".result", refusal.code, refusal.getMessage(), refusal.details);
         }
+    }
+
+    /** Refuses while the operator's switch is off, naming its setting. */
+    static void requireEnabled(Capability capability) throws Refusal {
+        if (!capability.isEnabled()) {
+            JsonObject details = new JsonObject();
+            details.addProperty("setting", capability.getConfigPath());
+            throw new Refusal(DISABLED, capability.refusalMessage(), details);
+        }
+    }
+
+    /** Writes the one action-log entry of a decided change; {@code refusal} is what the panel is told, or null. */
+    void record(String action, String target, String refusal) {
+        audit.accept(refusal == null ? RemoteActionLog.Entry.allowed(Capability.FILE_WRITE, action, target, "panel")
+                : RemoteActionLog.Entry.denied(Capability.FILE_WRITE, action, target, "panel", refusal));
     }
 
     private Result create(String path, boolean directory) throws IOException {
@@ -142,7 +159,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
     }
 
     private Result move(String from, String to, int maxBytes) throws IOException {
-        source(from);
+        source(from, "moved or copied", WRITE_DENIED);
         Path entry = resolveEntry(from);
         if (Files.isSymbolicLink(entry)) {
             throw new Refusal(WRITE_DENIED, "The path is a symbolic link.");
@@ -156,17 +173,35 @@ final class RemoteFileChanges implements CloudRequestHandler {
     }
 
     private Result copy(String from, String to, int maxBytes) throws IOException {
-        Path source = source(from);
-        Path target = destination(to);
-        Path temporary = Files.createTempFile(target.getParent(), TEMPORARY_PREFIX, ".tmp");
-        try {
+        Path source = source(from, "moved or copied", WRITE_DENIED);
+        return place(to, temporary -> {
             Result result = copyBytes(source, temporary, maxBytes);
             // The new file is this process's own, so an owner or group it may not give away is not an error.
             PosixAttributePreserver.copyIfSupported(source.toFile(), temporary.toFile(), () -> { }, () -> { },
                     (owner, group) -> { });
+            return result;
+        });
+    }
+
+    /** Lets a file with this content appear at {@code to}, complete from the first moment and never over another. */
+    void write(String to, byte[] content) throws IOException {
+        place(to, temporary -> {
+            try (OutputStream out = disk.open(temporary)) {
+                out.write(content);
+            }
+            return null;
+        }, AS_ANY_NEW_FILE);
+    }
+
+    /** Lets {@code content} fill a temporary file beside {@code to}, then gives that file its name. */
+    private Result place(String to, Content content, FileAttribute<?>... attributes) throws IOException {
+        Path target = destination(to);
+        Path temporary = Files.createTempFile(target.getParent(), TEMPORARY_PREFIX, ".tmp", attributes);
+        try {
+            Result result = content.fill(temporary);
             return locked(() -> {
                 if (!destination(to).equals(target)) {
-                    throw new Refusal(WRITE_DENIED, "The target directory changed while the file was being copied.");
+                    throw new Refusal(WRITE_DENIED, "The target directory changed while the file was being written.");
                 }
                 rename(temporary, target);
                 return result;
@@ -256,23 +291,28 @@ final class RemoteFileChanges implements CloudRequestHandler {
         }
     }
 
-    /** The regular file a source path reaches. */
-    private Path source(String path) throws IOException {
+    /**
+     * The regular file a source path reaches.
+     *
+     * @param use       what the request does with files, for the refusal of a directory
+     * @param otherKind the code for what is neither a file nor a directory
+     */
+    Path source(String path, String use, String otherKind) throws IOException {
         Path file = allowed(files.resolveFile(path));
         if (!Files.exists(file)) {
             throw new Refusal(NOT_FOUND, "The requested file does not exist.");
         }
         if (Files.isDirectory(file)) {
-            throw new Refusal("is_directory", "The requested path is a directory; only files can be moved or copied.");
+            throw new Refusal("is_directory", "The requested path is a directory; only files can be " + use + ".");
         }
         if (!Files.isRegularFile(file)) {
-            throw new Refusal(WRITE_DENIED, "The requested path is not a regular file.");
+            throw new Refusal(otherKind, "The requested path is not a regular file.");
         }
         return file;
     }
 
     /** The place of a new entry in an existing directory. That the name is free here is not what protects it. */
-    private Path destination(String path) throws IOException {
+    Path destination(String path) throws IOException {
         Path entry = resolveEntry(path);
         AccessDecision cleanedUp = files.deniedAsCleanedUp(entry);
         if (cleanedUp != null) {
@@ -315,7 +355,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
     }
 
     /** What the panel is told: a refusal as it is, any other failure by its kind. */
-    private static Refusal refusalOf(IOException failure) {
+    static Refusal refusalOf(IOException failure) {
         if (failure instanceof Refusal refusal) {
             return refusal;
         }
@@ -352,6 +392,10 @@ final class RemoteFileChanges implements CloudRequestHandler {
         Result run() throws IOException;
     }
 
+    private interface Content {
+        Result fill(Path temporary) throws IOException;
+    }
+
     /** The size and content version of the new file; both {@code null} for a directory. */
     private record Result(Long size, String version) { }
 
@@ -374,14 +418,20 @@ final class RemoteFileChanges implements CloudRequestHandler {
         }
     }
 
-    /** A contract error code and the message the panel receives. */
-    private static final class Refusal extends IOException {
+    /** A contract error code, the message the panel receives and the details that code needs, or {@code null}. */
+    static final class Refusal extends IOException {
         private static final long serialVersionUID = 1L;
-        private final String code;
+        final String code;
+        final transient JsonObject details;
 
         Refusal(String code, String message) {
-            super(message);
+            this(code, message, null);
+        }
+
+        Refusal(String code, String message, JsonObject details) {
+            super(RemoteFileOperations.capped(message));
             this.code = code;
+            this.details = details;
         }
     }
 }

@@ -45,6 +45,7 @@ import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.RemoteActionLog;
+import com.ultikits.ultitools.manager.RemoteFileTransfers;
 import com.ultikits.ultitools.manager.RemoteRequestHandlers;
 import com.ultikits.ultitools.manager.ServerMonitorManager;
 import com.ultikits.ultitools.websocket.CloudChannel;
@@ -71,7 +72,8 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * create and handler deadlines run on a second, {@code UltiTools-CloudLinks-Timer}. Both stop in {@link #shutdown()}.
  * The file and {@code server.properties} handlers do blocking disk I/O, so each connection gets one
  * {@link SerialRequestWorker} ({@code UltiTools-CloudFiles}, daemon, bounded queue, overflow answered
- * {@code rate_limited}) that runs them in arrival order; heartbeats, acks and every other request never wait behind a
+ * {@code rate_limited}) that runs them in arrival order (file transfers included, whose idle ones the agent thread
+ * ends); heartbeats, acks and every other request never wait behind a
  * slow listing. The worker closes with its connection (on close, on the next connection, and in {@link #shutdown()}).
  * The router dispatches every other request on the agent thread, which is never the server thread; the handlers that
  * call the Bukkit API hand that work to the server thread through {@link Bindings#mainThread}.
@@ -315,6 +317,7 @@ public final class CloudFeatures {
         registerPower(router);
         registerPlayerActions(router);
         registerAll(router, RemoteRequestHandlers.FILE_TYPES, bindings.files, worker);
+        final RemoteFileTransfers transfers = registerTransfers(router, worker);
         registerAll(router, RemoteRequestHandlers.PROPERTY_TYPES, bindings.properties, worker);
         registerAll(router, PendingChangesHandler.TYPES,
                 () -> bindings.pendingChanges == null ? null : bindings.pendingChanges.apply(shutdown), worker);
@@ -330,6 +333,7 @@ public final class CloudFeatures {
         protocol.addLifecycleListener(new AgentProtocol.Listener() {
             private ScheduledFuture<?> sending;
             private ScheduledFuture<?> observing;
+            private ScheduledFuture<?> expiring;
             private Set<String> previouslyObservedChange;
 
             @Override
@@ -358,6 +362,10 @@ public final class CloudFeatures {
                             SEND_PERIOD_MS, SEND_PERIOD_MS, TimeUnit.MILLISECONDS);
                     observing = agent.scheduleWithFixedDelay(this::observeCapabilities,
                             bindings.capabilityCheckMillis, bindings.capabilityCheckMillis, TimeUnit.MILLISECONDS);
+                    if (transfers != null) {
+                        expiring = agent.scheduleWithFixedDelay(transfers::expire,
+                                SEND_PERIOD_MS, SEND_PERIOD_MS, TimeUnit.MILLISECONDS);
+                    }
                 } catch (RejectedExecutionException stopping) {
                     cancelAgentTasks();
                 }
@@ -397,6 +405,10 @@ public final class CloudFeatures {
                 if (observing != null) {
                     observing.cancel(false);
                     observing = null;
+                }
+                if (expiring != null) {
+                    expiring.cancel(false);
+                    expiring = null;
                 }
             }
         });
@@ -628,6 +640,26 @@ public final class CloudFeatures {
         }
     }
 
+    /**
+     * Registers the file transfers. The time a request arrived is taken on the agent thread, before it waits for the
+     * worker; closing the worker ends every transfer of the connection.
+     */
+    private RemoteFileTransfers registerTransfers(AgentMessageRouter router, SerialRequestWorker worker) {
+        RemoteFileTransfers transfers = bindings.transfers == null ? null : bindings.transfers.get();
+        if (transfers == null) {
+            return null;
+        }
+        worker.onClose(transfers::close);
+        CloudRequestHandler offThread = worker.wrap(transfers);
+        for (String type : RemoteRequestHandlers.TRANSFER_TYPES) {
+            router.register(type, (request, reply) -> {
+                transfers.arrived(request);
+                offThread.handle(request, reply);
+            });
+        }
+        return transfers;
+    }
+
     private void registerConfig(AgentMessageRouter router) {
         if (bindings.modules == null || bindings.configs == null || bindings.mainThread == null) {
             return;
@@ -814,6 +846,8 @@ public final class CloudFeatures {
         int fileQueueCapacity = SerialRequestWorker.DEFAULT_CAPACITY;
         /** The handler of {@code files.*}. */
         Supplier<CloudRequestHandler> files;
+        /** The transfers of one connection ({@code files:transfer}). */
+        Supplier<RemoteFileTransfers> transfers;
         Supplier<File> fileRoot;
         /** The handler of {@code properties.*}. */
         Supplier<CloudRequestHandler> properties;
@@ -892,6 +926,10 @@ public final class CloudFeatures {
             bindings.files = () -> {
                 var files = plugin.getFileOperationManager();
                 return files == null ? null : RemoteRequestHandlers.files(files, files.serverRoot(), bindings.actionLog);
+            };
+            bindings.transfers = () -> {
+                var files = plugin.getFileOperationManager();
+                return files == null ? null : RemoteRequestHandlers.transfers(files, bindings.actionLog);
             };
             bindings.fileRoot = () -> {
                 var files = plugin.getFileOperationManager();

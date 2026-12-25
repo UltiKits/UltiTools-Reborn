@@ -225,6 +225,7 @@ class ShutdownPanelMessageTracerTest {
                     {"files.create", "file", "files.create.result"},
                     {"files.move", "basic", "files.move.result"},
                     {"files.copy", "basic", "files.copy.result"},
+                    {"files.upload.commit", "basic", "files.upload.commit.result"},
                     {"properties.update", "motd-and-view-distance", "properties.update.result"},
                     {"module.request", "ultimail", "module.response"},
             };
