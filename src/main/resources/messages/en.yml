@@ -184,6 +184,9 @@ install:
   reason:
     licence_required: "Cannot install <module> <version>: this version requires a licence and is not offered for public download. Nothing was written to the modules folder."
     integrity_failed: "Refused to install <module> <version>: the file did not pass its integrity check against the catalogue (its SHA-256 or size does not match, or the catalogue gave no usable hash or size). Nothing was written to the modules folder."
+schedule:
+  restart_in: "<yellow>The server restarts in <time>."
+  restart_cancelled: "<green>The scheduled restart was cancelled."
 ul:
   reload:
     failed: "<red>Module <module> failed to reload: <error>. See the console for details."

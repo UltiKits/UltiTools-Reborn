@@ -184,6 +184,9 @@ install:
   reason:
     licence_required: "无法安装 <module> <version>：该版本需要许可证，不提供公开下载。模块目录没有任何改动。"
     integrity_failed: "已拒绝安装 <module> <version>：文件没有通过云端目录的完整性校验（SHA-256 或大小与目录不符，或目录没有给出可用的校验值）。模块目录没有任何改动。"
+schedule:
+  restart_in: "<yellow>服务器将在 <time> 后重启。"
+  restart_cancelled: "<green>定时重启已取消。"
 ul:
   reload:
     failed: "<red>模块 <module> 重载失败：<error>。详情见控制台。"

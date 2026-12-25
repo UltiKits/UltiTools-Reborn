@@ -275,6 +275,22 @@ public class CommandExecutionManager {
         return canonicalCommandDecision(canonicalCommandLine(command));
     }
 
+    /**
+     * Asks the blocklist and the fixed rules about a command without running it. On the server thread this also
+     * resolves the command's other registered names, as {@link #execute} does before it dispatches.
+     *
+     * @param commandLine the command, with or without a leading slash
+     * @return the name that is refused, or null when the command may run
+     * @since 7.12.0
+     */
+    public String blockedCommand(String commandLine) {
+        String command = canonicalCommandLine(commandLine);
+        if (!canonicalCommandDecision(command).isAllowed()) {
+            return baseCommandName(command);
+        }
+        return Bukkit.isPrimaryThread() ? blocklistedTarget(command) : null;
+    }
+
     /** Checks text already normalized at the request boundary; dispatch receives that same text. */
     private AccessDecision canonicalCommandDecision(String command) {
         if (command.isEmpty()) {
@@ -389,7 +405,7 @@ public class CommandExecutionManager {
      * not all {@code isSpaceChar} characters. Collapse their combined runs to make the result
      * stable when Paper normalizes it again (adjacent NBSPs otherwise become adjacent spaces).
      */
-    static String canonicalCommandLine(String raw) {
+    public static String canonicalCommandLine(String raw) {
         if (raw == null) {
             return "";
         }
@@ -432,7 +448,7 @@ public class CommandExecutionManager {
      * @return the text to log and record
      * @since 6.4.0
      */
-    static String loggedCommandLine(String raw, String canonical) {
+    public static String loggedCommandLine(String raw, String canonical) {
         UltiTools instance = UltiTools.getInstance();
         SensitiveCommandRegistry registry = instance == null ? null : instance.getSensitiveCommandRegistry();
         if (registry == null || canonical == null) {
