@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
@@ -58,7 +59,8 @@ public final class V2StubSession implements AutoCloseable {
 
     /** The server id the stub's welcome carries. */
     public static final String SERVER_ID = "01JTESTSERVER0000000000000";
-    private static final String CREDENTIAL = "ucs_TESTSECRET";
+    /** The linked credential, for closing its connections from the gateway. */
+    static final String CREDENTIAL = "ucs_TESTSECRET";
     private static final long WAIT_MS = 30_000L;
     /**
      * The start of {@code handler.ConsoleMirror}'s WARNING that Paper's log forwarder is missing. MockBukkit has no
@@ -82,6 +84,7 @@ public final class V2StubSession implements AutoCloseable {
     private boolean productionMainThread;
     private boolean realCommands;
     private boolean onDemand;
+    private Set<String> refused = Set.of();
     private long lastTimerRun;
     private UltiCloudStub.Handle stub;
     private CloudFeatures features;
@@ -113,6 +116,18 @@ public final class V2StubSession implements AutoCloseable {
     /** Connects to a gateway that accepts {@code on-demand}. */
     public V2StubSession onDemand() {
         onDemand = true;
+        return this;
+    }
+
+    /**
+     * Makes the next welcomes leave these capabilities out, as a gateway that does not know them does; replaces the
+     * earlier set. Before or during the session.
+     */
+    public V2StubSession refuse(String... capabilities) {
+        refused = Set.of(capabilities);
+        if (stub != null) {
+            stub.gateway().refuseCapabilities(refused);
+        }
         return this;
     }
 
@@ -193,6 +208,7 @@ public final class V2StubSession implements AutoCloseable {
         stub = UltiCloudStub.start(UltiCloudStub.Options.defaults().accessLog(temp.resolve("access.log"))
                 .acceptCredential(CREDENTIAL, SERVER_ID));
         stub.gateway().acceptOnDemand(onDemand);
+        stub.gateway().refuseCapabilities(refused);
         CloudTestAccess.setBaseUrl(stub.baseUrl());
         CloudTestAccess.storeLinkedCredential("Survival", SERVER_ID);
 

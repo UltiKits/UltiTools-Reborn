@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Filter;
 import java.util.logging.Level;
@@ -99,6 +100,8 @@ public final class AgentOutboundFeeds {
     private final LocalHistory history;
     private final HistoryRequests historyRequests;
     private final HourlyStats hourly;
+    private final PluginInventory plugins;
+    private volatile Predicate<CloudChannel> pluginDetailsAccepted = channel -> false;
     private final long createdAt;
     /** Whether the modules have loaded and registered their sensitive commands, so start-up lines can be redacted. */
     private volatile boolean serverLoaded;
@@ -152,6 +155,7 @@ public final class AgentOutboundFeeds {
         this.historyRequests = new HistoryRequests(history);
         this.hourly = new HourlyStats(history, clock, System::nanoTime, () -> ThreadLocalRandom.current()
                 .nextLong(HourlyStats.MIN_DELAY_MS, HourlyStats.MAX_DELAY_MS + 1));
+        this.plugins = new PluginInventory(mainThread);
         this.createdAt = clock.getAsLong();
         this.transmitter = new LiveTransmitter(new UltiPanelLogTransmitter.AgentLineSink() {
             @Override
@@ -190,6 +194,14 @@ public final class AgentOutboundFeeds {
         });
     }
 
+    /**
+     * @param accepted whether the gateway behind a channel accepted {@code telemetry:plugin-details}; asked for every
+     *                 {@code plugins.snapshot}
+     */
+    public void pluginDetailsAccepted(Predicate<CloudChannel> accepted) {
+        pluginDetailsAccepted = Objects.requireNonNull(accepted, "accepted");
+    }
+
     /** @return the {@code snapshot.request} handler, or {@code null} while there is no telemetry */
     public CloudRequestHandler snapshotRequests() {
         return telemetry();
@@ -221,7 +233,8 @@ public final class AgentOutboundFeeds {
                 }
                 if (found != null) {
                     monitor = found;
-                    telemetry = new AgentTelemetry(found, telemetryEnabled, clock, mainThread, snapshotRead);
+                    telemetry = new AgentTelemetry(found, telemetryEnabled, clock, mainThread, snapshotRead)
+                            .describing(plugins, channel -> pluginDetailsAccepted.test(channel));
                 }
             }
             return telemetry;
@@ -400,6 +413,7 @@ public final class AgentOutboundFeeds {
     /** Every plugin and module has loaded, so the start-up lines can be redacted and recorded. */
     public void serverLoaded() {
         serverLoaded = true;
+        plugins.serverStarted();
         captureForHistory();
     }
 
@@ -595,6 +609,7 @@ public final class AgentOutboundFeeds {
             history.point(minute);
             minute = null;
         }
+        plugins.close();
         history.run(hourly::save);
         history.shutdown();
     }

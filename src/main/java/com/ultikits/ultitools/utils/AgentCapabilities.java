@@ -25,7 +25,8 @@ import com.ultikits.ultitools.entities.Capability;
  * off by the operator" from {@code settings.powerActionsEnabled} while the handler refuses with
  * {@code power_disabled}; {@code link} is always declared, because a player link carries no action that is dangerous
  * to the server. {@code upm:pending} is always declared for listing and revoking pending module changes, with no
- * operator switch. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
+ * operator switch. {@code telemetry:plugin-details} and {@code server:info} are always declared, because they say what
+ * this version can do; {@code MONITORING} decides what is sent. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
  * the whole list never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
@@ -50,6 +51,10 @@ final class AgentCapabilities {
     static final String UPM_PENDING = "upm:pending";
     /** Upload only while someone is watching. No switch: what may be uploaded follows the kinds' own switches. */
     static final String ON_DEMAND = "on-demand";
+    /** The details of {@code plugins.snapshot}. Declared whatever the switch: it says what this version can send. */
+    static final String TELEMETRY_PLUGIN_DETAILS = "telemetry:plugin-details";
+    /** {@code server.info}. Declared whatever the switch; while it is off the request is answered so. */
+    static final String SERVER_INFO = "server:info";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -117,6 +122,8 @@ final class AgentCapabilities {
         names.add(LINK);
         names.add(UPM_PENDING);
         names.add(ON_DEMAND);
+        names.add(TELEMETRY_PLUGIN_DETAILS);
+        names.add(SERVER_INFO);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -150,6 +157,7 @@ final class AgentCapabilities {
         }
         if (POWER.equals(contractCapability) || LINK.equals(contractCapability) || UPM_PENDING.equals(contractCapability)
                 || ON_DEMAND.equals(contractCapability)
+                || TELEMETRY_PLUGIN_DETAILS.equals(contractCapability) || SERVER_INFO.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;

@@ -21,6 +21,7 @@ import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -45,7 +46,8 @@ import java.util.regex.Pattern;
  * what would be sent, so a change in a field the contract does not carry never triggers a frame.</p>
  *
  * <p>Every value is mapped into the contract's field set and bounds, and no field the contract
- * does not define is sent (no addresses, no plugin authors). Bukkit state is read only through
+ * does not define is sent (no addresses). The authors, dependencies and unloaded files of
+ * {@code plugins.snapshot} come from {@link PluginInventory}, and only for a gateway that accepted them. Bukkit state is read only through
  * {@link ServerMonitorManager}'s published sample, apart from Paper's pause flag for live TPS.</p>
  *
  * @since 6.3.1
@@ -115,6 +117,8 @@ final class AgentTelemetry implements CloudRequestHandler {
     private final LongSupplier clock;
     private final Executor mainThread;
     private final Consumer<List<String>> snapshotRead;
+    private volatile PluginInventory inventory;
+    private volatile Predicate<CloudChannel> detailsAccepted = channel -> false;
 
     // Only status crosses threads. Publish the server metadata from the main-thread welcome.
     private CloudChannel statusChannel;
@@ -144,9 +148,27 @@ final class AgentTelemetry implements CloudRequestHandler {
     }
 
     /**
+     * Adds the optional fields of {@code plugins.snapshot}.
+     *
+     * @param plugins  reads them
+     * @param accepted whether the gateway behind a channel accepted {@code telemetry:plugin-details}; asked for every
+     *                 snapshot
+     * @return this
+     */
+    AgentTelemetry describing(PluginInventory plugins, Predicate<CloudChannel> accepted) {
+        inventory = plugins;
+        detailsAccepted = accepted;
+        return this;
+    }
+
+    private boolean describes(CloudChannel channel) {
+        return inventory != null && detailsAccepted.test(channel);
+    }
+
+    /**
      * Sends the four snapshots a fresh connection starts from: {@code status},
      * {@code players.snapshot}, {@code plugins.snapshot} and {@code worlds.snapshot}, in that
-     * order. Nothing is sent while the telemetry capability is off or the channel is closed.
+     * order; with plugin details {@code plugins.snapshot} follows once the plugin folder was read. Nothing is sent while the telemetry capability is off or the channel is closed.
      *
      * <p><b>Thread rule:</b> a welcome arrives on the WebSocket thread, but the sample and the
      * snapshot bookkeeping belong to the Bukkit main thread, so the work is handed to the injected
@@ -172,7 +194,16 @@ final class AgentTelemetry implements CloudRequestHandler {
             sendStatus(channel, now);
         }
         sendForced(channel, PLAYERS_SNAPSHOT, this::playersPayload, playerTrack, now);
-        sendForced(channel, PLUGINS_SNAPSHOT, this::pluginsPayload, pluginTrack, now);
+        if (describes(channel)) {
+            inventory.refresh(() -> {
+                if (enabled(channel)) {
+                    sendForced(channel, PLUGINS_SNAPSHOT, () -> pluginsPayload(channel), pluginTrack,
+                            clock.getAsLong());
+                }
+            });
+        } else {
+            sendForced(channel, PLUGINS_SNAPSHOT, () -> pluginsPayload(channel), pluginTrack, now);
+        }
         sendForced(channel, WORLDS_SNAPSHOT, this::worldsPayload, worldTrack, now);
     }
 
@@ -231,8 +262,19 @@ final class AgentTelemetry implements CloudRequestHandler {
         }
         long now = clock.getAsLong();
         sendChanged(channel, PLAYERS_SNAPSHOT, this::playersPayload, playerTrack, now);
-        sendChanged(channel, PLUGINS_SNAPSHOT, this::pluginsPayload, pluginTrack, now);
+        if (pluginsRead(channel)) {
+            sendChanged(channel, PLUGINS_SNAPSHOT, () -> pluginsPayload(channel), pluginTrack, now);
+        }
         sendChanged(channel, WORLDS_SNAPSHOT, this::worldsPayload, worldTrack, now);
+    }
+
+    /** @return whether the plugin list can be built now; the folder is read again when a plugin came or went */
+    private boolean pluginsRead(CloudChannel channel) {
+        if (!describes(channel) || monitor.currentStateSnapshot() == pluginTrack.lastSample || inventory.current()) {
+            return true;
+        }
+        inventory.refresh(() -> { });
+        return false;
     }
 
     // Both timers may fire at the same deadline. Share one cadence with forced status sends.
@@ -288,7 +330,13 @@ final class AgentTelemetry implements CloudRequestHandler {
     public void handle(CloudRequest request, CloudChannel channel) {
         final List<String> targets = requestedTargets(request);
         final String replyTo = request.id();
-        mainThread.execute(() -> sendRequestedOrFail(replyTo, targets, channel));
+        mainThread.execute(() -> {
+            if (targets.contains("plugins") && describes(channel)) {
+                inventory.refresh(() -> sendRequestedOrFail(replyTo, targets, channel));
+            } else {
+                sendRequestedOrFail(replyTo, targets, channel);
+            }
+        });
     }
 
     /**
@@ -359,7 +407,7 @@ final class AgentTelemetry implements CloudRequestHandler {
         for (String target : targets) {
             String type = STATUS.equals(target) ? STATUS : target + ".snapshot";
             boolean pushed = STATUS.equals(type) ? sendStatus(channel, now)
-                    : sendForced(channel, type, payloadSupplier(type), track(type), now);
+                    : sendForced(channel, type, payloadSupplier(type, channel), track(type), now);
             if (pushed) {
                 sent.add(target);
             }
@@ -370,12 +418,12 @@ final class AgentTelemetry implements CloudRequestHandler {
         channel.replyOk(replyTo, SNAPSHOT_REQUEST_RESULT, data);
     }
 
-    private Supplier<JsonObject> payloadSupplier(String type) {
+    private Supplier<JsonObject> payloadSupplier(String type, CloudChannel channel) {
         switch (type) {
             case PLAYERS_SNAPSHOT:
                 return this::playersPayload;
             case PLUGINS_SNAPSHOT:
-                return this::pluginsPayload;
+                return () -> pluginsPayload(channel);
             case WORLDS_SNAPSHOT:
                 return this::worldsPayload;
             default:
@@ -573,9 +621,9 @@ final class AgentTelemetry implements CloudRequestHandler {
 
     /**
      * Builds {@code plugins.snapshot}: name, version, description (explicit JSON null when the
-     * manifest has none) and enabled. Plugin authors are deliberately not carried over.
+     * manifest has none) and enabled, with the optional fields when this gateway accepted them.
      */
-    private JsonObject pluginsPayload() {
+    private JsonObject pluginsPayload(CloudChannel channel) {
         JsonArray plugins = new JsonArray();
         for (JsonElement element : monitor.currentStateSnapshot().plugins) {
             if (plugins.size() >= MAX_PLUGIN_ENTRIES) {
@@ -607,6 +655,9 @@ final class AgentTelemetry implements CloudRequestHandler {
         }
         JsonObject payload = new JsonObject();
         payload.add("plugins", plugins);
+        if (describes(channel)) {
+            inventory.describe(payload, channel.limits().maxFrameBytes());
+        }
         return payload;
     }
 
