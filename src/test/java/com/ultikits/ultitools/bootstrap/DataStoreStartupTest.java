@@ -89,6 +89,7 @@ class DataStoreStartupTest {
             "mysql    | mysql.enable is false, so the MySQL data source was never initialized",
             "MySQL    | no registered data store provides that type",
             "postgres | no registered data store provides that type"})
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertRefused makes the assertions in the callback
     void unusableStoreStopsStartup(String type, String reason) throws Exception {
         boot("datasource:\n  type: " + type + "\n", framework -> assertRefused(framework, type, reason));
     }

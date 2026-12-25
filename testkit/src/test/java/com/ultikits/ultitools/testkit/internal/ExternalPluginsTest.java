@@ -153,7 +153,8 @@ class ExternalPluginsTest {
                     .isInstanceOf(InProcessDiagnostic.Failure.class)
                     .hasMessageContaining("ULTI-TEST-INPROC-010", ExternalFixturePlugin.class.getName(),
                             "before UltiTools was enabled", "How to fix:", "Where to read:")
-                    .hasRootCauseMessage("UltiTools is not loaded! Declare UltiTools as a dependency: "
+                    .hasRootCauseMessage("UltiTools is not loaded! If it is installed, it was disabled or did not start; "
+                            + "the server log above says why. Otherwise declare UltiTools as a dependency: "
                             + "dependencies.server.UltiTools in paper-plugin.yml, or depend: [UltiTools] in plugin.yml");
         }
     }

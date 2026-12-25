@@ -919,8 +919,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   - MySQL is tried three times, about one second apart. Each attempt ends after `mysql.connectionTimeout` plus two
     seconds, so the default settings give up within about 17 seconds. A higher `mysql.connectionTimeout`, such as
     the 30000 of configurations written before 7.7.2, extends each attempt; `0` removes the limit.
-  - Module authors need no change. The module is not loaded. A module update that was applied at such a start is
-    rolled back at the next one, so run `/upm update` again.
+  - Module authors need no change. The module is not loaded. A module update or new install that was applied at
+    such a start is rolled back at the next one, so run `/upm update` or `/upm install` again.
   - External plugins: Paper still enables a plugin with `depend: [UltiTools]`, but it closes the class loader of the
     disabled UltiTools. A first use of `UltiToolsAPI` in `onEnable()` then throws `NoClassDefFoundError`. If the
     class was already in use, `connect` throws `IllegalStateException`. Do not catch either to continue without
