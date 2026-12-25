@@ -1032,6 +1032,26 @@ This patch only fixes defects and adds no public API.
 
 #### Start-up (7.10.1)
 
+- As of 7.10.1, UltiTools does not start when `plugins/UltiTools/config.yml` exists but the server cannot read
+  settings from it (#2008). That is the case when the file is not valid YAML, does not contain `key: value` settings
+  (for example because it was saved as UTF-16), is empty (0 bytes), cannot be opened, is a directory, or is a link whose target does not exist. Previously UltiTools started on
+  its default settings, so a server configured for MySQL started on an empty SQLite store and wrote new data there.
+  Now UltiTools disables itself before it loads modules, as it does when the
+  [configured store cannot be used](#data-and-storage-710). The console names the file and, for invalid YAML, the
+  line and column, in English and Chinese. Unlike the server's own message, it does not quote the file.
+  - Server owners: fix the file or restore it from a backup, then restart. UltiTools does not change it. For the
+    default settings, delete the file and restart: a missing file is still created from the defaults. Bytes that are
+    not UTF-8 in a comment still do not stop the start.
+  - `/ul reload` with such a file keeps the settings UltiTools is running with and reports the same position. Modules
+    and external plugins are still reloaded. Previously every framework setting changed to its default.
+  - A file of 0 bytes is what a full disk or a power loss can leave behind, so it stops the start too. Previously the
+    first start with such a file added the missing panel keys to it. A `config.yml` with only comments or blank lines
+    still starts on the defaults, and UltiTools no longer adds the panel keys to it.
+  - Module authors and external plugin developers need no code change. What happens to a module, a module update and
+    an external plugin at a refused start is described for #2002 in the same section. One difference: here
+    `UltiTools.getInstance()` already returns `null` in the `onLoad()` of a plugin that loads after UltiTools. With a
+    store that cannot be used it still returns the instance there. In `onEnable()` it is `null` in both cases.
+
 #### Services and helpers (7.10.1)
 
 #### Test kit (7.10.1)
