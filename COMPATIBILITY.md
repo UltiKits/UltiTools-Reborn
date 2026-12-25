@@ -932,9 +932,9 @@ This patch only fixes defects and adds no public API.
   names the module class, the JAR and the mistake. Before, invalid YAML was reported as a missing `name:` key.
 - As of 7.10.1, `UltiToolsAPI.connect(this)` succeeds for an external plugin whose descriptor Paper accepts but the YAML
   parser of UltiTools does not, for the two reasons above. Before, the connection failed if the plugin bundled a
-  `messages/<locale>.yml` file, and an anchor that refers to itself made it fail without one. Now one WARNING names the
-  plugin, its messages use English as their source language, and its `softdepend` list is not used when UltiTools
-  explains a class it could not load. External plugin developers: remove the empty key or the anchor to use both again.
+  `messages/<locale>.yml` file, and an anchor that refers to itself made it fail without one. Now the log
+  names the JAR or the plugin and the mistake, the bundled messages use English as their source language, and the
+  `softdepend` list is not used when UltiTools explains a class it could not load. External plugin developers: remove the empty key or the anchor to use both again.
 
 #### Start-up (7.10.1)
 
