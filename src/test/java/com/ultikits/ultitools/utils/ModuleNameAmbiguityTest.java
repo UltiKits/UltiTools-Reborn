@@ -269,9 +269,9 @@ class ModuleNameAmbiguityTest {
         return jar(file, name, identifier, "fixture.of." + file.replaceAll("\\W", "_"));
     }
 
-    private File jar(String file, String name, String identifier, String main) throws IOException {
-        File jar = new File(modules, file);
-        try (var out = new JarOutputStream(new FileOutputStream(jar))) {
+    private File jar(String fileName, String name, String identifier, String main) throws IOException {
+        File jar = new File(modules, fileName);
+        try (var file = new FileOutputStream(jar); var out = new JarOutputStream(file)) {
             out.putNextEntry(new JarEntry("plugin.yml"));
             out.write(("name: " + name + "\nversion: 1.0\nmain: " + main + "\n"
                     + (identifier == null ? "" : "identify-string: " + identifier + "\n")).getBytes(StandardCharsets.UTF_8));
