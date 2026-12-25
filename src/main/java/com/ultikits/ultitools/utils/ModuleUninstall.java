@@ -528,8 +528,9 @@ final class ModuleUninstall {
                 }).add(one);
             }
             // JARs without an identifier are copies of the one other module that has their name.
-            for (List<Named> copies : modules.size() == 2 ? List.copyOf(modules) : List.<List<Named>>of()) {
-                List<Named> module = modules.get(copies == modules.getFirst() ? 1 : 0);
+            for (int index = 0; index < 2 && modules.size() == 2; index++) {
+                List<Named> copies = modules.get(index);
+                List<Named> module = modules.get(1 - index);
                 if (copies.stream().allMatch(one -> !one.loaded && one.identifier.isEmpty())
                         && module.stream().anyMatch(one -> one.names.contains(copies.getFirst().names.getFirst()))) {
                     module.addAll(copies);
@@ -638,6 +639,11 @@ final class ModuleUninstall {
             this.bystanderJars = bystanderJars;
             this.bystanderOf = bystanderOf;
             this.someCodeSourceUnknown = someCodeSourceUnknown;
+        }
+
+        /** Whether an entry has one of the module's names and is no JAR that another loaded module came from. */
+        private boolean mayBeACopy(String declaredName, String path) {
+            return names.contains(declaredName) && !bystanderJars.contains(path);
         }
 
         /**
@@ -974,12 +980,10 @@ final class ModuleUninstall {
             if (!archive.declaresAName()) {
                 return archive.state;
             }
-            boolean selected = identity.loaded.isEmpty() && archive.answersTo(identity.requested);
-            if (!selected && (!identity.names.contains(archive.declaredName)
-                    || identity.bystanderJars.contains(canonicalPathOf(file)))) {
+            if (!identity.mayBeACopy(archive.declaredName, canonicalPathOf(file))) {
                 return EntryState.NOT_THIS_MODULES;
             }
-            EntryState byIdentifier = selected ? EntryState.THIS_MODULES : byIdentifier(archive, identity, archives);
+            EntryState byIdentifier = byIdentifier(archive, identity, archives);
             if (byIdentifier == EntryState.THIS_MODULES && identity.someCodeSourceUnknown) {
                 // A loaded module's own JAR could not be determined, so this entry may be that
                 // module's rather than the target's. Deleting it on a name alone would take a
@@ -1001,6 +1005,9 @@ final class ModuleUninstall {
      * Without one, it is a copy of this module unless another module shares the name too.
      */
     private EntryState byIdentifier(ArchiveIdentity archive, ModuleIdentity identity, Map<File, ArchiveIdentity> archives) {
+        if (identity.loaded.isEmpty() && archive.answersTo(identity.requested)) {
+            return EntryState.THIS_MODULES; // The argument was checked to name one module only.
+        }
         Set<String> own = new java.util.HashSet<>();
         identity.loaded.forEach(module -> addNormalized(own, module.getIdentifyString()));
         Set<String> rivals = new java.util.HashSet<>();

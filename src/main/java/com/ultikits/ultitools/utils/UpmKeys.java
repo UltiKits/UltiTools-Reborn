@@ -403,6 +403,9 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.pending_ambiguous");
     static final MessageKey UNINSTALL_REFUSED_SEVERAL =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.several");
+    /** @deprecated since 7.10.1, replaced by {@link #UNINSTALL_REFUSED_SEVERAL}; retained for binary compatibility. */
+    @Deprecated
+    public static final MessageKey UNINSTALL_REFUSED_AMBIGUOUS = UNINSTALL_REFUSED_SEVERAL;
     static final MessageKey UNINSTALL_REFUSED_SEVERAL_NO_COMMAND =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.several_no_command");
     static final MessageKey UNINSTALL_REFUSED_SEVERAL_PARTIAL =
