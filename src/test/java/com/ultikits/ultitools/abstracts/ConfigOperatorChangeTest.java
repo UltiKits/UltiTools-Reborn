@@ -11,8 +11,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +44,8 @@ class ConfigOperatorChangeTest {
     private static final FileTime OLD = FileTime.fromMillis(1_577_836_800_000L);
     private static final String SPAWN = "spawn.yml";
     private static final String RULES = "autoreply.yml";
+    private static final String LIMITS_TEXT = "# by hand\nlimits:\n  a:\n  - 'one'\n  c:\n  - three # kept\n"
+            + "rooms:\n  hall: 1\n";
     private static final String SPAWN_TEXT = "spawn:\n"
             + "  # Spawn location\n"
             + "  location:\n"
@@ -80,6 +85,16 @@ class ConfigOperatorChangeTest {
         @ConfigEntry(path = "autoreply.rules") Map<String, Map<String, String>> rules = new LinkedHashMap<>();
 
         public AutoReply(String path) {
+            super(path);
+        }
+    }
+
+    public static class Limits extends AbstractConfigEntity {
+        @ConfigEntry(path = "limits") TreeMap<String, List<String>> limits =
+                new TreeMap<>(Map.of("default", List.of("one")));
+        @ConfigEntry(path = "rooms") Map<String, Integer> rooms = new LinkedHashMap<>();
+
+        public Limits(String path) {
             super(path);
         }
     }
@@ -191,6 +206,56 @@ class ConfigOperatorChangeTest {
 
         assertThat(read(RULES)).isEqualTo(handAdded
                 + "    server-ip:\n      keyword: ip\n      response: play.example.com\n");
+    }
+
+    /** The record of what was saved follows the order the module holds, so nothing looks unsaved afterwards (#1980). */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("a key written into the middle of a sorted map, or in another order than it was put, leaves nothing unsaved")
+    void theOrderOfWrittenEntriesIsNotAnUnsavedChange(boolean explicit) throws Exception {
+        Limits config = limits();
+
+        config.limits.put("b", new ArrayList<>(List.of("two")));
+        config.rooms.put("x", 2);
+        config.rooms.put("y", 3);
+        if (explicit) {
+            config.saveOperatorMapEntry("limits", "b");
+            config.saveOperatorMapEntry("rooms", "y");
+            assertThat(config.unsavedEntryPaths()).as("x is still unsaved").containsExactly("rooms");
+            config.saveOperatorMapEntry("rooms", "x");
+        } else {
+            config.save();
+        }
+
+        assertThat(read(RULES)).isEqualTo(LIMITS_TEXT.replace("rooms:", "  b:\n  - two\nrooms:")
+                + (explicit ? "  y: 3\n  x: 2\n" : "  x: 2\n  y: 3\n"));
+        assertThat(config.unsavedEntryPaths()).isEmpty();
+        assertThat(config.isModifiedSinceSnapshot()).isFalse();
+    }
+
+    @Test
+    @DisplayName("after such a write, an unchanged held value is accepted and a deleted setting returns to its default")
+    void aWrittenSortedMapCountsAsSaved() throws Exception {
+        Limits config = limits();
+        config.putOperatorEntry("limits", "b", new ArrayList<>(List.of("two")));
+        assertThat(config.unsavedEntryPaths()).isEmpty();
+        String written = read(RULES);
+
+        config.putOperatorEntry("limits", "b", config.limits.get("b"));
+        assertThat(read(RULES)).as("the same value").isEqualTo(written);
+
+        String deleted = "# by hand\nrooms:\n  hall: 1\n";
+        put(RULES, deleted);
+        config.reload();
+        assertThat(config.limits).containsExactly(Map.entry("default", List.of("one")));
+        assertThat(read(RULES)).as("a reload writes nothing").isEqualTo(deleted);
+    }
+
+    private Limits limits() throws IOException {
+        put(RULES, LIMITS_TEXT);
+        Limits config = new Limits(RULES);
+        config.init(plugin);
+        return config;
     }
 
     @Test
