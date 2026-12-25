@@ -64,8 +64,8 @@ class FrameworkTextCatalogueInvariantTest {
     private static final String EN_ONLY_KEY = "夹具键：只在英文目录里";
 
     private static final List<Exemption> EXEMPTIONS = Arrays.asList(
-            new Exemption("com/ultikits/ultitools/UltiTools.java", 4,
-                    "the four bilingual config.yml comment constants: English first, Chinese supplement, "
+            new Exemption("com/ultikits/ultitools/UltiTools.java", 5,
+                    "the four bilingual config.yml comment constants, five Chinese lines: English first, Chinese supplement, "
                             + "written into the operator's config file, not shown as output "
                             + "(root CLAUDE.md, Code Style & Constraints)"),
             new Exemption("com/ultikits/ultitools/entities/Capability.java", 11,

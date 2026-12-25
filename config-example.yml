@@ -122,6 +122,8 @@ ultipanel:
     # other — roots answer "where", capabilities answer "which verb". A credential-bearing file
     # inside one of these roots (data.json and similar patterns) is still refused unconditionally
     # and cannot be reopened by adding a root — that exclusion is not configurable here.
+    # Edit this file (UltiTools' own config.yml) on the server: the panel can read it but never
+    # write or delete it, whatever the roots and capabilities say.
     editable-roots:
       - "plugins"
       - "logs"
