@@ -63,8 +63,10 @@ import org.yaml.snakeyaml.error.YAMLException;
  */
 final class PluginInventory implements AutoCloseable {
 
-    /** How long a snapshot waits for the folder; after that it leaves without {@code notLoaded}. */
-    static final long WAIT_MS = 10_000L;
+    /** The contract's {@code onDemand.snapshotRead.waitMs}: how long the gateway waits for the plugin list. */
+    static final long GATEWAY_WAIT_MS = 5_000L;
+    /** How long a list waits for the folder, then it leaves without {@code notLoaded}; the rest is for the way. */
+    static final long WAIT_MS = GATEWAY_WAIT_MS * 4 / 5;
     static final int MAX_NOT_LOADED = 200;
     /** The largest descriptor that is read. */
     static final int MAX_DESCRIPTOR_BYTES = 1 << 20;
@@ -422,10 +424,11 @@ final class PluginInventory implements AutoCloseable {
         if (paper) {
             paperDependencies(yaml, depends, softDepends);
         } else {
-            // As the server does: a space in a listed name stands for an underscore.
+            // As the server does: a space in a name, here and below, stands for an underscore.
             yaml.getStringList("depend").forEach(other -> depends.add(other.replace(' ', '_')));
         }
-        return new Descriptor(yaml.getString("name"), yaml.getString("version"), yaml.getString("api-version"), depends, softDepends,
+        String name = yaml.getString("name");
+        return new Descriptor(paper || name == null ? name : name.replace(' ', '_'), yaml.getString("version"), yaml.getString("api-version"), depends, softDepends,
                 problem == null ? null : INVALID, problem);
     }
 

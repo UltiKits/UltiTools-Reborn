@@ -9,6 +9,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.utils.CloudTestAccess;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
@@ -33,6 +34,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
@@ -44,6 +47,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 /** Every snapshot here goes through the production encoder and framing, and is checked against the schema. */
@@ -177,6 +181,41 @@ class PluginInventoryTest {
                 unreadable, "null");
     }
 
+    /** Each level names the one below twice, so a few hundred bytes stand for 2^26 values. */
+    @ParameterizedTest
+    @ValueSource(strings = {"{a: *l%d, b: *l%d}", "[*l%d, *l%d]"})
+    @Timeout(value = 8, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aDescriptorThatMultipliesItselfHurtsNoOtherFile(String level) throws Exception {
+        StringBuilder text = new StringBuilder("name: Bomb\nmain: x.Y\nl0: &l0 x\n");
+        for (int i = 1; i <= 26; i++) {
+            text.append("l%d: &l%d ".formatted(i, i)).append(level.formatted(i - 1, i - 1)).append('\n');
+        }
+        Path bomb = PluginJars.write(folder.resolve("Bomb.jar"), "plugin.yml", text.append("version: *l26\n").toString());
+        PluginJars.write(folder.resolve("Shop.jar"), "plugin.yml", "name: Shop\nmain: x.Y\nversion: 1\ndepend: [Vault]\n");
+        FileTime time = Files.getLastModifiedTime(bomb);
+        for (int request = 0; request < 2; request++) {
+            JsonArray entries = snapshot().getAsJsonArray("notLoaded");
+            assertThat(entries).hasSize(2);
+            assertThat(entries.get(0).toString()).isEqualTo("{\"file\":\"Bomb.jar\",\"name\":null,\"version\":null,"
+                    + "\"reason\":\"unknown\",\"missing\":[],\"message\":\"plugin.yml cannot be read\"}");
+            assertThat(entries.get(1).getAsJsonObject().get("reason").getAsString()).isEqualTo("missing_dependency");
+            // Were the refused file opened again, it would now be no JAR at all.
+            Files.write(bomb, new byte[(int) Files.size(bomb)]);
+            Files.setLastModifiedTime(bomb, time);
+        }
+    }
+
+    @Test
+    void anOldFileOfAPluginWithASpaceInItsNameIsRecognised() throws Exception {
+        load("My_Shop", "MyShop-2.jar", "name: My Shop\nmain: x.Y\nversion: 2\n");
+        PluginJars.write(folder.resolve("MyShop-1.jar"), "plugin.yml",
+                "name: My Shop\nmain: x.Y\nversion: 1\ndepend: [Gone]\n");
+        JsonObject entry = only(snapshot());
+        assertThat(entry.get("name").getAsString()).isEqualTo("My_Shop");
+        assertThat(entry.get("reason").getAsString()).isEqualTo("unknown");
+        assertThat(entry.get("message").getAsString()).isEqualTo("a plugin with this name is loaded already");
+    }
+
     @Test
     void aFileAddedOrChangedAfterTheStartIsNotJudged() throws Exception {
         PluginJars.write(folder.resolve("Changed.jar"), "plugin.yml", "name: Changed\n");
@@ -235,6 +274,15 @@ class PluginInventoryTest {
         inventory.refresh(() -> { });
         mainThread.take().run();
         assertThat(snapshot().has("notLoaded")).isTrue();
+    }
+
+    @Test
+    void theWaitEndsBeforeTheGatewayStopsWaiting() throws Exception {
+        Matcher contract = Pattern.compile("\\| `onDemand\\.snapshotRead\\.waitMs` \\| (\\d+) \\|")
+                .matcher(ContractFixtures.text("PROTOCOL.md"));
+        assertThat(contract.find()).isTrue();
+        assertThat(PluginInventory.GATEWAY_WAIT_MS).isEqualTo(Long.parseLong(contract.group(1)));
+        assertThat(PluginInventory.WAIT_MS).isPositive().isLessThan(PluginInventory.GATEWAY_WAIT_MS);
     }
 
     @Test
@@ -392,6 +440,29 @@ class PluginInventoryTest {
         assertThat(payload.getAsJsonArray("plugins")).hasSize(200)
                 .noneMatch(entry -> entry.getAsJsonObject().has("details"));
         assertThat(payload.getAsJsonArray("notLoaded")).hasSize(1);
+    }
+
+    @Test
+    void theListIsMeasuredWithItsEnvelope() throws Exception {
+        smallestFrame();
+        int limit = socket.limits().maxFrameBytes();
+        crowd(100, 1);
+        int gap = limit - PluginInventory.ENVELOPE_BYTES - snapshot().toString().length();
+        when(loaded.getLast().getPluginMeta().getDescription()).thenReturn("d".repeat(1 + gap / 100));
+        PluginMeta first = paperMeta();
+        when(first.getAuthors()).thenReturn(List.of("a".repeat(128), "b".repeat(128), "c".repeat(128)));
+        when(loaded.getFirst().getPluginMeta()).thenReturn(first);
+        int length = 1 + gap / 100 + gap % 100;
+        when(first.getDescription()).thenReturn("d".repeat(length));
+        JsonObject full = snapshot();
+        assertThat(full.toString().length()).isEqualTo(limit - PluginInventory.ENVELOPE_BYTES);
+        assertThat(details(full, 0)).as("exactly at the limit").isNotNull();
+        when(first.getDescription()).thenReturn("d".repeat(length + 1));
+        assertThat(details(snapshot(), 0)).as("one byte more").isNull();
+        // The payload alone would fit here, the frame would not: without the reserve nothing would arrive.
+        when(first.getDescription()).thenReturn("d".repeat(length + 250));
+        when(loaded.getLast().getPluginMeta().getDescription()).thenReturn("d".repeat(3 + gap / 100));
+        assertThat(details(snapshot(), 0)).isNull();
     }
 
     @Test

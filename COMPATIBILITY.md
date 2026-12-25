@@ -943,6 +943,12 @@ Module authors need no change, and nothing new is sent about a module. External 
 
 ### Module loading and components (7.12)
 
+As of 7.12.0, a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than 100,000 values once every
+use is written out is refused like any other unreadable descriptor. Before, a file of a few hundred bytes could use up
+the server's memory. The log names the JAR and says `its anchors repeat too much`. For comparison, EssentialsX 2.22.0,
+with 67 KB of commands and permissions, holds 3,718 values. Module authors and external plugin developers: nothing to
+change, unless a descriptor repeats large anchors; then write the values once and rebuild.
+
 ### Services and helpers (7.12)
 
 ### Test kit (7.12)

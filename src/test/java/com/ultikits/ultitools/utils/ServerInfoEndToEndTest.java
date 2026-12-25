@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.contract.ContractSchemas;
+import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.manager.PluginJars;
 import com.ultikits.ultitools.stub.StubGateway;
 import java.nio.file.Files;
@@ -122,6 +123,8 @@ class ServerInfoEndToEndTest {
     void aNewGatewayThenAnOldOne() throws Exception {
         session.start(null);
         assertShop(requestedPlugins());
+        assertThat(CloudFeatures.installed().gatewayAccepted(new RecordingChannel(), DETAILS))
+                .as("an acceptance belongs to its own connection").isFalse();
 
         session.refuse(DETAILS);
         int before = session.stub().gateway().received("plugins.snapshot").size();
