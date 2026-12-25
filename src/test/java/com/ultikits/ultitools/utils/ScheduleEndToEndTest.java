@@ -4,6 +4,7 @@ import static com.ultikits.ultitools.utils.ScheduledTaskTest.DAILY;
 import static com.ultikits.ultitools.utils.ScheduledTaskTest.command;
 import static com.ultikits.ultitools.utils.ScheduledTaskTest.task;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -19,6 +20,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockito.stubbing.Answer;
 
 /** The schedule requests from the stub gateway, through the production wiring, to the task file and back. */
 @DisplayName("schedule end to end: gateway to task file and back")
@@ -48,6 +51,8 @@ class ScheduleEndToEndTest {
     private Path file;
     private ScheduledTasks tasks;
     private final Queue<Runnable> serverThread = new ConcurrentLinkedQueue<>();
+    /** Which method of the task service the request handler called, and on which thread. */
+    private final Set<String> calls = ConcurrentHashMap.newKeySet();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -76,7 +81,12 @@ class ScheduleEndToEndTest {
             tasks = new ScheduledTasks(file, Clock.systemUTC(), System::nanoTime, serverThread::add,
                     plugin.getCommandExecutionManager(), BukkitPowerExecutor.create(),
                     entry -> plugin.getRemoteActionLog().record(entry));
-            when(plugin.getScheduledTasks()).thenReturn(tasks);
+            Answer<Object> real = delegatesTo(tasks);
+            ScheduledTasks observed = mock(ScheduledTasks.class, call -> {
+                calls.add(call.getMethod().getName() + " on " + Thread.currentThread().getName());
+                return real.answer(call);
+            });
+            when(plugin.getScheduledTasks()).thenReturn(observed);
         });
         session.reply("status", 1);
     }
@@ -169,6 +179,10 @@ class ScheduleEndToEndTest {
         assertThat(session.actions()).extracting(RemoteActionLog.Entry::getAction).containsExactly(
                 "schedule.save.create", "schedule.run", "schedule.save.update", "schedule.delete");
         assertThat(session.stub().accessLog().count("WS-INVALID")).isZero();
+        // Reading and saving can take long, so none of it may hold up the thread that receives the messages.
+        String worker = " on " + SerialRequestWorker.THREAD_NAME;
+        assertThat(calls).contains("nextRuns" + worker, "save" + worker, "run" + worker, "delete" + worker)
+                .allSatisfy(call -> assertThat(call).endsWith(worker));
     }
 
     @Test

@@ -32,9 +32,12 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
  * worker, {@link PlayerLinkChannel} for the link handler thread. {@link PendingChangesHandler} takes its own permit
  * on the serial worker for {@code upm.pending.revoke}, which is not in the refusal table below. If refused, it
  * replies with {@code upm.pending.revoke.result} and {@code internal_error}; {@code upm.pending.list} is read-only
- * and takes no permit. The command handler reads the same flag through {@code Bindings#disabling} on the server
- * thread; work handed to the server thread is not waited for, since it can only run in a later tick and Bukkit
- * cancels it when UltiTools disables.
+ * and takes no permit. {@link ScheduleRequestHandler} hands its change to the thread of {@link ScheduledTasks}
+ * without a permit of its own: {@code onDisable} calls {@link ScheduledTasks#close()} before the action log closes,
+ * and that waits up to three seconds for the changes already handed over. A permit held until the answer would make
+ * the disable wait for a {@code schedule.run} that itself waits for the server thread. The command handler reads the
+ * same flag through {@code Bindings#disabling} on the server thread; work handed to the server thread is not waited
+ * for, since it can only run in a later tick and Bukkit cancels it when UltiTools disables.
  * <p>
  * <b>Types covered by the router and their refusal:</b>
  * <ul>

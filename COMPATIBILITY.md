@@ -965,11 +965,13 @@ As of 7.12.0, the panel can list, create, change, delete and start the scheduled
 - **Switches.** Reading the list follows `ultipanel.capabilities.monitoring`. Everything else needs the new switch
   `ultipanel.capabilities.schedule`, which is `false` by default. The first start after the upgrade inserts
   `schedule: false` with its comments under `ultipanel.capabilities` in an existing `config.yml`; the rest of the file
-  stays as it is. To manage tasks from the panel, set it to `true` and run `/ul reload`. While it is off, the tasks
-  that already exist keep running.
+  stays as it is. If the framework cannot add it without changing other parts of the file, for example because values
+  are aligned by hand, it leaves the file alone and logs a warning. The switch then counts as off; add the line
+  yourself. To manage tasks from the panel, set it to `true` and run `/ul reload`. While it is off, the tasks that
+  already exist keep running.
 - **What a task may contain.** Saving an enabled task also needs `ultipanel.capabilities.commands` if it runs commands
   and `ultipanel.capabilities.power-actions` if it restarts the server, and none of its commands may be on
-  `ultipanel.commands.blocklist`. A disabled task is saved without these checks, so a task can always be turned off.
+  `ultipanel.commands.blocklist`. A disabled task is saved without these checks, so they never prevent turning a task off.
   They are made again before every run.
 - **The switches are not in the `hello`.** It declares `schedule` whatever they say. A request whose switch is off is
   answered `disabled_by_config`, with the key in `details.setting`.
