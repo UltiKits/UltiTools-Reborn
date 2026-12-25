@@ -270,15 +270,17 @@ class RemoteFileChangesTest {
     }
 
     @Test
-    @DisplayName("a device is neither copied nor moved")
-    void onlyRegularFilesAreMovedAndCopied() throws Exception {
-        Path devices = Path.of("/dev");
-        org.junit.jupiter.api.Assumptions.assumeTrue(Files.exists(devices.resolve("null")), "needs /dev/null");
-        pointManagerAt(files, tmp, tmp.resolve("plugins"), Files.createSymbolicLink(tmp.resolve("devices"), devices));
-        List<String> before = tree();
-        assertThat(assertError(copy("devices/null", "plugins/b.txt"), "write_denied")).contains("not a regular file");
-        assertThat(assertError(move("devices/null", "plugins/b.txt"), "write_denied")).contains("not a regular file");
-        assertThat(tree()).isEqualTo(before);
+    @DisplayName("a socket file is neither copied nor moved")
+    void onlyRegularFilesAreMovedAndCopied() throws IOException {
+        try (java.nio.channels.ServerSocketChannel socket =
+                     java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX)) {
+            socket.bind(java.net.UnixDomainSocketAddress.of(tmp.resolve("plugins/socket")));
+            assertThat(assertError(copy("plugins/socket", "plugins/b.txt"), "write_denied")).contains("not a regular file");
+            assertThat(assertError(move("plugins/socket", "plugins/b.txt"), "write_denied")).contains("not a regular file");
+            assertThat(tree()).containsExactly("plugins/socket");
+        } catch (UnsupportedOperationException unsupported) {
+            org.junit.jupiter.api.Assumptions.abort("needs Unix domain sockets");
+        }
     }
 
     @Test
