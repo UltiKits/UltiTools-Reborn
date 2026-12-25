@@ -15,12 +15,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 /** Every frame the framework sends here is checked against the vendored schema by the stub gateway. */
 @DisplayName("bans.list, bans.add and bans.remove end to end on the stub gateway")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class BansEndToEndTest {
 
     private static final String SWITCH = "ultipanel.capabilities.player-bans";
