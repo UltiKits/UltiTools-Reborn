@@ -203,6 +203,17 @@ class RemoteFileTransfersTest {
         assertThat(seen).isEqualTo(14);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {4, 5})
+    @DisplayName("a chunk of the right length without its base64 padding is refused")
+    void paddingIsRequired(int size) {
+        String padded = base64(new byte[size]);
+        String id = openUpload("plugins/a.bin", new byte[size]);
+        assertError(sendChunk(id, 0, padded.replace("=", "")), "invalid_message");
+        ok(sendChunk(id, 0, padded));
+        ok(commit(id));
+    }
+
     @Test
     @DisplayName("an upload takes the next chunk or the last one again unchanged; anything else leaves it as it was")
     void chunkOrder() throws IOException {
@@ -572,6 +583,28 @@ class RemoteFileTransfersTest {
     }
 
     // ---------------------------------------------------------------------------------------- two at once
+
+    @Test
+    @DisplayName("a target directory swapped for a link while the commit writes gets nothing")
+    void theDirectoryIsSwappedDuringTheCommit() throws IOException {
+        Path directory = Files.createDirectories(tmp.resolve("plugins/dir"));
+        changes.useForTesting(new RemoteFileChanges.Disk() {
+            @Override
+            OutputStream open(Path temporary) throws IOException {
+                OutputStream out = super.open(temporary);
+                Files.move(directory, tmp.resolve("plugins/moved"));
+                Files.createSymbolicLink(directory, tmp.resolve("plugins/sub"));
+                Files.createFile(tmp.resolve("plugins/sub").resolve(temporary.getFileName()));
+                return out;
+            }
+        }, RemoteFileChanges.COPY_DEADLINE_MS);
+        String id = openUpload("plugins/dir/a.txt", bytes("content"));
+        ok(sendChunk(id, 0, bytes("content")));
+        assertError(commit(id), "write_denied");
+        assertThat(tmp.resolve("plugins/sub")).isEmptyDirectory();
+        assertThat(tmp.resolve("plugins/moved/a.txt")).doesNotExist();
+        assertThat(open()).isEmpty();
+    }
 
     @Test
     @DisplayName("a connection that closes in the middle of a commit does not stop it: the file appears complete")
