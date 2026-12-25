@@ -1,0 +1,15 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "files.download.open.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "error",
+    "code": "file_too_large",
+    "message": "larger than 10 MiB",
+    "details": {
+      "maxBytes": 10485760
+    }
+  }
+}

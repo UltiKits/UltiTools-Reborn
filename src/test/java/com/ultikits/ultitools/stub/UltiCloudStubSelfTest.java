@@ -236,7 +236,7 @@ class UltiCloudStubSelfTest {
         assertThat(contract.message("command.execute").ackFirst()).isTrue();
         assertThat(contract.message("player.link.create").replies())
                 .containsExactly("player.link.created", "player.link.completed", "player.link.expired");
-        assertThat(contract.messages()).hasSize(96);
+        assertThat(contract.messages()).hasSize(116);
         assertThat(List.of("server:info", "backups", "commands:formatted", "telemetry:performance",
                 "telemetry:plugin-details")).as("capabilities of requests and of optional fields")
                 .allMatch(contract::knowsCapability);
@@ -399,10 +399,12 @@ class UltiCloudStubSelfTest {
     @Test
     void sendBuildsEveryDownTypeFromItsVendoredFixture() throws Exception {
         Login login = login();
-        AgentClient client = connectAndHello(login, "link", "events:players");
+        AgentClient client = connectAndHello(login, "link", "events:players", "files:transfer");
         JsonObject create = frame("player.link.create", "auth-plugin-not-registered.json");
         client.send(create);
         assertThat(stub.gateway().awaitReceived("player.link.create", 1, 5000)).hasSize(1);
+        client.send(frame("files.transfer.abort", "basic.json"));
+        assertThat(stub.gateway().awaitReceived("files.transfer.abort", 1, 5000)).hasSize(1);
         int sent = 0;
         for (UltiCloudStub.MessageType type : stub.contract().messages()) {
             if (!type.down() || "credential.rotate".equals(type.type())) {

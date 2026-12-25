@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 
 final class AgentMessageTypes {
-    static final String CONTRACT_VERSION = "2.4.0";
+    static final String CONTRACT_VERSION = "2.5.0";
     enum Direction { UP, DOWN, BOTH }
     enum ReplyTo { REQUIRED, FORBIDDEN, OPTIONAL }
 
@@ -114,6 +114,26 @@ final class AgentMessageTypes {
         add(specs, "world.settings.update.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
         add(specs, "world.save", Direction.DOWN, ReplyTo.FORBIDDEN, "worlds:settings", false, false);
         add(specs, "world.save.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "files.download.open", Direction.DOWN, ReplyTo.FORBIDDEN, "files:transfer", false, false);
+        add(specs, "files.download.open.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "files.download.chunk", Direction.DOWN, ReplyTo.FORBIDDEN, "files:transfer", false, false);
+        add(specs, "files.download.chunk.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "files.upload.open", Direction.DOWN, ReplyTo.FORBIDDEN, "files:transfer", false, false);
+        add(specs, "files.upload.open.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "files.upload.chunk", Direction.DOWN, ReplyTo.FORBIDDEN, "files:transfer", false, false);
+        add(specs, "files.upload.chunk.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "files.upload.commit", Direction.DOWN, ReplyTo.FORBIDDEN, "files:transfer", false, false);
+        add(specs, "files.upload.commit.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "files.transfer.abort", Direction.BOTH, ReplyTo.FORBIDDEN, "files:transfer", false, false);
+        add(specs, "files.transfer.abort.result", Direction.BOTH, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "schedule.list", Direction.DOWN, ReplyTo.FORBIDDEN, "schedule", false, false);
+        add(specs, "schedule.list.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "schedule.save", Direction.DOWN, ReplyTo.FORBIDDEN, "schedule", false, false);
+        add(specs, "schedule.save.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "schedule.delete", Direction.DOWN, ReplyTo.FORBIDDEN, "schedule", false, false);
+        add(specs, "schedule.delete.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "schedule.run", Direction.DOWN, ReplyTo.FORBIDDEN, "schedule", false, false);
+        add(specs, "schedule.run.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
         SPECS = Collections.unmodifiableMap(specs);
     }
 

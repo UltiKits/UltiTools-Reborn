@@ -1,0 +1,121 @@
+{
+  "$comment": "Golden cases for the runtime check file-chunk (packages/contracts/src/protocol/file-chunk.ts). The framework (Java) must pass every case; `interface` says whether the interface, which does not know the file size, can see the problem. `rawBytes` stands for the base64 of that many zero bytes. Every data value is valid against the schema.",
+  "cases": [
+    {
+      "name": "full-first-chunk",
+      "sizeBytes": 400000,
+      "index": 0,
+      "rawBytes": 262144,
+      "valid": true
+    },
+    {
+      "name": "last-chunk",
+      "sizeBytes": 400000,
+      "index": 1,
+      "rawBytes": 137856,
+      "valid": true
+    },
+    {
+      "name": "last-chunk-is-full",
+      "sizeBytes": 524288,
+      "index": 1,
+      "rawBytes": 262144,
+      "valid": true
+    },
+    {
+      "name": "only-chunk",
+      "sizeBytes": 12,
+      "index": 0,
+      "data": "aGVsbG8sIHdvcmxk",
+      "valid": true
+    },
+    {
+      "name": "one-byte",
+      "sizeBytes": 1,
+      "index": 0,
+      "data": "eA==",
+      "valid": true
+    },
+    {
+      "name": "first-chunk-short",
+      "sizeBytes": 400000,
+      "index": 0,
+      "rawBytes": 262143,
+      "valid": false,
+      "why": "除最后一块外必须正好 262144 字节",
+      "interface": false
+    },
+    {
+      "name": "chunk-too-long",
+      "sizeBytes": 400000,
+      "index": 0,
+      "rawBytes": 262145,
+      "valid": false,
+      "why": "超过一块的大小",
+      "interface": true
+    },
+    {
+      "name": "last-chunk-short",
+      "sizeBytes": 400000,
+      "index": 1,
+      "rawBytes": 137855,
+      "valid": false,
+      "why": "最后一块应为余下的 137856 字节",
+      "interface": false
+    },
+    {
+      "name": "last-chunk-long",
+      "sizeBytes": 400000,
+      "index": 1,
+      "rawBytes": 137857,
+      "valid": false,
+      "why": "最后一块应为余下的 137856 字节",
+      "interface": false
+    },
+    {
+      "name": "index-past-the-end",
+      "sizeBytes": 400000,
+      "index": 2,
+      "data": "AAAA",
+      "valid": false,
+      "why": "400000 字节只有 2 块",
+      "interface": false
+    },
+    {
+      "name": "empty-file",
+      "sizeBytes": 0,
+      "index": 0,
+      "data": "AAAA",
+      "valid": false,
+      "why": "0 字节的文件没有块",
+      "interface": false
+    },
+    {
+      "name": "length-not-a-multiple-of-four",
+      "sizeBytes": 12,
+      "index": 0,
+      "data": "aGVsbG8sIHdvcmxkA",
+      "valid": false,
+      "why": "base64 长度是 4 的倍数",
+      "interface": true
+    },
+    {
+      "name": "padding-missing",
+      "sizeBytes": 1,
+      "index": 0,
+      "data": "eAAAA",
+      "valid": false,
+      "why": "要用 = 补齐",
+      "interface": true
+    },
+    {
+      "name": "padding-too-short",
+      "sizeBytes": 1,
+      "index": 0,
+      "data": "AAAAeA=",
+      "valid": false,
+      "why": "要用 = 补齐到 4 的倍数",
+      "interface": true
+    }
+  ]
+}
