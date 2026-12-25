@@ -235,7 +235,7 @@ class RelationalSchemaUpgradeTest {
             });
             assertThatThrownBy(() -> new SQLiteDataOperator<>(source, Row.class))
                     .isInstanceOf(DataAccessException.class).hasMessageContaining("upgrade_row.world")
-                    .cause().hasMessageStartingWith("connection lost")
+                    .cause().hasMessageContaining("ALTER TABLE")
                     .satisfies(failure -> assertThat(failure.getSuppressed()).hasSize(1));
         }
     }

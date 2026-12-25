@@ -21,6 +21,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -34,6 +35,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.server.ServerLoadEvent;
 import org.jetbrains.annotations.ApiStatus;
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
@@ -81,7 +83,9 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
- * {@code history.request} (contract 2.3.0), {@code command.complete} (contract 2.4.0).
+ * {@code history.request} (contract 2.3.0), {@code players.search}, {@code players.get}, {@code bans.*},
+ * {@code world.settings.get}, {@code world.settings.update}, {@code world.save} and {@code command.complete} (contract
+ * 2.4.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -141,6 +145,9 @@ public final class CloudFeatures {
 
     private final AgentOutboundFeeds outbound;
 
+    /** Lives as long as the plugin is enabled, so a reconnect keeps its index; {@code null} when not bound. */
+    private final PlayerDirectory playerDirectory;
+
     /** Shared by every connection, so at most one completion is on the server thread; {@code null} when not bound. */
     private final CommandCompletionHandler commandCompletion;
 
@@ -162,7 +169,10 @@ public final class CloudFeatures {
         this.outbound = new AgentOutboundFeeds(bindings.monitor, () -> capabilities.enabled(TELEMETRY),
                 () -> capabilities.enabled("logs"), () -> capabilities.enabled("errors"),
                 bindings.errors == null ? () -> null : bindings.errors, bindings.clock, bindings.mainThread,
-                this::recordSnapshotRead);
+                this::recordSnapshotRead, live -> gatewayAccepted(live, AgentCapabilities.TELEMETRY_PERFORMANCE));
+        this.playerDirectory = bindings.levelDirectory == null || bindings.mainThread == null ? null
+                : new PlayerDirectory(new PlayerFiles(bindings.levelDirectory), bindings.mainThread,
+                        bindings.listeners, () -> bindings.switches.test(Capability.MONITORING));
         this.commandCompletion = bindings.commands == null || bindings.mainThread == null ? null
                 : new CommandCompletionHandler(bindings.commands, () -> bindings.switches.test(Capability.COMMANDS),
                         bindings.mainThread, timers);
@@ -283,6 +293,9 @@ public final class CloudFeatures {
             cancel.run();
         }
         outbound.shutdown();
+        if (playerDirectory != null) {
+            playerDirectory.shutdown();
+        }
         if (commandCompletion != null) {
             commandCompletion.shutdown();
         }
@@ -324,6 +337,8 @@ public final class CloudFeatures {
         registerCommands(router);
         registerPower(router);
         registerPlayerActions(router);
+        registerBans(router);
+        registerWorldSettings(router);
         registerAll(router, RemoteRequestHandlers.FILE_TYPES, bindings.files, worker);
         registerAll(router, RemoteRequestHandlers.PROPERTY_TYPES, bindings.properties, worker);
         registerAll(router, PendingChangesHandler.TYPES,
@@ -335,6 +350,10 @@ public final class CloudFeatures {
         registerSnapshots(router);
         router.register("watch.set", outbound.watchRequests());
         registerHistory(router, protocol);
+        if (playerDirectory != null) {
+            router.register(PlayerDirectory.SEARCH, playerDirectory);
+            router.register(PlayerDirectory.GET, playerDirectory);
+        }
         // The protocol layer consumes inbound error frames itself; the link channel hears them as reply listener.
         protocol.addReplyListener(playerLinkChannel::onErrorReply);
         protocol.addLifecycleListener(new AgentProtocol.Listener() {
@@ -482,6 +501,9 @@ public final class CloudFeatures {
                 return;
             }
             mainTimerCancel = bindings.mainTimer.apply(outbound::mainThreadSecond);
+            if (bindings.tickEnds != null) {
+                bindings.tickEnds.accept(outbound::tickEnded);
+            }
         }
     }
 
@@ -622,6 +644,28 @@ public final class CloudFeatures {
                                 PlayerActionHandler.TYPE + "." + action, player, PANEL_ACTOR, reason));
                     }
                 }, timers));
+    }
+
+    private void registerBans(AgentMessageRouter router) {
+        if (bindings.mainThread == null) {
+            return;
+        }
+        BansHandler bans = new BansHandler(bindings.mainThread, bindings.banFile, bindings.switches,
+                this::recordAction, bindings.clock);
+        for (String type : List.of(BansHandler.LIST, BansHandler.ADD, BansHandler.REMOVE)) {
+            router.register(type, bans);
+        }
+    }
+
+    private void registerWorldSettings(AgentMessageRouter router) {
+        if (bindings.mainThread == null) {
+            return;
+        }
+        WorldSettingsHandler worlds = new WorldSettingsHandler(bindings.mainThread, bindings.switches,
+                this::recordAction, timers);
+        router.register(WorldSettingsHandler.GET, worlds);
+        router.register(WorldSettingsHandler.UPDATE, worlds);
+        router.register(WorldSettingsHandler.SAVE, worlds);
     }
 
     private static void registerAll(AgentMessageRouter router, List<String> types,
@@ -770,9 +814,23 @@ public final class CloudFeatures {
         return ledger;
     }
 
+    /** Reads the length of each tick, which Paper measures from its start to the end of its work, without the sleep. */
+    private record TickListener(DoubleConsumer ticks) implements Listener {
+        @EventHandler(priority = EventPriority.MONITOR)
+        public void onTickEnd(ServerTickEndEvent event) {
+            ticks.accept(event.getTickDuration());
+        }
+    }
+
     /** @return the bindings these features were built from */
     Bindings bindings() {
         return bindings;
+    }
+
+    /** @return whether {@code channel} belongs to the current connection and its gateway accepted {@code capability} */
+    private boolean gatewayAccepted(CloudChannel channel, String capability) {
+        AgentProtocol current = protocol;
+        return current != null && current.channel() == channel && current.acceptedCapabilities().contains(capability);
     }
 
     private CloudChannel liveChannel() {
@@ -810,6 +868,12 @@ public final class CloudFeatures {
         Supplier<CommandExecutionManager> commands;
         /** Runs Bukkit work on the server thread, in submission order. */
         Executor mainThread;
+        /** Where the server saves its player ban list: a fixed name in its working directory. */
+        Path banFile = Path.of("banned-players.json");
+        /** The main world's folder, which holds the player files; {@code null} serves no player directory. */
+        Supplier<Path> levelDirectory;
+        /** Registers a listener with the server. */
+        Consumer<Listener> listeners = listener -> { };
         /** Whether the plugin is being disabled. */
         BooleanSupplier disabling;
         /**
@@ -853,6 +917,11 @@ public final class CloudFeatures {
          * Ticks, not a wall-clock hop, so the TPS sample measures the server.
          */
         Function<Runnable, Runnable> mainTimer;
+        /**
+         * Hands the length of every later server tick, in milliseconds, to a consumer on the server thread until the
+         * plugin is disabled; {@code null} measures no ticks.
+         */
+        Consumer<DoubleConsumer> tickEnds;
         /** Epoch milliseconds for the telemetry cadence and the log rate bucket. */
         LongSupplier clock = System::currentTimeMillis;
 
@@ -874,6 +943,8 @@ public final class CloudFeatures {
             bindings.commands = plugin::getCommandExecutionManager;
             bindings.mainThread = runnable -> PluginInitiationUtils.scheduleUnlessDisabling("UltiCloud request",
                     () -> FrameworkScheduling.scheduler().global().run(runnable));
+            bindings.levelDirectory = () -> Bukkit.getServer().getLevelDirectory();
+            bindings.listeners = listener -> Bukkit.getPluginManager().registerEvents(listener, plugin);
             bindings.disabling = () -> !PluginInitiationUtils.isAcceptingPanelMessages();
             bindings.shutdown = PluginInitiationUtils.PANEL_CHANGE_SIGNAL;
             bindings.monitor = plugin::getServerMonitorManager;
@@ -888,6 +959,11 @@ public final class CloudFeatures {
                     }
                 };
             };
+            bindings.tickEnds = ticks -> bindings.mainThread.execute(() -> {
+                if (plugin.isEnabled()) {
+                    Bukkit.getPluginManager().registerEvents(new TickListener(ticks), plugin);
+                }
+            });
             bindings.power = BukkitPowerExecutor::create;
             bindings.actionLog = entry -> {
                 try {

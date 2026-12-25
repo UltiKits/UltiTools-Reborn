@@ -128,6 +128,11 @@ public final class CommandContext {
         return callIdentity;
     }
 
+    /** Returns this context as part of the call with the given identity, if any, whatever it was built from. */
+    CommandContext inCall(@Nullable Object identity) {
+        return identity == null || callIdentity.equals(identity) ? this : toBuilder().callIdentity(identity).build();
+    }
+
     /**
      * Checks if the sender is a player.
      *
@@ -227,9 +232,7 @@ public final class CommandContext {
 
     /** Builds a {@link CommandContext}; Lombok supplies the members not written here. */
     public static class CommandContextBuilder {
-        // Written by hand to keep it private: only toBuilder() may carry an identity over.
-        // PMD reads the source before Lombok generates toBuilder(), its only caller.
-        @SuppressWarnings("PMD.UnusedPrivateMethod")
+        // Written by hand to keep it private: only toBuilder() and inCall may carry an identity over.
         private CommandContextBuilder callIdentity(Object identity) {
             this.callIdentity$value = identity;
             this.callIdentity$set = true;

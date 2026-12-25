@@ -16,6 +16,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 
 /**
@@ -40,11 +42,17 @@ final class HistoryRequests implements CloudRequestHandler {
     private static final int FRAME_RESERVE_BYTES = 1024;
 
     private final LocalHistory history;
+    private final Predicate<CloudChannel> performanceAccepted;
     private final AtomicInteger waiting = new AtomicInteger();
 
-    /** @param history the history the pages come from */
-    HistoryRequests(LocalHistory history) {
+    /**
+     * @param history             the history the pages come from
+     * @param performanceAccepted whether the gateway behind a channel accepted {@code performance}; asked for every
+     *                            page
+     */
+    HistoryRequests(LocalHistory history, Predicate<CloudChannel> performanceAccepted) {
         this.history = history;
+        this.performanceAccepted = performanceAccepted;
     }
 
     /**
@@ -124,7 +132,9 @@ final class HistoryRequests implements CloudRequestHandler {
 
     private void answer(String id, Query query, CloudChannel channel) {
         try {
-            channel.replyOk(id, RESULT, page(query, channel.limits().maxFrameBytes() - FRAME_RESERVE_BYTES));
+            UnaryOperator<String> form = METRICS.equals(query.kind()) && !performanceAccepted.test(channel)
+                    ? HistoryRequests::withoutPerformance : UnaryOperator.identity();
+            channel.replyOk(id, RESULT, page(query, channel.limits().maxFrameBytes() - FRAME_RESERVE_BYTES, form));
         } catch (RuntimeException failure) {
             PanelConnectionLog.log(Level.WARNING, "UltiCloud: a history request failed ("
                     + failure.getClass().getName() + ").");
@@ -132,14 +142,21 @@ final class HistoryRequests implements CloudRequestHandler {
         }
     }
 
-    private JsonObject page(Query query, int maxBytes) {
+    /** A gateway that did not accept the field refuses the whole page when one point has it. */
+    private static String withoutPerformance(String point) {
+        JsonObject known = JsonParser.parseString(point).getAsJsonObject();
+        return known.remove(LocalHistory.PERFORMANCE) == null ? point : known.toString();
+    }
+
+    private JsonObject page(Query query, int maxBytes, UnaryOperator<String> form) {
         HistoryJournal.Contents stored = switch (query.kind()) {
             case LOGS -> history.lineContents();
             case METRICS -> history.pointContents();
             default -> history.eventContents();
         };
         List<HistoryJournal.Entry> matching = stored.entries().stream().filter(query::matches).toList();
-        List<String> taken = take(query.backwards() ? matching.reversed() : matching, query.limit(), maxBytes);
+        List<String> taken = take(query.backwards() ? matching.reversed() : matching, query.limit(), maxBytes,
+                form);
         if (query.backwards()) {
             Collections.reverse(taken);
         }
@@ -163,11 +180,12 @@ final class HistoryRequests implements CloudRequestHandler {
     }
 
     /** Takes entries from the cursor on until the page or the frame is full; always at least one. */
-    private static List<String> take(List<HistoryJournal.Entry> entries, int limit, int maxBytes) {
+    private static List<String> take(List<HistoryJournal.Entry> entries, int limit, int maxBytes,
+                                     UnaryOperator<String> form) {
         List<String> taken = new ArrayList<>();
         int left = maxBytes;
         for (HistoryJournal.Entry entry : entries) {
-            String json = entry.json();
+            String json = form.apply(entry.json());
             left -= json.getBytes(StandardCharsets.UTF_8).length + 1;
             if (taken.size() == limit || (left < 0 && !taken.isEmpty())) {
                 break;

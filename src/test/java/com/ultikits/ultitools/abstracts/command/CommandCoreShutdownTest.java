@@ -17,7 +17,6 @@ import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.PluginManager;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -78,7 +77,7 @@ class CommandCoreShutdownTest {
         Future<?>[] submitted = new Future<?>[1];
         when(CommandRuntime.scheduler().async().run(any(Runnable.class))).thenAnswer(call -> {
             submitted[0] = worker.submit(call.getArgument(0, Runnable.class));
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         });
         AtomicLong clock = new AtomicLong();
         AtomicInteger waits = new AtomicInteger();

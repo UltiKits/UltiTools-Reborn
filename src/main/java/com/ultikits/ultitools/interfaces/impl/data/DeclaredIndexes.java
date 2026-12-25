@@ -91,7 +91,7 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
             // Non-strict MySQL can shorten a key and return a warning instead of failing the DDL.
             var warning = statement.getWarnings();
             if (warning != null) {
-                warn(index, "check the resulting index: " + warning.getMessage());
+                warn(index, "check the resulting index: " + StatementFailures.withoutValues(warning, null).getMessage());
             }
             return true;
         } catch (SQLException e) {
@@ -124,7 +124,8 @@ record DeclaredIndexes(TimeoutAwareQueryRunner runner, String table, Set<String>
             if (before != null) {
                 connection.releaseSavepoint(before);
             }
-        } catch (SQLException failure) {
+        } catch (SQLException refused) {
+            SQLException failure = StatementFailures.withoutValues(refused, null);
             if (before == null) {
                 throw failure;
             }

@@ -527,7 +527,11 @@ class BackupTest {
   because only the commit stores what a transaction wrote.
 - `connectionLost()` ends the connection, so an open transaction loses everything it
   wrote, and `insertIfAbsent` outside a transaction returns `UNKNOWN`. Pass your own
-  `SQLException` for another cause, such as a full disk.
+  `SQLException` for another cause, such as a full disk. The framework's error leaves out
+  the message of a driver's exception, also of yours, because it can contain row values.
+  Check the SQLState or error code of the first `SQLException` in the `getCause()` chain instead.
+  `commit()` is the exception: the cause of the `CommitOutcomeUnknownException` is the
+  exception you passed, with its message.
 - Each call plans one failure. Plan two for two failures. A plan that is still unused
   when the test method ends fails the test with
   [error 024](../errors/ULTI-TEST-INPROC-024.md).

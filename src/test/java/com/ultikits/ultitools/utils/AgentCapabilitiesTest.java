@@ -44,11 +44,12 @@ class AgentCapabilitiesTest {
     }
 
     @Test
-    @DisplayName("the shipped defaults declare exactly the ten default names")
+    @DisplayName("the shipped defaults declare exactly the default names")
     void shippedDefaultsDeclareTheDefaultNames() {
         shippedDefaults();
         assertThat(capabilities.helloCapabilities()).containsExactly("telemetry", "logs", "events:players",
                 "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand",
+                "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
                 "commands:complete");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
@@ -96,6 +97,7 @@ class AgentCapabilitiesTest {
         errors.set(false);
         List<String> before = capabilities.helloCapabilities();
         assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand",
+                "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
                 "commands:complete");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
@@ -124,11 +126,14 @@ class AgentCapabilitiesTest {
     }
 
     @Test
-    @DisplayName("power, link, pending changes, modules and the module sentinel are always allowed; backups never")
+    @DisplayName("power, link, pending changes, world settings, modules and the module sentinel are always allowed; backups never")
     void alwaysAndNever() {
         assertThat(capabilities.enabled("power")).isTrue();
         assertThat(capabilities.enabled("link")).isTrue();
         assertThat(capabilities.enabled("upm:pending")).isTrue();
+        assertThat(capabilities.enabled("worlds:settings"))
+                .as("the handler names the switch that is off").isTrue();
+        assertThat(capabilities.enabled("telemetry:performance")).isTrue();
         assertThat(capabilities.enabled(AgentProtocol.MODULE_CAPABILITY_SENTINEL)).isTrue();
         assertThat(capabilities.enabled("modules:ultimail@1.2.0")).isTrue();
         assertThat(capabilities.enabled("backups")).isFalse();
@@ -151,8 +156,16 @@ class AgentCapabilitiesTest {
         }
         names = capabilities.helloCapabilities();
         assertThat(names).hasSize(64);
-        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "modules:m00@1.0.0", "modules:m51@1.0.0")
-                .doesNotContain("modules:m52@1.0.0", "modules:m79@1.0.0");
+        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "players:bans", "worlds:settings",
+                "modules:m00@1.0.0", "modules:m47@1.0.0").doesNotContain("modules:m48@1.0.0", "modules:m79@1.0.0");
+    }
+
+    @Test
+    @DisplayName("the player directory is declared and admitted with monitoring off; its handler answers the switch")
+    void playerDirectoryIsDeclaredWithItsSwitchOff() {
+        assertThat(on).isEmpty();
+        assertThat(capabilities.helloCapabilities()).contains("players:directory").doesNotContain("telemetry");
+        assertThat(capabilities.enabled("players:directory")).isTrue();
     }
 
     @Test

@@ -90,10 +90,10 @@ class RemoteFilesEndToEndTest {
     @Test
     @DisplayName("a panel read answers the content, its size and the SHA-256 of the raw bytes")
     void panelReadAnswersContentSizeAndVersion() throws IOException {
-        Path config = write("plugins/UltiTools/config.yml", "enabled: true\nmotd: hi\n");
+        Path config = write("plugins/Example/config.yml", "enabled: true\nmotd: hi\n");
         byte[] bytes = Files.readAllBytes(config);
 
-        router.dispatch(readRequest("plugins/UltiTools/config.yml").toString(), channel);
+        router.dispatch(readRequest("plugins/Example/config.yml").toString(), channel);
 
         JsonObject frame = singleFrame();
         assertThat(frame.get("type").getAsString()).isEqualTo("files.read.result");
@@ -101,7 +101,7 @@ class RemoteFilesEndToEndTest {
         JsonObject payload = frame.getAsJsonObject("payload");
         assertThat(payload.get("status").getAsString()).isEqualTo("ok");
         JsonObject data = payload.getAsJsonObject("data");
-        assertThat(data.get("path").getAsString()).isEqualTo("plugins/UltiTools/config.yml");
+        assertThat(data.get("path").getAsString()).isEqualTo("plugins/Example/config.yml");
         assertThat(data.get("content").getAsString()).isEqualTo("enabled: true\nmotd: hi\n");
         assertThat(data.get("sizeBytes").getAsLong()).isEqualTo(bytes.length);
         assertThat(data.get("version").getAsString()).isEqualTo(sha256(bytes));

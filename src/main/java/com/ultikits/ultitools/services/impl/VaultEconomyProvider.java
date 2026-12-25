@@ -135,7 +135,7 @@ public final class VaultEconomyProvider implements EconomyProvider {
 
     @Override
     public boolean deposit(OfflinePlayer player, double amount) {
-        if (amount <= 0 || !vaultInstalled()) {
+        if (!Double.isFinite(amount) || amount <= 0 || !vaultInstalled()) {
             return false;
         }
         RegisteredServiceProvider<Economy> registration = Bukkit.getServicesManager().getRegistration(Economy.class);
@@ -148,7 +148,7 @@ public final class VaultEconomyProvider implements EconomyProvider {
 
     @Override
     public boolean withdraw(OfflinePlayer player, double amount) {
-        if (amount <= 0 || !vaultInstalled()) {
+        if (!Double.isFinite(amount) || amount <= 0 || !vaultInstalled()) {
             return false;
         }
         RegisteredServiceProvider<Economy> registration = Bukkit.getServicesManager().getRegistration(Economy.class);

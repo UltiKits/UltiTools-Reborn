@@ -204,7 +204,10 @@ class AgentOutboundFeedsHistoryTest {
         settle();
         assertThat(feeds.history().points()).hasSize(1);
         JsonObject point = JsonParser.parseString(feeds.history().points().getFirst().json()).getAsJsonObject();
-        assertThat(point.keySet()).containsExactly("at", "playerCount", "tps", "cpuPercent", "memUsedMb");
+        assertThat(point.keySet()).containsExactly("at", "playerCount", "tps", "cpuPercent", "memUsedMb",
+                "performance");
+        assertThat(point.getAsJsonObject("performance").get("msptAvg")).as("no tick was measured")
+                .isEqualTo(com.google.gson.JsonNull.INSTANCE);
         assertThat(point.get("at").getAsLong()).isEqualTo(START);
         assertThat(point.get("playerCount").getAsInt()).isOne();
 

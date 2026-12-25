@@ -64,14 +64,14 @@ class FrameworkTextCatalogueInvariantTest {
     private static final String EN_ONLY_KEY = "夹具键：只在英文目录里";
 
     private static final List<Exemption> EXEMPTIONS = Arrays.asList(
-            new Exemption("com/ultikits/ultitools/UltiTools.java", 4,
-                    "the four bilingual config.yml comment constants: English first, Chinese supplement, "
+            new Exemption("com/ultikits/ultitools/UltiTools.java", 5,
+                    "the four bilingual config.yml comment constants, five Chinese lines: English first, Chinese supplement, "
                             + "written into the operator's config file, not shown as output "
                             + "(root CLAUDE.md, Code Style & Constraints)"),
-            new Exemption("com/ultikits/ultitools/entities/Capability.java", 11,
+            new Exemption("com/ultikits/ultitools/entities/Capability.java", 13,
                     "the capability comment lines the migration writes into config.yml, bilingual by design "
-                            + "(English first, Chinese supplement) like the four constants above; eleven since "
-                            + "the power-actions and player-actions switches were added"),
+                            + "(English first, Chinese supplement) like the four constants above; thirteen since "
+                            + "the player-bans and world-settings switches were added"),
             new Exemption("com/ultikits/ultitools/services/impl/DefaultEmailService.java", 6,
                     "the verification e-mail is bilingual on purpose: each Chinese line is paired with its "
                             + "English line, because the recipient's language is not the server's"),

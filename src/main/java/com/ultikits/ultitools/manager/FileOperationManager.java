@@ -23,6 +23,7 @@ import java.util.logging.Level;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.AccessDecision;
 import com.ultikits.ultitools.utils.CredentialStore;
+import com.ultikits.ultitools.utils.ServerOnlyConfigFile;
 import com.ultikits.ultitools.utils.ServerRoot;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -45,6 +46,10 @@ import org.jetbrains.annotations.ApiStatus;
  * path</b> ({@link #deniedAtRealPath(Path, List)}), never by the name of the editable root a
  * request happened to match, so neither an alias root nor the order of the roots moves a
  * protected object out from under the deny layer.
+ *
+ * <p>The framework's own {@code config.yml} is readable but changed on the server only: the modes that
+ * change something ({@link ResolveMode#WRITE}, {@link ResolveMode#ENTRY}) refuse it, wherever the data
+ * folder is and however the request reaches it (see {@link ServerOnlyConfigFile}).
  */
 @ApiStatus.Internal
 public class FileOperationManager {
@@ -54,7 +59,8 @@ public class FileOperationManager {
      * Protected server-core files, matched by exact basename. Kept equal to the panel's protected
      * list ({@code PROTECTED_SERVER_FILES.names} in UltiCloud's
      * {@code packages/contracts/src/rest/server-files.ts}): the panel refuses these first, and this
-     * set refuses them again as defence in depth. Add an entry on both sides together.
+     * set refuses them again as defence in depth. Add an entry on both sides together. A rule that only
+     * the server can judge does not belong here: {@link ServerOnlyConfigFile} depends on the data folder.
      */
     private static final Set<String> BLOCKED_FILES = new HashSet<String>(Arrays.asList(
         "server.properties", "ops.json", "whitelist.json",
@@ -559,8 +565,12 @@ public class FileOperationManager {
      *       subdirectory) is refused with the same non-configurable decision a direct request
      *       for it gets (D-08), whichever root matched and in whatever order the roots are
      *       configured.</li>
+     *   <li><b>Changes on the server only</b> — for {@link ResolveMode#WRITE} and
+     *       {@link ResolveMode#ENTRY}, an operand that is part of the framework's own
+     *       {@code config.yml} ({@link ServerOnlyConfigFile#covers(Path)}) is refused
+     *       non-configurably.</li>
      * </ol>
-     * In {@link ResolveMode#FOLLOW} the operand is the resolved real object, or the real existing
+     * In {@link ResolveMode#FOLLOW} and {@link ResolveMode#WRITE} the operand is the resolved real object, or the real existing
      * prefix plus the ordinary missing names of a new write target. In {@link ResolveMode#ENTRY}
      * (delete) the parent is resolved as in follow mode, the terminal name must be an ordinary
      * name, and the operand is the parent's real path plus that name, not followed.
@@ -584,7 +594,12 @@ public class FileOperationManager {
             return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable(
                     "'" + normalized + "' " + e.getMessage()));
         }
-        return containedTarget(normalized, operand);
+        ResolvedTarget target = containedTarget(normalized, operand);
+        if (mode != ResolveMode.FOLLOW && target.getDecision().isAllowed()
+                && ServerOnlyConfigFile.locate(serverRoot).covers(operand)) {
+            return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL));
+        }
+        return target;
     }
 
     /**
@@ -736,8 +751,10 @@ public class FileOperationManager {
      * How {@link #resolveTarget(String, ResolveMode)} treats the request's terminal component.
      */
     enum ResolveMode {
-        /** Read, write, list and list-child marking: every existing component is followed. */
+        /** Read, list and list-child marking: every existing component is followed. */
         FOLLOW,
+        /** Write: followed like {@link #FOLLOW}, and the framework's own configuration is refused. */
+        WRITE,
         /** Delete: the parent is followed; the terminal entry itself is never followed (D-02). */
         ENTRY
     }

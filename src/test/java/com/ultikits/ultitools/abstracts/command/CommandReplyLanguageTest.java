@@ -46,6 +46,8 @@ class CommandReplyLanguageTest {
         Scheduler scheduler = mock(Scheduler.class);
         TaskContext global = mock(TaskContext.class);
         TaskContext async = mock(TaskContext.class);
+        var accepted = CommandTestExtension.acceptedTask();
+        when(async.run(any(Runnable.class))).thenReturn(accepted);
         when(scheduler.global()).thenReturn(global);
         when(scheduler.async()).thenReturn(async);
         when(global.isCurrentThread()).thenReturn(true);
