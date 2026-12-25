@@ -671,10 +671,9 @@ public abstract class AbstractConfigEntity {
     }
 
     /**
-     * Whether the last {@link #init} failed before its field validation completed -- for example
+     * Whether the last {@link #init} did not complete, and no reload has succeeded since -- for example
      * because writing back a missing key threw an {@code IOException}, which {@code ConfigManager}
-     * logs and continues past. The fields may then hold values that their validation annotations
-     * never checked. The config-bound {@code @Scheduled}/{@code @CmdCD}/{@code @EnabledBy} step
+     * logs and continues past. The config-bound {@code @Scheduled}/{@code @CmdCD}/{@code @EnabledBy} step
      * (#531) does not apply values from such an entity: it refuses the module at load and keeps the
      * running value on reload.
      * <p>
@@ -686,7 +685,7 @@ public abstract class AbstractConfigEntity {
      * Framework-internal: {@code public} solely because the binding step lives in another package.
      * Module code should not call it.
      *
-     * @return {@code true} if the last {@code init} did not complete its validation
+     * @return {@code true} if the last {@code init} did not complete and no later reload succeeded
      * @since 6.3.0
      */
     @ApiStatus.Internal
@@ -855,21 +854,19 @@ public abstract class AbstractConfigEntity {
             if (pending == null || lastLoadUnparseable) { return; }
             OperatorFileWriter.Result result;
             try { result = configLoading().writeInitialization(pending.inserted, pending.expected, pending.read); }
-            catch (IOException failure) { protectFile(true); configWrites().noteFailedWrite(failure); throw failure; }
+            catch (IOException failure) {
+                configLoading().initializationNotPublished(pending.read, pending.baseline, pending.expected, failure);
+                throw failure;
+            }
             catch (RuntimeException failure) {
                 configLoading().warnGateFailure("insert the missing keys into", failure);
-                document = pending.read;
-                savedSnapshot = pending.baseline;
-                configSettings().acknowledgeRaw(document, configSettings().configEntryFields());
-                savedFileFingerprint = ConfigEntityLoading.entityFingerprint(pending.expected);
+                configLoading().acknowledgeLoad(pending.read, pending.baseline, pending.expected);
                 return;
             }
             // Not written (file changed since initForBatch, or refused): the defaults run in memory, the file stays,
             // and the entity records the bytes it bound - never the operator's newer file - as last read (#602).
-            document = result.applied() ? result.document() : pending.read;
-            savedSnapshot = pending.baseline;
-            configSettings().acknowledgeRaw(document, configSettings().configEntryFields());
-            savedFileFingerprint = ConfigEntityLoading.entityFingerprint(result.applied() ? result.fingerprint() : pending.expected);
+            configLoading().acknowledgeLoad(result.applied() ? result.document() : pending.read, pending.baseline,
+                    result.applied() ? result.fingerprint() : pending.expected);
         }
     }
 
@@ -1294,6 +1291,7 @@ public abstract class AbstractConfigEntity {
             try {
                 configLoading().load(false);
                 loaded = true;
+                lastInitIncomplete = false; // This load bound and validated every setting (#1959).
             } finally {
                 // Restore on every failure, unchecked errors included, then let it propagate. A file
                 // found unreadable or unparseable stays protected until a later successful load (#589),

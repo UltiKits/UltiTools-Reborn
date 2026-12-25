@@ -973,6 +973,37 @@ This patch only fixes defects and adds no public API.
 
 #### Configuration (7.10.1)
 
+- As of 7.10.1, a configuration whose missing keys or comments could not be written when it was registered keeps the values
+  it read as the baseline of the next reload ([#1959](https://github.com/UltiKits/UltiTools-Reborn/issues/1959)). This
+  concerns configurations a module registers itself, directly or by package, after its start-up load; configurations loaded
+  during module start-up or by `UltiToolsAPI.connect(this)` already did this. Before, a key the operator then deleted kept
+  its old value on reload, and a change the module had made in memory was silently replaced by the file's value. Now the
+  deleted key returns to its declared default and the module's change is kept, as the reload merge rule says. A
+  configuration registered on its own is now also protected when its missing keys could not be written: nothing is written
+  to the file until a reload succeeds, `saveOperatorChange` and the other operator writes are refused with that reason, and
+  the stop message says the file could not be written instead of listing its settings as never saved. After that reload,
+  `@Scheduled`, `@CmdCD` and `@EnabledBy` values bound to it are updated again. When only its comments could not be
+  refreshed, one warning says so and the file is not protected, as before. Nothing to do.
+- As of 7.10.1, writing one entry of a map setting records the order the module's map holds
+  ([#1980](https://github.com/UltiKits/UltiTools-Reborn/issues/1980)). Before, the record put a new entry last, so a sorted
+  map, a hash map, or a `LinkedHashMap` whose entries were written in another order than they were added was reported as
+  never saved at server stop although the file was right. A later `putOperatorEntry` or `changeAndSave` with the unchanged
+  held object could be refused as changed in place, and a reload after the operator deleted the whole setting did not
+  return to its default.
+  The file itself is written as before: a new entry goes last and no existing line moves. Reordering a map in memory
+  without a write still counts as an unsaved change. Once an entry of that map is written and no other entry is unsaved,
+  the new order is no longer reported, as after `save()`, and because no write moves existing lines, the next reload
+  returns the map to the file's order. Applies to modules and connected external plugins. Nothing to do.
+- As of 7.10.1, a write of one entry of a map with non-text keys, such as `Map<Integer, Integer>`, finds it by the spelling the
+  file has at that moment ([#1979](https://github.com/UltiKits/UltiTools-Reborn/issues/1979)). Before, the spelling came
+  from the last read, so when the operator had added or respelled a key by hand since (`'07':`), a command removing key `7`
+  reported success and the entry came back on reload; writing key `7` added a second spelling; `MUST_BE_PRESENT` did not
+  find the entry and `MUST_BE_ABSENT` let the write through. Now `removeOperatorEntry`, `putOperatorEntry` and
+  `saveOperatorMapEntry` change or remove the operator's `'07':` line, in the operator's spelling. `save()` follows its usual
+  rule on that line: it is written or removed only while it holds the value last read; otherwise it stays and one warning
+  names the change as not written. `BigDecimal` keys written with another number of decimals are still not found; see the
+  known limits of typed map keys. Applies to modules and connected external plugins. Nothing to do.
+
 #### Module loading (7.10.1)
 
 - As of 7.10.1, a class that does not match the installed UltiTools-API is no longer reported as `built against an
@@ -4108,8 +4139,11 @@ A map declared with non-text keys - `Integer`, `Long`, `Boolean`, `UUID` and the
 written under the key text the file holds: a quoted (`'01'`), whole dotted (`1.0`), exponent (`1.0e10`), alternative
 (`yes`, `off`) or upper-case spelling stays as written. Only a key the file lacks is written in its canonical text, and only
 when that text reads back to the same key (text that would load as a number is quoted, such as `'25565'`). A save, a panel
-edit, `saveOperatorChange` and `saveOperatorMapEntry` therefore never rename, requote, reorder or restructure an existing
-key, and removing an entry removes exactly its line. `saveOperatorMapEntry`, with or without an `EntryPresence` condition,
+edit and a write of one entry therefore never rename, requote, reorder or restructure an existing key, and removing an
+entry removes exactly its line. `saveOperatorChange` and `changeAndSave` with a map setting write the whole map as the
+module holds it, with the spellings of the last read: a key the operator respelled by hand since (`7: 70 # note` to
+`'07': 70 # note`) is replaced by the module's entry and loses its comment on that line. Write the one entry instead, or
+reload first. `saveOperatorMapEntry`, with or without an `EntryPresence` condition,
 accepts the key's canonical text: `saveOperatorMapEntry("limits", "1")` reaches the entry the file spells `'01'`. A key the
 operator respells by hand (`'01'` to `1`) is adopted on the next reload, without a conflict and without a write.
 
@@ -4123,12 +4157,13 @@ module removed that key or emptied the map. The file's other settings are writte
 Known limits of typed map keys. (1) If the operator respells a key by hand (`'01':` to `1:`) while the module holds an
 unsaved change to that same entry, the next reload keeps the file (the operator's bytes win, with the existing conflict
 warning) and the module's unsaved change to that entry is dropped; save module changes before hand-editing that entry.
-(2) If the operator adds a key by hand in one spelling (`'01':`) and the module writes the same key before the next reload,
-a second spelling (`1:`) can be inserted; the file then holds one key in two spellings and further writes of that setting
-are refused with the several-spellings warning above until the operator removes one and reloads, so reload after
-hand-editing map keys before the module writes them. (3) For a `SortedMap` whose key type compares different texts as one key
-(`BigDecimal` `1.0` and `1.00`), the several-spellings check does not detect the two spellings as one key, because it
-matches keys with `equals`; no shipped module uses such a map, so avoid writing one key in two numeric spellings.
+(2) Before 7.10.1, a key the operator added or respelled by hand (`'01':`) was not found by a write before the next
+reload: a removal left it, and a write of the same key could add a second spelling (`1:`). As of 7.10.1 the write uses the
+file's spelling; on an older version, reload after hand-editing map keys before the module writes them.
+(3) For a `SortedMap` whose key type compares different texts as one key (`BigDecimal` `1.0` and `1.00`), the several-spellings check does not detect the two spellings as one key,
+because it matches keys with `equals`. For the same reason a write of one entry does not find a key the operator respelled
+that way since the last read: with `'1.0'` changed to `'1.00'`, a command removing `1.0` returns normally, but the file is
+unchanged and the entry returns on reload. No shipped module uses such a map; avoid writing one key in two numeric spellings.
 
 A declared setting written as a flat dotted key is that setting (#612). When a module declares
 `@ConfigEntry(path = "features.chat")` and the file holds `features.chat: false` instead of `features:` / `chat: false`,
@@ -4325,7 +4360,8 @@ record in `compatibility/archive/6.x/records/6.3.0.md`.
 Package/directory configuration registration buffers initialization writes until every
 entity binds and validates. A refused batch creates no file and changes no existing file, including
 missing-key and language-token comment rewrites. Once accepted, files persist independently; an I/O
-failure preserves earlier successful files and protects the failed entity until a successful reload.
+failure preserves earlier successful files and protects the failed entity until a successful reload. As of 7.10.1 the same
+holds for standalone registration, except that a failure to refresh only its comments logs a warning and protects nothing.
 The flush writes through the write gate (see "Rendering and save fallback") and only while the file still
 holds the bytes read at registration; an edit made in between is kept, with one warning.
 Standalone registration still writes immediately. Framework-internal initialization bridges are not
