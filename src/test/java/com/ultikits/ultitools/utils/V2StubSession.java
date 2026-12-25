@@ -87,6 +87,7 @@ public final class V2StubSession implements AutoCloseable {
     private boolean onDemand;
     private Set<String> refused = Set.of();
     private volatile DoubleConsumer tickEnds;
+    private final AtomicInteger tickBindings = new AtomicInteger();
     private long lastTimerRun;
     private UltiCloudStub.Handle stub;
     private CloudFeatures features;
@@ -136,6 +137,11 @@ public final class V2StubSession implements AutoCloseable {
     /** Ends one server tick of this length on the calling (server) thread. */
     public void tick(double millis) {
         tickEnds.accept(millis);
+    }
+
+    /** @return how many times the feature asked to be told about server ticks */
+    public int tickBindings() {
+        return tickBindings.get();
     }
 
     /** Binds a real {@link CommandExecutionManager} instead of the counting one. */
@@ -227,7 +233,10 @@ public final class V2StubSession implements AutoCloseable {
                 return () -> mainTimers.remove(task);
             };
         }
-        bindings.tickEnds = consumer -> tickEnds = consumer;
+        bindings.tickEnds = consumer -> {
+            tickBindings.incrementAndGet();
+            tickEnds = consumer;
+        };
         bindings.monitor = OutboundTestAccess::newMonitor;
         bindings.files = () -> RemoteRequestHandlers.files(new FileOperationManager(), serverRoot.toFile(),
                 bindings.actionLog);

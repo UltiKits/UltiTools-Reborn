@@ -471,17 +471,21 @@ class InboundWiringTest {
         UltiTools plugin = UltiTools.getInstance();
         CloudFeatures.Bindings bindings = CloudFeatures.Bindings.forPlugin(plugin);
         bindings.mainThread = Runnable::run;
-        List<Double> ticks = new ArrayList<>();
-        bindings.tickEnds.accept(ticks::add);
-        server.getPluginManager().callEvent(new ServerTickEndEvent(1, 12.5, 0L));
-        assertThat(ticks).as("nothing is registered for a plugin that is not enabled").isEmpty();
-
         PluginLoader loader = MockBukkit.createMockPlugin().getPluginLoader();
         lenient().when(plugin.getPluginLoader()).thenReturn(loader);
+        lenient().when(plugin.isEnabled()).thenReturn(false);
+        List<Double> ticks = new ArrayList<>();
+        bindings.tickEnds.accept(ticks::add);
+        assertThat(ServerTickEndEvent.getHandlerList().getRegisteredListeners())
+                .as("nothing is registered for a plugin that is not enabled")
+                .noneMatch(listener -> listener.getPlugin() == plugin);
+
         lenient().when(plugin.isEnabled()).thenReturn(true);
         bindings.tickEnds.accept(ticks::add);
         server.getPluginManager().callEvent(new ServerTickEndEvent(2, 40.25, 0L));
         server.getPluginManager().callEvent(new ServerTickEndEvent(3, 41.0, 0L));
+        assertThat(ServerTickEndEvent.getHandlerList().getRegisteredListeners())
+                .filteredOn(listener -> listener.getPlugin() == plugin).hasSize(1);
         assertThat(ticks).containsExactly(40.25, 41.0);
     }
 

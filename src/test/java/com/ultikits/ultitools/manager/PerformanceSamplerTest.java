@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.ContractSchemas;
 import com.ultikits.ultitools.contract.RecordingChannel;
@@ -105,7 +106,7 @@ class PerformanceSamplerTest {
     }
 
     @Test
-    void aPausedServerHasNoTickTimeAfterAMinuteAndAStalledOneHasNothing() {
+    void aPausedServerHasNoTickTimeAfterAMinute() {
         ticks(20, 10.0);
         nanos.addAndGet(59_000 * MILLI);
         sampler.sample();
@@ -114,9 +115,30 @@ class PerformanceSamplerTest {
         sampler.sample();
         assertThat(sampler.latest().toString())
                 .isEqualTo("{\"msptAvg\":null,\"msptMax\":null,\"entities\":1834,\"loadedChunks\":2116}");
-        nanos.addAndGet(60_000 * MILLI);
-        assertThat(sampler.latest().toString()).as("the main thread did not sample for a minute")
-                .isEqualTo("{\"msptAvg\":null,\"msptMax\":null,\"entities\":null,\"loadedChunks\":null}");
+    }
+
+    @Test
+    void theLastSampleStaysUntilTheNextOneHoweverSlowTheServerIs() {
+        nanos.addAndGet(4_000 * MILLI);
+        sampler.tickEnded(4_000.0);
+        sampler.sample();
+        // At 4 s a tick, the next once-in-20-ticks sample is 80 s away.
+        for (int tick = 0; tick < 19; tick++) {
+            nanos.addAndGet(4_000 * MILLI);
+            sampler.tickEnded(4_000.0);
+        }
+        assertThat(sampler.latest().toString())
+                .isEqualTo("{\"msptAvg\":4000.0,\"msptMax\":4000.0,\"entities\":1834,\"loadedChunks\":2116}");
+    }
+
+    @Test
+    void aStoredValueThatIsNoValidNumberIsUnknownAndNotZero() {
+        for (String broken : List.of("NaN", "-0.5", "-1")) {
+            assertThat(PerformanceSampler.restored(JsonParser.parseString("{\"msptAvg\":" + broken + ",\"msptMax\":"
+                    + broken + ",\"entities\":" + broken + ",\"loadedChunks\":" + broken + "}").getAsJsonObject())
+                    .toString()).as(broken)
+                    .isEqualTo("{\"msptAvg\":null,\"msptMax\":null,\"entities\":null,\"loadedChunks\":null}");
+        }
     }
 
     @Test

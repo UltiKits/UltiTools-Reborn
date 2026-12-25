@@ -53,7 +53,7 @@ final class PerformanceSampler {
     private volatile Reading reading;
 
     /** One published sample; a negative value is unknown. */
-    private record Reading(long at, double average, double highest, long entities, long chunks) { }
+    private record Reading(double average, double highest, long entities, long chunks) { }
 
     /** @param nanos a clock that never goes back */
     PerformanceSampler(LongSupplier nanos) {
@@ -105,7 +105,7 @@ final class PerformanceSampler {
                 max = Math.max(max, highest[i]);
             }
         }
-        reading = new Reading(now, count == 0 ? UNKNOWN : sum / count, count == 0 ? UNKNOWN : max, entities, chunks);
+        reading = new Reading(count == 0 ? UNKNOWN : sum / count, count == 0 ? UNKNOWN : max, entities, chunks);
     }
 
     private static long total(ToIntFunction<World> count) {
@@ -121,18 +121,10 @@ final class PerformanceSampler {
         }
     }
 
-    /**
-     * @return a new {@code performance} object, or {@code null} before the first sample. Every value is {@code null}
-     *         in it when the main thread has not sampled for a minute
-     */
+    /** @return the last sample as a new {@code performance} object, or {@code null} before the first sample */
     JsonObject latest() {
         Reading last = reading;
-        if (last == null) {
-            return null;
-        }
-        return nanos.getAsLong() - last.at() < WINDOW_NANOS
-                ? payload(last.average(), last.highest(), last.entities(), last.chunks())
-                : payload(UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN);
+        return last == null ? null : payload(last.average(), last.highest(), last.entities(), last.chunks());
     }
 
     /**
@@ -143,15 +135,15 @@ final class PerformanceSampler {
      * @throws RuntimeException when a value is missing or is not a number
      */
     static JsonObject restored(JsonObject stored) {
-        return payload(number(stored, "msptAvg"), number(stored, "msptMax"), (long) number(stored, "entities"),
-                (long) number(stored, "loadedChunks"));
+        return payload(number(stored, "msptAvg"), number(stored, "msptMax"), number(stored, "entities"),
+                number(stored, "loadedChunks"));
     }
 
     private static double number(JsonObject stored, String key) {
         return stored.get(key).isJsonNull() ? UNKNOWN : stored.get(key).getAsDouble();
     }
 
-    private static JsonObject payload(double average, double highest, long entities, long chunks) {
+    private static JsonObject payload(double average, double highest, double entities, double chunks) {
         JsonObject performance = new JsonObject();
         addMillis(performance, "msptAvg", average);
         addMillis(performance, "msptMax", highest);
@@ -168,9 +160,9 @@ final class PerformanceSampler {
         }
     }
 
-    private static void addCount(JsonObject performance, String key, long count) {
-        if (count >= 0L) {
-            performance.addProperty(key, Math.min(count, MAX_COUNT));
+    private static void addCount(JsonObject performance, String key, double count) {
+        if (count >= 0.0) {
+            performance.addProperty(key, (long) Math.min(count, MAX_COUNT));
         } else {
             performance.add(key, JsonNull.INSTANCE);
         }

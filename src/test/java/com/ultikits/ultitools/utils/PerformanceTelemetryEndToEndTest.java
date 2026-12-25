@@ -115,6 +115,7 @@ class PerformanceTelemetryEndToEndTest {
         session.refuse();
         reconnect();
         assertWith(old, newer);
+        assertThat(session.tickBindings()).as("a reconnect must not count every tick twice").isEqualTo(1);
     }
 
     @Test
