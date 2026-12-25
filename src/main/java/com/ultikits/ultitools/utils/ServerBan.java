@@ -87,7 +87,7 @@ record ServerBan(UUID uuid, String name, String reason, String bannedBy, Long cr
      * @param now   epoch milliseconds
      * @return the ban, or {@code null} when it has expired or the player is unknown
      */
-    private static ServerBan of(UUID uuid, BanEntry<PlayerProfile> entry, long now) {
+    static ServerBan of(UUID uuid, BanEntry<PlayerProfile> entry, long now) {
         Date expires = entry.getExpiration();
         if (uuid == null || (expires != null && expires.getTime() <= now)) {
             return null;

@@ -208,7 +208,8 @@ class InboundWiringTest {
         hello.getAsJsonObject("payload").getAsJsonArray("capabilities").forEach(e -> declared.add(e.getAsString()));
         assertThat(declared).containsExactly("telemetry", "logs", "events:players", "events:commands", "errors",
                 "commands", "players:actions", "files:read", "config:read", "files:write", "config:write",
-                "properties:read", "properties:write", "power", "link", "upm:pending", "on-demand", "modules:ultimail@1.2.0");
+                "properties:read", "properties:write", "power", "link", "upm:pending", "on-demand", "players:bans",
+                "modules:ultimail@1.2.0");
         assertThat(hello.getAsJsonObject("payload").getAsJsonObject("settings").get("powerActionsEnabled")
                 .getAsBoolean()).isFalse();
     }

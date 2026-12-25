@@ -75,12 +75,12 @@ class CapabilityConfigTest {
     class CapabilityDefaultsAndIndependence {
 
         @Test
-        @DisplayName("除 NONE 外恰好十个绑定配置的常量")
-        void exactlyTenConfigBackedConstants() {
+        @DisplayName("除 NONE 外恰好十一个绑定配置的常量")
+        void exactlyElevenConfigBackedConstants() {
             long configBacked = java.util.Arrays.stream(Capability.values())
                     .filter(c -> c != Capability.NONE)
                     .count();
-            assertThat(configBacked).isEqualTo(10);
+            assertThat(configBacked).isEqualTo(11);
         }
 
         @Test
@@ -96,6 +96,7 @@ class CapabilityConfigTest {
             assertThat(Capability.SERVER_PROPERTIES.getDefaultEnabled()).isFalse();
             assertThat(Capability.POWER_ACTIONS.getDefaultEnabled()).isFalse();
             assertThat(Capability.PLAYER_ACTIONS.getDefaultEnabled()).isFalse();
+            assertThat(Capability.PLAYER_BANS.getDefaultEnabled()).isFalse();
         }
 
         @Test
@@ -133,8 +134,8 @@ class CapabilityConfigTest {
     class Migration {
 
         @Test
-        @DisplayName("完全没有 capabilities 块：新增全部十个键，各带注释，其余内容不变")
-        void addsAllTenKeysWhenBlockAbsent() throws Exception {
+        @DisplayName("完全没有 capabilities 块：新增全部十一个键，各带注释，其余内容不变")
+        void addsAllElevenKeysWhenBlockAbsent() throws Exception {
             File configFile = writeConfig(tempDir, "language: \"en\"\n");
             Logger logger = mock(Logger.class);
 
@@ -153,10 +154,11 @@ class CapabilityConfigTest {
                         .as("每个新增键都要带上它的解释注释")
                         .isNotEmpty();
             }
+            assertThat(result.get(Capability.PLAYER_BANS.getConfigPath())).isEqualTo(false);
         }
 
         @Test
-        @DisplayName("操作员已设置 commands: true：迁移后原样保留，其余九个被补上")
+        @DisplayName("操作员已设置 commands: true：迁移后原样保留，其余十个被补上")
         void preservesOperatorSetValueAndAddsTheRest() throws Exception {
             String original = "ultipanel:\n  capabilities:\n    commands: true\n";
             File configFile = writeConfig(tempDir, original);

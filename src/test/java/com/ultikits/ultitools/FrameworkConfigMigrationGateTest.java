@@ -330,6 +330,23 @@ class FrameworkConfigMigrationGateTest {
                 .containsExactlyElementsOf(Capability.PLAYER_ACTIONS.getCommentLines());
     }
 
+    /** A file of an earlier version gains the switch, off, with its comment; what the operator has is kept. */
+    @Test
+    void aConfigWithoutThePlayerBansSwitchGainsOnlyThatSwitch() throws Exception {
+        String shipped = new String(resource("/config.yml"), StandardCharsets.UTF_8);
+        String block = switchBlock(Capability.PLAYER_BANS);
+        String without = shipped.replace(block, "").replace("player-actions: false", "player-actions: true");
+        assertThat(without).doesNotContain("player-bans").contains("player-actions: true");
+        File file = write(without.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(migrate(file)).isTrue();
+
+        String after = Files.readString(file.toPath());
+        assertThat(after).contains(block);
+        assertThat(after.replace(block, "")).isEqualTo(without);
+        assertThat(gateWarnings).isEmpty();
+    }
+
     /**
      * An operator who already turned the switch on keeps that value: the migration inserts missing
      * keys only and never rewrites a value it finds.

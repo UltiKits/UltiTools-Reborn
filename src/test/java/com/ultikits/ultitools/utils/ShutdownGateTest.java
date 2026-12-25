@@ -139,7 +139,8 @@ class ShutdownGateTest {
     @DisplayName("the covered set is exactly the state-changing gateway requests and the link completion")
     void coveredSetIsPinned() {
         assertThat(ShutdownGate.coveredTypes()).containsExactly("command.execute", "server.power", "files.write",
-                "files.delete", "properties.update", "config.update", "player.action", "module.request",
+                "files.delete", "properties.update", "config.update", "player.action", "bans.add",
+                "bans.remove", "module.request",
                 "credential.rotate", "player.link.completed");
         assertThat(downTypes()).containsAll(ShutdownGate.coveredTypes());
     }

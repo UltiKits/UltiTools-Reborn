@@ -189,3 +189,6 @@ ultipanel:
     # Whether the panel may kick players, change their game mode or teleport them.
     # 面板是否可以踢出玩家、修改他们的游戏模式或传送他们。
     player-actions: false
+    # Whether the panel may ban players and lift bans in the server's own ban list. Reading the list follows monitoring.
+    # 面板是否可以在服务器自带的封禁名单中封禁与解封玩家。查看名单由 monitoring 控制。
+    player-bans: false

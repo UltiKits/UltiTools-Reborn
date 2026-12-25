@@ -204,6 +204,7 @@ public final class V2StubSession implements AutoCloseable {
                 return () -> mainTimers.remove(task);
             };
         }
+        bindings.banFile = serverRoot.resolve("banned-players.json");
         bindings.monitor = OutboundTestAccess::newMonitor;
         bindings.files = () -> RemoteRequestHandlers.files(new FileOperationManager(), serverRoot.toFile(),
                 bindings.actionLog);

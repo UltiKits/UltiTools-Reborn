@@ -80,7 +80,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
- * {@code history.request} (contract 2.3.0).
+ * {@code history.request} (contract 2.3.0), and {@code bans.*} (contract 2.4.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -314,6 +314,7 @@ public final class CloudFeatures {
         registerCommands(router);
         registerPower(router);
         registerPlayerActions(router);
+        registerBans(router);
         registerAll(router, RemoteRequestHandlers.FILE_TYPES, bindings.files, worker);
         registerAll(router, RemoteRequestHandlers.PROPERTY_TYPES, bindings.properties, worker);
         registerAll(router, PendingChangesHandler.TYPES,
@@ -613,6 +614,17 @@ public final class CloudFeatures {
                 }, timers));
     }
 
+    private void registerBans(AgentMessageRouter router) {
+        if (bindings.mainThread == null) {
+            return;
+        }
+        BansHandler bans = new BansHandler(bindings.mainThread, bindings.banFile, bindings.switches,
+                this::recordAction, bindings.clock);
+        for (String type : List.of(BansHandler.LIST, BansHandler.ADD, BansHandler.REMOVE)) {
+            router.register(type, bans);
+        }
+    }
+
     private static void registerAll(AgentMessageRouter router, List<String> types,
                                     Supplier<CloudRequestHandler> factory, SerialRequestWorker worker) {
         if (factory == null) {
@@ -799,6 +811,8 @@ public final class CloudFeatures {
         Supplier<CommandExecutionManager> commands;
         /** Runs Bukkit work on the server thread, in submission order. */
         Executor mainThread;
+        /** Where the server saves its player ban list: a fixed name in its working directory. */
+        Path banFile = Path.of("banned-players.json");
         /** Whether the plugin is being disabled. */
         BooleanSupplier disabling;
         /**
