@@ -270,21 +270,15 @@ class RemoteFileChangesTest {
     }
 
     @Test
-    @DisplayName("a named pipe is neither copied nor moved, and nobody waits for it")
+    @DisplayName("a device is neither copied nor moved")
     void onlyRegularFilesAreMovedAndCopied() throws Exception {
-        Path pipe = tmp.resolve("plugins/pipe");
-        try {
-            org.junit.jupiter.api.Assumptions.assumeTrue(
-                    new ProcessBuilder("mkfifo", pipe.toString()).start().waitFor() == 0);
-        } catch (IOException missing) {
-            org.junit.jupiter.api.Assumptions.abort("needs mkfifo");
-        }
-        // Open for reading and writing, so that opening it again would not block a broken version of the check.
-        try (java.io.RandomAccessFile open = new java.io.RandomAccessFile(pipe.toFile(), "rw")) {
-            assertThat(assertError(copy("plugins/pipe", "plugins/b.txt"), "write_denied")).contains("not a regular file");
-            assertThat(assertError(move("plugins/pipe", "plugins/b.txt"), "write_denied")).contains("not a regular file");
-        }
-        assertThat(tree()).containsExactly("plugins/pipe");
+        Path devices = Path.of("/dev");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.exists(devices.resolve("null")), "needs /dev/null");
+        pointManagerAt(files, tmp, tmp.resolve("plugins"), Files.createSymbolicLink(tmp.resolve("devices"), devices));
+        List<String> before = tree();
+        assertThat(assertError(copy("devices/null", "plugins/b.txt"), "write_denied")).contains("not a regular file");
+        assertThat(assertError(move("devices/null", "plugins/b.txt"), "write_denied")).contains("not a regular file");
+        assertThat(tree()).isEqualTo(before);
     }
 
     @Test
@@ -775,6 +769,7 @@ class RemoteFileChangesTest {
                 "plugins/sub/reference/en.yml", "plugins/sub/bootstrap/a.yml", "plugins/sub/messages/en.yml"}) {
             Files.createDirectories(tmp.resolve(name).getParent());
             ok(create(name, "file"));
+            assertThat(tmp.resolve(name)).isEmptyFile();
         }
     }
 
