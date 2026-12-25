@@ -913,12 +913,25 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   `RejectedExecutionException` in a `runOrElse` callback that received `OWNER_UNLOADED`, in what depended on an
   `EconomyUtils.purchase` that the unload ended, and in a stage of a change that was still being stored, so a
   refund written with `change` was lost. Module authors and external plugin developers need no change. Code that
-  gives something back with `DataOperator.modify` keeps working.
+  gives something back with `DataOperator.modify` keeps working, except as described below.
+  - Open the data before the unload, for example in a constructor. The first `PlayerDataService#of` for an entity
+    class is still refused once the unload has started, so a callback that opens it only then stores nothing.
+  - These callbacks now run while earlier changes of the player may still be stored. Previously those were stored
+    first. `change` queues behind them, but `DataOperator.modify` does not: it can return `MISSING` while the change
+    that creates the row is being stored, and an earlier change that sets an absolute value can overwrite it. Prefer
+    `change` there. A refund that follows a payment that has succeeded is not affected.
   - Do not wait for the change in such a callback, for example with `join()`. The callback can run inside a stage of
     the change before it, and then the wait lasts until the 10 seconds are over and the refund is dropped.
   - The limit is unchanged: 10 seconds for each module or plugin, now including these callbacks. After that, what has
     not started is dropped and its future fails. If a callback is still running then, the future of a change that is
-    being stored fails with `TimeoutException`, and the change may still be stored.
+    being stored fails with `TimeoutException`. Previously it stayed open until the write ended.
+  - `TimeoutException` means that nobody knows whether the change was stored. Do not refund or repeat it
+    automatically, because a refund for a payment that was never stored gives money away. Log it and check the row. A
+    `thenRun` stage does not run after this failure, so a refund that follows from there does not happen, also with
+    `DataOperator.modify`, although the payment may still be stored.
+  - The unload no longer waits for the stages of the futures that fail at the limit. They run on async threads instead
+    of the unloading one, so such a stage may wait for the server thread, but it can still be running after
+    `@PreDestroy` or after storage has closed.
   - A stage added with `Async` can still be refused. The unload does not wait for other thread pools, such as the
     default one. The tasks of the owner now end before its last changes are stored, so a stage that such a change
     submits to `scheduler.async()` is refused. Previously it could still run when only one module was unloaded.

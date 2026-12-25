@@ -103,10 +103,15 @@ public interface PlayerData<T extends BaseDataEntity<String>> {
      * seconds. Do not wait for the change in the callback: it can run inside a stage of the change before
      * it, and then the wait ends only with the 10 seconds. A stage added with {@code Async} can come too
      * late: the unload does not wait for other thread pools, and your schedulers already refuse tasks.
+     * Such a callback can run while changes called before it are still being stored. This method queues
+     * behind them, but {@link DataOperator#modify} does not, so prefer this method there.
      * <p>
      * When the 10 seconds are over, changes that have not started are dropped and their futures fail with
      * a {@link RejectedExecutionException}. A change that is running may still be stored. If a callback
      * could be waiting for it, its future fails with a {@link java.util.concurrent.TimeoutException}.
+     * <b>That means nobody knows whether it was stored.</b> Do not give anything back and do not repeat the
+     * change because of it; check the row first. As of 7.11.0, the unload does not wait for the stages of
+     * these futures, so they can still run after {@code @PreDestroy} or after storage has closed.
      * Dropped, running and refused changes are logged as warnings with the player's UUID.
      *
      * @param playerId the player

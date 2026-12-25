@@ -31,6 +31,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -593,7 +594,7 @@ class PlayerDataStorageTest {
 
                 live.close(Duration.ofMillis(20));
 
-                assertThat(waiting).isCompletedExceptionally();
+                assertThat(waiting).failsWithin(Duration.ofSeconds(5));
                 assertThat(logged).singleElement().satisfies(entry -> assertThat(entry.getMessage())
                         .contains("Threads", "1 operation(s) were dropped", "1 player(s) had one running"));
                 end.countDown();
@@ -617,7 +618,7 @@ class PlayerDataStorageTest {
                 host.close(Duration.ofSeconds(2));
 
                 assertThat(Duration.ofNanos(System.nanoTime() - before)).isLessThan(Duration.ofSeconds(8));
-                assertThat(waiting).isCompletedExceptionally();
+                assertThat(waiting).failsWithin(Duration.ofSeconds(5));
                 assertThat(logged).singleElement().satisfies(entry -> assertThat(entry.getMessage())
                         .contains("1 operation(s) were dropped", "1 player(s) had one running"));
                 end.countDown();
@@ -710,6 +711,52 @@ class PlayerDataStorageTest {
             }
         }
 
+        /** For example a stop routine that holds the plugin's own lock, which the stage needs too. */
+        @Test
+        void aStageOfADroppedChangeHoldsNeitherTheUnloadNorOtherChanges() throws Exception {
+            CountDownLatch end = new CountDownLatch(1);
+            ReentrantLock lock = new ReentrantLock();
+            lock.lock();
+            try {
+                CompletableFuture<ModifyResult> stuck = wallets.change(ALICE, row -> await(end));
+                List<CompletableFuture<ModifyResult>> blocked = new ArrayList<>();
+                List<CompletableFuture<ModifyResult>> others = new ArrayList<>();
+                for (int i = 0; i < 1_000; i++) {
+                    blocked.add(add(ALICE, 1).whenComplete((result, failure) -> {
+                        // Gives up some time, so that a deadlock fails the test instead of hanging it.
+                        if (tryLock(lock)) {
+                            lock.unlock();
+                        }
+                    }));
+                    others.add(add(ALICE, 1));
+                }
+                long before = System.nanoTime();
+
+                host.close(Duration.ofMillis(500));
+
+                assertThat(Duration.ofNanos(System.nanoTime() - before)).isLessThan(Duration.ofSeconds(8));
+                assertThat(logged).singleElement().satisfies(entry -> assertThat(entry.getMessage())
+                        .contains("2000 operation(s) were dropped", "1 player(s) had one running"));
+                assertThat(others).allSatisfy(change -> assertThat(change).failsWithin(Duration.ofSeconds(5))
+                        .withThrowableThat().withCauseInstanceOf(RejectedExecutionException.class));
+                assertThat(blocked).noneMatch(CompletableFuture::isDone);
+                assertThat(stuck).isNotDone();
+                lock.unlock();
+                assertThat(blocked).allSatisfy(change -> assertThat(change).failsWithin(Duration.ofSeconds(5)));
+            } finally {
+                end.countDown();
+            }
+        }
+
+        private static boolean tryLock(ReentrantLock lock) {
+            try {
+                return lock.tryLock(15, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
         /** An author's mistake that the documentation warns of costs the time limit, not the server. */
         @Test
         void aStageThatWaitsForItsOwnQueueIsReleasedAtTheLimit() {
@@ -721,8 +768,9 @@ class PlayerDataStorageTest {
             assertThat(Duration.ofNanos(System.nanoTime() - before)).isLessThan(Duration.ofSeconds(8));
             assertThat(selfBlocked).failsWithin(Duration.ofSeconds(10)).withThrowableThat()
                     .withRootCauseInstanceOf(RejectedExecutionException.class);
+            // The first change is stored; only its stage has not ended.
             assertThat(logged).singleElement().satisfies(entry -> assertThat(entry.getMessage())
-                    .contains("1 operation(s) were dropped", ALICE.toString()));
+                    .contains("1 operation(s) were dropped", "0 player(s) had one running", ALICE.toString()));
         }
 
         @Test

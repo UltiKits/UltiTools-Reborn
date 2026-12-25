@@ -39,15 +39,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
+import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -322,6 +327,74 @@ class PlayerDataLifecycleTest {
         assertThat(service.refusedOnDestroy).isTrue();
         assertThat(last).failsWithin(10, TimeUnit.SECONDS).withThrowableThat()
                 .withRootCauseInstanceOf(RejectedExecutionException.class);
+    }
+
+    /**
+     * Storage does not answer, and what follows a dropped change needs the server thread, as with the usual
+     * helper that runs at once on that thread and otherwise hands over and waits.
+     */
+    @ParameterizedTest
+    @CsvSource({"true,false", "false,false", "true,true", "false,true"})
+    void aFollowUpThatNeedsTheServerThreadDoesNotHoldTheUnload(boolean module, boolean refundWaits) throws Exception {
+        var player = server.addPlayer();
+        UUID id = player.getUniqueId();
+        var host = attach(module);
+        var storage = new CountDownLatch(1);
+        var thread = new CompletableFuture<Boolean>();
+        host.service().settings.change(id, row -> {
+            try {
+                storage.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        });
+        host.service().countTrade(id).whenComplete((result, failure) -> {
+            thread.complete(Bukkit.isPrimaryThread());
+            runOnServerThread(() -> { });
+        });
+        var refunded = new CompletableFuture<ModifyResult>();
+        if (refundWaits) {
+            host.scheduler().entity(player).runOrElse(() -> { }, reason -> {
+                try {
+                    refunded.complete(host.service().countTrade(id).join());
+                } catch (CompletionException dropped) {
+                    refunded.completeExceptionally(dropped.getCause());
+                }
+            });
+        }
+        try {
+            long before = System.nanoTime();
+            host.unload().run();
+
+            assertThat(System.nanoTime() - before).isBetween(TimeUnit.SECONDS.toNanos(9), TimeUnit.SECONDS.toNanos(15));
+            assertThat(host.service().refusedOnDestroy).isTrue();
+            assertThat(thread.get(5, TimeUnit.SECONDS)).isFalse();
+            if (refundWaits) {
+                assertThat(refunded).failsWithin(0, TimeUnit.SECONDS).withThrowableThat()
+                        .withCauseInstanceOf(RejectedExecutionException.class);
+            }
+        } finally {
+            storage.countDown();
+        }
+    }
+
+    /** Gives up after 20 seconds, so that a deadlock fails the test instead of hanging it. */
+    private static void runOnServerThread(Runnable work) {
+        if (Bukkit.isPrimaryThread()) {
+            work.run();
+            return;
+        }
+        try {
+            Bukkit.getScheduler().callSyncMethod(Bukkit.getPluginManager().getPlugin("UltiTools"), () -> {
+                work.run();
+                return null;
+            }).get(20, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     private static CompletableFuture<ModifyResult> keepCounting(TradeSettingsService service, UUID id) {

@@ -326,21 +326,26 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
 
     /**
      * Drops the copies and what has not started. The caller holds the monitor, refuses calls from now on,
-     * and then runs the returned report without the monitor, because it completes futures.
+     * and then runs the returned report without the monitor. No stage that an author added runs in it.
      *
      * @param release whether to fail the futures of running work too, for a caller that may wait for one
      */
     Runnable stop(boolean release) {
         List<Work<?>> dropped = new ArrayList<>();
         List<Work<?>> running = new ArrayList<>();
-        String players = queues.keySet().toString();
-        for (Queue queue : queues.values()) {
-            if (queue.running != null) {
+        List<UUID> players = new ArrayList<>();
+        queues.forEach((playerId, queue) -> {
+            // Work whose result is known has ended, although a stage of it may still run.
+            boolean unfinished = queue.running != null && !queue.running.result.isDone();
+            if (unfinished) {
                 running.add(queue.running);
+            }
+            if (unfinished || !queue.waiting.isEmpty()) {
+                players.add(playerId);
             }
             dropped.addAll(queue.waiting);
             queue.waiting.clear();
-        }
+        });
         online.clear();
         return () -> {
             if (!running.isEmpty() || !dropped.isEmpty()) {
@@ -348,13 +353,21 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
                         + name + " finished: " + dropped.size() + " operation(s) were dropped, and " + running.size()
                         + " player(s) had one running that may still finish. Players: " + players);
             }
-            dropped.forEach(work -> work.result.completeExceptionally(
+            dropped.forEach(work -> fail(work,
                     new RejectedExecutionException("Owner unloaded before this started: " + scheduler.owner())));
             if (release) {
-                running.forEach(work -> work.result.completeExceptionally(new TimeoutException("Still running when "
-                        + "the time to unload " + scheduler.owner() + " was over. It may still be stored.")));
+                running.forEach(work -> fail(work, new TimeoutException("Still running when the time to unload "
+                        + scheduler.owner() + " was over. It may still be stored.")));
             }
         };
+    }
+
+    /**
+     * Each on a thread of its own, because this runs the stages that authors added: one of them may need the
+     * server thread, which waits for the unload. Virtual, because there can be thousands.
+     */
+    private static void fail(Work<?> work, Exception reason) {
+        Thread.ofVirtual().name("UltiTools player data dropped").start(() -> work.result.completeExceptionally(reason));
     }
 
     private void warn(String what, UUID playerId, @Nullable Throwable failure) {
