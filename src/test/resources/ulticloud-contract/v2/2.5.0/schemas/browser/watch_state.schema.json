@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ultikits.com/protocol/v2/2.5.0/browser/watch_state.schema.json",
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "watch_state"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "offline",
+        "upgrade_required",
+        "loading_history",
+        "minute",
+        "live"
+      ]
+    }
+  },
+  "required": [
+    "type",
+    "state"
+  ],
+  "additionalProperties": false
+}

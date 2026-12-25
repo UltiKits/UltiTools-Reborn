@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ultikits.com/protocol/v2/2.5.0/browser/command.complete.schema.json",
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "command.complete"
+    },
+    "requestId": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "input": {
+      "type": "string",
+      "pattern": "^[^\\r\\n]{0,1000}$"
+    }
+  },
+  "required": [
+    "type",
+    "requestId",
+    "input"
+  ],
+  "additionalProperties": false
+}

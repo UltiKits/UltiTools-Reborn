@@ -1,0 +1,13 @@
+{
+  "expect": "invalid_message",
+  "why": "编号用小写",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "files.upload.commit",
+    "ts": 1766649600000,
+    "payload": {
+      "transferId": "7C9E6679-7425-40DE-944B-E07FC1F90AE7"
+    }
+  }
+}
