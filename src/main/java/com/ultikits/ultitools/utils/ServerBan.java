@@ -6,9 +6,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.bukkit.BanEntry;
@@ -43,32 +46,46 @@ record ServerBan(UUID uuid, String name, String reason, String bannedBy, Long cr
      * @return the bans in force by player
      */
     static Map<UUID, ServerBan> active(long now) {
-        return active(Bukkit.<BanList<PlayerProfile>>getBanList(BanList.Type.PROFILE).getEntries(),
+        BanList<PlayerProfile> list = Bukkit.getBanList(BanList.Type.PROFILE);
+        return active(list.getEntries(),
                 () -> Bukkit.getBannedPlayers().stream().map(OfflinePlayer::getUniqueId).collect(Collectors.toSet()),
-                now);
+                // createProfile looks for that player online first; found or missed, the profile has the same id.
+                id -> list.getBanEntry(Bukkit.createProfile(id)), now);
     }
 
-    /** @param bannedIds the ids of everyone on the list, read only when an entry does not give its own */
+    /**
+     * Paper builds no profile for a name longer than 16 characters, with a space or outside printable ASCII, which an
+     * offline-mode server or a proxy lets join, so such an entry does not tell its player's id. Its record is read
+     * again by id instead, which leaves out the name; that is only known when the id is the offline-mode one.
+     *
+     * @param bannedIds the ids of everyone on the list, read only when an entry does not give its own
+     * @param byId      the record of one banned id, or {@code null} when it has gone meanwhile
+     */
     static Map<UUID, ServerBan> active(Collection<BanEntry<PlayerProfile>> entries, Supplier<Set<UUID>> bannedIds,
-                                       long now) {
+                                       Function<UUID, BanEntry<PlayerProfile>> byId, long now) {
         Map<UUID, ServerBan> bans = new HashMap<>();
-        Set<UUID> confirmed = null;
+        Set<UUID> identified = new HashSet<>();
+        Map<UUID, String> offlineNames = new HashMap<>();
         for (BanEntry<PlayerProfile> entry : entries) {
-            UUID id;
             try {
-                id = entry.getBanTarget().getId();
+                UUID id = entry.getBanTarget().getId();
+                identified.add(id);
+                bans.put(id, of(id, entry.getTarget(), entry, now));
             } catch (IllegalArgumentException noProfile) {
-                // Paper builds no profile for a name outside printable ASCII, which an offline-mode server lets join.
-                // There the id follows from the name; anyone else with such a name is left out.
-                confirmed = confirmed == null ? bannedIds.get() : confirmed;
-                id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + entry.getTarget()).getBytes(StandardCharsets.UTF_8));
-                id = confirmed.contains(id) ? id : null;
-            }
-            ServerBan ban = of(id, entry, now);
-            if (ban != null) {
-                bans.put(id, ban);
+                String name = entry.getTarget();
+                offlineNames.put(UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)),
+                        name);
             }
         }
+        if (!offlineNames.isEmpty()) {
+            for (UUID id : bannedIds.get()) {
+                BanEntry<PlayerProfile> entry = identified.contains(id) ? null : byId.apply(id);
+                if (entry != null) {
+                    bans.put(id, of(id, offlineNames.get(id), entry, now));
+                }
+            }
+        }
+        bans.values().removeIf(Objects::isNull);
         return bans;
     }
 
@@ -78,22 +95,23 @@ record ServerBan(UUID uuid, String name, String reason, String bannedBy, Long cr
      * @return the ban, or {@code null} when it has expired or names no player id
      */
     static ServerBan of(BanEntry<PlayerProfile> entry, long now) {
-        return of(entry.getBanTarget().getId(), entry, now);
+        return of(entry.getBanTarget().getId(), entry.getTarget(), entry, now);
     }
 
     /**
      * @param uuid  the banned player, or {@code null} when unknown
+     * @param name  that player's name, or {@code null} when unknown
      * @param entry that player's record in the server's player ban list
      * @param now   epoch milliseconds
      * @return the ban, or {@code null} when it has expired or the player is unknown
      */
-    private static ServerBan of(UUID uuid, BanEntry<PlayerProfile> entry, long now) {
+    private static ServerBan of(UUID uuid, String name, BanEntry<PlayerProfile> entry, long now) {
         Date expires = entry.getExpiration();
         if (uuid == null || (expires != null && expires.getTime() <= now)) {
             return null;
         }
         Date created = entry.getCreated();
-        return new ServerBan(uuid, playerName(entry.getTarget()), text(entry.getReason(), MAX_REASON),
+        return new ServerBan(uuid, playerName(name), text(entry.getReason(), MAX_REASON),
                 text(entry.getSource(), MAX_BANNED_BY), created == null ? null : time(created.getTime()),
                 expires == null ? null : time(expires.getTime()));
     }

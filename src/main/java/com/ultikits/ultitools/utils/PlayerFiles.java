@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.zip.GZIPInputStream;
@@ -32,6 +33,8 @@ final class PlayerFiles {
     private static final String DATA = "players/data";
     private static final String STATISTICS = "players/stats";
     private static final String SUFFIX = ".dat";
+    /** The only values kept in memory, whatever else a file holds. */
+    private static final Set<String> KEYS = Set.of("lastKnownName", "firstPlayed", "lastPlayed", "LastSeen");
     private static final int COMPOUND = 10;
     private static final int LIST = 9;
     /** The nesting limit of Minecraft's own NBT reader. */
@@ -102,12 +105,18 @@ final class PlayerFiles {
                 lastSeen == null ? Long.valueOf(Files.getLastModifiedTime(file).toMillis()) : lastSeen);
     }
 
-    /** @return the player's saved statistics; a counter the file does not mention is 0 */
+    /**
+     * @return the player's saved statistics; a counter the file does not mention is 0. A file without a
+     *         {@code stats} section is one from before Minecraft 1.13, which the server converts when the player joins
+     */
     Statistics statistics(UUID id) {
         Path file = levelDirectory.get().resolve(STATISTICS).resolve(id + ".json");
         try (Reader reader = Files.newBufferedReader(file)) {
             JsonObject stats = JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("stats");
-            JsonElement section = stats == null ? null : stats.get("minecraft:custom");
+            if (stats == null) {
+                return Statistics.UNKNOWN;
+            }
+            JsonElement section = stats.get("minecraft:custom");
             JsonObject custom = section == null ? new JsonObject() : section.getAsJsonObject();
             // Files last written before Minecraft 1.17 use the older name.
             long ticks = custom.has("minecraft:play_time") ? count(custom, "play_time")
@@ -136,10 +145,12 @@ final class PlayerFiles {
         int type;
         while ((type = in.readByte()) != 0) {
             String name = in.readUTF();
-            switch (type) {
-                case 4 -> values.put(name, in.readLong());
-                case 8 -> values.put(name, in.readUTF());
-                default -> skip(in, type, 2);
+            if (type == 4 && KEYS.contains(name)) {
+                values.put(name, in.readLong());
+            } else if (type == 8 && KEYS.contains(name)) {
+                values.put(name, in.readUTF());
+            } else {
+                skip(in, type, 2);
             }
         }
     }
@@ -150,16 +161,14 @@ final class PlayerFiles {
             throw new IOException("nested too deeply");
         }
         switch (type) {
-            case 1 -> in.skipNBytes(1);
-            case 2 -> in.skipNBytes(2);
-            case 3, 5 -> in.skipNBytes(4);
-            case 4, 6 -> in.skipNBytes(8);
+            case 1, 2, 3, 4, 5, 6 -> in.skipNBytes(width(type));
             case 7 -> in.skipNBytes(in.readInt());
             case 8 -> in.skipNBytes(in.readUnsignedShort());
             case LIST -> {
                 int element = in.readByte();
                 int size = in.readInt();
-                for (int i = 0; element != 0 && i < size; i++) {
+                in.skipNBytes((long) width(element) * size);
+                for (int i = 0; element > 6 && i < size; i++) {
                     skip(in, element, depth + 1);
                 }
             }
@@ -174,5 +183,16 @@ final class PlayerFiles {
             case 12 -> in.skipNBytes(8L * in.readInt());
             default -> throw new IOException("unknown tag type");
         }
+    }
+
+    /** @return the size of a number tag's payload, or 0 for any other type */
+    private static int width(int type) {
+        return switch (type) {
+            case 1 -> 1;
+            case 2 -> 2;
+            case 3, 5 -> 4;
+            case 4, 6 -> 8;
+            default -> 0;
+        };
     }
 }

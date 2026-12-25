@@ -49,6 +49,33 @@ final class PlayerFileFixtures {
         write(world.resolve("players/data").resolve(id + ".dat"), bytes.toByteArray());
     }
 
+    /** Writes the tags inside the unnamed root of a player file. */
+    interface Tags {
+        void write(DataOutputStream out) throws IOException;
+    }
+
+    static void raw(Path world, UUID id, Tags tags) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(bytes))) {
+            tag(out, 10, "");
+            tags.write(out);
+            out.writeByte(0);
+        }
+        write(world.resolve("players/data").resolve(id + ".dat"), bytes.toByteArray());
+    }
+
+    /** A file last written before Paper recorded {@code LastSeen}. */
+    static void old(Path world, UUID id, String name, Long lastPlayed) throws IOException {
+        raw(world, id, out -> {
+            tag(out, 10, "bukkit");
+            tag(out, 8, "lastKnownName"); out.writeUTF(name);
+            if (lastPlayed != null) {
+                tag(out, 4, "lastPlayed"); out.writeLong(lastPlayed);
+            }
+            out.writeByte(0);
+        });
+    }
+
     static void statistics(Path world, UUID id, String custom) throws IOException {
         write(world.resolve("players/stats").resolve(id + ".json"),
                 ("{\"stats\":{\"minecraft:custom\":" + custom + "},\"DataVersion\":4800}").getBytes());
@@ -59,7 +86,7 @@ final class PlayerFileFixtures {
         Files.write(file, content);
     }
 
-    private static void tag(DataOutputStream out, int type, String name) throws IOException {
+    static void tag(DataOutputStream out, int type, String name) throws IOException {
         out.writeByte(type);
         out.writeUTF(name);
     }

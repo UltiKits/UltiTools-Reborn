@@ -13,6 +13,7 @@ import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.websocket.CloudRequest;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -23,7 +24,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 import org.bukkit.BanList;
 import org.bukkit.Bukkit;
 import org.bukkit.Statistic;
@@ -284,6 +287,72 @@ class PlayerDirectoryTest {
         assertThat(rows.get(1).getAsJsonObject().get("lastSeenAt").getAsLong()).isEqualTo(ServerBan.MAX_TIME);
     }
 
+    @Test
+    void olderFilesFallBackToLastPlayedAndThenToWhenTheyWereWritten() throws Exception {
+        UUID played = UUID.randomUUID();
+        PlayerFileFixtures.old(world, played, "Played", NOW - 3 * DAY);
+        UUID written = UUID.randomUUID();
+        PlayerFileFixtures.old(world, written, "Written", null);
+        Files.setLastModifiedTime(world.resolve("players/data/" + written + ".dat"),
+                FileTime.fromMillis(1_600_000_000_000L));
+        UUID both = UUID.randomUUID();
+        PlayerFileFixtures.raw(world, both, out -> {
+            PlayerFileFixtures.tag(out, 10, "bukkit");
+            PlayerFileFixtures.tag(out, 4, "lastPlayed"); out.writeLong(5);
+            out.writeByte(0);
+            PlayerFileFixtures.tag(out, 10, "Paper");
+            PlayerFileFixtures.tag(out, 4, "LastSeen"); out.writeLong(7);
+            out.writeByte(0);
+        });
+        page(null, "all", "name", null, 50);
+        assertThat(lastSeen(played)).isEqualTo(NOW - 3 * DAY);
+        assertThat(lastSeen(written)).isEqualTo(1_600_000_000_000L);
+        assertThat(lastSeen(both)).as("Paper's own value wins").isEqualTo(7);
+    }
+
+    private long lastSeen(UUID id) throws InterruptedException {
+        return get(id).getAsJsonObject("data").get("lastSeenAt").getAsLong();
+    }
+
+    @Test
+    void everythingBeforeThePlayersOwnValuesIsSkippedByItsSize() throws Exception {
+        UUID id = UUID.randomUUID();
+        int[] widths = {0, 1, 2, 4, 8, 4, 8};
+        PlayerFileFixtures.raw(world, id, out -> {
+            for (int type = 1; type < widths.length; type++) {
+                PlayerFileFixtures.tag(out, 9, "list" + type);
+                out.writeByte(type);
+                out.writeInt(3);
+                out.write(new byte[3 * widths[type]]);
+            }
+            PlayerFileFixtures.tag(out, 9, "strings");
+            out.writeByte(8);
+            out.writeInt(2);
+            out.writeUTF("one");
+            out.writeUTF("");
+            PlayerFileFixtures.tag(out, 10, "bukkit");
+            PlayerFileFixtures.tag(out, 8, "other"); out.writeUTF("text");
+            PlayerFileFixtures.tag(out, 4, "another"); out.writeLong(3);
+            PlayerFileFixtures.tag(out, 3, "lastKnownName"); out.writeInt(1);
+            PlayerFileFixtures.tag(out, 8, "lastKnownName"); out.writeUTF("Found");
+            out.writeByte(0);
+        });
+        assertThat(files.read(id).name()).isEqualTo("Found");
+    }
+
+    @Test
+    void aFileNestedWithoutEndOnlyLosesItsOwnValues() throws Exception {
+        saved("Good", NOW - DAY);
+        PlayerFileFixtures.raw(world, UUID.randomUUID(), out -> {
+            PlayerFileFixtures.tag(out, 9, "deep");
+            for (int i = 0; i < 1_000_000; i++) {
+                out.writeByte(9);
+                out.writeInt(1);
+            }
+        });
+        assertThat(names(page(null, "all", "name", null, 50))).containsExactly("Good", null);
+    }
+
     // ------------------------------------------------------------------ paging
 
     @Test
@@ -326,6 +395,18 @@ class PlayerDirectoryTest {
         assertThat(code(search(null, "all", "name", cursor, 1))).isEqualTo("invalid_cursor");
     }
 
+    @Test
+    void aCursorInUseIsNotReplacedByOtherListings() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            saved("P" + i, NOW - i * DAY);
+        }
+        String cursor = page(null, "all", "name", null, 1).get("nextCursor").getAsString();
+        for (int i = 0; i < 3 * PlayerDirectory.MAX_LISTINGS; i++) {
+            page(null, "all", "last_seen", null, 1);
+            assertThat(names(page(null, "all", "name", cursor, 1))).containsExactly("P1");
+        }
+    }
+
     // ------------------------------------------------------------------ indexing
 
     @Test
@@ -361,6 +442,107 @@ class PlayerDirectoryTest {
         PlayerMock player = new PlayerMock(server, "NewName", id);
         server.addPlayer(player);
         assertThat(names(page(null, "all", "name", null, 50))).containsExactly("NewName");
+    }
+
+    @Test
+    void aJoinWhileTheFileIsReadWins() throws Exception {
+        UUID id = saved("OldName", NOW - DAY);
+        PlayerMock player = new PlayerMock(server, "NewName", id);
+        AtomicInteger uses = new AtomicInteger();
+        files = new PlayerFiles(() -> {
+            if (uses.incrementAndGet() == 2) { // the first use lists the folder, the second opens this file
+                join(player);
+            }
+            return world;
+        });
+        assertThat(names(page(null, "online", "name", null, 50))).containsExactly("NewName");
+    }
+
+    @Test
+    void anErrorWhileIndexingIsReportedAndTheNextRequestTriesAgain() throws Exception {
+        saved("One", NOW - DAY);
+        AtomicInteger uses = new AtomicInteger();
+        files = new PlayerFiles(() -> {
+            if (uses.incrementAndGet() == 1) {
+                throw new OutOfMemoryError("test");
+            }
+            return world;
+        });
+        JsonObject payload = search(null, "all", "name", null, 50);
+        for (int i = 0; i < 1000 && "ok".equals(payload.get("status").getAsString()); i++) {
+            Thread.sleep(1);
+            payload = search(null, "all", "name", null, 50);
+        }
+        assertThat(code(payload)).isEqualTo("internal_error");
+        assertThat(names(page(null, "all", "name", null, 50))).containsExactly("One");
+    }
+
+    @Test
+    void anErrorAnywhereElseIsAnsweredToo() throws Exception {
+        AtomicBoolean broken = new AtomicBoolean();
+        files = new PlayerFiles(() -> {
+            if (broken.get()) {
+                throw new StackOverflowError("test");
+            }
+            return world;
+        });
+        AtomicBoolean refused = new AtomicBoolean(true);
+        directory = new PlayerDirectory(files, mainThread, listener -> {
+            if (refused.getAndSet(false)) {
+                throw new NoClassDefFoundError("test");
+            }
+        }, monitoring::get);
+        assertThat(code(search(null, "all", "name", null, 50))).as("starting").isEqualTo("internal_error");
+        page(null, "all", "name", null, 50);
+        broken.set(true);
+        assertThat(code(get(UUID.randomUUID()))).as("answering").isEqualTo("internal_error");
+        PlayerMock player = new PlayerMock(server, "Live") {
+            @Override
+            public int getPing() {
+                throw new IllegalStateException("test");
+            }
+        };
+        server.addPlayer(player);
+        join(player);
+        assertThat(code(get(player.getUniqueId()))).as("on the server thread").isEqualTo("internal_error");
+    }
+
+    @Test
+    void shutdownStopsTheIndexAndTheListener() throws Exception {
+        for (int i = 0; i < 20; i++) {
+            saved("P" + i, NOW);
+        }
+        AtomicInteger uses = new AtomicInteger();
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        files = new PlayerFiles(() -> {
+            if (uses.incrementAndGet() == 2) {
+                reading.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return world;
+        });
+        search(null, "all", "name", null, 50);
+        assertThat(reading.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(listening()).as("control").isTrue();
+        directory.shutdown();
+        assertThat(listening()).isFalse();
+        release.countDown();
+        for (int i = 0; i < 1000 && threads() > 0; i++) {
+            Thread.sleep(5);
+        }
+        assertThat(threads()).isZero();
+        assertThat(uses).as("no further file was opened").hasValue(2);
+    }
+
+    private boolean listening() {
+        return Stream.of(PlayerJoinEvent.getHandlerList(), PlayerQuitEvent.getHandlerList())
+                .flatMap(handlers -> Stream.of(handlers.getRegisteredListeners()))
+                .anyMatch(registered -> registered.getListener() == directory);
     }
 
     @Test
@@ -404,7 +586,10 @@ class PlayerDirectoryTest {
         UUID missing = saved("Missing", NOW - DAY);
         UUID damaged = saved("Damaged", NOW - DAY);
         PlayerFileFixtures.write(world.resolve("players/stats/" + damaged + ".json"), "{oops".getBytes());
-        for (UUID id : List.of(missing, damaged)) {
+        UUID beforeTheFlattening = saved("Veteran", NOW - DAY); // Minecraft 1.12 and older
+        PlayerFileFixtures.write(world.resolve("players/stats/" + beforeTheFlattening + ".json"),
+                "{\"stat.playOneMinute\":7200000,\"stat.deaths\":31,\"stat.leaveGame\":250}".getBytes());
+        for (UUID id : List.of(missing, damaged, beforeTheFlattening)) {
             JsonObject data = get(id).getAsJsonObject("data");
             for (String key : List.of("playSeconds", "deaths", "playerKills", "mobKills", "sessions", "ban")) {
                 assertThat(data.get(key).isJsonNull()).as(key).isTrue();

@@ -933,8 +933,9 @@ done the panel is told that the list is incomplete. After that, joins and quits 
 - Player files added or deleted by hand while the server runs show up after a restart, or once that player joins.
 - A listing keeps its order while the panel pages through it; someone who joins meanwhile appears when it is reloaded.
 - Visits are the finished ones the server counted (`LEAVE_GAME`), plus the current one; a crash loses one.
-- Paper cannot describe a ban on a name outside printable ASCII, which offline-mode servers let join. Such a ban is
-  listed when the player's UUID is the offline-mode one of that name, and is otherwise left out.
+- Deaths, play time and the other counters of someone who has not joined since Minecraft 1.12 are unknown until they do.
+- Paper gives no profile for a banned name that is longer than 16 characters, has a space or is outside printable
+  ASCII. Such a ban is still listed, but its `name` is `null` unless the UUID is the offline-mode one of that name.
 
 ### Module loading and components (7.11)
 

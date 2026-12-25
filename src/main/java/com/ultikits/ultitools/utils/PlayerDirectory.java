@@ -51,8 +51,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
  * <b>Pages.</b> A first page that does not hold every match stores the order of all matching ids; the cursor names
  * that stored order and a position in it. People who join, quit or are renamed between two pages therefore neither
  * repeat nor push anyone else off a page; each page shows their current values, and someone new appears after a
- * reload. The newest {@value #MAX_LISTINGS} orders are kept; an older cursor, one from before a restart and one sent
- * with another query, filter or sort is {@code invalid_cursor}.
+ * reload. The {@value #MAX_LISTINGS} most recently used orders are kept; a cursor to another one, one from before a
+ * restart and one sent with another query, filter or sort is {@code invalid_cursor}.
  * <p>
  * <b>Threads.</b> Requests are answered one at a time on {@link #ANSWER_THREAD}. Operators and bans are read from the
  * server's concurrent lists per request. Only the statistics and ping of an online player are read on the server
@@ -98,8 +98,8 @@ final class PlayerDirectory implements CloudRequestHandler, Listener {
     private final BooleanSupplier monitoring;
     private final ThreadPoolExecutor answers;
     private final Map<UUID, Known> players = new ConcurrentHashMap<>();
-    /** Only used on the answer thread. */
-    private final Map<String, Listing> listings = new LinkedHashMap<>();
+    /** Least recently used first. Only used on the answer thread. */
+    private final Map<String, Listing> listings = new LinkedHashMap<>(MAX_LISTINGS, 0.75f, true);
     private volatile State state = State.INDEXING;
     private volatile boolean closed;
     /** Completes once the listener is registered and the online players are noted. Guarded by {@code this}. */
@@ -177,7 +177,7 @@ final class PlayerDirectory implements CloudRequestHandler, Listener {
                 }
                 try {
                     answer.run();
-                } catch (RuntimeException failure) {
+                } catch (Throwable failure) { // NOPMD - the panel gets an answer whatever goes wrong
                     failed(request, channel, failure);
                 }
             });
@@ -211,7 +211,7 @@ final class PlayerDirectory implements CloudRequestHandler, Listener {
                     Bukkit.getOnlinePlayers().forEach(this::joined);
                     startIndex();
                     starting.complete(null);
-                } catch (RuntimeException failure) {
+                } catch (Throwable failure) { // NOPMD - otherwise every later request would wait for ever
                     starting.completeExceptionally(failure);
                 }
             });
@@ -222,7 +222,12 @@ final class PlayerDirectory implements CloudRequestHandler, Listener {
 
     private void startIndex() {
         state = State.INDEXING;
-        daemon(this::index, INDEX_THREAD).start();
+        try {
+            daemon(this::index, INDEX_THREAD).start();
+        } catch (OutOfMemoryError noThread) {
+            state = State.FAILED;
+            throw noThread;
+        }
     }
 
     private void index() {
@@ -237,9 +242,9 @@ final class PlayerDirectory implements CloudRequestHandler, Listener {
                 }
             }
             state = State.COMPLETE;
-        } catch (IOException | RuntimeException failure) {
+        } catch (Throwable failure) { // NOPMD - otherwise the index would stay unfinished until a restart
             state = State.FAILED;
-            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the player files could not be listed ("
+            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the player files could not be read ("
                     + failure.getClass().getName() + "); the next request tries again.");
         }
         if (unreadable > 0) {
@@ -375,8 +380,12 @@ final class PlayerDirectory implements CloudRequestHandler, Listener {
                     "This player has never joined this server.", null);
         } else if (player.online()) {
             mainThread.execute(() -> {
-                Live live = live(Bukkit.getPlayer(uuid));
-                submit(request, channel, () -> details(uuid, live, request, channel));
+                try {
+                    Live live = live(Bukkit.getPlayer(uuid));
+                    submit(request, channel, () -> details(uuid, live, request, channel));
+                } catch (RuntimeException failure) {
+                    failed(request, channel, failure);
+                }
             });
         } else {
             details(uuid, null, request, channel);
