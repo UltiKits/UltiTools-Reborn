@@ -4,12 +4,13 @@ import static com.ultikits.ultitools.text.Arg.string;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.text;
 import static com.ultikits.ultitools.utils.PluginInstallUtils.normalizeIdentifyString;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +22,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import com.ultikits.ultitools.UltiTools;
@@ -268,12 +270,8 @@ final class ModuleUninstall {
     private ArchiveIdentity readDeclaredName(java.util.jar.JarFile jarFile, java.util.jar.JarEntry entry,
                                              File file) throws IOException {
         try (InputStream is = jarFile.getInputStream(entry);
-             BufferedReader reader = new BufferedReader(new InputStreamReader(is))) {
-            YamlConfiguration config = new YamlConfiguration();
-            // load(Reader), not loadConfiguration(Reader): the latter swallows a parse error and
-            // hands back an empty configuration, which reads as "declares no name" -- turning a
-            // file that says nothing into one that says no.
-            config.load(reader);
+             Reader reader = new InputStreamReader(is, StandardCharsets.UTF_8)) {
+            YamlConfiguration config = PluginYmlReader.load(reader);
             String declared = config.getString("name");
             // The main: entry is read with the name, from the same parse: it is what the module loader
             // loads (#548/#549), so it identifies the module whatever the name says (#516).
@@ -288,8 +286,8 @@ final class ModuleUninstall {
                 return new ArchiveIdentity(EntryState.UNDETERMINED, null, declaredMain);
             }
             return new ArchiveIdentity(EntryState.NOT_THIS_MODULES, declared, declaredMain);
-        } catch (org.bukkit.configuration.InvalidConfigurationException malformed) {
-            logger.log(Level.FINE, "plugin.yml is not valid YAML in " + file, malformed);
+        } catch (InvalidConfigurationException malformed) {
+            logger.log(Level.FINE, "Malformed plugin.yml in " + file, malformed);
             return new ArchiveIdentity(EntryState.UNDETERMINED, null);
         }
     }
@@ -407,22 +405,8 @@ final class ModuleUninstall {
         if (files.isEmpty()) {
             return new RemovalTarget(null, null);
         }
-        File file = files.getFirst();
-        return new RemovalTarget(PluginYmlReader.readFromJarFile(file).getName(), readIdentifyString(file));
-    }
-
-    private String readIdentifyString(File file) {
-        try (var jar = new java.util.jar.JarFile(file)) {
-            var descriptor = jar.getJarEntry("plugin.yml");
-            if (descriptor != null) {
-                try (var reader = new InputStreamReader(jar.getInputStream(descriptor), java.nio.charset.StandardCharsets.UTF_8)) {
-                    return YamlConfiguration.loadConfiguration(reader).getString("identify-string");
-                }
-            }
-        } catch (IOException | SecurityException unreadable) {
-            logger.log(Level.FINE, "Could not read the module identifier from " + file.getName(), unreadable);
-        }
-        return null;
+        var descriptor = PluginYmlReader.readFromJarFile(files.getFirst());
+        return new RemovalTarget(descriptor.getName(), descriptor.getIdentifyString());
     }
 
     /**

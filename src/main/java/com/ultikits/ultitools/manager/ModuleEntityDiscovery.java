@@ -97,7 +97,8 @@ final class ModuleEntityDiscovery {
         File jar = source.path().toFile();
         return scanEntities(source, List.of(""), owner, externalPluginName == null ? jar.getName() : externalPluginName,
                 (externalPluginName == null ? PluginYmlReader.Startup.read(jar)
-                        : PluginYmlReader.readFromJarFile(jar)).getSoftDepend(), externalPluginName != null);
+                        : PluginYmlReader.readFromExternalJar(jar, externalPluginName)).getSoftDepend(),
+                externalPluginName != null);
     }
 
     private Set<Class<?>> scanEntities(PluginCodeSource source, List<String> scanPackages,

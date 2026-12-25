@@ -17,6 +17,7 @@ import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
 import org.bukkit.Bukkit;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -205,6 +207,39 @@ class PluginManagerResourceCodeSourceTest {
                     .cause().isInstanceOf(PluginModuleException.class)
                     .hasMessageContaining(moduleClass.getName())
                     .hasMessageContaining(multiple ? "Multiple" : "No matching");
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void malformedDescriptorRefusesTheModuleAndNamesItsFile(String line, @TempDir Path temp) throws Exception {
+        URL[] sources = fixtureSources(temp, Layout.JAR, "700\n" + line);
+        UltiTools framework = mock(UltiTools.class);
+        List<LogRecord> logs = new ArrayList<>();
+        when(framework.getLogger()).thenReturn(capturingLogger(logs));
+        when(framework.getDataFolder()).thenReturn(temp.toFile());
+        try (var loader = new FixtureLoader(sources); var tools = mockStatic(UltiTools.class);
+             var bukkit = mockStatic(Bukkit.class)) {
+            tools.when(UltiTools::getInstance).thenReturn(framework);
+            bukkit.when(Bukkit::getLogger).thenReturn(capturingLogger(logs));
+            Class<? extends UltiToolsPlugin> moduleClass = loader.loadFixture();
+            assertThatThrownBy(() -> moduleClass.getConstructor().newInstance())
+                    .cause().isInstanceOf(PluginModuleException.class)
+                    .hasMessageContainingAll("plugin.yml", "module é.jar", moduleClass.getName());
+            logs.clear();
+            assertThat(new PluginManager().register(moduleClass)).isFalse();
+            assertThat(logs).extracting(LogRecord::getMessage).anySatisfy(message ->
+                    assertThat(message).contains("plugin.yml").contains("module é.jar"));
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void malformedDescriptorOfAnotherModuleIsPassedOver(String line, @TempDir Path temp) throws Exception {
+        URL[] sources = fixtureSources(temp, Layout.GRADLE_WITH_OTHER_MODULE);
+        Files.writeString(Path.of(sources[1].toURI()).resolve("plugin.yml"), line, APPEND);
+        try (var loader = new FixtureLoader(sources)) {
+            assertThat(PluginYmlReader.read(loader.loadFixture()).getName()).isEqualTo(NAME);
         }
     }
 
