@@ -15,6 +15,7 @@ import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.command.engine.RecordingCommands;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
@@ -22,6 +23,7 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -43,7 +45,7 @@ import org.mockito.MockedStatic;
 
 /**
  * Replaces a running module through {@link PluginManager#register(UltiToolsPlugin)} with a copy from
- * another class loader, over the real command engine (#1961).
+ * another class loader, over real stores and the real command engine (#1961, #1981).
  */
 class LiveModuleReplacementTest {
     private static final String MODULE_PACKAGE = "com.ultikits.testfixtures.livereplacement.module.";
@@ -97,8 +99,7 @@ class LiveModuleReplacementTest {
         singleton.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
         plugins = new PluginManager();
         when(framework.getPluginManager()).thenReturn(plugins);
-        store = new JsonStore(folder.resolve("jsonDB").toString());
-        when(framework.getDataStore()).thenReturn(store);
+        useStore("json");
     }
 
     @AfterEach
@@ -110,6 +111,11 @@ class LiveModuleReplacementTest {
             loader.close();
         }
         MockBukkitHelper.safeUnmock();
+    }
+
+    private void useStore(String type) {
+        store = "json".equals(type) ? new JsonStore(folder.resolve("jsonDB").toString()) : new SQLiteDataStore();
+        when(framework.getDataStore()).thenReturn(store);
     }
 
     private UltiToolsPlugin copy(String version, Predicate<ModuleCopy> start) throws Exception {
@@ -180,5 +186,87 @@ class LiveModuleReplacementTest {
         assertThat(framework.getCommandManager().getPluginByLabel("ls")).isSameAs(older);
         assertThat(plugins.register(copy("3.0.0", STARTS))).isTrue();
         assertThat(answeringVersion()).as("a later attempt still takes over").isEqualTo("3.0.0");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"json", "sqlite"})
+    void theNewCopyReadsWhatTheRunningOneHasNotFlushed(String type) throws Exception {
+        useStore(type);
+        var older = copy("1.0.0", STARTS);
+        assertThat(plugins.register(older)).isTrue();
+        ((ModuleCopy) older).store(2);
+        var newer = copy("2.0.0", copy -> {
+            copy.store(copy.amount() + 1);
+            return true;
+        });
+        assertThat(newer.getClass()).isNotSameAs(older.getClass());
+
+        assertThat(plugins.register(newer)).isTrue();
+
+        assertThat(((ModuleCopy) newer).amount()).isEqualTo(3);
+        assertThat(amountAfterRestart(type)).isEqualTo(3);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"json", "sqlite"})
+    void aCopyThatFailsToStartDoesNotOverwriteLaterChangesOfTheRunningOne(String type) throws Exception {
+        useStore(type);
+        var older = copy("1.0.0", STARTS);
+        assertThat(plugins.register(older)).isTrue();
+        ((ModuleCopy) older).store(2);
+
+        assertThat(plugins.register(copy("2.0.0", copy -> {
+            copy.store(copy.amount() + 1);
+            return false;
+        }))).isFalse();
+        ((ModuleCopy) older).store(7);
+
+        assertThat(((ModuleCopy) older).amount()).isEqualTo(7);
+        assertThat(amountAfterRestart(type)).isEqualTo(7);
+        if ("json".equals(type)) {
+            try (var rows = Files.list(folder.resolve("jsonDB/LiveStock/live_stock"))) {
+                assertThat(rows).singleElement().satisfies(row -> assertThat(row).hasFileName("gold.json"));
+            }
+        }
+    }
+
+    @Test
+    void aCopyRegisteredAfterAnUnloadReadsWhatTheFirstOneHasNotFlushed() throws Exception {
+        var first = copy("1.0.0", STARTS);
+        assertThat(plugins.register(first)).isTrue();
+        ((ModuleCopy) first).store(2);
+        plugins.unregister(first);
+
+        var second = copy("1.0.0", STARTS);
+        assertThat(plugins.register(second)).isTrue();
+
+        assertThat(((ModuleCopy) second).amount()).isEqualTo(2);
+    }
+
+    @Test
+    void theReplacementIsRefusedWhenPendingChangesCannotBeWritten() throws Exception {
+        var older = copy("1.0.0", STARTS);
+        assertThat(plugins.register(older)).isTrue();
+        ((ModuleCopy) older).store(2);
+        Path blocked = Files.createDirectories(folder.resolve("jsonDB/LiveStock")).resolve(".ultitools-journal");
+        Files.writeString(blocked, "not a directory");
+
+        assertThat(plugins.register(copy("2.0.0", STARTS))).isFalse();
+
+        assertThat(plugins.getPluginList()).containsExactly(older);
+        assertThat(((ModuleCopy) older).amount()).isEqualTo(2);
+        Files.delete(blocked);
+        assertThat(amountAfterRestart("json")).as("the pending change is still written later").isEqualTo(2);
+    }
+
+    private int amountAfterRestart(String type) throws Exception {
+        for (UltiToolsPlugin loaded : List.copyOf(plugins.getPluginList())) {
+            plugins.unregister(loaded);
+        }
+        store.destroyAllOperators();
+        useStore(type);
+        var restarted = copy("9.0.0", STARTS);
+        assertThat(plugins.register(restarted)).isTrue();
+        return ((ModuleCopy) restarted).amount();
     }
 }
