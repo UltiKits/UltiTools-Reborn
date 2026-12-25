@@ -575,7 +575,8 @@ public final class CloudFeatures {
         if (manager != null) {
             router.register("command.execute",
                     new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling,
-                            outbound::recordCommand));
+                            outbound::recordCommand,
+                            live -> gatewayAccepted(live, AgentCapabilities.COMMANDS_FORMATTED)));
         }
     }
 
@@ -762,6 +763,12 @@ public final class CloudFeatures {
     /** @return the bindings these features were built from */
     Bindings bindings() {
         return bindings;
+    }
+
+    /** @return whether {@code channel} belongs to the current connection and its gateway accepted {@code capability} */
+    private boolean gatewayAccepted(CloudChannel channel, String capability) {
+        AgentProtocol current = protocol;
+        return current != null && current.channel() == channel && current.acceptedCapabilities().contains(capability);
     }
 
     private CloudChannel liveChannel() {

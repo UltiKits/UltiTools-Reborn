@@ -44,11 +44,12 @@ class AgentCapabilitiesTest {
     }
 
     @Test
-    @DisplayName("the shipped defaults declare exactly the ten default names")
+    @DisplayName("the shipped defaults declare exactly the default names")
     void shippedDefaultsDeclareTheDefaultNames() {
         shippedDefaults();
         assertThat(capabilities.helloCapabilities()).containsExactly("telemetry", "logs", "events:players",
-                "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand");
+                "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand",
+                "commands:formatted");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
     }
@@ -94,7 +95,7 @@ class AgentCapabilitiesTest {
     void eachSwitchAddsExactlyItsNames(Capability capability, List<String> names) {
         errors.set(false);
         List<String> before = capabilities.helloCapabilities();
-        assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand");
+        assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand", "commands:formatted");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
         after.removeAll(before);
@@ -127,6 +128,7 @@ class AgentCapabilitiesTest {
         assertThat(capabilities.enabled("power")).isTrue();
         assertThat(capabilities.enabled("link")).isTrue();
         assertThat(capabilities.enabled("upm:pending")).isTrue();
+        assertThat(capabilities.enabled("commands:formatted")).isTrue();
         assertThat(capabilities.enabled(AgentProtocol.MODULE_CAPABILITY_SENTINEL)).isTrue();
         assertThat(capabilities.enabled("modules:ultimail@1.2.0")).isTrue();
         assertThat(capabilities.enabled("backups")).isFalse();
@@ -149,8 +151,9 @@ class AgentCapabilitiesTest {
         }
         names = capabilities.helloCapabilities();
         assertThat(names).hasSize(64);
-        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "modules:m00@1.0.0", "modules:m52@1.0.0")
-                .doesNotContain("modules:m53@1.0.0", "modules:m79@1.0.0");
+        assertThat(names).contains("power", "link", "upm:pending", "on-demand", "commands:formatted", "modules:m00@1.0.0",
+                "modules:m51@1.0.0")
+                .doesNotContain("modules:m52@1.0.0", "modules:m79@1.0.0");
     }
 
     @Test

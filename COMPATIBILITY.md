@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710) and [7.11](#711).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711) and [7.12](#712).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -899,6 +899,71 @@ UltiTools, matches a loaded module, or is already published by another external 
 If the external plugin publishes first, a later module trying to publish that namespace is
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
+
+## 7.12
+
+If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Data and storage (7.12)
+
+### Commands (7.12)
+
+### User interfaces (7.12)
+
+### Configuration (7.12)
+
+### Scheduling (7.12)
+
+### Events and panel (7.12)
+
+#### Command output with colours (7.12)
+
+As of 7.12.0, the result of a panel command keeps the colours, the text decorations, the hover text and the click
+actions of what the command printed, next to the plain lines. Earlier versions sent plain lines only, so the panel
+showed no colours and a "next page" button could not be clicked. Neither module authors nor external plugin developers
+need to change anything: whatever a command sends to its sender, as a component or as a string with `§` codes, is
+carried over.
+
+- The `hello` always declares the new capability `commands:formatted`. There is no new configuration key;
+  `ultipanel.capabilities.commands` still decides whether commands run. A gateway that does not accept the capability
+  gets the plain lines alone, as before.
+- The plain lines are always complete first. If both versions together exceed the connection's output limit
+  (65,536 bytes), or one line has more than 200 pieces of different style, the result has no colours at all.
+- Click actions that open an `http://` or `https://` address, run or suggest a command, or copy text are kept. Others
+  (change a page, open a file, show a dialog, custom payloads) are dropped, and so is a value over 1,000 characters or
+  an address that is not written in lower-case `http`/`https`. The text itself always stays.
+- Hover text is sent as plain text, cut to 1,000 characters. For an item it is the item's ID and count, for an entity
+  its name, type and UUID: the box a player sees is drawn by the game client.
+- Obfuscated text, fonts and shadow colours are not carried over.
+
+#### Sensitive commands: the output is redacted too (7.12)
+
+As of 7.12.0, when the panel runs a command registered with `UltiTools#getSensitiveCommandRegistry()`, every argument
+of that command is replaced with `***` in the output lines, in the reply of a refused command, and in hover text and
+click values. Earlier versions sent the output as printed. Output of any other command is sent byte for byte as before.
+
+- Every word after the registered name counts, including a subcommand or a player name: after `logadmin reset Steve pw`
+  the panel shows `*** password of ***`. The framework registers its own `ulticloud`, so `ulticloud help` shows
+  `***` wherever its output says `help`.
+- An argument of one or two characters is hidden together with the whole word it is in. For `pin 7`, `PIN7 is 7, not 17`
+  becomes `*** is ***, not ***`. Hiding only the characters would let a reader guess them from the rest of the word.
+- Arguments are recognized as they were typed, with or without quotes around them. If the command prints an argument in
+  another form (upper case, only a part, encoded), it is not recognized. The end of an argument that the server quotes
+  in front of `<--[HERE]` is.
+- Lines the command prints after it returned still go to the server console and the log stream, where only text after a
+  registered `/command` is redacted.
+
+Module authors and external plugin developers get this for every command they already register. A command should still
+not print a secret.
+
+### Module loading and components (7.12)
+
+### Services and helpers (7.12)
+
+### Test kit (7.12)
 
 ## 7.11
 
@@ -6080,7 +6145,7 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 
 | Class | Messages | Switch |
 |---|---|---|
-| Commands | `command.execute` answered by `command.ack` before it runs and `command.result` with the output lines the command printed before its dispatch returned (capped, with `truncated`). Lines it prints later, for example from an asynchronous body, are written to the server console and reach the panel through the log stream, not the result. The blocklist applies | `commands` |
+| Commands | `command.execute` answered by `command.ack` before it runs and `command.result` with the output lines the command printed before its dispatch returned (capped, with `truncated`). Lines it prints later, for example from an asynchronous body, are written to the server console and reach the panel through the log stream, not the result. As of 7.12.0 the result can also carry [the colours, hover text and click actions](#command-output-with-colours-712). The blocklist applies | `commands` |
 | Power | `server.power` (stop, restart) answered by `command.ack` and `server.power.result`, sent before the stop begins; `power_disabled` when the switch is off | `power-actions` |
 | Structured player actions | `player.action` (kick, game mode, teleport to a player or to coordinates) and its result; `player_not_online`, `world_not_found` | `player-actions` |
 | Telemetry and snapshot requests | `status`, `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
@@ -6173,9 +6238,11 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
   whitespace, no-break spaces included, removed; a `namespace:` prefix and letter case ignored), so `/ logadmin ...`
   or a no-break space after the name does not hide it. The command keeps the spelling it was sent with
   (`/UltiLogin:LogAdmin reset ...` is logged as `UltiLogin:LogAdmin ***`).
-- The command itself is still dispatched with its arguments, and its reply (`command.result`) is unchanged, except when
-  it throws (see [Security and logging (7.9)](#security-and-logging-79)): what the
-  command prints is the module's own output, and redacting it is the module's decision.
+- The command itself is still dispatched with its arguments, and as of 7.12.0, its reply
+  (`command.result`) shows `***` for each argument it repeats
+  (see [Sensitive commands: the output is redacted too](#sensitive-commands-the-output-is-redacted-too-712)). Before
+  7.12.0 the reply was sent as printed, except when the command throws
+  (see [Security and logging (7.9)](#security-and-logging-79)).
 - A command that is not registered is logged and recorded exactly as received.
 - Out of scope: lines other plugins write. A player's own `issued server command` line, written by Paper, is
   redacted on the way to UltiCloud and, as of 7.10.0, locally too

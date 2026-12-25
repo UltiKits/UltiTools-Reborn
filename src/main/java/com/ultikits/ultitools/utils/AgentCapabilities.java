@@ -25,7 +25,8 @@ import com.ultikits.ultitools.entities.Capability;
  * off by the operator" from {@code settings.powerActionsEnabled} while the handler refuses with
  * {@code power_disabled}; {@code link} is always declared, because a player link carries no action that is dangerous
  * to the server. {@code upm:pending} is always declared for listing and revoking pending module changes, with no
- * operator switch. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
+ * operator switch. {@code commands:formatted} is always declared; it adds a field to the result of a command that ran.
+ * {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
  * the whole list never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
@@ -50,6 +51,8 @@ final class AgentCapabilities {
     static final String UPM_PENDING = "upm:pending";
     /** Upload only while someone is watching. No switch: what may be uploaded follows the kinds' own switches. */
     static final String ON_DEMAND = "on-demand";
+    /** The {@code formatted} field of {@code command.result}. No switch: it says what this version can send. */
+    static final String COMMANDS_FORMATTED = "commands:formatted";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -117,6 +120,7 @@ final class AgentCapabilities {
         names.add(LINK);
         names.add(UPM_PENDING);
         names.add(ON_DEMAND);
+        names.add(COMMANDS_FORMATTED);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -149,7 +153,7 @@ final class AgentCapabilities {
             return false;
         }
         if (POWER.equals(contractCapability) || LINK.equals(contractCapability) || UPM_PENDING.equals(contractCapability)
-                || ON_DEMAND.equals(contractCapability)
+                || ON_DEMAND.equals(contractCapability) || COMMANDS_FORMATTED.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;
