@@ -66,7 +66,9 @@ class PluginManagerLegacyModuleLoadTest {
     final FrameworkMessagesExtension frameworkMessages = new FrameworkMessagesExtension();
 
     private static final String LEGACY_MAIN = "com.ultikits.testfixtures.legacymodule.LegacyModule";
-    private static final String OLDER_API = "built against an older UltiTools-API version";
+    private static final String API_MISMATCH = "not compatible with the installed UltiTools-API version";
+    private static final String BOTH_DIRECTIONS = "If the JAR was built for a newer UltiTools-API version, "
+            + "update UltiTools-API; if it was built for an older one, install or rebuild the JAR for the installed version";
     private static final String GENERIC = "but it could not be loaded";
     private static final String NEWER_API = "requires a newer UltiTools-API";
     private static final int INSTALLED_API_LEVEL = 710;
@@ -159,8 +161,8 @@ class PluginManagerLegacyModuleLoadTest {
     }
 
     @Test
-    @DisplayName("a real module class overriding the now-final unregisterSelf() gets the older-API line, not a stack trace")
-    void finalOverride_isReportedAsBuiltAgainstOlderApi() throws Exception {
+    @DisplayName("a real module class overriding the now-final unregisterSelf() gets the API mismatch line, not a stack trace")
+    void finalOverride_isReportedAsAnApiMismatch() throws Exception {
         File jar = moduleJar("UltiLegacy-1.2.0.jar", LEGACY_MAIN, "1.2.0", "700");
         Map<String, Object> defs = new HashMap<>();
         defs.put(LEGACY_MAIN, legacyModuleOverridingFinalUnregisterSelf());
@@ -170,9 +172,9 @@ class PluginManagerLegacyModuleLoadTest {
         LogRecord line = onlySevereNaming(jar.getName());
         assertThat(line.getMessage().lines().findFirst().orElseThrow()).startsWith(
                 "[ULTI-6011] What happened: Module 'UltiLegacy-1.2.0.jar' (version 1.2.0, api-version 700) declares main: '"
-                        + LEGACY_MAIN + "', but it was " + OLDER_API + " and is not compatible with this one -- refusing to load.");
+                        + LEGACY_MAIN + "', but it is " + API_MISMATCH + " -- refusing to load. " + BOTH_DIRECTIONS);
         assertThat(line.getMessage())
-                .contains(OLDER_API)
+                .contains(API_MISMATCH)
                 .doesNotContain(NEWER_API)
                 .contains("How to fix: Install or rebuild a module compatible with the running UltiTools API")
                 .contains("version 1.2.0")
@@ -188,8 +190,8 @@ class PluginManagerLegacyModuleLoadTest {
     }
 
     @Test
-    @DisplayName("a NoSuchMethodError naming a framework member gets the older-API line")
-    void noSuchFrameworkMethod_isReportedAsBuiltAgainstOlderApi() throws Exception {
+    @DisplayName("a NoSuchMethodError naming a framework member gets the API mismatch line")
+    void noSuchFrameworkMethod_isReportedAsAnApiMismatch() throws Exception {
         File jar = moduleJar("UltiOld.jar", LEGACY_MAIN, "2.0.1", "700");
         Map<String, Object> defs = new HashMap<>();
         defs.put(LEGACY_MAIN, new NoSuchMethodError(
@@ -198,14 +200,14 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(loadWith(jar, defs)).isNull();
 
         LogRecord line = onlySevereNaming(jar.getName());
-        assertThat(line.getMessage()).contains(OLDER_API).contains("version 2.0.1").contains("api-version 700")
+        assertThat(line.getMessage()).contains(API_MISMATCH).contains("version 2.0.1").contains("api-version 700")
                 .contains("removedHook");
         assertThat(line.getThrown()).isNull();
     }
 
     @Test
-    @DisplayName("a missing framework class gets the older-API line; an undeclared version is omitted")
-    void missingFrameworkClass_isReportedAsBuiltAgainstOlderApi() throws Exception {
+    @DisplayName("a missing framework class gets the API mismatch line; an undeclared version is omitted")
+    void missingFrameworkClass_isReportedAsAnApiMismatch() throws Exception {
         File jar = moduleJar("UltiNoMeta.jar", LEGACY_MAIN, null, "700");
         Map<String, Object> defs = new HashMap<>();
         defs.put(LEGACY_MAIN, new NoClassDefFoundError("com/ultikits/ultitools/abstracts/AbstractCommandExecutor"));
@@ -213,7 +215,7 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(loadWith(jar, defs)).isNull();
 
         LogRecord line = onlySevereNaming(jar.getName());
-        assertThat(line.getMessage()).contains(OLDER_API).doesNotContain("version null").doesNotContain("()")
+        assertThat(line.getMessage()).contains(API_MISMATCH).doesNotContain("version null").doesNotContain("()")
                 .contains("'UltiNoMeta.jar' (api-version 700) declares main:");
         assertThat(line.getThrown()).isNull();
     }
@@ -253,17 +255,17 @@ class PluginManagerLegacyModuleLoadTest {
                 .contains(NEWER_API)
                 .contains("api-version 9999")
                 .contains("installed UltiTools-API is at api-version 710")
-                .contains("upgrade UltiTools-API if the module declares a higher api-version")
+                .contains("upgrade UltiTools-API if the module was built for a newer version")
                 .contains("refusing to load")
                 .contains("FutureHook")
-                .doesNotContain(OLDER_API)
+                .doesNotContain(API_MISMATCH)
                 .doesNotContain("Upgrade it to a release of the module");
         assertThat(line.getThrown()).isNull();
     }
 
     @Test
-    @DisplayName("an api-version equal to or below the installed framework's keeps the older-module wording")
-    void equalOrLowerApiVersion_keepsTheOlderModuleWording() throws Exception {
+    @DisplayName("an api-version equal to or below the installed framework's names both directions, not one (#1989)")
+    void equalOrLowerApiVersion_namesBothDirections() throws Exception {
         File equal = moduleJar("UltiEqual.jar", LEGACY_MAIN, "1.0.0", String.valueOf(INSTALLED_API_LEVEL));
         File lower = moduleJar("UltiLower.jar", LEGACY_MAIN, "1.0.0", "700");
         Map<String, Object> defs = new HashMap<>();
@@ -274,13 +276,13 @@ class PluginManagerLegacyModuleLoadTest {
 
         for (File jar : new File[] {equal, lower}) {
             assertThat(onlySevereNaming(jar.getName()).getMessage())
-                    .contains(OLDER_API).doesNotContain(NEWER_API);
+                    .contains(API_MISMATCH, BOTH_DIRECTIONS).doesNotContain(NEWER_API, "built against an older");
         }
     }
 
     @Test
-    @DisplayName("an invalid api-version is refused before linkage; an unreadable framework level keeps older-module wording")
-    void invalidApiIsRefusedAndUnreadableFrameworkLevelKeepsTheOlderModuleWording() throws Exception {
+    @DisplayName("an invalid api-version is refused before linkage; an unreadable framework level names both directions")
+    void invalidApiIsRefusedAndUnreadableFrameworkLevelNamesBothDirections() throws Exception {
         org.mockito.Mockito.when(UltiTools.getInstance().getDescription()).thenReturn(
                 new org.bukkit.plugin.PluginDescriptionFile("UltiTools", "7.0.0-SNAPSHOT", "unused.Main"));
         File unparsable = moduleJar("UltiWordy.jar", LEGACY_MAIN, "1.0.0", "six-forty");
@@ -294,9 +296,9 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(loadWith(noFrameworkLevel, defs)).isNull();
 
         assertThat(onlySevereNaming(unparsable.getName()).getMessage())
-                .contains("no valid api-version", "six-forty").doesNotContain(OLDER_API, NEWER_API);
+                .contains("no valid api-version", "six-forty").doesNotContain(API_MISMATCH, NEWER_API);
         assertThat(onlySevereNaming(noFrameworkLevel.getName()).getMessage())
-                .contains(OLDER_API).doesNotContain(NEWER_API);
+                .contains(API_MISMATCH).doesNotContain(NEWER_API);
     }
 
     @Test
@@ -310,7 +312,7 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(loadWith(jar, defs)).isNull();
 
         assertThat(onlySevereNaming(jar.getName()).getMessage())
-                .contains(OLDER_API)
+                .contains(API_MISMATCH)
                 .contains("Cause: java.lang.NoClassDefFoundError: com/ultikits/ultitools/Gone")
                 .doesNotContain("Could not initialize class");
     }
@@ -325,7 +327,7 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(loadWith(jar, defs)).isNull();
 
         LogRecord line = onlySevereNaming(jar.getName());
-        assertThat(line.getMessage()).contains(GENERIC).doesNotContain(OLDER_API);
+        assertThat(line.getMessage()).contains(GENERIC).doesNotContain(API_MISMATCH);
         assertThat(line.getThrown()).isInstanceOf(NoClassDefFoundError.class);
     }
 
@@ -339,12 +341,12 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(loadWith(jar, defs)).isNull();
 
         LogRecord line = onlySevereNaming(jar.getName());
-        assertThat(line.getMessage()).contains(GENERIC).doesNotContain(OLDER_API);
+        assertThat(line.getMessage()).contains(GENERIC).doesNotContain(API_MISMATCH);
         assertThat(line.getThrown()).isInstanceOf(NoSuchMethodError.class);
     }
 
     @Test
-    @DisplayName("a refused older-API module does not stop the next module in the folder from loading")
+    @DisplayName("a refused incompatible module does not stop the next module in the folder from loading")
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void refusedLegacyModule_doesNotBlockOtherModules() throws Exception {
         File modules = new File(tempDir, "modules");
@@ -358,7 +360,7 @@ class PluginManagerLegacyModuleLoadTest {
             assertThat(pluginManager.discoverModuleClasses(modules)).isTrue();
         }
 
-        assertThat(onlySevereNaming(legacy.getName()).getMessage()).contains(OLDER_API);
+        assertThat(onlySevereNaming(legacy.getName()).getMessage()).contains(API_MISMATCH);
         assertThat(pluginClassList()).containsExactly(CurrentPlugin.class);
     }
 

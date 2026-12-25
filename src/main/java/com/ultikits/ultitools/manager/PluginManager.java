@@ -666,8 +666,8 @@ public class PluginManager {
      * assignable to {@code UltiToolsPlugin}. That approach linked classes with nothing to do with
      * main-class discovery: a class that exists only for an optional soft-dependency plugin (e.g.
      * a PlaceholderAPI expansion) failed to link on every server where that optional plugin is
-     * absent, logging a misleading "skipped class...built against an older API" SEVERE line for a
-     * module that was never actually built against an older API. See the framework issue this
+     * absent, logging a misleading "skipped class" SEVERE line that blamed the UltiTools-API version for a
+     * module that was compatible with it. See the framework issue this
      * fixes for the full real-machine reproduction.
      * <p>
      * Every refusal path here logs a specific, actionable SEVERE naming the module and the exact

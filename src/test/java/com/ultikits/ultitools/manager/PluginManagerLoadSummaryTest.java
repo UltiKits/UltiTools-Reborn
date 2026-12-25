@@ -161,7 +161,7 @@ class PluginManagerLoadSummaryTest {
 
         assertThat(severeNaming("ultirecipe-1.0.0.jar")).as("the existing refusal line names the JAR").isTrue();
         assertThat(logs).anyMatch(record -> Level.SEVERE.equals(record.getLevel())
-                && record.getMessage().contains("built against an older UltiTools-API version")
+                && record.getMessage().contains("not compatible with the installed UltiTools-API version")
                 && record.getMessage().contains("overrides final method"));
         assertThat(lines(SUMMARY_PREFIX)).containsExactly("[UltiTools-API] Succeeded loaded 2, Failed 1.");
     }
@@ -174,7 +174,7 @@ class PluginManagerLoadSummaryTest {
         start();
 
         assertThat(logs).anyMatch(record -> Level.SEVERE.equals(record.getLevel())
-                && record.getMessage().contains("built against an older UltiTools-API version")
+                && record.getMessage().contains("not compatible with the installed UltiTools-API version")
                 && record.getMessage().contains("overrides final method"));
         assertThat(lines(SUMMARY_PREFIX)).containsExactly("[UltiTools-API] Succeeded loaded 0, Failed 1.");
         assertThat(lines(NONE_FOUND)).isEmpty();
