@@ -947,6 +947,8 @@ use; there is no API for them.
   be saved, the server does not restart, and the log says why.
 - **Disabling.** `/ul schedule disable all` cancels every countdown. Disabling a single task cancels its countdown
   too, except when somebody started that task by hand while it was already disabled: that restart continues.
+- **Creating tasks.** Tasks are created in the panel, as [described below](#managing-the-scheduled-tasks-from-the-panel-712).
+  `/ul schedule list` and `/ul schedule disable all` also work without the panel.
 - **The file.** The tasks are kept in `.ultikits/schedule.json` in the server root. The file belongs to the framework;
   do not edit it. If it cannot be read at startup, no task runs, one warning names the file, and the framework leaves
   it unchanged. Repair or remove it and restart. If the server process dies during a countdown, that run leaves no
@@ -955,6 +957,31 @@ use; there is no API for them.
 Module authors and external plugin developers: a scheduled command reaches your command with the same kind of sender as
 a command from the panel, at any time and possibly with nobody online. Arguments of commands registered in the
 `SensitiveCommandRegistry` are hidden in the action log as they are for panel commands.
+
+#### Managing the scheduled tasks from the panel (7.12)
+
+As of 7.12.0, the panel can list, create, change, delete and start the scheduled tasks (capability `schedule`).
+
+- **Switches.** Reading the list follows `ultipanel.capabilities.monitoring`. Everything else needs the new switch
+  `ultipanel.capabilities.schedule`, which is `false` by default. The first start after the upgrade inserts
+  `schedule: false` with its comments under `ultipanel.capabilities` in an existing `config.yml`; the rest of the file
+  stays as it is. To manage tasks from the panel, set it to `true` and run `/ul reload`. While it is off, the tasks
+  that already exist keep running.
+- **What a task may contain.** Saving an enabled task also needs `ultipanel.capabilities.commands` if it runs commands
+  and `ultipanel.capabilities.power-actions` if it restarts the server, and none of its commands may be on
+  `ultipanel.commands.blocklist`. A disabled task is saved without these checks, so a task can always be turned off.
+  They are made again before every run.
+- **The switches are not in the `hello`.** It declares `schedule` whatever they say. A request whose switch is off is
+  answered `disabled_by_config`, with the key in `details.setting`.
+- **Two people at once.** Every change names the version of the list it was made from. If the tasks were changed in the
+  meantime, nothing is saved and the panel is told `schedule_changed`. The same rule keeps a request that is
+  repeated after a lost connection from creating a second task.
+- **What others can see.** Whoever may read the list in the panel sees the commands exactly as they were entered,
+  including arguments that are hidden elsewhere. Do not put passwords into a scheduled command. The remote action log
+  names the action and the task, without the text of its commands and announcements; a command that runs has its own
+  entry, as described above.
+
+Existing modules and external plugins need no change.
 
 ### Events and panel (7.12)
 
