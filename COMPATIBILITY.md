@@ -948,6 +948,8 @@ This patch only fixes defects and adds no public API.
     returns the old copy for a label of the old copy.
   - A command whose labels, arguments or permission differ from the old version becomes available at the next Paper
     command lifecycle, as before for scanned commands, and logs a warning.
+  - With the storage type `json`, still do not replace a running module this way: the last changes of the old copy can
+    be lost ([Data and storage (7.10)](#data-and-storage-710), #1981).
   - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
 
 #### User interfaces (7.10.1)

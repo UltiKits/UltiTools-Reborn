@@ -5,16 +5,19 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 @UltiToolsModule(scanBasePackages = "com.ultikits.testfixtures.livereplacement.module")
 public class StockModule extends UltiToolsPlugin implements ModuleCopy {
     private final Predicate<ModuleCopy> start;
+    private final Consumer<ModuleCopy> stop;
     private DataOperator<Stock> rows;
 
-    public StockModule(String folder, String version, Predicate<ModuleCopy> start) {
+    public StockModule(String folder, String version, Predicate<ModuleCopy> start, Consumer<ModuleCopy> stop) {
         super("LiveStock", version, List.of(), List.of(), 0, StockModule.class.getName(), folder);
         this.start = start;
+        this.stop = stop;
     }
 
     @Override
@@ -22,6 +25,11 @@ public class StockModule extends UltiToolsPlugin implements ModuleCopy {
         rows = getDataOperator(Stock.class);
         getCommandManager().register(this, StockCommand.class);
         return start.test(this);
+    }
+
+    @Override
+    protected void onUnregister() {
+        stop.accept(this);
     }
 
     @Override

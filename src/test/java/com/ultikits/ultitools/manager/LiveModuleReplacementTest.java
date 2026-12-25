@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 import org.bukkit.command.CommandSender;
@@ -97,28 +98,40 @@ class LiveModuleReplacementTest {
         singleton.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
         plugins = new PluginManager();
         when(framework.getPluginManager()).thenReturn(plugins);
+        openStore();
+    }
+
+    private void openStore() {
         store = new JsonStore(folder.resolve("jsonDB").toString());
         when(framework.getDataStore()).thenReturn(store);
     }
 
     @AfterEach
     void tearDown() throws Exception {
-        store.destroyAllOperators();
-        FrameworkScheduling.uninstall(scheduler);
-        singleton.close();
-        for (URLClassLoader loader : loaders) {
-            loader.close();
+        try {
+            store.destroyAllOperators();
+            for (URLClassLoader loader : loaders) {
+                loader.close();
+            }
+        } finally {
+            FrameworkScheduling.uninstall(scheduler);
+            singleton.close();
+            MockBukkitHelper.safeUnmock();
         }
-        MockBukkitHelper.safeUnmock();
     }
 
     private UltiToolsPlugin copy(String version, Predicate<ModuleCopy> start) throws Exception {
+        return copy(version, start, stopped -> { /* Nothing to save. */ });
+    }
+
+    private UltiToolsPlugin copy(String version, Predicate<ModuleCopy> start, Consumer<ModuleCopy> stop)
+            throws Exception {
         var loader = new CopyLoader(getClass().getProtectionDomain().getCodeSource().getLocation(),
                 getClass().getClassLoader());
         loaders.add(loader);
         return (UltiToolsPlugin) loader.loadClass(MODULE_PACKAGE + "StockModule")
-                .getDeclaredConstructor(String.class, String.class, Predicate.class)
-                .newInstance(folder.toString(), version, start);
+                .getDeclaredConstructor(String.class, String.class, Predicate.class, Consumer.class)
+                .newInstance(folder.toString(), version, start, stop);
     }
 
     /** The version that answers the command and its alias right now, or "none". */
@@ -180,5 +193,35 @@ class LiveModuleReplacementTest {
         assertThat(framework.getCommandManager().getPluginByLabel("ls")).isSameAs(older);
         assertThat(plugins.register(copy("3.0.0", STARTS))).isTrue();
         assertThat(answeringVersion()).as("a later attempt still takes over").isEqualTo("3.0.0");
+    }
+
+    /** A regression guard, not a fix: the old copy saves everything it holds when it is unloaded. */
+    @Test
+    void aSaveByTheUnloadedCopyDoesNotUndoWhatTheNewOneStoredAsJson() throws Exception {
+        assertThat(plugins.register(copy("1.0.0", copy -> {
+            copy.store(2);
+            return true;
+        }))).isTrue();
+        restart();
+        assertThat(plugins.register(copy("1.0.0", STARTS, copy -> copy.store(copy.amount())))).isTrue();
+        var newer = copy("2.0.0", copy -> {
+            assertThat(copy.amount()).isEqualTo(2);
+            copy.store(10);
+            return true;
+        });
+
+        assertThat(plugins.register(newer)).isTrue();
+
+        assertThat(((ModuleCopy) newer).amount()).isEqualTo(10);
+        restart();
+        var restarted = copy("2.0.0", STARTS);
+        assertThat(plugins.register(restarted)).isTrue();
+        assertThat(((ModuleCopy) restarted).amount()).isEqualTo(10);
+    }
+
+    private void restart() {
+        List.copyOf(plugins.getPluginList()).forEach(plugins::unregister);
+        store.destroyAllOperators();
+        openStore();
     }
 }

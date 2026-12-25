@@ -356,7 +356,10 @@ final class CommandBindings {
         commandRoot = dispatcher == null ? null : dispatcher.getRoot();
         Map<CommandNode<CommandSourceStack>, Registration> nodes = new IdentityHashMap<>();
         ProxyTreeFactory proxies = new ProxyTreeFactory(this);
-        for (Binding binding : new ArrayList<>(candidates.values())) {
+        Map<String, Binding> answering = new LinkedHashMap<>(candidates);
+        // A module that starts as a replacement can replay this event, for example with Bukkit.reloadData().
+        leaving.values().forEach(released -> released.forEach(entry -> answering.put(entry.command().label(), entry)));
+        for (Binding binding : answering.values()) {
             CompiledCommand command = binding.command();
             active.put(command.label(), binding);
             var registered = commands.register(proxies.create(command.label(), command.tree()),

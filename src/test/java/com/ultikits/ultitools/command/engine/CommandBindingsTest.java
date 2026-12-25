@@ -305,6 +305,34 @@ class CommandBindingsTest {
         }
     }
 
+    /** A data reload that the starting copy triggers replays the commands event inside the replacement. */
+    @Test void aReplayDuringAReplacementKeepsTheReplacedCopysCommands() throws Exception {
+        for (boolean registered : List.of(true, false)) {
+            for (boolean started : List.of(true, false)) {
+                var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> { /* No client synchronization. */ });
+                Object older = new Object();
+                Object newer = new Object();
+                bindings.bind(older, "module", older, command("probe", "one", 1));
+                bindings.onCommands(new RecordingCommands());
+                Runnable giveBack = bindings.releaseForSupersede(older);
+                if (registered) bindings.bind(newer, "module", newer, command("probe", "one", 2));
+
+                var replayed = new RecordingCommands();
+                bindings.onCommands(replayed);
+                assertThat(answer(replayed, "probe")).as("while the new copy starts").isEqualTo(1);
+
+                if (started) {
+                    if (!registered) bindings.bind(newer, "module", newer, command("probe", "one", 2));
+                    bindings.unbind(older);
+                } else {
+                    bindings.unbind(newer);
+                    giveBack.run();
+                }
+                assertThat(answer(replayed, "probe")).isEqualTo(started ? 2 : 1);
+            }
+        }
+    }
+
     @Test void aLabelTakenDuringAFailedReplacementStaysWithItsNewOwner() throws Exception {
         Logger logger = Logger.getAnonymousLogger();
         List<String> messages = capture(logger);
