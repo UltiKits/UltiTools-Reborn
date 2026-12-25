@@ -217,6 +217,28 @@ class RemoteConfigUpdateTest {
         assertThat(entity.prefix).isEqualTo("[Chat]");
     }
 
+    /** A registered path that leads to the framework's own config.yml is refused: that file is changed on the server. */
+    @Test
+    void aRegisteredPathThatLeadsToTheFrameworkConfigIsRefused() throws Exception {
+        Path framework = root.resolve("plugins/UltiTools/config.yml");
+        Files.move(file, framework);
+        try {
+            Files.createSymbolicLink(file, Path.of("../../config.yml"));
+        } catch (UnsupportedOperationException | java.io.IOException cannotLink) {
+            org.junit.jupiter.api.Assumptions.abort("This filesystem cannot create symbolic links: " + cannotLink);
+        }
+
+        dispatchUpdate("01JB2Z8Y3K4M5N6P7Q8R9S0TW1", version(), "[{\"key\":\"prefix\",\"value\":\"[C]\"}]");
+
+        JsonObject payload = payload("config.update.result");
+        assertThat(payload.get("status").getAsString()).isEqualTo("error");
+        assertThat(payload.get("code").getAsString()).isEqualTo("path_not_allowed");
+        assertThat(Files.readString(framework)).isEqualTo(CONFIG);
+        assertThat(audit).hasSize(1);
+        assertThat(audit.get(0).getVerdict()).isEqualTo(RemoteActionLog.Verdict.DENIED);
+        assertThat(audit.get(0).getReason()).isEqualTo(payload.get("message").getAsString());
+    }
+
     @Test
     void twoWritesRaceOnTheSameVersionAndOnlyOneLands() throws Exception {
         String readVersion = version();

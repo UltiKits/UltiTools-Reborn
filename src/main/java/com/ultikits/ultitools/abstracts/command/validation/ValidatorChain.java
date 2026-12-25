@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import lombok.SneakyThrows;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -108,7 +109,7 @@ public final class ValidatorChain {
      * Validates the context through all validators in the chain.
      * Stops at the first failure.
      *
-     * <p>A runtime exception or error thrown from a validator's {@link CommandValidator#shouldValidate} or
+     * <p>An exception or error thrown from a validator's {@link CommandValidator#shouldValidate} or
      * {@link CommandValidator#validate} refuses the dispatch: every validator that already passed
      * receives {@link CommandValidator#onRefused} once, in chain order, and then the original
      * failure propagates unchanged, with any failure a refusal hook threw attached to it as
@@ -146,7 +147,7 @@ public final class ValidatorChain {
                     continue;
                 }
                 result = validator.validate(context);
-            } catch (RuntimeException | Error e) {
+            } catch (Throwable e) {
                 // #568: a validator that throws refuses the dispatch as surely as one that returns a
                 // failure, so the validators that already passed -- a UsageLockValidator that took
                 // its lock -- must hear of it before the exception leaves the chain. The applicability
@@ -158,13 +159,13 @@ public final class ValidatorChain {
             results.add(result);
 
             if (!result.isValid()) {
-                return ChainValidationResult.failure(validator, result, results, passedValidators);
+                return ChainValidationResult.failure(context, validator, result, results, passedValidators);
             }
 
             passedValidators.add(validator);
         }
 
-        return ChainValidationResult.success(results, passedValidators);
+        return ChainValidationResult.success(context, results, passedValidators);
     }
 
     /**
@@ -189,6 +190,7 @@ public final class ValidatorChain {
      * propagating. With no pending failure, rethrows the first hook failure after running all hooks.
      */
     @ApiStatus.Internal
+    @SneakyThrows // a hook can throw a checked exception it does not declare
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public static void notifyRefused(CommandContext context, List<CommandValidator> passedValidators,
                                      Throwable pending) {
@@ -199,7 +201,7 @@ public final class ValidatorChain {
         for (CommandValidator passed : passedValidators) {
             try {
                 passed.onRefused(context);
-            } catch (RuntimeException | Error e) {
+            } catch (Throwable e) {
                 if (first == null) {
                     first = e;
                 } else if (first != e) {
@@ -207,13 +209,8 @@ public final class ValidatorChain {
                 }
             }
         }
-        if (pending == null) {
-            if (first instanceof RuntimeException exception) {
-                throw exception;
-            }
-            if (first instanceof Error error) {
-                throw error;
-            }
+        if (pending == null && first != null) {
+            throw first;
         }
     }
 
@@ -222,7 +219,7 @@ public final class ValidatorChain {
      * Does not stop at the first failure.
      *
      * <p>A returned result, valid or not, calls no refusal hook: the caller owns refusal for it.
-     * A runtime exception or error thrown from a validator's {@link CommandValidator#shouldValidate} or
+     * An exception or error thrown from a validator's {@link CommandValidator#shouldValidate} or
      * {@link CommandValidator#validate} is handled as in {@link #validate}: every validator that
      * already passed receives {@link CommandValidator#onRefused} once, in chain order, and then the
      * original failure propagates unchanged, with any failure a refusal hook threw attached to
@@ -245,7 +242,7 @@ public final class ValidatorChain {
                     continue;
                 }
                 result = validator.validate(context);
-            } catch (RuntimeException | Error e) {
+            } catch (Throwable e) {
                 // Same boundary as validate(): a validator that took something (a lock) must hear
                 // of the refusal before the exception leaves the chain (case 49).
                 notifyRefused(context, passedValidators, e);
@@ -261,9 +258,9 @@ public final class ValidatorChain {
         }
 
         if (failedValidators.isEmpty()) {
-            return ChainValidationResult.success(results, passedValidators);
+            return ChainValidationResult.success(context, results, passedValidators);
         } else {
-            return ChainValidationResult.multipleFailures(failedValidators, results, passedValidators);
+            return ChainValidationResult.multipleFailures(context, failedValidators, results, passedValidators);
         }
     }
 
@@ -316,13 +313,16 @@ public final class ValidatorChain {
         private final CommandValidator.ValidationResult failedResult;
         private final List<CommandValidator.ValidationResult> allResults;
         private final List<CommandValidator> passedValidators;
+        private final Object callIdentity;
 
-        private ChainValidationResult(boolean valid,
+        private ChainValidationResult(CommandContext context,
+                                      boolean valid,
                                       CommandValidator failedValidator,
                                       List<CommandValidator> allFailedValidators,
                                       CommandValidator.ValidationResult failedResult,
                                       List<CommandValidator.ValidationResult> allResults,
                                       List<CommandValidator> passedValidators) {
+            this.callIdentity = context == null ? null : context.callIdentity();
             this.valid = valid;
             this.failedValidator = failedValidator;
             this.allFailedValidators = allFailedValidators != null ?
@@ -334,23 +334,26 @@ public final class ValidatorChain {
                     : Collections.emptyList();
         }
 
-        static ChainValidationResult success(List<CommandValidator.ValidationResult> allResults,
+        static ChainValidationResult success(CommandContext context,
+                                              List<CommandValidator.ValidationResult> allResults,
                                               List<CommandValidator> passedValidators) {
-            return new ChainValidationResult(true, null, null, null, allResults, passedValidators);
+            return new ChainValidationResult(context, true, null, null, null, allResults, passedValidators);
         }
 
-        static ChainValidationResult failure(CommandValidator failedValidator,
+        static ChainValidationResult failure(CommandContext context,
+                                             CommandValidator failedValidator,
                                              CommandValidator.ValidationResult failedResult,
                                              List<CommandValidator.ValidationResult> allResults,
                                              List<CommandValidator> passedValidators) {
-            return new ChainValidationResult(false, failedValidator,
+            return new ChainValidationResult(context, false, failedValidator,
                     Collections.singletonList(failedValidator), failedResult, allResults, passedValidators);
         }
 
-        static ChainValidationResult multipleFailures(List<CommandValidator> failedValidators,
+        static ChainValidationResult multipleFailures(CommandContext context,
+                                                      List<CommandValidator> failedValidators,
                                                       List<CommandValidator.ValidationResult> allResults,
                                                       List<CommandValidator> passedValidators) {
-            return new ChainValidationResult(false,
+            return new ChainValidationResult(context, false,
                     failedValidators.isEmpty() ? null : failedValidators.get(0),
                     failedValidators,
                     null,
@@ -415,6 +418,20 @@ public final class ValidatorChain {
          */
         public List<CommandValidator> getPassedValidators() {
             return passedValidators;
+        }
+
+        /**
+         * Identifies the command call that was validated, as {@link CommandContext#callIdentity()}. What a
+         * validator acquired for that call is given back under this identity, whichever context the
+         * call is executed with.
+         *
+         * @return the identity of the validated call, or null if the chain was run without a context
+         * @since 7.10.1
+         */
+        @Nullable
+        @ApiStatus.Internal
+        public Object callIdentity() {
+            return callIdentity;
         }
 
         /**

@@ -33,8 +33,9 @@ import org.jetbrains.annotations.ApiStatus;
  *
  * <p>End runs once, on explicit end(), the last completed viewer close when endWhenUnviewed is true, or
  * owner unload. RETURN_TO_CONTRIBUTORS returns remaining net put-ins in ledger order, reducing a taking
- * player's own contributions first, then other contributors, then the baseline. Unattributed baseline
- * items go to the handler under the nil UUID. COMMIT ends after the commit outcome; Unknown keeps items
+ * player's own contributions first, then other contributors, then the baseline. As of 7.10.1, a take-out also
+ * offsets what the same player puts in later, so moving items within the container earns no credit. Unattributed
+ * baseline items go to the handler under the nil UUID. COMMIT ends after the commit outcome; Unknown keeps items
  * with the store. drain() ends without a disposition. Templates discard their copies. After end the
  * container is not viewed and cannot be shown again. Showing or updating to a grid that binds an ended container
  * throws IllegalStateException when called on the container's thread; if the container ends after that call and
@@ -55,7 +56,8 @@ import org.jetbrains.annotations.ApiStatus;
  * contents are taken as given, even above an item's max stack size; they are the module's data. Under
  * RETURN_TO_CONTRIBUTORS with a baseline, a viewer who takes out a baseline item consumes other contributors'
  * credit before the baseline (ledger order), so that contributor's matching items may go to the undelivered
- * handler under the nil UUID instead of back to them. In-memory contents are not crash-journalled.
+ * handler under the nil UUID instead of back to them. Under COMMIT a refused save does not give them back either:
+ * they replace what that viewer took out. In-memory contents are not crash-journalled.
  */
 @ApiStatus.NonExtendable
 public interface SlotContainer {

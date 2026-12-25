@@ -42,8 +42,8 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
  *       after a restart is acknowledged and never run), then {@code command.result} / {@code server.power.result}
  *       {@code internal_error};</li>
  *   <li>{@code files.write}, {@code files.delete}, {@code properties.update}, {@code config.update},
- *       {@code player.action}, {@code module.request}, {@code world.settings.update}, {@code world.save}: their
- *       result type with {@code internal_error};</li>
+ *       {@code player.action}, {@code bans.add}, {@code bans.remove}, {@code module.request},
+ *       {@code world.settings.update}, {@code world.save}: their result type with {@code internal_error};</li>
  *   <li>{@code credential.rotate}: its acknowledgement has no failure form, so the generic {@code error}
  *       {@code internal_error} with {@code replyTo}; the gateway sends the rotation again after the next welcome;</li>
  *   <li>{@code player.link.completed}: an at-least-once event, not a request. It is left unanswered, so the gateway
@@ -88,6 +88,8 @@ final class ShutdownGate {
         cover(refusals, results, "properties.update", Refusal.RESULT, "properties.update.result");
         cover(refusals, results, "config.update", Refusal.RESULT, "config.update.result");
         cover(refusals, results, "player.action", Refusal.RESULT, "player.action.result");
+        cover(refusals, results, BansHandler.ADD, Refusal.RESULT, "bans.add.result");
+        cover(refusals, results, BansHandler.REMOVE, Refusal.RESULT, "bans.remove.result");
         cover(refusals, results, "module.request", Refusal.RESULT, "module.response");
         cover(refusals, results, "world.settings.update", Refusal.RESULT, "world.settings.update.result");
         cover(refusals, results, "world.save", Refusal.RESULT, "world.save.result");

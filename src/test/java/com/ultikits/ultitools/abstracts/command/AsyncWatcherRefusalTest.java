@@ -116,7 +116,7 @@ class AsyncWatcherRefusalTest {
         lenient().when(scheduler.async().run(any(Runnable.class)))
                 .thenAnswer(invocation -> {
                     asyncBodies.add(invocation.getArgument(0));
-                    return null;
+                    return CommandTestExtension.acceptedTask();
                 });
         command = mock(Command.class);
         lenient().when(command.getName()).thenReturn("slowcmd");

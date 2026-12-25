@@ -88,7 +88,7 @@ class StorageFaultsTest {
 
         faults.on(FixtureNote.class).insert().applyThenFailWith(connectionLost());
         assertThatThrownBy(() -> notes.insert(duplicate)).isInstanceOf(DataAccessException.class)
-                .hasStackTraceContaining("Connection lost (planned by StorageFaults)");
+                .hasStackTraceContaining("PlannedConnectionLoss (SQLState 08006, error code 0)");
         assertThat(labels()).containsExactly("stored");
     }
 
@@ -173,7 +173,7 @@ class StorageFaultsTest {
         notes.transaction(() -> {
             assertThatThrownBy(() -> notes.insert(new FixtureNote("refused")))
                     .isInstanceOf(DataAccessException.class)
-                    .hasStackTraceContaining("database or disk is full");
+                    .hasStackTraceContaining("SQLException (SQLState null, error code 13)");
             notes.insert(new FixtureNote("second try"));
         });
         assertThat(labels()).containsExactly("second try");

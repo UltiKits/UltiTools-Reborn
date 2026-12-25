@@ -28,7 +28,7 @@ import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
- * The eleven config-backed {@link Capability} constants' defaults and independence, plus the
+ * The twelve config-backed {@link Capability} constants' defaults and independence, plus the
  * comment-preserving {@code config.yml} migration and {@link RemoteActionLog}'s rotation behavior.
  * The migration is reached via reflection since
  * {@code UltiTools.migrateCapabilitiesConfig(File, Logger)} is private.
@@ -75,12 +75,12 @@ class CapabilityConfigTest {
     class CapabilityDefaultsAndIndependence {
 
         @Test
-        @DisplayName("除 NONE 外恰好十一个绑定配置的常量")
-        void exactlyElevenConfigBackedConstants() {
+        @DisplayName("除 NONE 外恰好十二个绑定配置的常量")
+        void exactlyTwelveConfigBackedConstants() {
             long configBacked = java.util.Arrays.stream(Capability.values())
                     .filter(c -> c != Capability.NONE)
                     .count();
-            assertThat(configBacked).isEqualTo(11);
+            assertThat(configBacked).isEqualTo(12);
         }
 
         @Test
@@ -96,6 +96,7 @@ class CapabilityConfigTest {
             assertThat(Capability.SERVER_PROPERTIES.getDefaultEnabled()).isFalse();
             assertThat(Capability.POWER_ACTIONS.getDefaultEnabled()).isFalse();
             assertThat(Capability.PLAYER_ACTIONS.getDefaultEnabled()).isFalse();
+            assertThat(Capability.PLAYER_BANS.getDefaultEnabled()).isFalse();
             assertThat(Capability.WORLD_SETTINGS.getDefaultEnabled()).isFalse();
         }
 
@@ -134,7 +135,7 @@ class CapabilityConfigTest {
     class Migration {
 
         @Test
-        @DisplayName("完全没有 capabilities 块：新增全部十一个键，各带注释，其余内容不变")
+        @DisplayName("完全没有 capabilities 块：新增全部十二个键，各带注释，其余内容不变")
         void addsAllElevenKeysWhenBlockAbsent() throws Exception {
             File configFile = writeConfig(tempDir, "language: \"en\"\n");
             Logger logger = mock(Logger.class);
@@ -154,6 +155,7 @@ class CapabilityConfigTest {
                         .as("每个新增键都要带上它的解释注释")
                         .isNotEmpty();
             }
+            assertThat(result.get(Capability.PLAYER_BANS.getConfigPath())).isEqualTo(false);
         }
 
         @Test

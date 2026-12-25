@@ -211,6 +211,66 @@ public abstract class AbstractSlotContainerContractTest extends EditableContract
         assertThat(snapshots).singleElement().satisfies(snapshot ->
                 assertThat(snapshot.contents()).containsExactly(ItemStack.empty(), stone(5)));
     }
+    @Test void commit_refusedLayoutChange_returnsNothing() {
+        List<ItemStack> saved = List.of(stone(5), ItemStack.empty());
+        SlotContainer container = service.container(committed(2).baseline(saved)
+                .store(snapshot -> CompletableFuture.completedFuture(StoreAnswer.refused(saved))).build());
+        InMemoryViewerItems side = side();
+        assertThat(apply(container, side, new Gesture.Pickup(SLOT, false))).isTrue();
+        assertThat(apply(container, side, new Gesture.Place(SLOT, false))).isTrue();
+        assertThat(container.changes().putInBy()).isEmpty();
+        CompletionStage<CommitOutcome> result = container.commit();
+        settle();
+        assertThat(completed(result)).isEqualTo(CommitOutcome.REFUSED);
+        assertThat(container.contents()).isEqualTo(saved);
+        assertThat(viewer.getInventory().isEmpty()).isTrue();
+        assertThat(undelivered).isEmpty();
+    }
+    @Test void end_itemsPutBackByTheirTakerReturnToTheContributor() {
+        PlayerMock other = server.addPlayer();
+        SlotContainer container = service.container(storage(1).initial(viewer.getUniqueId(), List.of(stone(5))).build());
+        InMemoryViewerItems side = side();
+        assertThat(engine.apply(grid(container), other, side, new Gesture.Pickup(SLOT, false))).isTrue();
+        assertThat(engine.apply(grid(container), other, side, new Gesture.Place(SLOT, false))).isTrue();
+        assertThat(container.changes().putInBy()).containsOnlyKeys(viewer.getUniqueId());
+        CompletionStage<EndOutcome> result = container.end();
+        settle();
+        assertThat(completed(result)).isEqualTo(EndOutcome.RETURNED);
+        assertThat(viewer.getInventory().getItem(0)).isEqualTo(stone(5));
+        assertThat(other.getInventory().isEmpty()).isTrue();
+        assertThat(undelivered).isEmpty();
+    }
+    @Test void end_putInsThatRestoreTheBaselineGoToTheHandler() {
+        PlayerMock other = server.addPlayer();
+        SlotContainer container = service.container(storage(1).baseline(List.of(stone(5))).build());
+        assertThat(apply(container, side(), new Gesture.Pickup(SLOT, false))).isTrue();
+        InMemoryViewerItems otherSide = side();
+        otherSide.cursor(stone(7));
+        assertThat(engine.apply(grid(container), other, otherSide, new Gesture.Place(SLOT, false))).isTrue();
+        CompletionStage<EndOutcome> result = container.end();
+        settle();
+        assertThat(completed(result)).isEqualTo(EndOutcome.RETURNED);
+        assertThat(other.getInventory().getItem(0)).isEqualTo(stone(2));
+        assertThat(viewer.getInventory().isEmpty()).isTrue();
+        assertThat(undelivered).containsOnlyKeys(new UUID(0, 0)).containsValue(List.of(stone(5)));
+    }
+    @Test void commit_unchanged_startsTheAccountAgain() {
+        PlayerMock other = server.addPlayer();
+        SlotContainer container = service.container(committed(1)
+                .store(snapshot -> CompletableFuture.completedFuture(StoreAnswer.refused(List.of(ItemStack.empty())))).build());
+        InMemoryViewerItems side = side();
+        side.cursor(stone(5));
+        assertThat(apply(container, side, new Gesture.Place(SLOT, false))).isTrue();
+        InMemoryViewerItems otherSide = side();
+        assertThat(engine.apply(grid(container), other, otherSide, new Gesture.Pickup(SLOT, false))).isTrue();
+        assertThat(completed(container.commit())).isEqualTo(CommitOutcome.UNCHANGED);
+        assertThat(engine.apply(grid(container), other, otherSide, new Gesture.Place(SLOT, false))).isTrue();
+        CompletionStage<CommitOutcome> result = container.commit();
+        settle();
+        assertThat(completed(result)).isEqualTo(CommitOutcome.REFUSED);
+        assertThat(other.getInventory().getItem(0)).isEqualTo(stone(5));
+        assertThat(viewer.getInventory().isEmpty()).isTrue();
+    }
     @Test void commit_noChanges_unchangedWithoutStoreCall() {
         AtomicInteger calls = new AtomicInteger();
         SlotContainer container = service.container(committed(1).baseline(List.of(stone(8))).store(snapshot -> {

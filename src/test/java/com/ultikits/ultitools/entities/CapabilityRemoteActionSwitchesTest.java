@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CapabilityRemoteActionSwitchesTest {
     @ParameterizedTest
-    @CsvSource({"POWER_ACTIONS,power-actions", "PLAYER_ACTIONS,player-actions",
+    @CsvSource({"POWER_ACTIONS,power-actions", "PLAYER_ACTIONS,player-actions", "PLAYER_BANS,player-bans",
             "WORLD_SETTINGS,world-settings"})
     void remoteActionSwitchesShipDisabledWithMatchingBilingualComments(String name, String key) throws Exception {
         Capability capability = Capability.valueOf(name);

@@ -75,6 +75,8 @@ email:
   enable: false
   smtp:
     # SMTP服务器地址 (如: smtp.gmail.com, smtp.qq.com, smtp.163.com)
+    # 使用 SSL 或 STARTTLS 时，请填写服务器证书所包含的域名，不要填写 IP 地址
+    # With SSL or STARTTLS, use a DNS name that the server's certificate covers, not an IP address.
     host: "smtp.example.com"
     # SMTP端口 (常用: 25, 465(SSL), 587(TLS))
     port: 587
@@ -151,6 +153,8 @@ ultipanel:
   files:
     # Directories the panel's file API may read/write/delete within, subject to the capability switches above.
     # 面板文件 API 可以在其中读取/写入/删除的目录，仍受上方能力开关约束。
+    # Edit this file (UltiTools' own config.yml) on the server: the panel can read it but never write or delete it.
+    # 本文件（UltiTools 自己的 config.yml）要在服务器上本地编辑：面板可以读取，但不能写入或删除。
     editable-roots:
       - plugins
       - logs
@@ -189,6 +193,9 @@ ultipanel:
     # Whether the panel may kick players, change their game mode or teleport them.
     # 面板是否可以踢出玩家、修改他们的游戏模式或传送他们。
     player-actions: false
+    # Whether the panel may ban players and lift bans in the server's own ban list. Reading the list follows monitoring.
+    # 面板是否可以在服务器自带的封禁名单中封禁与解封玩家。查看名单由 monitoring 控制。
+    player-bans: false
     # Whether the panel may change a world's game rules, difficulty, PvP, time and weather, and save a world.
     # 面板是否可以修改世界的游戏规则、难度、PvP、时间与天气，以及保存世界。
     world-settings: false

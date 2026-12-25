@@ -11,8 +11,12 @@ import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.ultikits.ultitools.command.BrigadierCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.junit.jupiter.api.Test;
 
@@ -253,6 +257,130 @@ class CommandBindingsTest {
         assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message,
                 COMMAND_LABEL_OCCUPIED_IN_PAPER, "/occupied", "fixture", Object.class.getName(), "not registered by Paper"));
         assertThat(bindings.find("probe")).isNotNull();
+    }
+
+    /** #1961: the labels of a copy that is being replaced, seen by a caller of the commands Paper holds. */
+    @Test void aReplacedCopyAnswersUntilItIsUnbound() throws Exception {
+        for (boolean started : List.of(true, false)) {
+            Logger logger = Logger.getAnonymousLogger();
+            List<String> messages = capture(logger);
+            var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
+            Object older = new Object();
+            Object newer = new Object();
+            for (String label : List.of("same", "changed", "dropped")) {
+                bindings.bind(older, "module", older, command(label, "one", 1));
+            }
+            var commands = new RecordingCommands();
+            bindings.onCommands(commands);
+
+            Runnable giveBack = bindings.releaseForSupersede(older);
+            assertThat(bindings.bind(newer, "module", newer, command("same", "one", 2))).isTrue();
+            assertThat(bindings.bind(newer, "module", newer, command("changed", "two", 2))).isTrue();
+            assertThat(messages).isEmpty();
+            for (String label : List.of("same", "changed", "dropped")) {
+                assertThat(answer(commands, label)).isEqualTo(1);
+                assertThat(bindings.ownerByLabel(label)).isSameAs(older);
+            }
+
+            if (started) {
+                bindings.unbind(older);
+                assertThat(answer(commands, "same")).isEqualTo(2);
+                assertThat(answer(commands, "changed")).isNull();
+                assertThat(answer(commands, "dropped")).isNull();
+                assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message,
+                        COMMAND_REGISTRATION_DEFERRED, "/changed", "module", "next Paper command lifecycle"));
+            } else {
+                bindings.unbind(newer);
+                giveBack.run();
+                assertThat(messages).isEmpty();
+            }
+            Object owner = started ? newer : older;
+            assertThat(bindings.ownerByLabel("same")).isSameAs(owner);
+            var reloaded = new RecordingCommands();
+            bindings.onCommands(reloaded);
+            assertThat(answer(reloaded, "changed")).isEqualTo(started ? 2 : 1);
+            assertThat(reloaded.registrations).isEqualTo(started ? 2 : 3);
+            bindings.unbind(owner);
+            assertThat(answer(reloaded, "same")).isNull();
+        }
+    }
+
+    /** A data reload that the starting copy triggers replays the commands event inside the replacement. */
+    @Test void aReplayDuringAReplacementKeepsTheReplacedCopysCommands() throws Exception {
+        for (boolean registered : List.of(true, false)) {
+            for (boolean started : List.of(true, false)) {
+                var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> { /* No client synchronization. */ });
+                Object older = new Object();
+                Object newer = new Object();
+                bindings.bind(older, "module", older, command("probe", "one", 1));
+                bindings.onCommands(new RecordingCommands());
+                Runnable giveBack = bindings.releaseForSupersede(older);
+                if (registered) bindings.bind(newer, "module", newer, command("probe", "one", 2));
+
+                var replayed = new RecordingCommands();
+                bindings.onCommands(replayed);
+                assertThat(answer(replayed, "probe")).as("while the new copy starts").isEqualTo(1);
+
+                if (started) {
+                    if (!registered) bindings.bind(newer, "module", newer, command("probe", "one", 2));
+                    bindings.unbind(older);
+                } else {
+                    bindings.unbind(newer);
+                    giveBack.run();
+                }
+                assertThat(answer(replayed, "probe")).isEqualTo(started ? 2 : 1);
+            }
+        }
+    }
+
+    @Test void aLabelTakenDuringAFailedReplacementStaysWithItsNewOwner() throws Exception {
+        Logger logger = Logger.getAnonymousLogger();
+        List<String> messages = capture(logger);
+        var bindings = new CommandBindings(logger, () -> { /* No client synchronization. */ });
+        Object older = new Object();
+        Object other = new Object();
+        bindings.bind(older, "module", older, command("probe", "same", 1));
+        var commands = new RecordingCommands();
+        bindings.onCommands(commands);
+        Runnable giveBack = bindings.releaseForSupersede(older);
+        assertThat(bindings.bind(other, "other", other, command("probe", "same", 3))).isTrue();
+        assertThat(answer(commands, "probe")).isEqualTo(1);
+
+        giveBack.run();
+
+        assertThat(answer(commands, "probe")).isEqualTo(3);
+        assertThat(bindings.ownerByLabel("probe")).isSameAs(other);
+        assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message,
+                COMMAND_LABEL_ALREADY_OWNED, "/probe", "module", "other", "rejected"));
+    }
+
+    @Test void aCustomParserCommandKeepsItsLabelAfterAFailedReplacement() throws Exception {
+        var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> { /* No client synchronization. */ });
+        Object older = new Object();
+        ArgumentType<Integer> parser = StringReader::readInt;
+        BrigadierCommand instance = () -> LiteralArgumentBuilder.<CommandSourceStack>literal("probe")
+                .then(RequiredArgumentBuilder.<CommandSourceStack, Integer>argument("value", parser)
+                        .executes(context -> context.getArgument("value", Integer.class))).build();
+        bindings.bind(older, "module", instance, HandWrittenCommands.compile(instance));
+        var commands = new RecordingCommands();
+        bindings.onCommands(commands);
+
+        bindings.releaseForSupersede(older).run();
+
+        assertThat(commands.getDispatcher().execute("probe 5", mock(CommandSourceStack.class))).isEqualTo(5);
+        assertThat(bindings.ownerByLabel("probe")).isSameAs(older);
+        var reloaded = new RecordingCommands();
+        bindings.onCommands(reloaded);
+        assertThat(reloaded.registrations).isEqualTo(1);
+    }
+
+    /** What the command returns, or null when nobody answers it. */
+    private static Integer answer(RecordingCommands commands, String label) {
+        try {
+            return commands.getDispatcher().execute(label + " ping", mock(CommandSourceStack.class));
+        } catch (CommandSyntaxException unknown) {
+            return null;
+        }
     }
 
     static CompiledCommand command(String name, String signature, int result) {

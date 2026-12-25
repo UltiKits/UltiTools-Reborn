@@ -129,7 +129,8 @@ public interface UiService {
 
     /**
      * Gives {@code items} to {@code player}: into the storage slots of their inventory (never armour or off-hand),
-     * then attempts to drop the rest at their feet. Runs in a task of the player's entity context; if that task cannot run because
+     * then attempts to drop the rest at their feet, where no other player can pick it up (as of 7.10.1; see
+     * {@link Delivery#dropped()}). Runs in a task of the player's entity context; if that task cannot run because
      * the player has quit, or the player is offline when it runs, nothing is given and every item not yet given is in
      * {@link Delivery#undelivered()}. The same happens on the death screen once the server has removed the dead
      * player's entity, about one second after the death, and during the end credits; deliver again after the respawn.
