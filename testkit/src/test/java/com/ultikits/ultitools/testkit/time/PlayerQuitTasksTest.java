@@ -33,6 +33,7 @@ import fixture.inprocess.FixtureModule;
 import fixture.pending.PendingExternalPlugin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** On Paper a player who leaves takes the waiting entity tasks along; so does one of the in-process server. */
@@ -201,6 +202,46 @@ class PlayerQuitTasksTest {
         assertThat(paper.execute(plugin, () -> events.add("late"), () -> events.add("late retired"), 1)).isFalse();
         time.advanceTicks(5);
         assertThat(events).containsExactlyInAnyOrderElementsOf(retired);
+    }
+
+    @Test
+    void aDisabledPluginHearsNothingOfALaterQuit(ServerMock server) {
+        var plugin = MockBukkit.createMockPlugin("DisabledBeforeQuit");
+        var events = new ArrayList<String>();
+        var player = server.addPlayer();
+        player.getScheduler().run(plugin, task -> events.add("run"), () -> events.add("retired"));
+        server.getPluginManager().disablePlugin(plugin);
+        player.disconnect();
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void aFailedAssertionInACallbackSurfacesAfterEveryTaskEnded(ServerMock server) {
+        Plugin plugin = server.getPluginManager().getPlugin("UltiTools");
+        var first = server.addPlayer();
+        var second = server.addPlayer();
+        var failure = new AssertionError("from the callback");
+        var tasks = new ArrayList<TaskHandle>();
+        for (var player : List.of(first, second)) {
+            player.getScheduler().run(plugin, task -> { }, () -> {
+                throw failure;
+            });
+            tasks.add(scheduler.entity(player).run(() -> { }));
+        }
+        assertThatThrownBy(() -> server.setPlayers(0)).isSameAs(failure);
+        assertThat(tasks).extracting(TaskHandle::state).containsOnly(TaskState.RETIRED);
+    }
+
+    @Test
+    void aMissingTaskIsRefusedAtOnce(ServerMock server) {
+        Plugin plugin = server.getPluginManager().getPlugin("UltiTools");
+        var player = server.addPlayer();
+        var paper = player.getScheduler();
+        assertThatNullPointerException().isThrownBy(() -> paper.run(plugin, null, null));
+        assertThatNullPointerException().isThrownBy(() -> paper.runDelayed(plugin, null, null, 1));
+        assertThatNullPointerException().isThrownBy(() -> paper.runAtFixedRate(plugin, null, null, 1, 1));
+        assertThatNullPointerException().isThrownBy(() -> paper.execute(plugin, null, null, 1));
+        player.disconnect();
     }
 
     /** The replaced {@code addPlayer} methods hand out what MockBukkit's do. */

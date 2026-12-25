@@ -983,6 +983,10 @@ This patch only fixes defects and adds no public API.
     as the code would on a server. Otherwise no action is needed.
   - Only players created by `ServerMock.addPlayer()`, `addPlayer(String)` and `setPlayers(int)` are covered. A
     `PlayerMock` that the test constructs itself, or that `OfflinePlayerMock.join` creates, keeps MockBukkit's behavior.
+    So does a player removed by calling `getPlayerList().clearOnlinePlayers()` directly.
+  - In the callback of a task that a quit or kick ended, `player.isOnline()` is `false` in an in-process test. On a
+    server it is still `true`, although the player's data has already been saved. Do not decide there by `isOnline()`
+    whether to give an item: on a server the item would be lost.
 
 ### Data and storage (7.10)
 

@@ -307,10 +307,16 @@ after `disconnect()`, or `server.addPlayer(player)` after a kick, because MockBu
 `reconnect()` returns `false` then. MockBukkit fires no `PlayerQuitEvent` for a kick and
 ignores a cancelled `PlayerKickEvent`; both differ from Paper.
 
+Do not use `player.isOnline()` in the callback of a task that a quit ended, such as the
+second argument of `runOrElse`, to decide whether to give the player an item. In process
+it is `false` there. On a server it is still `true`, but the player's data has already
+been saved, so an item added then is lost. Record what the player is owed instead.
+
 This covers players created by `server.addPlayer()`, `server.addPlayer(name)` and
 `server.setPlayers(count)`. A `new PlayerMock(...)` that the test adds itself, and the
 player that `OfflinePlayerMock.join(server)` creates, keep MockBukkit's scheduler: their
-tasks still run or wait after they leave.
+tasks still run or wait after they leave. The same goes for players removed by calling
+`server.getPlayerList().clearOnlinePlayers()` directly; use `server.setPlayers(0)`.
 
 ## Test scheduled work without a server
 

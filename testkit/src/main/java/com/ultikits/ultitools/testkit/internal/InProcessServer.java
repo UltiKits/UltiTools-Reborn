@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.testkit.internal;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -51,20 +53,35 @@ final class InProcessServer extends ServerMock {
         }
         super.addPlayer(player);
         // The login, or the whitelist after the join event, can still have refused the player.
-        retireIfGone(player);
+        retireGone(List.of(player));
     }
 
     @Override
     public void setPlayers(int num) {
         var before = List.copyOf(getOnlinePlayers());
         getPlayerList().clearOnlinePlayers();
-        before.forEach(InProcessServer::retireIfGone);
+        retireGone(before);
         super.setPlayers(num);
     }
 
-    private static void retireIfGone(PlayerMock player) {
-        if (player instanceof Player own && !own.isOnline()) {
-            own.session.retire();
+    /** A failed assertion in a callback surfaces, but only after every task of these players has ended. */
+    private static void retireGone(List<? extends PlayerMock> players) {
+        var ended = new ArrayList<Waiting>();
+        for (var player : players) {
+            if (player instanceof Player own && !own.isOnline()) {
+                ended.addAll(own.session.retire());
+            }
+        }
+        Error first = null;
+        for (var task : ended) {
+            try {
+                task.runRetired();
+            } catch (Error failure) {
+                first = first == null ? failure : first;
+            }
+        }
+        if (first != null) {
+            throw first;
         }
     }
 
@@ -90,7 +107,7 @@ final class InProcessServer extends ServerMock {
         @Override
         public boolean disconnect() {
             boolean left = super.disconnect();
-            retireIfGone(this);
+            retireGone(List.of(this));
             return left;
         }
 
@@ -98,7 +115,7 @@ final class InProcessServer extends ServerMock {
         @Override
         public void kick(@Nullable Component message, PlayerKickEvent.Cause cause) {
             super.kick(message, cause);
-            retireIfGone(this);
+            retireGone(List.of(this));
         }
     }
 
@@ -116,19 +133,19 @@ final class InProcessServer extends ServerMock {
             return retired;
         }
 
-        void retire() {
-            List<Waiting> ended;
-            synchronized (this) {
-                retired = true;
-                ended = List.copyOf(waiting);
-                waiting.clear();
-            }
-            ended.forEach(Waiting::runRetired);
+        /** @return the tasks that were waiting; the caller runs their callbacks, outside the lock */
+        synchronized List<Waiting> retire() {
+            retired = true;
+            var ended = List.copyOf(waiting);
+            waiting.clear();
+            return ended;
         }
 
         /** Submits under the lock, so that a task is either refused or known to {@link #retire()}. */
-        private synchronized <T> T submit(Plugin plugin, @Nullable Runnable onRetired, boolean repeating, T refused,
-                                          Function<Waiting, T> submission) {
+        private synchronized <T> T submit(Plugin plugin, Object run, @Nullable Runnable onRetired,
+                                          boolean repeating, T refused, Function<Waiting, T> submission) {
+            Objects.requireNonNull(plugin, "plugin");
+            Objects.requireNonNull(run, "task");
             if (retired) {
                 return refused;
             }
@@ -144,27 +161,27 @@ final class InProcessServer extends ServerMock {
 
         @Override
         public boolean execute(Plugin plugin, Runnable run, @Nullable Runnable onRetired, long delay) {
-            return submit(plugin, onRetired, false, false,
+            return submit(plugin, run, onRetired, false, false,
                     task -> live.execute(plugin, task.ifWaiting(run), task.ifWaiting(task::runRetired), delay));
         }
 
         @Override
         public @Nullable ScheduledTask run(Plugin plugin, Consumer<ScheduledTask> run, @Nullable Runnable onRetired) {
-            return submit(plugin, onRetired, false, null,
+            return submit(plugin, run, onRetired, false, null,
                     task -> live.run(plugin, task.ifWaiting(run), task.ifWaiting(task::runRetired)));
         }
 
         @Override
         public @Nullable ScheduledTask runDelayed(Plugin plugin, Consumer<ScheduledTask> run,
                                                   @Nullable Runnable onRetired, long delay) {
-            return submit(plugin, onRetired, false, null,
+            return submit(plugin, run, onRetired, false, null,
                     task -> live.runDelayed(plugin, task.ifWaiting(run), task.ifWaiting(task::runRetired), delay));
         }
 
         @Override
         public @Nullable ScheduledTask runAtFixedRate(Plugin plugin, Consumer<ScheduledTask> run,
                                                       @Nullable Runnable onRetired, long initialDelay, long period) {
-            return submit(plugin, onRetired, true, null, task -> live.runAtFixedRate(plugin, task.ifWaiting(run),
+            return submit(plugin, run, onRetired, true, null, task -> live.runAtFixedRate(plugin, task.ifWaiting(run),
                     task.ifWaiting(task::runRetired), initialDelay, period));
         }
     }
@@ -199,9 +216,9 @@ final class InProcessServer extends ServerMock {
             };
         }
 
-        /** Like Paper, logs a callback that throws, so that the other tasks still retire. */
+        /** Like Paper, skips a disabled plugin and logs an exception, so that the other tasks still retire. */
         void runRetired() {
-            if (onRetired == null) {
+            if (onRetired == null || !plugin.isEnabled()) {
                 return;
             }
             try {
