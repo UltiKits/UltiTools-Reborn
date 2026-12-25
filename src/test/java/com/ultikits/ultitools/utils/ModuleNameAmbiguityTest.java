@@ -43,7 +43,6 @@ class ModuleNameAmbiguityTest {
     private ModuleFileTransactions transactions;
     private final Map<UltiToolsPlugin, File> loaded = new java.util.LinkedHashMap<>();
     private final Map<UltiToolsPlugin, String> mainClasses = new HashMap<>();
-    private ModuleJarIndex index;
 
     @BeforeEach
     void setUp() {
@@ -53,7 +52,7 @@ class ModuleNameAmbiguityTest {
         modules = ModuleFileTransactions.modulesFolder(data);
         modules.mkdirs();
         transactions = new ModuleFileTransactions(data);
-        index = mock(ModuleJarIndex.class);
+        ModuleJarIndex index = mock(ModuleJarIndex.class);
         when(index.mainClassOf(any())).thenAnswer(call -> mainClasses.get(call.<UltiToolsPlugin>getArgument(0)));
         when(index.jarsDeclaring(any())).thenReturn(List.of());
         PluginManager manager = mock(PluginManager.class);
