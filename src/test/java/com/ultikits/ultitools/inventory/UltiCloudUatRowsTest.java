@@ -123,6 +123,7 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.properties.update",
             "ultitools.cloud.properties.update.neg-refused-key",
             "ultitools.cloud.schedule",
+            "ultitools.cloud.schedule.full-list",
             "ultitools.cloud.schedule.neg-changed",
             "ultitools.cloud.schedule.neg-refused-content",
             "ultitools.cloud.schedule.neg-disabled",
