@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -63,6 +64,7 @@ import com.ultikits.ultitools.text.MessageKey;
 import java.util.concurrent.ConcurrentHashMap;
 
 import lombok.Getter;
+import lombok.SneakyThrows;
 
 /**
  * Base command executor with improved architecture using Chain of Responsibility pattern.
@@ -263,7 +265,8 @@ public abstract class BaseCommandExecutor {
      * UsageLockValidator#clearPlayerLocks(java.util.UUID)}/{@link
      * CooldownValidator#clearCooldowns(java.util.UUID)}, no quit-path call site either (GEN-08)
      * -- module unload is the correct point to bulk-release whatever locks a released lock
-     * validator still held at teardown.
+     * validator still held at teardown. As of 7.10.1 a validator that another executor still uses
+     * drops the locks of this executor's own bodies, which may never return.
      *
      * @since 6.3.0
      */
@@ -285,6 +288,9 @@ public abstract class BaseCommandExecutor {
         candidates.add(cooldownValidator);
         candidates.add(lockValidator);
         for (CommandValidator candidate : candidates) {
+            if (candidate instanceof UsageLockValidator lock) {
+                lock.releaseLocksOf(this);
+            }
             boolean selfRegistering = candidate instanceof CooldownValidator
                     || candidate instanceof UsageLockValidator;
             if (!selfRegistering || isUsedByAnotherExecutor(candidate, otherActive)) {
@@ -319,9 +325,9 @@ public abstract class BaseCommandExecutor {
      * container hook also covers executors owned by a directly constructed container.
      * A command's timeout watcher is owned by the framework scheduler and can retain its command
      * context after module unload until the body completes, the timeout fires, or the scheduler
-     * retires. At framework shutdown, if the scheduler cancels a queued invocation before it
-     * starts, neither its completion hooks nor its counter decrement run. The count includes
-     * accepted invocations that have not started, not just bodies currently running.
+     * retires. If the scheduler cancels a queued invocation before it starts, its refusal hooks run
+     * instead of its completion hooks (as of 7.10.1). The count includes accepted invocations that
+     * have not started, not just bodies currently running.
      *
      * @since 7.0.0
      */
@@ -358,7 +364,20 @@ public abstract class BaseCommandExecutor {
         }
     }
 
-    private void submitAsyncCommand(Runnable body) {
+    /** Submits {@code body} and calls {@code dropped} if it is accepted but then never starts. */
+    private static void submit(TaskContext target, Runnable body, Consumer<Throwable> dropped) {
+        AtomicBoolean started = new AtomicBoolean();
+        target.run(() -> {
+            started.set(true);
+            body.run();
+        }).completion().whenComplete((ignored, failure) -> {
+            if (!started.get()) {
+                dropped.accept(failure);
+            }
+        });
+    }
+
+    private void submitAsyncCommand(Runnable body, Consumer<Throwable> dropped) {
         synchronized (asyncCommandsMonitor) {
             if (asyncUnloading) {
                 throw new RejectedExecutionException("Command executor is unloading: " + getClass().getName());
@@ -368,14 +387,20 @@ public abstract class BaseCommandExecutor {
         }
         AtomicBoolean finished = new AtomicBoolean();
         try {
-            CommandRuntime.scheduler().async().run(() -> {
+            submit(CommandRuntime.scheduler().async(), () -> {
                 try {
                     body.run();
                 } finally {
                     finishAsyncCommand(finished);
                 }
+            }, failure -> {
+                try {
+                    dropped.accept(failure);
+                } finally {
+                    finishAsyncCommand(finished);
+                }
             });
-        } catch (RuntimeException | Error refused) {
+        } catch (Throwable refused) {
             finishAsyncCommand(finished);
             throw refused;
         }
@@ -543,7 +568,7 @@ public abstract class BaseCommandExecutor {
         Object[] methodParams;
         try {
             methodParams = buildMethodParams(context, context.getMatchedMethod());
-        } catch (RuntimeException | Error failure) {
+        } catch (Throwable failure) {
             ValidatorChain.notifyRefused(context, validationResult.getPassedValidators(), failure);
             throw failure;
         }
@@ -616,12 +641,17 @@ public abstract class BaseCommandExecutor {
      */
     protected void executeCommand(CommandContext context, Method method, Object[] params,
                                    ValidatorChain.ChainValidationResult validationResult) {
+        // An override may pass on a context it built itself. The validators' hooks must still see the
+        // call that was validated, or a usage lock would never be recognized as this call's own.
+        final CommandContext call = validationResult == null ? context
+                : context.inCall(validationResult.callIdentity());
+
         // Check for async annotations
         AsyncCommand asyncCommand = method.getAnnotation(AsyncCommand.class);
         boolean isAsync = asyncCommand != null || method.isAnnotationPresent(RunAsync.class);
 
         // Capture trigger context BEFORE async dispatch (player info as immutable strings)
-        final TriggerContext triggerCtx = TriggerContext.command(context.getSender(),
+        final TriggerContext triggerCtx = TriggerContext.command(call.getSender(),
                 method.getName());
 
         // The validators that actually ran (and passed) for THIS invocation. Per D-01, "in the
@@ -641,11 +671,11 @@ public abstract class BaseCommandExecutor {
         final AtomicBoolean reported = new AtomicBoolean(false);
 
         final AtomicReference<TaskHandle> timeoutWatcher = new AtomicReference<>();
-        Runnable runnable = () -> invokeCommandBody(context, method, params, ranValidators,
+        Runnable runnable = () -> invokeCommandBody(call, method, params, ranValidators,
                 triggerCtx, reported, timeoutWatcher);
 
         if (isAsync) {
-            dispatchAsyncCommand(context, method, asyncCommand, runnable, reported, timeoutWatcher, ranValidators);
+            dispatchAsyncCommand(call, method, asyncCommand, runnable, reported, timeoutWatcher, ranValidators);
         } else if (CommandRuntime.scheduler().global().isCurrentThread()) {
             // #541 (maintainer's answer of 2026-09-29): on the server thread the body runs now,
             // inside the dispatch, as Bukkit's own commands do -- so a command block, a command
@@ -656,7 +686,8 @@ public abstract class BaseCommandExecutor {
         } else {
             // Off the server thread the body must not touch the Bukkit API directly, so it is
             // handed to the main thread, exactly as before 6.3.0.
-            dispatchScheduled(context, ranValidators, () -> CommandRuntime.scheduler().global().run(runnable));
+            dispatchScheduled(call, ranValidators, () -> submit(CommandRuntime.scheduler().global(), runnable,
+                    failure -> ValidatorChain.notifyRefused(call, ranValidators, failure)));
         }
     }
 
@@ -665,13 +696,26 @@ public abstract class BaseCommandExecutor {
      * example), the body never runs and so never reaches its {@code onComplete} hooks, so the
      * validators that passed are told of the refusal instead (#568) before the exception leaves.
      */
-    private static void dispatchScheduled(CommandContext context, List<CommandValidator> ranValidators,
-                                          Runnable schedule) {
+    private void dispatchScheduled(CommandContext context, List<CommandValidator> ranValidators,
+                                   Runnable schedule) {
         try {
+            holdLocks(context, ranValidators);
             schedule.run();
-        } catch (RuntimeException | Error failure) {
+        } catch (Throwable failure) {
             ValidatorChain.notifyRefused(context, ranValidators, failure);
             throw failure;
+        }
+    }
+
+    /**
+     * Keeps this call's usage lock until its body is done, even if the player quits. Call it only where
+     * every way out reaches the validators' completion or refusal hooks.
+     */
+    private void holdLocks(CommandContext context, List<CommandValidator> ranValidators) {
+        for (CommandValidator validator : ranValidators) {
+            if (validator instanceof UsageLockValidator lock) {
+                lock.holdUntilDone(context.callIdentity(), this);
+            }
         }
     }
 
@@ -706,8 +750,9 @@ public abstract class BaseCommandExecutor {
                 boolean commandSucceeded = false;
                 Throwable pending = null;
                 try {
+                    holdLocks(context, ranValidators);
                     commandSucceeded = invokeMappedMethod(context, method, params, triggerCtx);
-                } catch (RuntimeException | Error failure) {
+                } catch (Throwable failure) {
                     pending = failure;
                     throw failure;
                 } finally {
@@ -751,9 +796,11 @@ public abstract class BaseCommandExecutor {
     /**
      * Calls every validator's {@code onComplete} in chain order. Each runs even when an earlier one
      * throws, so one validator's failing hook cannot keep a later {@code UsageLockValidator} from
-     * releasing its lock (#568). Hook failures are suppressed on a pending failure, or the first
+     * releasing its lock (#568). That includes a checked exception a hook does not declare, which Kotlin
+     * and Lombok allow. Hook failures are suppressed on a pending failure, or the first
      * hook failure is rethrown afterwards, with later ones suppressed.
      */
+    @SneakyThrows
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static void completeAll(CommandContext context, List<CommandValidator> ranValidators,
                                     boolean commandSucceeded, Throwable pending) {
@@ -761,7 +808,7 @@ public abstract class BaseCommandExecutor {
         for (CommandValidator ranValidator : ranValidators) {
             try {
                 ranValidator.onComplete(context, commandSucceeded);
-            } catch (RuntimeException | Error e) {
+            } catch (Throwable e) {
                 if (first == null) {
                     first = e;
                 } else if (first != e) {
@@ -769,13 +816,8 @@ public abstract class BaseCommandExecutor {
                 }
             }
         }
-        if (pending == null) {
-            if (first instanceof RuntimeException exception) {
-                throw exception;
-            }
-            if (first instanceof Error error) {
-                throw error;
-            }
+        if (pending == null && first != null) {
+            throw first;
         }
     }
 
@@ -970,7 +1012,8 @@ public abstract class BaseCommandExecutor {
             // this runnable in another one -- that "wrap and re-dispatch" shape is what
             // produced the double async dispatch this replaces, on the DEFAULT path of every
             // @AsyncCommand (timeout()'s default is 30).
-            submitAsyncCommand(runnable);
+            submitAsyncCommand(runnable,
+                    failure -> ValidatorChain.notifyRefused(context, ranValidators, failure));
         });
 
         if (asyncCommand != null && asyncCommand.timeout() > 0) {
