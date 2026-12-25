@@ -982,6 +982,47 @@ This patch only fixes defects and adds no public API.
     be lost ([Data and storage (7.10)](#data-and-storage-710), #1981).
   - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
 
+As of 7.10.1, a `@UsageLimit` lock (`SENDER` or `ALL`) belongs to one command call and stays held
+until that call is done. Until then, the next call gets the ordinary lock message instead. The lock
+is released when the body returns or throws, when the body is refused or cancelled before it starts,
+and when its module or connected external plugin unloads or the server stops. This applies to
+modules and connected external plugins without a code change.
+
+The timeout of `@AsyncCommand` still only sends its notice. The body keeps running and keeps its
+lock. **A body that never returns therefore keeps its lock until its module or plugin unloads, the
+server restarts, or your code calls `UsageLockValidator#clearPlayerLocks(playerId)`; with `ALL` that
+blocks the command for every player.** Give every external call in such a body, such as an HTTP
+request or a database query, its own time limit.
+
+As of 7.10.1, an executor that overrides `executeCommand` and passes its own copy of the context to
+`super.executeCommand` holds and releases the lock of the call that was validated, even when the
+copy names another player or method. Pass on the validation result you received; the lock belongs to
+it. If the override runs the command itself instead of calling `super.executeCommand`, or passes
+`null` for that result, the framework cannot tell when the call ends, and quitting releases its
+lock. The same applies until an override that calls `super.executeCommand` later has called it: if
+the player quits in between, the body then runs without the lock.
+
+As of 7.10.1, `UsageLockValidator#savePlayerData`, which the framework calls when a player quits,
+keeps the locks described above and releases only the player's others, such as one your code took
+with `acquireLock`. `clearPlayerLocks` still releases every lock of the player, including that of a
+running body. Remove any quit listener of yours that calls it, unless overlapping bodies are
+acceptable. A subclass of `UsageLockValidator` that overrides `onComplete`, `onRefused` or
+`releaseLock` must call the `super` method. Otherwise the lock of a call the framework ran stays
+held until its module or plugin unloads.
+
+As of 7.10.1, `CommandValidator#onRefused` is also called, for each validator that passed, when a
+command body was queued but is cancelled before it starts. A validator that undoes something in
+`onRefused` needs no change.
+
+As of 7.10.1, a checked exception that a validator throws without declaring it, which Kotlin and
+Lombok's `@SneakyThrows` allow, does not keep the remaining validators' `onComplete` or `onRefused`
+from running. It is still rethrown unchanged afterwards.
+
+**Known limitation:** if another plugin cancels the tasks UltiTools has queued with Paper, for
+example with `Bukkit.getAsyncScheduler().cancelTasks(plugin)` on the UltiTools plugin, the framework is
+not told. A command body cancelled that way keeps its lock until its module or plugin unloads.
+Cancel only your own plugin's tasks.
+
 #### User interfaces (7.10.1)
 
 - As of 7.10.1, a player who missed a delivery on the death screen receives items again after the respawn (#1950).
@@ -1984,9 +2025,8 @@ acquired it. This applies to modules and connected external plugins without a co
 Previously a lock was matched by player and method. If a player quit while an asynchronous
 body was running, reconnected and ran the command again, the first body released the second
 call's lock when it finished, and a third call could run beside the second. Now the third
-call gets the ordinary lock message until the second body finishes. Quitting still clears
-the player's locks and does not stop a running body, so the first and second bodies can still
-overlap. If they must not, keep your own guard for as long as the body runs.
+call gets the ordinary lock message until the second body finishes. As of 7.10.1 the lock
+stays held [until the call is done](#commands-7101), also when its player quits.
 
 As of 7.9.0, code that calls `UsageLockValidator` directly must release a lock with the
 `CommandContext` that acquired it or one derived from it through `toBuilder()`,
