@@ -21,6 +21,8 @@ public final class CommandKeys {
     public static final MessageKey EXECUTION_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.execution_failed");
     /** Refusal of an enum argument. @since 7.10.0 */
     public static final MessageKey INVALID_CHOICE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.invalid_choice");
+    /** Refusal of an argument whose parser returned null. @since 7.10.1 */
+    public static final MessageKey ARGUMENT_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.argument.invalid");
     public static final MessageKey PROCESSING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.async.processing");
     public static final MessageKey TIMEOUT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.async.timeout");
     static final MessageKey CONFIRM_TITLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.confirm.title");

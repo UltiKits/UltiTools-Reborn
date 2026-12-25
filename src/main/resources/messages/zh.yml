@@ -16,6 +16,7 @@ command:
     execution_failed: "<red>命令执行出错: <error>"
     invalid_choice: "<value> 不是可用的值。可用的值：<accepted>"
   argument:
+    invalid: "'<value>' 不是有效的值。"
     duration:
       invalid: "'<value>' 不是有效的时长。每个单位前都要写数字，从大到小排列：w（周）、d（天）、h（小时）、m（分钟）、s（秒）。例如：1d12h30m"
       too_long: "时长 '<value>' 太长。"
