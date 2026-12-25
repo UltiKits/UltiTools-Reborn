@@ -934,7 +934,8 @@ This patch only fixes defects and adds no public API.
   parser of UltiTools does not, for the two reasons above. Before, the connection failed if the plugin bundled a
   `messages/<locale>.yml` file, and an anchor that refers to itself made it fail without one. Now the log
   names the JAR or the plugin and the mistake, the bundled messages use English as their source language, and the
-  `softdepend` list is not used when UltiTools explains a class it could not load. External plugin developers: remove the empty key or the anchor to use both again.
+  `softdepend` list is not used when UltiTools explains a class it could not load.
+  External plugin developers: remove the empty key or the anchor to use both again.
 
 #### Start-up (7.10.1)
 
