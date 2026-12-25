@@ -139,7 +139,7 @@ final class PluginInventory implements AutoCloseable {
         this.apiSupported = apiSupported;
     }
 
-    @SuppressWarnings("deprecation") // The only place the server says which api-version it accepts.
+    @SuppressWarnings("removal") // Deprecated, but the only public place that says which api-version is accepted.
     private static boolean supportedByServer(String apiVersion) {
         try {
             return Bukkit.getUnsafe().isSupportedApiVersion(apiVersion);
