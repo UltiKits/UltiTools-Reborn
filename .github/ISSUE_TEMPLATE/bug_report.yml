@@ -15,15 +15,13 @@ body:
         Describe the problem in detail and explain how to reproduce it.
     validations:
       required: true
-  - type: dropdown
+  - type: input
     id: version
     attributes:
       label: Plugin version
-      description: The plugin version you are currently using.
-      options:
-        - 6.3.0
-        - 6.2.5
-        - Other (specify the exact version in the description)
+      description:
+        'The exact UltiTools version. Run `/version UltiTools`, or look at the UltiTools start-up line in the server log.'
+      placeholder: The full version number
     validations:
       required: true
   - type: input

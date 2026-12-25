@@ -906,6 +906,26 @@ If your module depends on 7.10.0 behavior, declare at least `api-version: 71000`
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
+### Additional changes in 7.10.1
+
+This patch only fixes defects and adds no public API.
+
+#### Data and storage (7.10.1)
+
+#### Commands (7.10.1)
+
+#### User interfaces (7.10.1)
+
+#### Configuration (7.10.1)
+
+#### Module loading (7.10.1)
+
+#### Start-up (7.10.1)
+
+#### Services and helpers (7.10.1)
+
+#### Test kit (7.10.1)
+
 ### Data and storage (7.10)
 
 - As of 7.10.0, UltiTools does not start when the store in `datasource.type` cannot be used (#2002). That is the

@@ -131,10 +131,10 @@ class TextEngineLifecycleTest {
         engine.publish(accepted, this);
         assertThatThrownBy(() -> engine.prepare("sample_", "Sample?", null,
                 temporary.resolve("override-two"), Locale.ENGLISH))
-                .isInstanceOf(PluginModuleException.class).hasMessageContaining("Sample!", "Sample?", "sample_");
+                .isInstanceOf(PluginModuleException.class).hasMessageContainingAll("Sample!", "Sample?", "sample_");
         assertThatThrownBy(() -> engine.prepare("ultitools", "UltiTools", null,
                 temporary.resolve("override-core"), Locale.ENGLISH))
-                .isInstanceOf(PluginModuleException.class).hasMessageContaining("UltiTools framework", "ultitools");
+                .isInstanceOf(PluginModuleException.class).hasMessageContainingAll("UltiTools framework", "ultitools");
     }
 
     @Test
