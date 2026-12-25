@@ -935,6 +935,14 @@ This patch only fixes defects and adds no public API.
   be refused as changed in place, and a reload after the operator deleted the whole setting did not return to its default.
   The file itself is written as before: a new entry goes last and no existing line moves. Reordering a map in memory
   without a write still counts as an unsaved change. Applies to modules and connected external plugins. Nothing to do.
+- As of 7.10.1, a write of a map with non-text keys, such as `Map<Integer, Integer>`, finds the entry by the spelling the
+  file has at that moment ([#1979](https://github.com/UltiKits/UltiTools-Reborn/issues/1979)). Before, the spelling came
+  from the last read, so when the operator had added or respelled a key by hand since (`'07':`), a command removing key `7`
+  reported success and the entry came back on reload; writing key `7` added a second spelling; `MUST_BE_PRESENT` did not
+  find the entry and `MUST_BE_ABSENT` let the write through. Now `removeOperatorEntry`, `putOperatorEntry` and
+  `saveOperatorMapEntry` change or remove the operator's `'07':` line, in the operator's spelling. `save()` follows its usual
+  rule on that line: it is written or removed only while it holds the value last read; otherwise it stays and one warning
+  names the change as not written. Applies to modules and connected external plugins. Nothing to do.
 
 #### Module loading (7.10.1)
 
@@ -4025,10 +4033,9 @@ module removed that key or emptied the map. The file's other settings are writte
 Known limits of typed map keys. (1) If the operator respells a key by hand (`'01':` to `1:`) while the module holds an
 unsaved change to that same entry, the next reload keeps the file (the operator's bytes win, with the existing conflict
 warning) and the module's unsaved change to that entry is dropped; save module changes before hand-editing that entry.
-(2) If the operator adds a key by hand in one spelling (`'01':`) and the module writes the same key before the next reload,
-a second spelling (`1:`) can be inserted; the file then holds one key in two spellings and further writes of that setting
-are refused with the several-spellings warning above until the operator removes one and reloads, so reload after
-hand-editing map keys before the module writes them. (3) For a `SortedMap` whose key type compares different texts as one key
+(2) Before 7.10.1, a key the operator added or respelled by hand (`'01':`) was not found by a write before the next
+reload: a removal left it, and a write of the same key could add a second spelling (`1:`). As of 7.10.1 the write uses the
+file's spelling; on an older version, reload after hand-editing map keys before the module writes them. (3) For a `SortedMap` whose key type compares different texts as one key
 (`BigDecimal` `1.0` and `1.00`), the several-spellings check does not detect the two spellings as one key, because it
 matches keys with `equals`; no shipped module uses such a map, so avoid writing one key in two numeric spellings.
 
