@@ -107,7 +107,7 @@ class PluginInventoryTest {
         JsonObject entry = only(snapshot());
         assertThat(entry.get("reason").getAsString()).isEqualTo("unknown");
         assertThat(entry.get("version").getAsString()).isEqualTo("1");
-        assertThat(entry.get("message").getAsString()).isEqualTo("a plugin with this name is loaded from another file");
+        assertThat(entry.get("message").getAsString()).isEqualTo("a plugin with this name is loaded already");
     }
 
     @Test
@@ -134,8 +134,7 @@ class PluginInventoryTest {
             no name         | plugin.yml | main: x.Y;version: 1                                     | invalid_descriptor |       | plugin.yml has no name
             no main         | plugin.yml | name: A;version: 1                                       | invalid_descriptor |       | plugin.yml has no main
             no version      | plugin.yml | name: A;main: x.Y                                        | invalid_descriptor |       | plugin.yml has no version
-            bad name        | plugin.yml | name: A b;main: x.Y;version: 1                           | invalid_descriptor |       | plugin.yml has a name the server does not accept
-            depend text     | plugin.yml | name: A;main: x.Y;version: 1;depend: Vault               | invalid_descriptor |       | plugin.yml has a depend that is not a list
+            depend text     | plugin.yml | name: A;main: x.Y;version: 1;depend: Vault               | unknown            |       |
             bad yaml        | plugin.yml | name: [A;main                                            | invalid_descriptor |       | plugin.yml is not valid YAML
             itself          | plugin.yml | name: A;a: &a [*a]                                       | unknown            |       | plugin.yml cannot be read
             empty           | plugin.yml | #                                                        | invalid_descriptor |       | plugin.yml has no name

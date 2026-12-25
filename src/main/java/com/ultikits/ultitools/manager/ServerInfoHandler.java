@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.manager;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.utils.PayloadReader;
@@ -11,7 +10,6 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
 import io.papermc.paper.ServerBuildInfo;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.OptionalInt;
 import java.util.Properties;
@@ -86,11 +84,8 @@ public final class ServerInfoHandler implements CloudRequestHandler {
 
     private JsonObject read() {
         JsonArray collectors = new JsonArray();
-        for (GarbageCollectorMXBean collector : ManagementFactory.getGarbageCollectorMXBeans()) {
-            if (collectors.size() < MAX_COLLECTORS) {
-                collectors.add(text(collector.getName(), 64));
-            }
-        }
+        ManagementFactory.getGarbageCollectorMXBeans().stream().limit(MAX_COLLECTORS)
+                .forEach(collector -> collectors.add(text(collector.getName(), 64)));
         JsonObject java = new JsonObject();
         java.addProperty(VERSION, text(System.getProperty("java.version"), 64));
         java.addProperty("vendor", text(System.getProperty("java.vendor"), 128));
@@ -117,14 +112,13 @@ public final class ServerInfoHandler implements CloudRequestHandler {
         data.addProperty("cpuCores", Math.clamp(Runtime.getRuntime().availableProcessors(), 1, MAX_CORES));
         data.add("software", software);
         Matcher tested = PAPER_VERSION.matcher(testedPaper == null ? "" : testedPaper);
+        JsonObject paper = null;
         if (tested.matches()) {
-            JsonObject paper = new JsonObject();
+            paper = new JsonObject();
             paper.addProperty(MINECRAFT_VERSION, tested.group(1));
             paper.addProperty("build", clampBuild(Integer.parseInt(tested.group(2))));
-            data.add("testedPaper", paper);
-        } else {
-            data.add("testedPaper", JsonNull.INSTANCE);
         }
+        data.add("testedPaper", paper);
         return data;
     }
 

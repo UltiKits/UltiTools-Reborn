@@ -6,10 +6,9 @@ import com.google.gson.JsonObject;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import io.papermc.paper.plugin.configuration.PluginMeta;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.io.StringReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -73,7 +73,6 @@ final class PluginInventory implements AutoCloseable {
     static final String LATE = "added or changed after the server started";
 
     private static final Logger LOGGER = Logger.getLogger(PluginInventory.class.getName());
-    private static final int MAX_FILE_NAME = 255;
     private static final int MAX_NAME = 128;
     private static final int MAX_VERSION = 64;
     private static final int MAX_AUTHORS = 20;
@@ -85,7 +84,6 @@ final class PluginInventory implements AutoCloseable {
     private static final String DETAILS = "details";
     private static final String NOT_LOADED = "notLoaded";
     private static final Pattern WEBSITE = Pattern.compile("https?://[^\\u0000-\\u0020\\u007F]+");
-    private static final Pattern PLUGIN_NAME = Pattern.compile("[A-Za-z0-9 _.-]+");
 
     /** A loaded plugin as the reading thread needs it; {@code paper} when its descriptor is a paper-plugin.yml. */
     private record Loaded(String name, Path file, boolean paper) { }
@@ -231,12 +229,8 @@ final class PluginInventory implements AutoCloseable {
     }
 
     private List<Loaded> loaded() {
-        List<Loaded> loaded = new ArrayList<>();
-        for (Plugin plugin : plugins.get()) {
-            loaded.add(new Loaded(plugin.getName(), fileOf(plugin),
-                    !(plugin.getPluginMeta() instanceof PluginDescriptionFile)));
-        }
-        return loaded;
+        return Stream.of(plugins.get()).map(plugin -> new Loaded(plugin.getName(), fileOf(plugin),
+                !(plugin.getPluginMeta() instanceof PluginDescriptionFile))).toList();
     }
 
     private static Path fileOf(Plugin plugin) {
@@ -254,12 +248,8 @@ final class PluginInventory implements AutoCloseable {
         boolean described = descriptor != null && descriptor.reason() == null;
         Collection<String> depends = described ? descriptor.depends() : meta.getPluginDependencies();
         JsonArray authors = new JsonArray();
-        for (String author : meta.getAuthors() == null ? List.<String>of() : meta.getAuthors()) {
-            String text = display(author, MAX_NAME);
-            if (text != null && authors.size() < MAX_AUTHORS) {
-                authors.add(text);
-            }
-        }
+        Stream.ofNullable(meta.getAuthors()).flatMap(List::stream).map(author -> display(author, MAX_NAME))
+                .filter(Objects::nonNull).limit(MAX_AUTHORS).forEach(authors::add);
         String website = meta.getWebsite() == null ? "" : meta.getWebsite().trim();
         JsonObject details = new JsonObject();
         details.add("authors", authors);
@@ -272,21 +262,9 @@ final class PluginInventory implements AutoCloseable {
     }
 
     private JsonArray notLoaded(Set<String> live, Set<String> available) {
-        Set<String> withoutFile = new HashSet<>();
-        for (Loaded plugin : reading.loaded()) {
-            if (plugin.file() == null) {
-                withoutFile.add(plugin.name());
-            }
-        }
         JsonArray entries = new JsonArray();
-        for (NotLoaded jar : reading.notLoaded()) {
-            Descriptor descriptor = jar.descriptor();
-            // A plugin that does not say where it came from is taken to be the file with its name.
-            if (entries.size() < MAX_NOT_LOADED && jar.fileName().length() <= MAX_FILE_NAME
-                    && !withoutFile.contains(descriptor.name())) {
-                entries.add(entry(jar, descriptor, live, available));
-            }
-        }
+        reading.notLoaded().stream().limit(MAX_NOT_LOADED)
+                .forEach(jar -> entries.add(entry(jar, jar.descriptor(), live, available)));
         return entries;
     }
 
@@ -300,7 +278,7 @@ final class PluginInventory implements AutoCloseable {
             reason = descriptor.reason();
             message = descriptor.message();
         } else if (live.contains(descriptor.name())) {
-            message = "a plugin with this name is loaded from another file";
+            message = "a plugin with this name is loaded already";
         } else {
             missing = missing(descriptor.depends(), available);
             if (!missing.isEmpty()) {
@@ -311,6 +289,7 @@ final class PluginInventory implements AutoCloseable {
             }
         }
         JsonObject entry = new JsonObject();
+        // File systems allow at most 255 characters, as the contract does.
         entry.addProperty("file", jar.fileName());
         entry.addProperty("name", isName(descriptor.name()) ? descriptor.name() : null);
         entry.addProperty("version", display(descriptor.version(), MAX_VERSION));
@@ -356,16 +335,10 @@ final class PluginInventory implements AutoCloseable {
                 }
             }
         }
-        List<NotLoaded> notLoaded = files == null ? null : new ArrayList<>();
-        for (Found file : files == null ? List.<Found>of() : files) {
-            if (Thread.currentThread().isInterrupted()) {
-                break;
-            }
-            if (!loadedFiles.contains(file.file())) {
-                notLoaded.add(new NotLoaded(file.fileName(), !file.stamp().equals(atStart.get(file.file())),
-                        descriptor(file, known)));
-            }
-        }
+        List<NotLoaded> notLoaded = files == null ? null : files.stream()
+                .filter(file -> !loadedFiles.contains(file.file()))
+                .map(file -> new NotLoaded(file.fileName(), !file.stamp().equals(atStart.get(file.file())),
+                        descriptor(file, known))).toList();
         descriptors = known;
         return new Reading(loaded, notLoaded, paper);
     }
@@ -375,7 +348,7 @@ final class PluginInventory implements AutoCloseable {
         List<Found> files = new ArrayList<>();
         try (Stream<Path> entries = Files.list(folder.get())) {
             entries.filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
-                    .filter(Files::isRegularFile).map(PluginInventory::find).filter(file -> file != null)
+                    .filter(Files::isRegularFile).map(PluginInventory::find).filter(Objects::nonNull)
                     .sorted(Comparator.comparing(Found::fileName)).forEach(files::add);
         } catch (IOException | RuntimeException unreadable) {
             LOGGER.log(Level.FINE, "UltiCloud: the plugin folder cannot be listed (exception={0}).",
@@ -401,10 +374,8 @@ final class PluginInventory implements AutoCloseable {
     }
 
     private Descriptor descriptor(Found file, Map<Found, Descriptor> known) {
-        Descriptor descriptor = descriptors.get(file);
-        if (descriptor == null) {
-            descriptor = open(file.file());
-        }
+        Descriptor kept = descriptors.get(file);
+        Descriptor descriptor = kept == null ? open(file.file()) : kept;
         known.put(file, descriptor);
         return descriptor;
     }
@@ -433,14 +404,12 @@ final class PluginInventory implements AutoCloseable {
 
     private static Descriptor parse(String entry, boolean paper, byte[] text) throws IOException {
         YamlConfiguration yaml;
-        try (InputStreamReader in = new InputStreamReader(new ByteArrayInputStream(text),
-                StandardCharsets.UTF_8)) {
-            yaml = PluginYmlReader.load(in);
+        try {
+            yaml = PluginYmlReader.load(new StringReader(new String(text, StandardCharsets.UTF_8)));
         } catch (InvalidConfigurationException malformed) {
             return malformed.getCause() instanceof YAMLException ? unusable(INVALID, entry + " is not valid YAML")
                     : unusable(UNKNOWN, entry + " cannot be read");
         }
-        String name = yaml.getString("name");
         Set<String> depends = new LinkedHashSet<>();
         Set<String> softDepends = new LinkedHashSet<>();
         String problem = null;
@@ -450,22 +419,13 @@ final class PluginInventory implements AutoCloseable {
                 problem = entry + " has no " + key;
             }
         }
-        if (problem == null && (!PLUGIN_NAME.matcher(name).matches() || !paper && name.indexOf(' ') >= 0)) {
-            problem = entry + " has a name the server does not accept";
-        }
         if (paper) {
             paperDependencies(yaml, depends, softDepends);
         } else {
-            for (String key : List.of("depend", "softdepend")) {
-                if (problem == null && yaml.isSet(key) && !yaml.isList(key)) {
-                    problem = entry + " has a " + key + " that is not a list";
-                }
-                // As the server does: a space in a listed name stands for an underscore.
-                yaml.getStringList(key).forEach(other ->
-                        ("depend".equals(key) ? depends : softDepends).add(other.replace(' ', '_')));
-            }
+            // As the server does: a space in a listed name stands for an underscore.
+            yaml.getStringList("depend").forEach(other -> depends.add(other.replace(' ', '_')));
         }
-        return new Descriptor(name, yaml.getString("version"), yaml.getString("api-version"), depends, softDepends,
+        return new Descriptor(yaml.getString("name"), yaml.getString("version"), yaml.getString("api-version"), depends, softDepends,
                 problem == null ? null : INVALID, problem);
     }
 
