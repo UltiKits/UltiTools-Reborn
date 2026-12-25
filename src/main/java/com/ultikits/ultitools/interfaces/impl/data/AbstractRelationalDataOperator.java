@@ -27,6 +27,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -106,6 +107,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private static final String ID_COLUMN = "id";
     private static final int INSERT_IF_ABSENT_ATTEMPTS = 3;
     private static final Pattern TEXT_TYPE = Pattern.compile("(?i)^\\s*(?:VARCHAR|CHAR|TEXT)");
+    /** An object or a list with, possibly, a number too large for a double: 200 digits or an exponent of three. */
+    private static final Pattern LARGE_NUMBER = Pattern.compile("(?s)[\\[{].*(?:[eE]\\+?\\d{3}|\\d{200})");
     private static final Pattern REFUSED_COLUMN =
             Pattern.compile("(?:Data too long|Out of range value) for column '[^']*'");
     /** Alias of the row-identifier column {@link #backfillNullIds} selects next to the entity's own. */
@@ -133,6 +136,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             .registerTypeAdapter(LocalDateTime.class, (JsonDeserializer<LocalDateTime>) (json, type, context) ->
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
+    /** Keeps a non-finite number in the tree, so that it can be found. */
+    private static final Gson TREES = GSON.newBuilder().serializeSpecialFloatingPointValues().create();
 
     private final EntityJsonReader<T> entityReader;
     protected final Class<T> type;
@@ -771,7 +776,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private T readEntity(RowMapper<T> mapper, ResultSet rs) throws SQLException {
         try {
             return mapper.map(rs);
-        } catch (JsonParseException e) {
+        } catch (JsonParseException | DataAccessException e) {
             LOGGER.warning("A row of table '" + tableName + "' without an id could not be read as "
                     + type.getName() + " (" + e.getMessage() + "); it is left without an id.");
             return null;
@@ -1010,8 +1015,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     private record Binding(int index, ReadColumn column, boolean trimmed) {
         /** MySQL drops trailing spaces from CHAR columns, so an empty character is a stored space. */
-        JsonElement read(ResultSet row) throws SQLException {
+        JsonElement read(ResultSet row, String table) throws SQLException {
             Object raw = row.getObject(index);
+            if (ConditionValues.isUnreadable(raw, column.type)) {
+                throw ConditionValues.notFinite(column.field.getName(), row.getString(ID_COLUMN), table);
+            }
             return column.read(trimmed && "".equals(raw) ? " " : raw);
         }
     }
@@ -1035,7 +1043,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return result -> {
             JsonObject row = new JsonObject();
             for (Binding binding : values) {
-                row.add(binding.column.field.getName(), binding.read(result));
+                row.add(binding.column.field.getName(), binding.read(result, tableName));
             }
             T entity = entityReader.read(row, rowReader);
             // Bind trees separately so SQL NULL stays distinct from a stored JSON null node.
@@ -1115,7 +1123,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             return list.isEmpty() ? null : list.get(0);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to get entity by id: " + id, e);
+                    "Failed to get entity by id from table '" + tableName + "'", e);
         }
     }
 
@@ -1665,7 +1673,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             return rows.isEmpty() ? null : rows.getFirst();
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "The row was not inserted because its id exists, and the stored row could not be read: " + id, e);
+                    "The row was not inserted because its id exists, and the stored row could not be read from table '"
+                            + tableName + "'", e);
         }
     }
 
@@ -1761,7 +1770,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             return queryRunner.update(sql, columnValue(ID_COLUMN, id));
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                    "Failed to delete entity by id: " + id, e);
+                    "Failed to delete entity by id from table '" + tableName + "'", e);
         }
     }
 
@@ -1789,7 +1798,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                                 + " Choose an unused ID, insert the new row and confirm the insert succeeded."
                                 + " Only then delete the old one. JSON silently ignores duplicate IDs."));
         Object sqlValue = value instanceof String text && isTreeScalar(columnTypes.get(mappedColumn))
-                ? treeText(new JsonPrimitive(text)) : columnValue(mappedColumn, value);
+                ? treeText(new JsonPrimitive(text))
+                : finite(readColumns.get(columnKey(mappedColumn)).field(), value, id, given -> columnValue(mappedColumn, given));
         String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
         try {
             return warnIfNoRow(queryRunner.update(sql, sqlValue, columnValue(ID_COLUMN, id)), id);
@@ -1909,7 +1919,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     /**
      * Every refused write ends here, so a caller can always recognize a repeated unique value. Also
      * names the column when MySQL refuses a value that is too long (1406) or out of range (1264).
-     * Only that part of the message is copied, because the rest can contain every value of the row.
+     * {@link StatementFailures} has already removed the values from {@code e}.
      */
     private DataAccessException writeFailure(String message, Exception e) {
         DataAccessException repeated = e instanceof SQLException failure ? uniqueIndexes.violation(message, failure) : null;
@@ -1979,7 +1989,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 return new ReadRow<>(entity, key, values);
             }, columnValue(ID_COLUMN, id));
         } catch (SQLException e) {
-            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to get entity by id: " + id, e);
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Failed to get entity by id from table '" + tableName + "'", e);
         }
     }
 
@@ -2241,6 +2252,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     rememberInsert(insert.entity(), insert.id());
                 }
             }
+        } catch (SQLException e) {
+            throw StatementFailures.withoutValues(e, insertSql, uniqueIndexes.names());
         }
     }
 
@@ -2314,6 +2327,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     private void executeInsertChunk(Connection connection, List<Object[]> chunk) throws SQLException {
         String sql = insertSql + (", " + insertTuple).repeat(chunk.size() - 1);
+        int inserted;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             int index = 1;
             for (Object[] row : chunk) {
@@ -2322,9 +2336,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
             }
             applyStatementTimeout(statement);
-            if (statement.executeUpdate() != chunk.size()) {
-                throw new SQLException("Incomplete MySQL batch insert into " + tableName);
-            }
+            inserted = statement.executeUpdate();
+        } catch (SQLException e) {
+            throw StatementFailures.withoutValues(e, insertSql, uniqueIndexes.names());
+        }
+        if (inserted != chunk.size()) {
+            throw new SQLException("Incomplete MySQL batch insert into " + tableName);
         }
     }
 
@@ -2370,7 +2387,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         // Statement.SUCCESS_NO_INFO (-2) says nothing about the row; only 0 means no match.
                         warnIfNoRow(changed[row], ids.get(row));
                     }
-                } catch (SQLException | IllegalAccessException e) {
+                } catch (SQLException e) {
+                    throw writeFailure("Batch update failed", StatementFailures.withoutValues(e, updateSql, uniqueIndexes.names()));
+                } catch (IllegalAccessException e) {
                     throw writeFailure("Batch update failed", e);
                 }
                 return null;
@@ -2397,7 +2416,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private Object persistedValue(Field field, String columnName, T obj) throws IllegalAccessException {
         // The inherited id field erases to Serializable. Use the same encoding as id predicates.
         if (!ID_COLUMN.equals(columnName)) {
-            return encodeValue(field.getType(), field.get(obj));
+            return finite(field, field.get(obj), obj, value -> encodeValue(field.getType(), value));
         }
         // Only inserts bind the key here. Check the literal value after onCreate and before
         // either a single statement or the entire batch executes.
@@ -2409,6 +2428,39 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                             + "'. Use a new instance for the new row.");
         }
         return id;
+    }
+
+    /** Encodes a field's value for a statement, but refuses a number the field cannot hold. */
+    private Object finite(Field field, Object value, Object row, UnaryOperator<Object> encoder) {
+        if (!ConditionValues.isUnstorable(value, field.getType())) {
+            try {
+                Object stored = encoder.apply(value);
+                if (!overflowsWhenRead(field, stored)) {
+                    return stored;
+                }
+            } catch (IllegalArgumentException e) {
+                // Gson refuses such a number inside a list or an object, but does not name the field.
+                if (!ConditionValues.holdsNonFinite(TREES.toJsonTree(value))) {
+                    throw e;
+                }
+            }
+        }
+        throw ConditionValues.notFinite(field.getName(), row instanceof BaseDataEntity<?> ? rowId(type.cast(row)) : row, tableName);
+    }
+
+    /** The text keeps every digit of a large number, but a map, for example, reads it as an infinity. */
+    private boolean overflowsWhenRead(Field field, Object stored) {
+        if (!(stored instanceof String text) || BasicTypeUtil.isBasicType(field.getType())
+                || field.isAnnotationPresent(JsonAdapter.class) || !LARGE_NUMBER.matcher(text).lookingAt()) {
+            return false;
+        }
+        var declared = com.google.common.reflect.TypeToken.of(type).resolveType(field.getGenericType()).getType();
+        try {
+            return ConditionValues.holdsNonFinite(TREES.toJsonTree(GSON.fromJson(text, declared)));
+        } catch (JsonParseException e) {
+            // A text that only looks like a list or an object holds no number.
+            return false;
+        }
     }
 
     private Object columnValue(String column, Object value) {

@@ -107,7 +107,7 @@ class CommandSchedulerMigrationTest {
             var pending = new AtomicReference<Runnable>();
             when(async.run(any(Runnable.class))).thenAnswer(call -> {
                 pending.set(call.getArgument(0));
-                return mock(TaskHandle.class);
+                return CommandTestExtension.acceptedTask();
             });
             var player = player();
             try (var runtime = CommandRuntime.override(CommandRuntime.messages(), scheduler)) {

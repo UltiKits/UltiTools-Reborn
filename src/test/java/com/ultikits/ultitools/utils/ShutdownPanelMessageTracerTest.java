@@ -219,6 +219,8 @@ class ShutdownPanelMessageTracerTest {
             String[][] changes = {
                     {"server.power", "stop", "server.power.result"},
                     {"player.action", "kick-with-reason", "player.action.result"},
+                    {"bans.add", "permanent", "bans.add.result"},
+                    {"bans.remove", "basic", "bans.remove.result"},
                     {"config.update", "two-changes", "config.update.result"},
                     {"command.execute", "say", "command.result"},
                     {"files.write", "with-base-version", "files.write.result"},

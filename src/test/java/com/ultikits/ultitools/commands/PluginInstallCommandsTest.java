@@ -13,7 +13,6 @@ import org.bukkit.entity.Player;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -183,7 +182,7 @@ class PluginInstallCommandsTest {
         TaskContext async = CommandRuntime.scheduler().async();
         Mockito.doAnswer(invocation -> {
             invocation.getArgument(0, Runnable.class).run();
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         }).when(async).run(any(Runnable.class));
     }
 
@@ -195,7 +194,7 @@ class PluginInstallCommandsTest {
         mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
         when(pending.snapshot()).thenReturn(new PendingChanges.Snapshot(List.of(), 0, 1));
         var async = CommandRuntime.scheduler().async();
-        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        Mockito.doReturn(CommandTestExtension.acceptedTask()).when(async).run(any(Runnable.class));
 
         executor.pending(player);
         Mockito.verifyNoInteractions(transactions, pending);
@@ -220,7 +219,7 @@ class PluginInstallCommandsTest {
         mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
         when(pending.snapshot()).thenReturn(new PendingChanges.Snapshot(List.of(), 0, 1));
         var async = CommandRuntime.scheduler().async();
-        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        Mockito.doReturn(CommandTestExtension.acceptedTask()).when(async).run(any(Runnable.class));
 
         when(remote.isOp()).thenReturn(true);
         CommandTestSupport.dispatch(executor, remote, mockCommand, "upm", new String[]{"pending"});
@@ -241,7 +240,7 @@ class PluginInstallCommandsTest {
         when(entry.revocable()).thenReturn(true);
         when(pending.list()).thenReturn(List.of(entry, entry));
         var async = CommandRuntime.scheduler().async();
-        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        Mockito.doReturn(CommandTestExtension.acceptedTask()).when(async).run(any(Runnable.class));
 
         assertThat(executor.revocableModules()).isEmpty();
         assertThat(executor.revocableModules()).isEmpty();
@@ -289,6 +288,7 @@ class PluginInstallCommandsTest {
         when(updates.isCheckComplete()).thenReturn(true);
         when(updates.getModuleUpdates()).thenReturn(Map.of("demo", update));
         when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
+        loadDemo();
 
         CommandTestSupport.dispatch(executor, remote, mockCommand, "upm", new String[]{"update", target});
 
@@ -317,7 +317,7 @@ class PluginInstallCommandsTest {
         }
         player.setLocale(Locale.US);
         TaskContext async = CommandRuntime.scheduler().async();
-        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        Mockito.doReturn(CommandTestExtension.acceptedTask()).when(async).run(any(Runnable.class));
         try (var catalogue = StubCatalogue.start()) {
             PluginInstallUtilsTestAccess.setBaseUrl(catalogue.baseUrl());
             CommandTestSupport.dispatch(executor, sender, mockCommand, "upm", new String[]{"install", "gone"});
@@ -354,12 +354,13 @@ class PluginInstallCommandsTest {
         UpdateManager updates = mock(UpdateManager.class);
         when(updates.isCheckComplete()).thenReturn(true);
         when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
+        loadDemo();
         var refused = PendingCommandTestSupport.reply(false, UpmKeys.INSTALL_FAILED);
         mockedUtils.when(() -> PluginInstallUtils.installReporting("demo", null, sender)).thenReturn(refused);
         var missing = PendingCommandTestSupport.reply(false, UpmKeys.UNINSTALL_NOT_FOUND);
         mockedUtils.when(() -> PluginInstallUtils.requestUninstall("demo", sender)).thenReturn(missing);
         TaskContext async = CommandRuntime.scheduler().async();
-        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        Mockito.doReturn(CommandTestExtension.acceptedTask()).when(async).run(any(Runnable.class));
 
         CommandTestSupport.dispatch(executor, sender, mockCommand, "upm", command.split(" "));
         boolean remote = source.equals("remote");
@@ -382,6 +383,13 @@ class PluginInstallCommandsTest {
         } else if (sender != console) {
             Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
         }
+    }
+
+    private void loadDemo() {
+        UltiToolsPlugin demo = mock(UltiToolsPlugin.class);
+        when(demo.getPluginName()).thenReturn("demo");
+        when(demo.getIdentifyString()).thenReturn("demo-id");
+        when(mockPluginManager.getPluginList()).thenReturn(List.of(demo));
     }
 
     private CommandSender delayedSender(String source, ConsoleCommandSender console) {
@@ -708,7 +716,7 @@ class PluginInstallCommandsTest {
         when(pending.revokeByModule("demo")).thenReturn(new PendingChanges.RevokeResult(
                 PendingChanges.RevokeResult.Outcome.NOT_FOUND, null, null));
         TaskContext async = CommandRuntime.scheduler().async();
-        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        Mockito.doReturn(CommandTestExtension.acceptedTask()).when(async).run(any(Runnable.class));
 
         CommandTestSupport.dispatch(executor, rcon, mockCommand, "upm", new String[]{"revoke", "demo"});
         Mockito.verify(rcon).sendMessage(CommandRuntime.messages().render(
@@ -733,7 +741,7 @@ class PluginInstallCommandsTest {
                 "demo-1.0.jar"), "Demo", "1.0", "demo");
         var catalogue = ModuleUpdateFixtures.catalogue("demo", "1.1");
         TaskContext async = CommandRuntime.scheduler().async();
-        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        Mockito.doReturn(CommandTestExtension.acceptedTask()).when(async).run(any(Runnable.class));
 
         var first = transactions.stageUpdate("demo", loaded, ignored -> oldJar, catalogue, (url, name, folder) -> {
             CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"revoke", "Demo"});
@@ -758,7 +766,7 @@ class PluginInstallCommandsTest {
         when(pending.revokeByModule("demo")).thenReturn(new PendingChanges.RevokeResult(
                 PendingChanges.RevokeResult.Outcome.NOT_FOUND, null, null));
         TaskContext async = CommandRuntime.scheduler().async();
-        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        Mockito.doReturn(CommandTestExtension.acceptedTask()).when(async).run(any(Runnable.class));
 
         CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"revoke", "demo"});
         Mockito.verify(pending, Mockito.never()).revokeByModule("demo");

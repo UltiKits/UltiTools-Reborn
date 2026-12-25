@@ -54,7 +54,9 @@ public interface PlayerDataService {
      * @throws IllegalArgumentException if {@code entity} has no constructor without parameters
      * @throws com.ultikits.ultitools.exceptions.DataAccessException if {@code entity} does not belong
      *         to this owner, or its table cannot be opened
-     * @throws RejectedExecutionException if the owner is unloaded
+     * @throws RejectedExecutionException if the owner is unloaded, or if its unload has started and this
+     *         is the first call for {@code entity}. A callback that gives something back during the unload
+     *         therefore needs data that was opened before, for example in a constructor
      */
     <T extends BaseDataEntity<String>> PlayerData<T> of(Class<T> entity);
 }
