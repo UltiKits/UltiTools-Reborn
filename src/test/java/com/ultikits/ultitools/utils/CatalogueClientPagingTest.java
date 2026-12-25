@@ -52,6 +52,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.commands.PluginInstallCommands;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
@@ -203,6 +204,13 @@ class CatalogueClientPagingTest {
         if ("uninstall".equals(action)) {
             Files.write(new File(modules, "demo-1.0.11.jar").toPath(), jar);
             when(instance.getPluginManager()).thenReturn(mock(PluginManager.class));
+        } else if ("update".equals(action)) {
+            UltiToolsPlugin demo = mock(UltiToolsPlugin.class);
+            when(demo.getPluginName()).thenReturn("Demo");
+            when(demo.getIdentifyString()).thenReturn(MODULE);
+            PluginManager manager = mock(PluginManager.class);
+            when(manager.getPluginList()).thenReturn(Collections.singletonList(demo));
+            when(instance.getPluginManager()).thenReturn(manager);
         }
         PluginInstallCommands command = spy(new PluginInstallCommands());
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);

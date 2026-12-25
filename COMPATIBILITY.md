@@ -920,6 +920,36 @@ This patch only fixes defects and adds no public API.
 
 #### Commands (7.10.1)
 
+- As of 7.10.1, `/upm uninstall <name>` refuses when the name fits more than one installed module, loaded or not
+  ([#1958](https://github.com/UltiKits/UltiTools-Reborn/issues/1958)). For example, the loaded module `Amber` has the
+  identifier `twin`, and `blue-1.0.jar`, which is not loaded, declares the name `Twin` and the identifier `blue`. Before,
+  `/upm uninstall Twin` queued both JARs for deletion. Now nothing is queued, and the reply lists both modules with a
+  command for each, here `/upm uninstall Amber` and `/upm uninstall blue`. A module that shares
+  every name and identifier has no command; the reply names it and asks you to delete its JAR while the server is stopped.
+  JARs that declare one main class are one module. Otherwise the `identify-string` and the name must both agree: a JAR with
+  the same name and another identifier, or with the same identifier and another name, is another module. A JAR without an
+  identifier still counts as a copy of the only other module with its name, but if two modules share that name, it is kept
+  and listed as a file that could not be identified. A loaded module without an identifier does not take a JAR of the same
+  name that has one. Two modules that share a name and both lack an identifier cannot be told apart and are removed together,
+  as before. Module authors: declare an `identify-string` of your own.
+- As of 7.10.1, `/upm uninstall` also finds a module that is not loaded by its identifier, and any module when only the case
+  of the name differs. An exact match always comes first. Before, both were reported as not found. The name and the identifier of a
+  module now remove the same JARs. The message key `upm.uninstall.refused.ambiguous` is gone; `upm.uninstall.refused.several`,
+  `.several_partial` and `.several_no_command` replace it.
+- As of 7.10.1, `/upm update <name>` finds a loaded module by the same names as `/upm uninstall`: its runtime name, the name
+  its JAR declares or its identifier, ignoring case when nothing matches exactly
+  ([#2004](https://github.com/UltiKits/UltiTools-Reborn/issues/2004)). Before, only the exact runtime name worked, and every
+  other name was answered with `No updates available.`, as if the module were current. That reply now means that the check
+  found nothing newer. If two loaded modules have the same runtime name, the check keeps one result for both, and the other
+  module gets `Update check incomplete: could not confirm the latest version of <module>.` An unknown name, a name that fits several loaded modules and a module without an `identify-string`,
+  which is never checked, each get their own reply, and nothing is queued. Scripts that look for
+  `No updates available.` after a wrong name need the new text.
+- As of 7.10.1, `/upm` no longer says that a module runs when it is not loaded
+  ([#1988](https://github.com/UltiKits/UltiTools-Reborn/issues/1988)). Queuing the removal of such a module has its own
+  reply, `upm.uninstall.queued_not_loaded`, and `/upm pending` and the panel show the version its JAR declares instead of
+  `?` or nothing. The reply that a removal was undone, `upm.revoke.done.uninstall`, now only says that the module stays
+  installed. If you override these texts, check them; an override of `upm.revoke.done.uninstall` keeps its old wording.
+- The `/upm` changes above concern module JARs only, so connected external plugins are not affected.
 - As of 7.10.1, a command argument whose `TypeParser` returns `null` is refused with
   `'<value>' is not a valid value.` in the sender's language, and the handler does not run (#1964). This applies
   to commands of modules and connected external plugins. Previously a single argument ended in a
