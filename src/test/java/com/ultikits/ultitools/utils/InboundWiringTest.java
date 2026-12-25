@@ -35,6 +35,7 @@ import java.util.logging.Logger;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.PluginDescriptionFile;
+import org.bukkit.plugin.PluginLoader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,6 +46,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.UltiTools;
@@ -208,7 +210,9 @@ class InboundWiringTest {
         hello.getAsJsonObject("payload").getAsJsonArray("capabilities").forEach(e -> declared.add(e.getAsString()));
         assertThat(declared).containsExactly("telemetry", "logs", "events:players", "events:commands", "errors",
                 "commands", "players:actions", "files:read", "config:read", "files:write", "config:write",
-                "properties:read", "properties:write", "power", "link", "upm:pending", "on-demand", "files:manage",
+                "properties:read", "properties:write", "power", "link", "upm:pending", "on-demand",
+                "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
+                "commands:complete", "files:manage",
                 "modules:ultimail@1.2.0");
         assertThat(hello.getAsJsonObject("payload").getAsJsonObject("settings").get("powerActionsEnabled")
                 .getAsBoolean()).isFalse();
@@ -464,6 +468,30 @@ class InboundWiringTest {
         assertThat(stub.accessLog().lines()).anySatisfy(line -> {
             assertThat(line).contains("UPGRADE").contains(fingerprint).contains("-> 101");
         });
+    }
+
+    @Test
+    @DisplayName("the production binding hands over the length Paper reports at the end of each tick")
+    void productionTickBindingReadsPapersTickLength() {
+        UltiTools plugin = UltiTools.getInstance();
+        CloudFeatures.Bindings bindings = CloudFeatures.Bindings.forPlugin(plugin);
+        bindings.mainThread = Runnable::run;
+        PluginLoader loader = MockBukkit.createMockPlugin().getPluginLoader();
+        lenient().when(plugin.getPluginLoader()).thenReturn(loader);
+        lenient().when(plugin.isEnabled()).thenReturn(false);
+        List<Double> ticks = new ArrayList<>();
+        bindings.tickEnds.accept(ticks::add);
+        assertThat(ServerTickEndEvent.getHandlerList().getRegisteredListeners())
+                .as("nothing is registered for a plugin that is not enabled")
+                .noneMatch(listener -> listener.getPlugin() == plugin);
+
+        lenient().when(plugin.isEnabled()).thenReturn(true);
+        bindings.tickEnds.accept(ticks::add);
+        server.getPluginManager().callEvent(new ServerTickEndEvent(2, 40.25, 0L));
+        server.getPluginManager().callEvent(new ServerTickEndEvent(3, 41.0, 0L));
+        assertThat(ServerTickEndEvent.getHandlerList().getRegisteredListeners())
+                .filteredOn(listener -> listener.getPlugin() == plugin).hasSize(1);
+        assertThat(ticks).containsExactly(40.25, 41.0);
     }
 
     @Test

@@ -614,7 +614,7 @@ public final class UltiCloudStub {
         private static final Pattern BACKTICKED = Pattern.compile("`([^`]+)`");
         /** A row of section 4's table of optional fields: the type, the payload field, the capability it needs. */
         private static final Pattern FIELD_ROW =
-                Pattern.compile("^\\| `[a-z.]+` \\| `[^`]+` \\| `([a-z:-]+)` \\|$");
+                Pattern.compile("^\\| `([a-z.]+)` \\| `([^`]+)` \\| `([a-z:-]+)` \\|$");
         private static final char[] CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ".toCharArray();
         private static final SecureRandom RANDOM = new SecureRandom();
         private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -631,6 +631,7 @@ public final class UltiCloudStub {
         private final List<Integer> closeCodes;
         private final Map<String, String> constants;
         private final Set<String> capabilities;
+        private final List<OptionalField> optionalFields;
 
         private Contract(Path root) {
             this.root = root;
@@ -645,6 +646,7 @@ public final class UltiCloudStub {
             this.closeCodes = parseCloseCodes(lines);
             this.constants = parseConstants(lines);
             Set<String> names = new HashSet<>();
+            List<OptionalField> fields = new ArrayList<>();
             for (MessageType type : messages.values()) {
                 if (type.capability() != null && !type.capability().startsWith("modules:")) {
                     names.add(type.capability());
@@ -653,10 +655,12 @@ public final class UltiCloudStub {
             for (String line : lines) {
                 Matcher field = FIELD_ROW.matcher(line);
                 if (field.matches()) {
-                    names.add(field.group(1));
+                    names.add(field.group(3));
+                    fields.add(new OptionalField(field.group(1), field.group(2), field.group(3)));
                 }
             }
             this.capabilities = Collections.unmodifiableSet(names);
+            this.optionalFields = Collections.unmodifiableList(fields);
         }
 
         /**
@@ -798,6 +802,11 @@ public final class UltiCloudStub {
         public boolean knowsCapability(String capability) {
             return capabilities.contains(capability)
                     || capability.matches("^modules:[a-z0-9][a-z0-9.-]*@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$");
+        }
+
+        /** @return the fields section 4 allows only between two sides that agreed on their capability */
+        public List<OptionalField> optionalFields() {
+            return optionalFields;
         }
 
         /** @return a new ULID: 48 bits of millisecond time, 80 random bits, Crockford base32 */
@@ -973,6 +982,38 @@ public final class UltiCloudStub {
                 }
             }
             return values;
+        }
+    }
+
+    /**
+     * One row of section 4's table of optional fields.
+     *
+     * @param type       the frame type
+     * @param path       the field inside {@code payload}; {@code []} marks a list, as in {@code plugins[].details}
+     * @param capability the capability the gateway must have accepted before a plugin may send the field
+     */
+    public record OptionalField(String type, String path, String capability) {
+
+        /** @return whether {@code frame} is of this type and carries the field, whatever its value */
+        boolean isIn(JsonObject frame) {
+            return type.equals(frame.get("type").getAsString()) && has(frame.get("payload"), path.split("\\."), 0);
+        }
+
+        private static boolean has(JsonElement value, String[] path, int at) {
+            if (at == path.length) {
+                return true;
+            }
+            boolean list = path[at].endsWith("[]");
+            String key = list ? path[at].substring(0, path[at].length() - 2) : path[at];
+            if (value == null || !value.isJsonObject() || !value.getAsJsonObject().has(key)) {
+                return false;
+            }
+            JsonElement next = value.getAsJsonObject().get(key);
+            if (!list) {
+                return has(next, path, at + 1);
+            }
+            return next.isJsonArray()
+                    && next.getAsJsonArray().asList().stream().anyMatch(item -> has(item, path, at + 1));
         }
     }
 

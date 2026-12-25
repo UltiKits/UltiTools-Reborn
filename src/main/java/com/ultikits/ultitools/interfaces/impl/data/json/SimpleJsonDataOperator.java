@@ -105,6 +105,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    // Keeps a non-finite number in the tree, so that the field can be named and a bad row does not
+    // break a query or an update that does not read it.
+    private static final Gson TREES = GSON.newBuilder().serializeSpecialFloatingPointValues().create();
+
     // Match the old Map<String, Object> reader, including numbers inside objects and arrays.
     // A tree reader's nextDouble() would widen 0.1f instead of parsing the JSON token "0.1".
     private static final Gson QUERY_VALUES = new GsonBuilder()
@@ -794,7 +798,25 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private T detach(T entity) {
         // Through a JSON tree rather than text: the same Gson form, without pretty-printing a
         // string only to parse it again.
-        return entityReader.read(GSON, GSON.toJsonTree(entity).getAsJsonObject());
+        return entityReader.read(GSON, finiteTree(entity));
+    }
+
+    /** A copy to store. Reading a finite number into its field can still overflow, for example in a map. */
+    private T storableCopy(T entity) {
+        T copy = detach(entity);
+        finiteTree(copy);
+        return copy;
+    }
+
+    /** The tree that {@code entity} is stored as. Refuses a number that no backend can store. */
+    private JsonObject finiteTree(T entity) {
+        JsonObject tree = TREES.toJsonTree(entity).getAsJsonObject();
+        for (Map.Entry<String, JsonElement> field : tree.entrySet()) {
+            if (ConditionValues.holdsNonFinite(field.getValue())) {
+                throw ConditionValues.notFinite(field.getKey(), entity.getId(), tableName());
+            }
+        }
+        return tree;
     }
 
     /**
@@ -1108,7 +1130,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         // itself, so a later change to obj does not reach the store without update() -- the
         // same as on the relational backends (#522).
         obj.onCreate();
-        T stored = detach(obj);
+        T stored = storableCopy(obj);
         Object key = obj.getId();
         requireStorableKey(key);
         requireWritableFile(key);
@@ -1276,6 +1298,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (isIdPath(path)) {
             throw primaryKeyUpdate();
         }
+        Field mapped = path == null ? null : ReflectionUtil.getField(type, path);
+        if (ConditionValues.isUnstorable(value, mapped == null ? null : mapped.getType())) {
+            throw ConditionValues.notFinite(path, id, tableName());
+        }
         if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
             // two WhereCondition checks above, this validates the value being written by
@@ -1288,21 +1314,20 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 warnNoEntry(id);
                 return 0;
             }
-            if (value == null && path != null) {
-                Field field = ReflectionUtil.getField(type, path);
-                if (field != null && field.getType().isPrimitive()) {
-                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                            "Cannot set JSON column '" + column + "' to null");
-                }
+            if (value == null && mapped != null && mapped.getType().isPrimitive()) {
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Cannot set JSON column '" + column + "' to null");
             }
             // A Map<String, Object> round trip would round unrelated long values through Double.
-            JsonObject row = GSON.toJsonTree(obj).getAsJsonObject();
+            JsonObject row = TREES.toJsonTree(obj).getAsJsonObject();
             putColumn(row, path, columnValue(path, value));
             T updated = entityReader.read(GSON, row);
             // A custom getId() can derive the key from another mapped field.
             if (!Objects.equals(obj.getId(), updated.getId())) {
                 throw primaryKeyUpdate();
             }
+            // Reading the new value into its field can still overflow, for example at a nested path.
+            finiteTree(updated);
             store(id, updated);
             return 1;
         });
@@ -1332,7 +1357,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             }
             parent = parent.getAsJsonObject(key);
         }
-        parent.add(keys[keys.length - 1], GSON.toJsonTree(value));
+        parent.add(keys[keys.length - 1], TREES.toJsonTree(value));
     }
 
     @Override
@@ -1374,6 +1399,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // Callers always pass a detached instance since #522 (no read hands out the stored
             // one), and BeanCopyUtil copies every primitive field since #520.
             if (old == null) {
+                storableCopy(obj);
                 warnNoEntry(id);
                 return 0;
             }
@@ -1405,9 +1431,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     private void replaceEntry(Object id, T stored, T source) {
         requireMatchingId(id, stored.getId());
-        T merged = detach(stored);
+        T merged = entityReader.read(GSON, TREES.toJsonTree(stored).getAsJsonObject());
         BeanCopyUtil.copyProperties(source, merged, "id");
-        T updated = detach(merged);
+        T updated = storableCopy(merged);
         store(id, updated);
     }
 
@@ -1434,7 +1460,12 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         Object id = entity.getId();
         requireId(id, "update");
         List<WhereCondition> conditions = evaluableConditions(expected);
-        return write(transaction -> updateIfLocked(entity, id, conditions));
+        boolean written = write(transaction -> updateIfLocked(entity, id, conditions));
+        if (!written) {
+            // The other backends refuse the number before they compare the row.
+            storableCopy(entity);
+        }
+        return written;
     }
 
     /** {@link #updateIf}'s check and write, run holding this table's write lock. */
@@ -1546,7 +1577,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     }
 
     private JsonObject queryFields(Object key, T row) {
-        JsonObject fields = GSON.toJsonTree(row).getAsJsonObject();
+        JsonObject fields = TREES.toJsonTree(row).getAsJsonObject();
         // A derived getId() can leave the inherited field unset. Match the key used by getById.
         fields.addProperty("id", key.toString());
         return fields;
@@ -1825,7 +1856,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (value instanceof String text) {
             return text;
         }
-        var json = GSON.toJsonTree(value);
+        var json = TREES.toJsonTree(value);
         return json.isJsonPrimitive() ? json.getAsString() : GSON.toJson(json);
     }
 }

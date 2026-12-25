@@ -271,7 +271,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
 
     /** The regular file a source path reaches. */
     private Path source(String path) throws IOException {
-        Path file = allowed(files.resolveFile(path));
+        Path file = allowed(files.resolveFile(path, ResolveMode.FOLLOW));
         if (!Files.exists(file)) {
             throw new Refusal(NOT_FOUND, "The requested file does not exist.");
         }

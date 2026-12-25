@@ -15,6 +15,7 @@ import org.jetbrains.annotations.ApiStatus;
 /** Framework-owned message lookups for console logs and panel text. */
 @ApiStatus.Internal
 public final class FrameworkMessages {
+    /** Used before the root container when set: by tests, and by a refused start, which has no root container. */
     private static volatile Services testServices;
 
     private FrameworkMessages() {
@@ -82,6 +83,17 @@ public final class FrameworkMessages {
         testServices = new Services(Objects.requireNonNull(messages, "messages"),
                 Objects.requireNonNull(fallback, "fallback"));
         return () -> testServices = previous;
+    }
+
+    /** Runs {@code report} with these messages, for a start that is refused before the root container exists. */
+    public static void using(Messages messages, Locale fallback, Runnable report) {
+        Services previous = testServices;
+        testServices = new Services(messages, fallback);
+        try {
+            report.run();
+        } finally {
+            testServices = previous;
+        }
     }
 
     private static SimpleContainer rootContext() {

@@ -478,8 +478,10 @@ class PluginManagerHostAssemblyTest {
         try (var worker = Executors.newSingleThreadExecutor();
                 var runtime = mockStatic(CommandRuntime.class, CALLS_REAL_METHODS)) {
             when(async.run(any(Runnable.class))).thenAnswer(call -> {
-                worker.submit(call.getArgument(0, Runnable.class));
-                return mock(TaskHandle.class);
+                var done = CompletableFuture.runAsync(call.getArgument(0, Runnable.class), worker);
+                TaskHandle handle = mock(TaskHandle.class);
+                when(handle.completion()).thenReturn(done);
+                return handle;
             });
             runtime.when(CommandRuntime::scheduler).thenReturn(scheduler);
             runtime.when(() -> CommandRuntime.awaitAsyncCommands(any())).thenAnswer(call -> {
@@ -511,6 +513,8 @@ class PluginManagerHostAssemblyTest {
         public void slow() throws InterruptedException {
             started.countDown();
             if (release.await(5, TimeUnit.SECONDS)) {
+                // Still running well after the disconnect began: a disconnect that does not wait destroys first.
+                Thread.sleep(300);
                 finished = true;
             }
         }

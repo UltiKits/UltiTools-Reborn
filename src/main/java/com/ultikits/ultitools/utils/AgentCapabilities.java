@@ -25,9 +25,14 @@ import com.ultikits.ultitools.entities.Capability;
  * off by the operator" from {@code settings.powerActionsEnabled} while the handler refuses with
  * {@code power_disabled}; {@code link} is always declared, because a player link carries no action that is dangerous
  * to the server. {@code upm:pending} is always declared for listing and revoking pending module changes, with no
- * operator switch. {@code files:manage} (contract 2.4.0) is always declared: it means that this version has the feature,
- * and its handler answers {@code disabled_by_config} while {@code FILE_WRITE} is off. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
- * the whole list never exceeds {@link #MAX_NAMES}.
+ * operator switch. {@code players:directory}, {@code players:bans} and {@code worlds:settings} are always declared too:
+ * they say only that this version supports them, and their handlers answer {@code disabled_by_config} while the switch
+ * is off (contract 2.4.0). {@code telemetry:performance} is always declared; its values are sent only with the
+ * telemetry they are part of. {@code commands:complete} is always declared too: it says only that this version supports
+ * it, and its handler answers {@code disabled_by_config} while {@code COMMANDS} is off (contract 2.4.0).
+ * {@code files:manage} (contract 2.4.0) is always declared: it means that this version has the feature, and its handler
+ * answers {@code disabled_by_config} while {@code FILE_WRITE} is off. {@code backups} is never declared. Module names
+ * {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
  * switch again for every request; a switch turned off after the handshake refuses the request with
@@ -51,6 +56,14 @@ final class AgentCapabilities {
     static final String UPM_PENDING = "upm:pending";
     /** Upload only while someone is watching. No switch: what may be uploaded follows the kinds' own switches. */
     static final String ON_DEMAND = "on-demand";
+    /** Declared whatever its switch says: the handler itself answers {@code disabled_by_config}. */
+    static final String PLAYER_DIRECTORY = "players:directory";
+    /** Always declared; {@link WorldSettingsHandler} checks its switches and names the one that is off. */
+    static final String WORLD_SETTINGS = "worlds:settings";
+    /** The {@code performance} fields. Declared whatever the switch: it says what this version can send. */
+    static final String TELEMETRY_PERFORMANCE = "telemetry:performance";
+    /** Declared whatever its switch says: the handler itself answers {@code disabled_by_config}. */
+    static final String COMMAND_COMPLETION = "commands:complete";
     /** Always declared; the file handler checks {@link Capability#FILE_WRITE} and names it when it is off. */
     static final String FILES_MANAGE = "files:manage";
     private static final String MODULE_PREFIX = "modules:";
@@ -120,6 +133,11 @@ final class AgentCapabilities {
         names.add(LINK);
         names.add(UPM_PENDING);
         names.add(ON_DEMAND);
+        names.add(PLAYER_DIRECTORY);
+        names.add(BansHandler.CAPABILITY);
+        names.add(WORLD_SETTINGS);
+        names.add(TELEMETRY_PERFORMANCE);
+        names.add(COMMAND_COMPLETION);
         names.add(FILES_MANAGE);
         List<String> modules = moduleNames.get();
         if (modules != null) {
@@ -145,7 +163,8 @@ final class AgentCapabilities {
     /**
      * @param contractCapability a contract capability name, or the module sentinel
      * @return whether the operator allows it now: its switch for a mapped name; always for {@code power} and
-     *         {@code files:manage} (their handlers apply the switch), {@code link}, module names and the module sentinel; never for {@code backups} or an
+     *         {@code players:directory}, {@code players:bans}, {@code worlds:settings}, {@code commands:complete} and
+     *         {@code files:manage} (their handlers apply the switches), {@code link}, module names and the module sentinel; never for {@code backups} or an
      *         unknown name
      */
     boolean enabled(String contractCapability) {
@@ -153,7 +172,12 @@ final class AgentCapabilities {
             return false;
         }
         if (POWER.equals(contractCapability) || LINK.equals(contractCapability) || UPM_PENDING.equals(contractCapability)
-                || ON_DEMAND.equals(contractCapability) || FILES_MANAGE.equals(contractCapability)
+                || ON_DEMAND.equals(contractCapability) || PLAYER_DIRECTORY.equals(contractCapability)
+                || BansHandler.CAPABILITY.equals(contractCapability)
+                || WORLD_SETTINGS.equals(contractCapability)
+                || TELEMETRY_PERFORMANCE.equals(contractCapability)
+                || COMMAND_COMPLETION.equals(contractCapability)
+                || FILES_MANAGE.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;

@@ -18,6 +18,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** Tells every host's {@link PlayerDataService} who is online, and ends it with its host. */
 @ApiStatus.Internal
@@ -44,15 +45,27 @@ final class PlayerDataManager implements Listener {
         };
     }
 
-    /** Must run before the host's scheduler is retired, because stored changes run on it. */
-    void unload(Object ownerToken) {
-        HostPlayerData data;
-        synchronized (this) {
-            data = hosts.remove(ownerToken);
+    /** Must run before the host's scheduler is retired, because until then changes are stored on its tasks. */
+    void beginUnload(Object ownerToken) {
+        HostPlayerData data = hostOf(ownerToken);
+        if (data != null) {
+            data.beginClose(UNLOAD_WAIT);
         }
+    }
+
+    /** Must run after the host's scheduler is retired, because that calls back code that may change rows. */
+    void unload(Object ownerToken) {
+        HostPlayerData data = hostOf(ownerToken);
         if (data != null) {
             data.close(UNLOAD_WAIT);
+            synchronized (this) {
+                hosts.remove(ownerToken);
+            }
         }
+    }
+
+    private synchronized @Nullable HostPlayerData hostOf(Object ownerToken) {
+        return hosts.get(ownerToken);
     }
 
     private synchronized List<HostPlayerData> snapshot() {

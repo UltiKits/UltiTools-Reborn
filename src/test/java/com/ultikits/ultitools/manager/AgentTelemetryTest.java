@@ -64,7 +64,8 @@ class AgentTelemetryTest {
     @Test
     @DisplayName("construction rejects a null snapshot audit callback")
     void rejectsNullSnapshotReadAtConstruction() {
-        assertThatThrownBy(() -> new AgentTelemetry(monitor, () -> true, clock::get, Runnable::run, null))
+        assertThatThrownBy(() -> new AgentTelemetry(monitor, () -> true, clock::get, Runnable::run, null,
+                live -> null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("snapshotRead");
     }
@@ -214,7 +215,8 @@ class AgentTelemetryTest {
     @DisplayName("welcome and close hop to the main-thread executor even when called from the socket thread")
     void welcomeAndCloseHopToTheMainThread() throws Exception {
         TestMainThread mainThread = new TestMainThread();
-        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, clock::get, mainThread, targets -> { });
+        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, clock::get, mainThread, targets -> { },
+                live -> null);
         RecordingChannel channel = new RecordingChannel();
 
         TestMainThread.runOffTheMainThread(() -> telemetry.onWelcome(channel));
@@ -313,7 +315,8 @@ class AgentTelemetryTest {
     }
 
     private AgentTelemetry telemetry() {
-        return new AgentTelemetry(monitor, () -> true, clock::get, Runnable::run, targets -> { });
+        return new AgentTelemetry(monitor, () -> true, clock::get, Runnable::run, targets -> { },
+                live -> null);
     }
 
     private void publish(JsonArray players, JsonArray plugins, JsonArray worlds) {

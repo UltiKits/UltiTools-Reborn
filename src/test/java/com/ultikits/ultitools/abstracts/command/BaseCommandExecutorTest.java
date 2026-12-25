@@ -549,7 +549,7 @@ class BaseCommandExecutorTest {
             lenient().when(scheduler.global().run(any(Runnable.class))).thenAnswer(invocation -> {
                 Runnable task = invocation.getArgument(0);
                 task.run();
-                return null;
+                return CommandTestExtension.acceptedTask();
             });
         }
 
@@ -796,7 +796,7 @@ class BaseCommandExecutorTest {
             lenient().when(scheduler.async().run(any(Runnable.class)))
                     .thenAnswer(invocation -> {
                         asyncDispatches.add(invocation.getArgument(0));
-                        return null;
+                        return CommandTestExtension.acceptedTask();
                     });
             lenient().when(scheduler.entity(mockPlayer).runLater(any(Duration.class), any(Runnable.class)))
                     .thenAnswer(invocation -> {
@@ -806,7 +806,7 @@ class BaseCommandExecutorTest {
             lenient().when(scheduler.global().run(any(Runnable.class))).thenAnswer(invocation -> {
                 Runnable task = invocation.getArgument(0);
                 task.run();
-                return null;
+                return CommandTestExtension.acceptedTask();
             });
         }
 
