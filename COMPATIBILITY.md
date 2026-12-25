@@ -985,6 +985,22 @@ This patch only fixes defects and adds no public API.
 
 #### Test kit (7.10.1)
 
+- As of 7.10.1, a player who leaves the server of an `@UltiToolsTest` takes the waiting entity tasks along, as on
+  Paper (#1965). Previously MockBukkit kept them. A task of a living player still ran when it was due, and a
+  repeating task or one submitted with `WhenUnavailable.DEFER` waited forever if the player had left while dead. Now
+  every waiting task ends `RETIRED` without running, `runOrElse` reports `ENTITY_UNAVAILABLE`,
+  `PendingTasks.isPending` is `false`, and new tasks for the player are refused until the player joins again. This
+  applies to `disconnect()`, kicks, bans, refused joins and `ServerMock.setPlayers`, and also to tasks submitted to
+  Paper's `player.getScheduler()` directly.
+  - Module authors and external plugin developers: a test that expected such a task to run after the quit now fails,
+    as the code would on a server. Otherwise no action is needed.
+  - Only players created by `ServerMock.addPlayer()`, `addPlayer(String)` and `setPlayers(int)` are covered. A
+    `PlayerMock` that the test constructs itself, or that `OfflinePlayerMock.join` creates, keeps MockBukkit's behavior.
+    So does a player removed by calling `getPlayerList().clearOnlinePlayers()` directly.
+  - In the callback of a task that a quit or kick ended, `player.isOnline()` is `false` in an in-process test. On a
+    server it is still `true`, although the player's data has already been saved. Do not decide there by `isOnline()`
+    whether to give an item: on a server the item would be lost.
+
 ### Data and storage (7.10)
 
 - As of 7.10.0, UltiTools does not start when the store in `datasource.type` cannot be used (#2002). That is the
