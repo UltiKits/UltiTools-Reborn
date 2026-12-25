@@ -225,8 +225,8 @@ protocol v2 connection (as of 6.3.1) does by itself when UltiCloud refuses or cl
 ## UltiCloud connection — panel requests and delivery
 
 The panel reaches this server through the connection managed by `/ulticloud`. None
-of these rows has a `@CmdMapping` site: each describes a panel action covered by the 2.5.0 agent contract (vendored
-under `src/test/resources/ulticloud-contract/v2/2.5.0/`, message table in `PROTOCOL.md`), a delivery rule of
+of these rows has a `@CmdMapping` site: each describes a panel action covered by the 2.5.1 agent contract (vendored
+under `src/test/resources/ulticloud-contract/v2/2.5.1/`, message table in `PROTOCOL.md`), a delivery rule of
 the connection, or the module-facing player-link and sensitive-command APIs. Where a feature has a capability switch,
 the switch and the connection’s accepted capability must permit it (`ultitools.cloud.capability-switch-off`).
 
