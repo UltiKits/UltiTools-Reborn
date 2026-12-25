@@ -29,7 +29,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -107,6 +109,15 @@ class PlayerDataStorageTest {
 
         public void setNote(String note) {
             this.note = note;
+        }
+    }
+
+    /** A second table of the same host. Its operator is the wallets' own, so both change the same rows. */
+    public static class Savings extends Wallet {
+        private static final long serialVersionUID = 1L;
+
+        private Savings() {
+            // Creates the row of a player who has none, and reads stored ones.
         }
     }
 
@@ -535,8 +546,12 @@ class PlayerDataStorageTest {
         }
 
         private static boolean await(CountDownLatch latch) {
+            return await(latch, 10_000);
+        }
+
+        private static boolean await(CountDownLatch latch, long millis) {
             try {
-                return latch.await(10, TimeUnit.SECONDS);
+                return latch.await(millis, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;
@@ -610,6 +625,140 @@ class PlayerDataStorageTest {
             } finally {
                 end.countDown();
             }
+        }
+
+        /** Between the two parts the owner's tasks are cancelled, and a refund can come from there. */
+        @Test
+        void aRefundWhileTheUnloadCancelsTasksIsStoredOnce() {
+            store(ALICE, 100);
+            store(BOB, 7);
+            HostPlayerData otherOwner = host(clock.scheduler("Other"), seen);
+            join(ALICE);
+            CountDownLatch cancelling = new CountDownLatch(1);
+            CompletableFuture<ModifyResult> payment = wallets.change(ALICE, row -> {
+                row.setCash(row.getCash() - 30);
+                return await(cancelling);
+            });
+            CompletableFuture<ModifyResult> unpaid = payment.thenCompose(result -> add(ALICE, 30));
+            CompletableFuture<ModifyResult> others = otherOwner.of(Wallet.class).change(BOB, row -> {
+                row.setCash(8);
+                return true;
+            });
+
+            host.beginClose(Duration.ofSeconds(30));
+            host.joined(BOB);
+            host.left(ALICE);
+            cancelling.countDown();
+            // On the server thread, like a runOrElse callback; no task of the clock starts by itself.
+            assertThat(add(ALICE, 1).join()).isEqualTo(ModifyResult.WRITTEN);
+            assertThat(host.of(Wallet.class).change(ALICE, row -> false).join()).isEqualTo(ModifyResult.UNCHANGED);
+            host.close(Duration.ofSeconds(30));
+
+            assertThat(payment).isCompletedWithValue(ModifyResult.WRITTEN);
+            assertThat(unpaid).isCompletedWithValue(ModifyResult.WRITTEN);
+            assertThat(storedCash(ALICE)).isEqualTo(101);
+            assertThat(others).isNotDone();
+            assertThat(wallets.get(BOB).isLoaded()).isFalse();
+            assertThat(logged).isEmpty();
+            otherOwner.close(Duration.ofSeconds(30));
+            assertThat(storedCash(BOB)).isEqualTo(8);
+        }
+
+        /** A follow-up may go to a table whose own queues were already empty. */
+        @Test
+        void changesThatFollowEachOtherAcrossTablesAreAllStored() {
+            store(ALICE, 0);
+            PlayerData<Savings> savings = host.of(Savings.class);
+            Predicate<Wallet> slowly = row -> {
+                row.setCash(row.getCash() + 1);
+                return !await(new CountDownLatch(1), 100);
+            };
+            CompletableFuture<ModifyResult> last = savings.change(ALICE, slowly)
+                    .thenCompose(result -> wallets.change(ALICE, slowly))
+                    .thenCompose(result -> savings.change(ALICE, slowly));
+
+            host.close(Duration.ofSeconds(30));
+
+            assertThat(last).isCompletedWithValue(ModifyResult.WRITTEN);
+            assertThat(storedCash(ALICE)).isEqualTo(3);
+            assertThat(logged).isEmpty();
+        }
+
+        /** Storage that does not answer must not hold the server thread, which waits in a callback. */
+        @Test
+        void aCallbackThatWaitsForStorageIsReleasedAtTheLimit() throws Exception {
+            CountDownLatch end = new CountDownLatch(1);
+            try {
+                CompletableFuture<ModifyResult> stuck = wallets.change(ALICE, row -> await(end));
+                CompletableFuture<ModifyResult> waiting = add(ALICE, 1);
+                long before = System.nanoTime();
+
+                host.beginClose(Duration.ofMillis(500));
+                assertThatThrownBy(stuck::join).hasCauseInstanceOf(TimeoutException.class);
+                assertThatThrownBy(waiting::join).hasCauseInstanceOf(RejectedExecutionException.class);
+                assertThatThrownBy(() -> add(BOB, 1)).isInstanceOf(RejectedExecutionException.class);
+                host.close(Duration.ofSeconds(30));
+
+                assertThat(Duration.ofNanos(System.nanoTime() - before))
+                        .isBetween(Duration.ofMillis(500), Duration.ofSeconds(8));
+                assertThat(logged).extracting(LogRecord::getMessage).satisfiesExactlyInAnyOrder(
+                        entry -> assertThat(entry).contains("1 operation(s) were dropped",
+                                "1 player(s) had one running", ALICE.toString()),
+                        entry -> assertThat(entry).contains("A change was refused", BOB.toString()));
+            } finally {
+                end.countDown();
+            }
+        }
+
+        /** An author's mistake that the documentation warns of costs the time limit, not the server. */
+        @Test
+        void aStageThatWaitsForItsOwnQueueIsReleasedAtTheLimit() {
+            CompletableFuture<Void> selfBlocked = add(ALICE, -1).thenRun(() -> add(ALICE, 1).join());
+            long before = System.nanoTime();
+
+            host.close(Duration.ofMillis(500));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - before)).isLessThan(Duration.ofSeconds(8));
+            assertThat(selfBlocked).failsWithin(Duration.ofSeconds(10)).withThrowableThat()
+                    .withRootCauseInstanceOf(RejectedExecutionException.class);
+            assertThat(logged).singleElement().satisfies(entry -> assertThat(entry.getMessage())
+                    .contains("1 operation(s) were dropped", ALICE.toString()));
+        }
+
+        @Test
+        void aChangeThatFailsDuringTheUnloadIsLoggedAndDoesNotDelayIt() {
+            doThrow(outage()).when(seen).modify(any(), any());
+            CompletableFuture<ModifyResult> payment = add(ALICE, -1);
+            CompletableFuture<ModifyResult> refund = payment.exceptionallyCompose(failure -> add(ALICE, 1));
+            long before = System.nanoTime();
+
+            host.close(Duration.ofSeconds(30));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - before)).isLessThan(Duration.ofSeconds(20));
+            assertThat(refund).isCompletedExceptionally();
+            assertThat(logged).hasSize(2).allSatisfy(entry -> assertThat(entry.getMessage())
+                    .contains("A change failed", ALICE.toString()));
+        }
+
+        /** Work that never ends uses up the limit of its owner, and what it is refused then is logged. */
+        @Test
+        void changesThatNeverEndAreStoppedAtTheLimit() throws Exception {
+            store(ALICE, 0);
+            CompletableFuture<ModifyResult> endless = addForever();
+            long before = System.nanoTime();
+
+            host.close(Duration.ofMillis(500));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - before))
+                    .isBetween(Duration.ofMillis(500), Duration.ofSeconds(8));
+            assertThatThrownBy(() -> endless.get(10, TimeUnit.SECONDS))
+                    .hasRootCauseInstanceOf(RejectedExecutionException.class);
+            assertThat(logged).extracting(LogRecord::getMessage)
+                    .anySatisfy(entry -> assertThat(entry).contains("A change was refused", ALICE.toString()));
+        }
+
+        private CompletableFuture<ModifyResult> addForever() {
+            return add(ALICE, 1).thenCompose(result -> addForever());
         }
 
         /** Screens that end while the server stops the framework still store their last changes. */

@@ -244,27 +244,91 @@ class PlayerDataLifecycleTest {
     /** What a payment from player data is waiting for when the unload starts. */
     private enum Unfinished { DELIVERY, PAYMENT, PURCHASE }
 
-    /**
-     * Player data closes before the tasks that never started are reported, so code that gives a payment
-     * back in such a report must write through an operator it already has.
-     */
+    /** The two ways to give a payment back that need no more than what the service already has. */
+    private enum Refund { CHANGE, OPERATOR }
+
+    /** The unload reports a task that never started, and a payment still being written ends, before player data closes. */
     @ParameterizedTest
     @CsvSource({"DELIVERY,true", "DELIVERY,false", "PAYMENT,true", "PAYMENT,false", "PURCHASE,true", "PURCHASE,false"})
-    void anUnloadRefusesARefundThroughPlayerDataAndStoresOneThroughTheOperator(Unfinished unfinished, boolean module)
-            throws Exception {
+    void anUnloadStoresARefundThroughPlayerData(Unfinished unfinished, boolean module) throws Exception {
         var player = server.addPlayer();
-        UUID id = player.getUniqueId();
         var host = attach(module);
         var events = new CopyOnWriteArrayList<Object>();
-        payThenDeliver(unfinished, host, player, events);
+        payThenDeliver(unfinished, host, player, Refund.CHANGE, events);
         host.unload().run();
 
         assertThat(events).containsExactly(
                 unfinished == Unfinished.PURCHASE ? PurchaseResult.REFUNDED : NotRunReason.OWNER_UNLOADED,
-                "change refused", ModifyResult.WRITTEN);
+                ModifyResult.WRITTEN);
         assertThat(host.service().refusedOnDestroy).isTrue();
+        assertThat(trades(host, player)).isEqualTo(2);
+    }
+
+    /** What 7.10 told authors to do instead keeps working. */
+    @ParameterizedTest
+    @CsvSource({"DELIVERY,true", "DELIVERY,false", "PAYMENT,true", "PAYMENT,false", "PURCHASE,true", "PURCHASE,false"})
+    void anUnloadStoresARefundThroughTheOperator(Unfinished unfinished, boolean module) throws Exception {
+        var player = server.addPlayer();
+        var host = attach(module);
+        var events = new CopyOnWriteArrayList<Object>();
+        payThenDeliver(unfinished, host, player, Refund.OPERATOR, events);
+        host.unload().run();
+
+        assertThat(events).containsExactly(
+                unfinished == Unfinished.PURCHASE ? PurchaseResult.REFUNDED : NotRunReason.OWNER_UNLOADED,
+                ModifyResult.WRITTEN);
         // Nothing the unload still stores may replace the refund.
-        assertThat(host.rows().getById(id.toString()).getTrades()).isEqualTo(2);
+        assertThat(trades(host, player)).isEqualTo(2);
+    }
+
+    /** The callback runs on the server thread, which must not wait for a task that nobody starts any more. */
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true"})
+    void aRefundThatWaitsForItsChangeDoesNotHoldTheUnload(boolean module, boolean serverStops) throws Exception {
+        var player = server.addPlayer();
+        UUID id = player.getUniqueId();
+        var host = attach(module);
+        complete(host.service().countTrade(id));
+        var refunded = new CompletableFuture<ModifyResult>();
+        host.scheduler().entity(player).runOrElse(() -> { }, reason -> {
+            // Quitting drops the copy, but not the change.
+            player.disconnect();
+            refunded.complete(host.service().countTrade(id).join());
+        });
+        long before = System.nanoTime();
+        refusingTasks = serverStops;
+        if (serverStops) {
+            plugins.close();
+        } else {
+            host.unload().run();
+        }
+
+        assertThat(refunded).isCompletedWithValue(ModifyResult.WRITTEN);
+        assertThat(System.nanoTime() - before).isLessThan(TimeUnit.SECONDS.toNanos(8));
+        assertThat(trades(host, player)).isEqualTo(2);
+    }
+
+    /** A module that never stops changing its data uses up its ten seconds, and then ends like any other. */
+    @Test
+    void aModuleThatKeepsChangingItsDataIsStoppedAtTheLimit() {
+        UUID id = server.addPlayer().getUniqueId();
+        var service = attachModule("1.0.0").service();
+        var last = keepCounting(service, id);
+        long before = System.nanoTime();
+        plugins.close();
+
+        assertThat(System.nanoTime() - before).isBetween(TimeUnit.SECONDS.toNanos(9), TimeUnit.SECONDS.toNanos(20));
+        assertThat(service.refusedOnDestroy).isTrue();
+        assertThat(last).failsWithin(10, TimeUnit.SECONDS).withThrowableThat()
+                .withRootCauseInstanceOf(RejectedExecutionException.class);
+    }
+
+    private static CompletableFuture<ModifyResult> keepCounting(TradeSettingsService service, UUID id) {
+        return service.countTrade(id).thenCompose(result -> keepCounting(service, id));
+    }
+
+    private static int trades(Host host, Player player) {
+        return host.rows().getById(player.getUniqueId().toString()).getTrades();
     }
 
     /** Why a hand-out that follows a payment needs {@code runOrElse}: nobody learns that this one was cancelled. */
@@ -283,35 +347,35 @@ class PlayerDataLifecycleTest {
 
     /** The same at a server stop, read back from what reached the disk. */
     @ParameterizedTest
-    @CsvSource({"DELIVERY,true", "DELIVERY,false", "PAYMENT,true", "PAYMENT,false"})
-    void aRefundThroughTheOperatorSurvivesAServerStop(Unfinished unfinished, boolean json) throws Exception {
+    @CsvSource({"DELIVERY,CHANGE,true", "DELIVERY,CHANGE,false", "PAYMENT,CHANGE,true", "PAYMENT,CHANGE,false",
+            "PURCHASE,CHANGE,true", "PURCHASE,CHANGE,false", "DELIVERY,OPERATOR,true", "DELIVERY,OPERATOR,false",
+            "PAYMENT,OPERATOR,true", "PAYMENT,OPERATOR,false"})
+    void aRefundSurvivesAServerStop(Unfinished unfinished, Refund how, boolean json) throws Exception {
         openStore(json);
         var player = server.addPlayer();
-        UUID id = player.getUniqueId();
         var events = new CopyOnWriteArrayList<Object>();
-        payThenDeliver(unfinished, attachModule("1.0.0"), player, events);
+        payThenDeliver(unfinished, attachModule("1.0.0"), player, how, events);
         refusingTasks = true;
         plugins.close();
-        assertThat(events).endsWith("change refused", ModifyResult.WRITTEN);
+        assertThat(events).hasSize(2).endsWith(ModifyResult.WRITTEN);
         store.destroyAllOperators();
 
         refusingTasks = false;
         openStore(json);
-        assertThat(attachModule("1.0.0").rows().getById(id.toString()).getTrades()).isEqualTo(2);
+        assertThat(trades(attachModule("1.0.0"), player)).isEqualTo(2);
     }
 
-    /** The payment and its refund each add one trade, so both are stored when the row counts two. */
-    private void payThenDeliver(Unfinished unfinished, Host host, Player player, List<Object> events) throws Exception {
+    /** The payment and its refund each add one trade, so both are stored once when the row counts two. */
+    private void payThenDeliver(Unfinished unfinished, Host host, Player player, Refund how, List<Object> events)
+            throws Exception {
         UUID id = player.getUniqueId();
         Consumer<Object> refund = reason -> {
             events.add(reason);
-            try {
-                host.service().countTrade(id);
-                events.add("change accepted");
-            } catch (RejectedExecutionException closed) {
-                events.add("change refused");
+            if (how == Refund.CHANGE) {
+                host.service().countTrade(id).thenAccept(events::add);
+            } else {
+                events.add(host.rows().modify(id.toString(), TradeSettingsService::addTrade));
             }
-            events.add(host.rows().modify(id.toString(), TradeSettingsService::addTrade));
         };
         Runnable deliver = () -> host.scheduler().entity(player).runOrElse(() -> events.add("delivered"), refund);
         if (unfinished == Unfinished.PAYMENT) {

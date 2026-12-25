@@ -23,7 +23,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -48,9 +48,10 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
     private final DataOperator<T> rows;
     private final Scheduler scheduler;
     private final Map<UUID, Visit<T>> online = new ConcurrentHashMap<>();
-    /** Unfinished work per player. Guarded by itself. */
+    /** Also the monitor of the queues, because an unload waits until those of all tables are empty at once. */
+    private final HostPlayerData.Phase phase;
+    /** Unfinished work per player. */
     private final Map<UUID, Queue> queues = new HashMap<>();
-    private boolean refusing;
 
     /** One stay on the server. A load belongs to the visit that asked for it, not to the player. */
     private static final class Visit<T> {
@@ -64,6 +65,7 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
     private static final class Queue {
         private final Deque<Work<?>> waiting = new ArrayDeque<>();
         private boolean taken;
+        private @Nullable Work<?> running;
     }
 
     private record Work<R>(Callable<R> body, CompletableFuture<R> result) {
@@ -77,8 +79,10 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Entities may keep this constructor private.
-    StoredPlayerData(Class<T> entity, HostPlayerData.Operators operators, Scheduler scheduler) {
+    StoredPlayerData(Class<T> entity, HostPlayerData.Operators operators, Scheduler scheduler,
+                     HostPlayerData.Phase phase) {
         this.scheduler = scheduler;
+        this.phase = phase;
         name = entity.getName();
         try {
             newRow = entity.getDeclaredConstructor();
@@ -113,7 +117,7 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
     public CompletableFuture<ModifyResult> change(UUID playerId, Predicate<? super T> change) {
         Objects.requireNonNull(playerId, "playerId");
         Objects.requireNonNull(change, "change");
-        return submit(playerId, () -> {
+        Callable<ModifyResult> body = () -> {
             try {
                 ModifyResult result = store(playerId.toString(), change);
                 if (result == ModifyResult.CONTENDED) {
@@ -127,7 +131,14 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
                 // Also after a failure: the write may have reached the database.
                 refresh(playerId);
             }
-        });
+        };
+        try {
+            return submit(playerId, body);
+        } catch (RejectedExecutionException unloaded) {
+            // In a stage of an earlier change the exception may reach nobody.
+            warn("A change was refused, because its owner is unloaded", playerId, null);
+            throw unloaded;
+        }
     }
 
     void joined(UUID playerId) {
@@ -223,10 +234,10 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
         return work.result;
     }
 
-    /** Returns {@code false}, without queueing, once the owner is unloading. */
+    /** Returns {@code false}, without queueing, once the unload of the owner has finished its last work. */
     private boolean enqueue(UUID playerId, Work<?> work) {
-        synchronized (queues) {
-            if (refusing) {
+        synchronized (phase) {
+            if (phase.refusing) {
                 return false;
             }
             Queue queue = queues.get(playerId);
@@ -236,14 +247,18 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
             }
             queue = new Queue();
             queue.waiting.add(work);
-            try {
-                // The worker waits for this lock before it looks for the queue.
-                scheduler.async().execute(() -> drain(playerId));
-            } catch (IllegalPluginAccessException stopping) {
-                // Paper takes no new tasks while the server stops the framework. A screen that ends
-                // then can still store its last change.
-                LOGGER.log(Level.FINE, "Storing on an own thread while the server stops", stopping);
+            // The worker waits for this lock before it looks for the queue.
+            if (phase.ownThreads) {
                 drainOnOwnThread(playerId);
+            } else {
+                try {
+                    scheduler.async().execute(() -> drain(playerId));
+                } catch (IllegalPluginAccessException stopping) {
+                    // Paper takes no new tasks while the server stops the framework. A screen that ends
+                    // then can still store its last change.
+                    LOGGER.log(Level.FINE, "Storing on an own thread while the server stops", stopping);
+                    drainOnOwnThread(playerId);
+                }
             }
             queues.put(playerId, queue);
             return true;
@@ -266,7 +281,7 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
 
     /** Makes the calling thread the player's only worker, unless another one was first. */
     private boolean take(UUID playerId) {
-        synchronized (queues) {
+        synchronized (phase) {
             Queue queue = queues.get(playerId);
             if (queue == null || queue.taken) {
                 return false;
@@ -278,11 +293,13 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
 
     private boolean runNext(UUID playerId) {
         Work<?> next;
-        synchronized (queues) {
-            next = queues.get(playerId).waiting.poll();
+        synchronized (phase) {
+            Queue queue = queues.get(playerId);
+            next = queue.waiting.poll();
+            queue.running = next;
             if (next == null) {
                 queues.remove(playerId);
-                queues.notifyAll();
+                phase.notifyAll();
                 return false;
             }
         }
@@ -291,48 +308,53 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
     }
 
     /**
-     * Takes no more calls and drops the copies. Starts what no worker has started, because a task
-     * may start late or never while its owner stops.
+     * Starts what no worker has started, because a task may start late or never while its owner stops.
+     * The caller holds the monitor and has switched to own threads.
      */
-    void refuse() {
-        synchronized (queues) {
-            refusing = true;
-            queues.forEach((playerId, queue) -> {
-                if (!queue.taken) {
-                    drainOnOwnThread(playerId);
-                }
-            });
-        }
-        online.clear();
+    void startWaiting() {
+        queues.forEach((playerId, queue) -> {
+            if (!queue.taken) {
+                drainOnOwnThread(playerId);
+            }
+        });
     }
 
-    /** Waits until the queues are empty. At the deadline, fails and logs what has not started. */
-    void finishUntil(long deadline) {
+    /** The caller holds the monitor. */
+    boolean isIdle() {
+        return queues.isEmpty();
+    }
+
+    /**
+     * Drops the copies and what has not started. The caller holds the monitor, refuses calls from now on,
+     * and then runs the returned report without the monitor, because it completes futures.
+     *
+     * @param release whether to fail the futures of running work too, for a caller that may wait for one
+     */
+    Runnable stop(boolean release) {
         List<Work<?>> dropped = new ArrayList<>();
-        int running = 0;
-        synchronized (queues) {
-            try {
-                long left = deadline - System.nanoTime();
-                while (!queues.isEmpty() && left > 0) {
-                    TimeUnit.NANOSECONDS.timedWait(queues, left);
-                    left = deadline - System.nanoTime();
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
+        List<Work<?>> running = new ArrayList<>();
+        String players = queues.keySet().toString();
+        for (Queue queue : queues.values()) {
+            if (queue.running != null) {
+                running.add(queue.running);
             }
-            for (Queue queue : queues.values()) {
-                running += queue.taken ? 1 : 0;
-                dropped.addAll(queue.waiting);
-                queue.waiting.clear();
+            dropped.addAll(queue.waiting);
+            queue.waiting.clear();
+        }
+        online.clear();
+        return () -> {
+            if (!running.isEmpty() || !dropped.isEmpty()) {
+                LOGGER.log(Level.WARNING, "[UltiTools-API] " + scheduler.owner() + " was unloaded before storage of "
+                        + name + " finished: " + dropped.size() + " operation(s) were dropped, and " + running.size()
+                        + " player(s) had one running that may still finish. Players: " + players);
             }
-        }
-        if (running > 0 || !dropped.isEmpty()) {
-            LOGGER.log(Level.WARNING, "[UltiTools-API] " + scheduler.owner() + " was unloaded before storage of " + name
-                    + " finished: " + dropped.size() + " operation(s) were dropped, and " + running
-                    + " player(s) had one running that may still finish.");
-        }
-        dropped.forEach(work -> work.result.completeExceptionally(
-                new RejectedExecutionException("Owner unloaded before this started: " + scheduler.owner())));
+            dropped.forEach(work -> work.result.completeExceptionally(
+                    new RejectedExecutionException("Owner unloaded before this started: " + scheduler.owner())));
+            if (release) {
+                running.forEach(work -> work.result.completeExceptionally(new TimeoutException("Still running when "
+                        + "the time to unload " + scheduler.owner() + " was over. It may still be stored.")));
+            }
+        };
     }
 
     private void warn(String what, UUID playerId, @Nullable Throwable failure) {
