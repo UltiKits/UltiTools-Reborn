@@ -77,6 +77,7 @@ public final class V2StubSession implements AutoCloseable {
     private final List<RemoteActionLog.Entry> actions = new CopyOnWriteArrayList<>();
     private final BlockingQueue<Runnable> mainQueue = new LinkedBlockingQueue<>();
     private final List<Runnable> mainTimers = new CopyOnWriteArrayList<>();
+    private final List<Runnable> tickTasks = new CopyOnWriteArrayList<>();
     private final AtomicInteger executions = new AtomicInteger();
     private final PanelResponderRegistry responders = new PanelResponderRegistry();
     private boolean productionMainThread;
@@ -202,6 +203,10 @@ public final class V2StubSession implements AutoCloseable {
             bindings.mainTimer = task -> {
                 mainTimers.add(task);
                 return () -> mainTimers.remove(task);
+            };
+            bindings.everyTick = task -> {
+                tickTasks.add(task);
+                return () -> tickTasks.remove(task);
             };
         }
         bindings.monitor = OutboundTestAccess::newMonitor;
@@ -343,6 +348,7 @@ public final class V2StubSession implements AutoCloseable {
         while ((task = mainQueue.poll()) != null) {
             task.run();
         }
+        tickTasks.forEach(Runnable::run);
         long now = System.currentTimeMillis();
         if (now - lastTimerRun >= 1000L) {
             lastTimerRun = now;
