@@ -947,7 +947,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 - As of 7.11.0, a plugin that cancels or replaces a change of a game rule, the time or the weather is respected when the
   change comes from the panel: the panel shows the change as refused by another plugin (`managed_by_plugin`). This
   covers listeners of modules and of external plugins; neither needs a change. The events are the server's own, such
-  as `PaperWorldGameRuleChangeEvent`, `TimeSkipEvent`, `WeatherChangeEvent` and `ThunderChangeEvent`, and are called
+  as `WorldGameRuleChangeEvent`, `TimeSkipEvent`, `WeatherChangeEvent` and `ThunderChangeEvent`, and are called
   on the server thread.
 
 ### Module loading and components (7.11)

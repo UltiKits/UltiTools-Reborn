@@ -201,14 +201,23 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         entry.add(VALUE, value);
         JsonPrimitive initial = primitive(rule.getDefaultValue());
         entry.add("default", initial == null ? JsonNull.INSTANCE : initial);
-        IntegerArgumentType range = value.isNumber() ? range(rule) : null;
-        if (range != null && range.getMinimum() != Integer.MIN_VALUE) {
-            entry.addProperty("min", range.getMinimum());
-        }
-        if (range != null && range.getMaximum() != Integer.MAX_VALUE) {
-            entry.addProperty("max", range.getMaximum());
+        if (value.isNumber()) {
+            addRange(entry, range(rule));
         }
         return entry;
+    }
+
+    /** Adds the ends that really limit the rule; {@code range} is {@code null} when the server does not show it. */
+    private static void addRange(JsonObject entry, IntegerArgumentType range) {
+        if (range == null) {
+            return;
+        }
+        if (range.getMinimum() != Integer.MIN_VALUE) {
+            entry.addProperty("min", range.getMinimum());
+        }
+        if (range.getMaximum() != Integer.MAX_VALUE) {
+            entry.addProperty("max", range.getMaximum());
+        }
     }
 
     private static JsonPrimitive primitive(Object value) {
@@ -303,11 +312,7 @@ final class WorldSettingsHandler implements CloudRequestHandler {
             } else {
                 unknown++;
             }
-            JsonObject result = new JsonObject();
-            result.addProperty("ok", refusal == null);
-            result.addProperty("code", refusal == null ? null : refusal.code());
-            result.addProperty("message", refusal == null ? null : refusal.message());
-            results.add(result);
+            results.add(result(refusal));
         }
         if (unknown > 0) {
             refused.add(unknown + " unknown");
@@ -327,6 +332,15 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         } else {
             call.channel().replyPartial(call.request().id(), UPDATE + RESULT, data, null, null);
         }
+    }
+
+    /** One entry of {@code results}; {@code refusal} is {@code null} for a change that was applied. */
+    private static JsonObject result(Refusal refusal) {
+        JsonObject result = new JsonObject();
+        result.addProperty("ok", refusal == null);
+        result.addProperty("code", refusal == null ? null : refusal.code());
+        result.addProperty("message", refusal == null ? null : refusal.message());
+        return result;
     }
 
     /** Applies one change; a failure refuses only this change. */
@@ -409,13 +423,9 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         int thunderLeft = world.getThunderDuration();
         int clearLeft = world.getClearWeatherDuration();
         if (CLEAR.equals(wanted)) {
-            world.setStorm(false);
-        }
-        if (!CLEAR.equals(wanted) || !world.hasStorm()) {
-            world.setThundering(THUNDER.equals(wanted));
-        }
-        if (!CLEAR.equals(wanted) && world.isThundering() == THUNDER.equals(wanted)) {
-            world.setStorm(true);
+            clearWeather(world);
+        } else {
+            startRain(world, THUNDER.equals(wanted));
         }
         if (wanted.equals(weather(world))) {
             return true;
@@ -430,6 +440,22 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         world.setThunderDuration(thunderLeft);
         world.setClearWeatherDuration(clearLeft);
         return false;
+    }
+
+    /** Ends the rain first; the thunder flag is only touched once the rain has really ended. */
+    private static void clearWeather(World world) {
+        world.setStorm(false);
+        if (!world.hasStorm()) {
+            world.setThundering(false);
+        }
+    }
+
+    /** Sets the thunder flag first; the rain only starts once that flag has the wanted value. */
+    private static void startRain(World world, boolean thunder) {
+        world.setThundering(thunder);
+        if (world.isThundering() == thunder) {
+            world.setStorm(true);
+        }
     }
 
     // ---- world.save ----

@@ -115,6 +115,7 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.player-action.neg-offline-player",
             "ultitools.cloud.world-settings",
             "ultitools.cloud.world-settings.neg-refused-values",
+            "ultitools.cloud.world-settings.neg-out-of-range",
             "ultitools.cloud.world-settings.neg-hardcore",
             "ultitools.cloud.world-settings.neg-managed-by-plugin",
             "ultitools.cloud.world-settings.neg-disabled",
