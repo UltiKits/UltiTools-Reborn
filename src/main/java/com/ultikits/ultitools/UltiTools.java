@@ -21,9 +21,11 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -113,6 +115,12 @@ import lombok.Setter;
 public class UltiTools extends JavaPlugin {
     private static final Pattern VERSION_PATTERN = Pattern.compile(
             "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z]+)*$");
+
+    /**
+     * Switches added in 7.11.0: an existing {@code config.yml} without the key is left as it is, and the switch reads
+     * as its shipped default. An operator who wants the feature adds the key the panel's refusal names.
+     */
+    private static final Set<Capability> NOT_MIGRATED = EnumSet.of(Capability.WORLD_SETTINGS);
 
     /** D-03: the operator-editable blocklist's shipped default commands. */
     private static final List<String> DEFAULT_COMMAND_BLOCKLIST = Collections.unmodifiableList(Arrays.asList(
@@ -787,8 +795,8 @@ public class UltiTools extends JavaPlugin {
         Map<List<String>, Object> missing = new LinkedHashMap<>();
         Map<List<String>, List<String>> comments = new LinkedHashMap<>();
         for (Capability capability : Capability.values()) {
-            if (capability.getConfigKey() == null) {
-                continue; // NONE — never written to config.yml
+            if (capability.getConfigKey() == null || NOT_MIGRATED.contains(capability)) {
+                continue; // NONE and the switches an existing file is not given
             }
             addIfAbsent(document, server, missing, comments, capability.getConfigPath(), capability.getDefaultEnabled(),
                     capability.getCommentLines());

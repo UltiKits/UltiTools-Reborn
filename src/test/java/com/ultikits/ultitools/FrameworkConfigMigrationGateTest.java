@@ -586,7 +586,7 @@ class FrameworkConfigMigrationGateTest {
         }
         assertThat(actual).as("nothing but the migrated keys changed").isEqualTo(expected);
         for (Capability capability : Capability.values()) {
-            if (capability.getConfigKey() != null) {
+            if (capability.getConfigKey() != null && capability != Capability.WORLD_SETTINGS) {
                 assertThat(new String(after, StandardCharsets.UTF_8)).contains("# " + capability.getCommentLines().get(0));
             }
         }
@@ -684,7 +684,7 @@ class FrameworkConfigMigrationGateTest {
     private static List<List<String>> migratedPaths() {
         List<List<String>> paths = new ArrayList<>();
         for (Capability capability : Capability.values()) {
-            if (capability.getConfigKey() != null) {
+            if (capability.getConfigKey() != null && capability != Capability.WORLD_SETTINGS) {
                 paths.add(Arrays.asList(capability.getConfigPath().split("\\.")));
             }
         }

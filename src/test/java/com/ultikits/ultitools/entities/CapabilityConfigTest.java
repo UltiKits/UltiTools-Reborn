@@ -28,7 +28,7 @@ import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
- * The ten config-backed {@link Capability} constants' defaults and independence, plus the
+ * The eleven config-backed {@link Capability} constants' defaults and independence, plus the
  * comment-preserving {@code config.yml} migration and {@link RemoteActionLog}'s rotation behavior.
  * The migration is reached via reflection since
  * {@code UltiTools.migrateCapabilitiesConfig(File, Logger)} is private.
@@ -75,12 +75,12 @@ class CapabilityConfigTest {
     class CapabilityDefaultsAndIndependence {
 
         @Test
-        @DisplayName("除 NONE 外恰好十个绑定配置的常量")
-        void exactlyTenConfigBackedConstants() {
+        @DisplayName("除 NONE 外恰好十一个绑定配置的常量")
+        void exactlyElevenConfigBackedConstants() {
             long configBacked = java.util.Arrays.stream(Capability.values())
                     .filter(c -> c != Capability.NONE)
                     .count();
-            assertThat(configBacked).isEqualTo(10);
+            assertThat(configBacked).isEqualTo(11);
         }
 
         @Test
@@ -96,10 +96,11 @@ class CapabilityConfigTest {
             assertThat(Capability.SERVER_PROPERTIES.getDefaultEnabled()).isFalse();
             assertThat(Capability.POWER_ACTIONS.getDefaultEnabled()).isFalse();
             assertThat(Capability.PLAYER_ACTIONS.getDefaultEnabled()).isFalse();
+            assertThat(Capability.WORLD_SETTINGS.getDefaultEnabled()).isFalse();
         }
 
         @Test
-        @DisplayName("每个能力独立解析自己的键——关掉一个不影响其余九个")
+        @DisplayName("每个能力独立解析自己的键——关掉一个不影响其余的")
         void eachCapabilityResolvesIndependently() {
             YamlConfiguration config = new YamlConfiguration();
             config.set("ultipanel.capabilities.commands", false);
@@ -111,7 +112,7 @@ class CapabilityConfigTest {
             assertThat(Capability.MONITORING.isEnabled())
                     .as("commands 被显式设为 false 不应影响 monitoring 自己的解析")
                     .isTrue();
-            // 未在 config 中出现的其余八个各自解析到自己的出厂默认值，互不干扰。
+            // 未在 config 中出现的其余各个各自解析到自己的出厂默认值，互不干扰。
             assertThat(Capability.LOGS.isEnabled()).isTrue();
             assertThat(Capability.FILE_WRITE.isEnabled()).isFalse();
         }
@@ -133,7 +134,7 @@ class CapabilityConfigTest {
     class Migration {
 
         @Test
-        @DisplayName("完全没有 capabilities 块：新增全部十个键，各带注释，其余内容不变")
+        @DisplayName("完全没有 capabilities 块：新增十个键，各带注释，不加 world-settings，其余内容不变")
         void addsAllTenKeysWhenBlockAbsent() throws Exception {
             File configFile = writeConfig(tempDir, "language: \"en\"\n");
             Logger logger = mock(Logger.class);
@@ -146,13 +147,30 @@ class CapabilityConfigTest {
             assertThat(result.getBoolean("ultipanel.capabilities.monitoring")).isTrue();
             assertThat(result.getBoolean("ultipanel.capabilities.commands")).isFalse();
             for (Capability capability : Capability.values()) {
-                if (capability.getConfigKey() == null) {
+                if (capability.getConfigKey() == null || capability == Capability.WORLD_SETTINGS) {
                     continue;
                 }
                 assertThat(result.getComments(capability.getConfigPath()))
                         .as("每个新增键都要带上它的解释注释")
                         .isNotEmpty();
             }
+        }
+
+        @Test
+        @DisplayName("只缺 world-settings 的已有文件：一个字节都不改，开关读为关")
+        void leavesAFileWithoutWorldSettingsAlone() throws Exception {
+            File configFile = writeConfig(tempDir, "language: \"en\"\n");
+            invokeMigration(configFile, mock(Logger.class));
+            byte[] before = Files.readAllBytes(configFile.toPath());
+
+            assertThat(invokeMigration(configFile, mock(Logger.class))).isFalse();
+
+            assertThat(Files.readAllBytes(configFile.toPath())).isEqualTo(before);
+            assertThat(new String(before, StandardCharsets.UTF_8)).doesNotContain("world-settings");
+            YamlConfiguration config = loadYaml(configFile);
+            TestHelper.mockUltiToolsInstance(ultiTools ->
+                    lenient().when(ultiTools.getConfig()).thenReturn(config));
+            assertThat(Capability.WORLD_SETTINGS.isEnabled()).isFalse();
         }
 
         @Test

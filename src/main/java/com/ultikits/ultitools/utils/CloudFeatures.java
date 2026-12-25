@@ -80,7 +80,8 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
- * {@code history.request} (contract 2.3.0).
+ * {@code history.request} (contract 2.3.0), {@code world.settings.get}, {@code world.settings.update} and
+ * {@code world.save} (contract 2.4.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -314,6 +315,7 @@ public final class CloudFeatures {
         registerCommands(router);
         registerPower(router);
         registerPlayerActions(router);
+        registerWorldSettings(router);
         registerAll(router, RemoteRequestHandlers.FILE_TYPES, bindings.files, worker);
         registerAll(router, RemoteRequestHandlers.PROPERTY_TYPES, bindings.properties, worker);
         registerAll(router, PendingChangesHandler.TYPES,
@@ -611,6 +613,17 @@ public final class CloudFeatures {
                                 PlayerActionHandler.TYPE + "." + action, player, PANEL_ACTOR, reason));
                     }
                 }, timers));
+    }
+
+    private void registerWorldSettings(AgentMessageRouter router) {
+        if (bindings.mainThread == null) {
+            return;
+        }
+        WorldSettingsHandler worlds = new WorldSettingsHandler(bindings.mainThread, bindings.switches,
+                this::recordAction, timers);
+        router.register(WorldSettingsHandler.GET, worlds);
+        router.register(WorldSettingsHandler.UPDATE, worlds);
+        router.register(WorldSettingsHandler.SAVE, worlds);
     }
 
     private static void registerAll(AgentMessageRouter router, List<String> types,
