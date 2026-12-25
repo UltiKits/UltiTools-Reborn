@@ -377,7 +377,7 @@ class UninstallCancelsByIdentityTest {
         assertThat(treeOf(transactions)).isEqualTo(before);
         assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::kind)
                 .isEqualTo(PendingChanges.Kind.INSTALL);
-        revokeThenUninstall("amber", typed, jar);
+        revokeThenUninstall("amber", typed, jar, UpmKeys.UNINSTALL_QUEUED);
     }
 
     @Test
@@ -394,7 +394,7 @@ class UninstallCancelsByIdentityTest {
         assertThat(staged.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
         assertThat(pending().list()).singleElement().extracting(PendingChanges.PendingChange::kind)
                 .isEqualTo(PendingChanges.Kind.INSTALL);
-        revokeThenUninstall("amber", "Twin", jar);
+        revokeThenUninstall("amber", "Twin", jar, UpmKeys.UNINSTALL_QUEUED);
     }
 
     @Test
@@ -413,7 +413,7 @@ class UninstallCancelsByIdentityTest {
         assertRevokeFirst(PluginInstallUtils.requestUninstall("Twin", null, codeSources), "Twin", "demo", "Twin");
 
         assertThat(treeOf(transactions)).isEqualTo(before);
-        revokeThenUninstall("demo", "Twin", jar);
+        revokeThenUninstall("demo", "Twin", jar, UpmKeys.UNINSTALL_QUEUED);
     }
 
     @Test
@@ -456,7 +456,7 @@ class UninstallCancelsByIdentityTest {
 
         assertThat(treeOf(transactions)).isEqualTo(before);
         assertThat(jar).exists();
-        revokeThenUninstall(pendingKey, "Twin", jar);
+        revokeThenUninstall(pendingKey, "Twin", jar, UpmKeys.UNINSTALL_QUEUED_NOT_LOADED);
     }
 
     @Test
@@ -486,7 +486,7 @@ class UninstallCancelsByIdentityTest {
         queueInstall(journal, "green", "Green");
 
         assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("Twin", null, codeSources)))
-                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED_NOT_LOADED);
     }
 
     @Test
@@ -536,10 +536,10 @@ class UninstallCancelsByIdentityTest {
         });
     }
 
-    private void revokeThenUninstall(String install, String typed, File jar) {
+    private void revokeThenUninstall(String install, String typed, File jar, com.ultikits.ultitools.text.MessageKey reply) {
         assertThat(pending().revokeByModule(install).outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
         assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall(typed, null, codeSources)))
-                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+                .containsExactly(reply);
         assertThat(pending().list()).singleElement().satisfies(item -> {
             assertThat(item.kind()).isEqualTo(PendingChanges.Kind.UNINSTALL);
             assertThat(item.files()).containsExactly(jar.getName());

@@ -189,6 +189,30 @@ class ModuleNameAmbiguityTest {
         assertRefused("AMBER", Map.of("Amber", upper, "amber", lower), "Amber", "amber");
     }
 
+    @Test
+    @DisplayName("#1988: removing a module that is not loaded says so, and its version comes from its JAR")
+    void aModuleThatIsNotLoadedIsNotSaidToBeRunning() throws IOException {
+        jar("blue-1.0.jar", "Blue", "blue");
+
+        var reply = PluginInstallUtils.requestUninstall("blue", null, loaded::get);
+
+        assertThat(PendingTestValues.keys(reply)).containsExactly(UpmKeys.UNINSTALL_QUEUED_NOT_LOADED);
+        assertThat(argument(reply, "revoke_target")).isEqualTo("blue");
+        assertThat(new PendingChanges(transactions).list()).singleElement()
+                .extracting(PendingChanges.PendingChange::fromVersion).isEqualTo("1.0");
+        transactions.applyBeforeLoad();
+        assertThat(transactions.startOutcomes()).singleElement()
+                .extracting(ModuleFileTransactions.StartOutcome::fromVersion).isEqualTo("1.0");
+    }
+
+    @Test
+    void aLoadedModuleIsStillSaidToKeepRunning() throws IOException {
+        load("Amber", "amber", jar("amber-1.0.jar", "Amber", "amber"));
+
+        assertThat(PendingTestValues.keys(PluginInstallUtils.requestUninstall("amber", null, loaded::get)))
+                .containsExactly(UpmKeys.UNINSTALL_QUEUED);
+    }
+
     /** Refused without a change, and every offered command then queues exactly the JAR of the module it is for. */
     private void assertRefused(String argument, Map<String, File> commands, String... modulesListed) {
         File[] jars = modules.listFiles();

@@ -402,24 +402,24 @@ final class ModuleUninstall {
             }
         }
         return journal.queueRemoval(module == null || module.isBlank() ? name : module, key,
-                running == null ? null : running.getVersion(), removed, files, candidates.undetermined(),
+                target.version(), removed, files, candidates.undetermined(),
                 sender, running != null);
     }
 
-    private record RemovalTarget(String module, String key) { }
+    private record RemovalTarget(String module, String key, String version) { }
 
     private RemovalTarget removalTarget(UltiToolsPlugin running, List<File> files) {
         if (running != null) {
-            return new RemovalTarget(running.getPluginName(), running.getIdentifyString());
+            return new RemovalTarget(running.getPluginName(), running.getIdentifyString(), running.getVersion());
         }
         if (files.isEmpty()) {
-            return new RemovalTarget(null, null);
+            return new RemovalTarget(null, null, null);
         }
         // A copy without an identifier may sort first; the record must carry the identifier if any copy has it.
         var descriptors = files.stream().map(PluginYmlReader::readFromJarFile).toList();
         var descriptor = descriptors.stream().filter(one -> normalizeIdentifyString(one.getIdentifyString()) != null)
                 .findFirst().orElse(descriptors.getFirst());
-        return new RemovalTarget(descriptor.getName(), descriptor.getIdentifyString());
+        return new RemovalTarget(descriptor.getName(), descriptor.getIdentifyString(), descriptor.getVersion());
     }
 
     /**

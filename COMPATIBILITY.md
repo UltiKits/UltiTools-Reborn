@@ -932,6 +932,11 @@ This patch only fixes defects and adds no public API.
   found nothing newer. An unknown name, a name that fits several loaded modules and a module without an `identify-string`,
   which is never checked, each get their own reply, and nothing is queued. Scripts that look for
   `No updates available.` after a wrong name need the new text.
+- As of 7.10.1, `/upm` no longer says that a module runs when it is not loaded
+  ([#1988](https://github.com/UltiKits/UltiTools-Reborn/issues/1988)). Queuing the removal of such a module has its own
+  reply, `upm.uninstall.queued_not_loaded`, and `/upm pending` and the panel show the version its JAR declares instead of
+  `?` or nothing. The reply that a removal was undone, `upm.revoke.done.uninstall`, now only says that the module stays
+  installed. If you override these texts, check them; an override of `upm.revoke.done.uninstall` keeps its old wording.
 - The `/upm` changes above concern module JARs only, so connected external plugins are not affected.
 
 #### User interfaces (7.10.1)

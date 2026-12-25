@@ -389,6 +389,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.not_recorded");
     public static final MessageKey UNINSTALL_QUEUED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.queued");
+    static final MessageKey UNINSTALL_QUEUED_NOT_LOADED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.queued_not_loaded");
     public static final MessageKey UNINSTALL_REFUSED_AMBIGUOUS =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.ambiguous");
     public static final MessageKey UNINSTALL_REFUSED_HELD_FOR_OPERATOR =
