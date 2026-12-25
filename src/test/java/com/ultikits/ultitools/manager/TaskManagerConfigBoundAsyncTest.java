@@ -103,13 +103,15 @@ class TaskManagerConfigBoundAsyncTest {
         }
     }
 
-    /** Records each run's signal; a run blocks while {@link #gate} is closed. */
+    /** Records each run's signal, then opens {@link #started}; a run blocks while {@link #gate} is closed. */
     public static class SignalBean {
         final List<StopSignal> signals = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch started = new CountDownLatch(1);
         final CountDownLatch gate = new CountDownLatch(1);
 
         void body(StopSignal stop) {
             signals.add(stop);
+            started.countDown();
             try {
                 assertThat(gate.await(5, TimeUnit.SECONDS)).isTrue();
             } catch (InterruptedException failure) {
@@ -438,7 +440,7 @@ class TaskManagerConfigBoundAsyncTest {
             probe.beginTick(0);
             probe.runTriggers();
             Work first = probe.liveWorkers().get(0);
-            Future<?> running = probe.start(first);
+            Future<?> running = probe.start(first, bean);
             probe.triggersOnlyTo(45);
             int dispatched = probe.workers().size();
             bean.gate.countDown();
@@ -460,7 +462,7 @@ class TaskManagerConfigBoundAsyncTest {
             probe.beginTick(0);
             probe.runWorkers(); // The due run at 0 hands the body over; the next due run is at 20.
             Work first = probe.liveWorkers().stream().filter(work -> work.due == 0).findFirst().orElseThrow();
-            Future<?> running = probe.start(first);
+            Future<?> running = probe.start(first, bean);
             first.complete = true;
             probe.advanceTo(45);
             assertThat(bean.signals).hasSize(1);
@@ -620,9 +622,11 @@ class TaskManagerConfigBoundAsyncTest {
             return paper;
         }
 
-        /** Starts a body that will block, off the probe's own worker thread. */
-        Future<?> start(Work work) {
-            return CompletableFuture.runAsync(work.runnable);
+        /** Starts {@code bean}'s first body, which will block, off the probe's own worker; returns once it runs. */
+        Future<?> start(Work work, SignalBean bean) throws InterruptedException {
+            Future<?> running = CompletableFuture.runAsync(work.runnable);
+            assertThat(bean.started.await(5, TimeUnit.SECONDS)).as("the first body started").isTrue();
+            return running;
         }
 
         /** Every async delivery so far, finished or not. */
