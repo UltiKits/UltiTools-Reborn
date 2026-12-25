@@ -917,6 +917,32 @@ This patch only fixes defects and adds no public API.
   switched back on. That case now logs a warning, discards the connection and reports the assigned rows as usual.
   If the commit and the rollback both fail, the message says that the ids may already be stored and that the next
   start checks again. This covers tables of modules and of external plugins; no action is needed.
+- As of 7.10.1, a write that would store NaN or an infinity throws `DataAccessException` (`ULTI-3007`) before anything
+  is stored, on JSON, SQLite and MySQL. The message names the table, the row and the field. This also covers a finite
+  number that is too large for a `float` field, and a number inside a mapped list or object. A `BigDecimal` or
+  `BigInteger` inside a `Map<String, Object>` or `List<Object>` counts by what the field would read back: `1e400`
+  there reads as an infinity, so it is refused, but a `BigDecimal`, `BigInteger`, `Number` or `JsonElement` field
+  keeps it. It applies to every write: `insert`, `insertIfAbsent`, `insertAll`, `update` of an entity or of one
+  column, `updateIf`, `updateAll` and `modify`. A batch with one such number stores no row. Previously the result
+  depended on the storage type. Check a computed number with `Double.isFinite` before writing it, and catch
+  `DataAccessException` instead of `IllegalArgumentException`.
+- As of 7.10.1, reading a row that already holds an infinity throws `DataAccessException` (`ULTI-3007`) that names the
+  table, the row and the field. Correct the value in the database, or replace it with `update(column, value, id)`. If
+  two fields of a JSON row have such a value, use `update(entity)` with a complete entity, because a write of one
+  column is refused for the other. A finite number that is too large for its `float` field still reads as an infinity,
+  but writing that entity back is now refused.
+- As of 7.10.1, the exception of a failed SQL statement does not contain the values of the statement. This holds for
+  its message, causes, next exceptions and suppressed exceptions, so also for logs and error reports. It contains the
+  SQL text with its placeholders, the SQLState and the error code, with the name of the key, column or table where the
+  database gives one in a known form. A missing permission, a read-only server and a lost connection have a fixed
+  description or the class of the cause. An error of `getById`, `deleteById` or `modify` names the table instead of
+  the id. The standard `java.sql` exception types, SQLState, error codes, SQLite result codes, `BatchUpdateException`
+  update counts and `UniqueConstraintException#columns()` are unchanged. A driver's own subclass is replaced by its
+  closest standard type, and causes that are not an `SQLException` are left out. If MySQL reports errors in a language
+  whose text does not end with the name of the index, such as Japanese, `columns()` is empty, as before. In a test, a
+  text that is passed to `StorageFaults`' `failWith` or `applyThenFailWith` is left out too; check for the class,
+  SQLState or error code of that exception. Code that searched these messages for text of the database should check
+  the type, SQLState or error code. To see a refused value, log it where the write is made.
 
 #### Commands (7.10.1)
 

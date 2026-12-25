@@ -8,7 +8,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.io.Serializable;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,7 +24,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -30,11 +34,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +52,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.annotations.SerializedName;
@@ -130,6 +139,27 @@ class ConditionValueParityTest {
 
         @Column("initial")
         private char initial;
+
+        @Column(value = "ratio", type = "DOUBLE")
+        private float ratio;
+
+        @Column("readings")
+        private List<Double> readings;
+
+        @Column(value = "extra", type = "TEXT")
+        private JsonElement extra;
+
+        @Column(value = "attributes", type = "TEXT")
+        private Map<String, Object> attributes;
+
+        @Column(value = "exact", type = "TEXT")
+        private BigDecimal exact;
+
+        @Column(value = "total", type = "TEXT")
+        private BigInteger total;
+
+        @Column(value = "anyNumber", type = "TEXT")
+        private Number anyNumber;
 
         public String getLabel() {
             return note;
@@ -658,6 +688,239 @@ class ConditionValueParityTest {
             assertThat(labels()).containsExactly("kept");
         }
 
+        /** Every way to store a row under the id of {@code row}, or a copy of it under a new one. */
+        List<ThrowingCallable> writes(ValueRow row) {
+            return List.of(
+                    () -> operator().update(row),
+                    () -> operator().updateCounted(row),
+                    () -> operator().updateIf(row, condition("label", Comparison.EQUAL, "kept")),
+                    () -> operator().updateIf(row, condition("label", Comparison.EQUAL, "no match")),
+                    () -> operator().updateAll(List.of(operator().getById("other"), row)),
+                    () -> operator().modify(row.getId(), read -> {
+                        read.score = row.score;
+                        read.ratio = row.ratio;
+                        read.readings = row.readings;
+                        read.extra = row.extra;
+                        read.attributes = row.attributes;
+                        return true;
+                    }),
+                    () -> operator().insert(copy(row)),
+                    () -> operator().insertIfAbsent(copy(row)),
+                    () -> operator().insertAll(List.of(new ValueRow(), copy(row))));
+        }
+
+        private ValueRow copy(ValueRow row) {
+            ValueRow copy = new ValueRow();
+            copy.score = row.score;
+            copy.ratio = row.ratio;
+            copy.readings = row.readings;
+            copy.extra = row.extra;
+            copy.attributes = row.attributes;
+            return copy;
+        }
+
+        /** A row "kept" and a row "other", both with finite numbers other than zero. */
+        void seedMeasurements() {
+            for (String id : List.of("kept", "other")) {
+                ValueRow row = new ValueRow();
+                row.setId(id);
+                row.setLabel(id);
+                row.score = 5.0;
+                row.ratio = 2.5f;
+                operator().insert(row);
+            }
+        }
+
+        void assertMeasurementsUnchanged() {
+            assertThat(operator().getAll()).hasSize(2).allSatisfy(row -> {
+                assertThat(row.score).isEqualTo(5.0);
+                assertThat(row.ratio).isEqualTo(2.5f);
+                assertThat(row.readings).isNull();
+                assertThat(row.extra).isNull();
+                assertThat(row.attributes).isNull();
+                // A zero read from an unset column would not match.
+                assertThat(operator().exist(condition("id", Comparison.EQUAL, row.getId()),
+                        condition("ratio", Comparison.EQUAL, 2.5))).isTrue();
+            });
+        }
+
+        void assertNamesField(ThrowingCallable call, String field, String row) {
+            Throwable thrown = catchThrowable(call);
+            assertRefused(null, thrown, field);
+            assertThat(thrown).hasMessageContaining("'" + field + "'").hasMessageContaining(TABLE);
+            if (row != null) {
+                assertThat(thrown).hasMessageContaining("'" + row + "'");
+            }
+        }
+
+        @Test
+        @DisplayName("every entity write refuses a number that is not finite, names the field and stores nothing")
+        void entityWritesRefuseNonFiniteNumbers() {
+            seedMeasurements();
+            for (Object value : NON_FINITE) {
+                Map<String, ValueRow> rows = new LinkedHashMap<>();
+                for (String field : List.of("score", "ratio", "readings", "extra")) {
+                    ValueRow row = operator().getById("kept");
+                    double number = ((Number) value).doubleValue();
+                    switch (field) {
+                        case "score" -> row.score = number;
+                        case "ratio" -> row.ratio = (float) number;
+                        case "readings" -> row.readings = new ArrayList<>(List.of(1.0, number));
+                        default -> {
+                            JsonObject tree = new JsonObject();
+                            tree.add("list", new Gson().toJsonTree(List.of(1)));
+                            tree.getAsJsonArray("list").add((Number) value);
+                            row.extra = tree;
+                        }
+                    }
+                    rows.put(field, row);
+                }
+                rows.forEach((field, row) -> writes(row).forEach(write -> {
+                    assertNamesField(write, field, null);
+                    assertMeasurementsUnchanged();
+                }));
+            }
+        }
+
+        @Test
+        @DisplayName("a single-column write refuses a number that is not finite once the field holds it")
+        void columnWritesRefuseNonFiniteNumbers() {
+            seedMeasurements();
+            for (Object value : NON_FINITE) {
+                for (String column : List.of("score", "ratio", "label", "readings")) {
+                    assertNamesField(() -> operator().update(column, value, "kept"), storedField(column), "kept");
+                    assertNamesField(() -> operator().updateCounted(column, value, "missing"), storedField(column), "missing");
+                }
+            }
+            for (Object value : List.of(1e40d, -1e40d, "1e40", new BigDecimal("1e40"), "NaN", "-Infinity")) {
+                assertNamesField(() -> operator().update("ratio", value, "kept"), "ratio", "kept");
+                assertNamesField(() -> operator().updateCounted("ratio", value, "kept"), "ratio", "kept");
+            }
+            assertNamesField(() -> operator().update("score", new BigDecimal("1e400"), "kept"), "score", "kept");
+            assertNamesField(() -> operator().update("readings", new ArrayList<>(List.of(1.0, Double.NaN)), "kept"),
+                    "readings", "kept");
+            assertMeasurementsUnchanged();
+        }
+
+        /** A map reads each number as a double, whatever its type was before the write. */
+        @Test
+        @DisplayName("a number that its field would read as an infinity is refused, and other rows are still stored")
+        void refusesANumberThatOverflowsWhenItIsReadBack() throws Exception {
+            seedMeasurements();
+            for (Number number : List.of(new BigDecimal("1e400"), new BigDecimal("-1e309"),
+                    BigInteger.TEN.pow(309).subtract(BigInteger.ONE))) {
+                for (Object value : List.of(number, List.of(1, Map.of("deep", number)))) {
+                    ValueRow row = operator().getById("kept");
+                    row.attributes = new LinkedHashMap<>(Map.of("value", value));
+                    for (ThrowingCallable write : writes(row)) {
+                        assertNamesField(write, "attributes", null);
+                        assertMeasurementsUnchanged();
+                    }
+                    assertNamesField(() -> operator().update("attributes", (Serializable) row.attributes, "kept"),
+                            "attributes", "kept");
+                    ValueRow missing = new ValueRow();
+                    missing.setId("missing");
+                    missing.attributes = row.attributes;
+                    assertNamesField(() -> operator().updateCounted(missing), "attributes", "missing");
+                }
+            }
+            operator().update("score", 7.0, "other");
+            reopen();
+            assertThat(operator().getById("other").score).isEqualTo(7.0);
+            assertThat(operator().getAll()).hasSize(2);
+        }
+
+        @Test
+        @DisplayName("control: a text that only looks like a list with a large number is stored")
+        void textThatIsNotJsonIsStored() throws Exception {
+            for (String text : List.of("[Code123] hi", "{e400", "[1e400")) {
+                ValueRow row = new ValueRow();
+                row.extra = new JsonPrimitive(text);
+                operator().insert(row);
+                assertThat(operator().getById(row.getId()).extra).isEqualTo(row.extra);
+            }
+        }
+
+        /** The check of a tree must not need more stack than writing it does. */
+        @Test
+        void aDeeplyNestedTreeIsStoredAndANumberInItIsStillFound() throws Exception {
+            seedMeasurements();
+            ValueRow row = operator().getById("kept");
+            AtomicReference<Throwable> thrown = new AtomicReference<>();
+            for (Number number : List.of(1.5, Double.NaN)) {
+                JsonElement tree = new JsonPrimitive(number);
+                for (int depth = 0; depth < 1500; depth++) {
+                    JsonArray outer = new JsonArray();
+                    outer.add(tree);
+                    tree = outer;
+                }
+                row.extra = tree;
+                Thread writer = new Thread(null, () -> thrown.set(catchThrowable(() -> operator().update(row))), "writer", 1 << 20);
+                writer.start();
+                writer.join();
+                if (number.equals(1.5)) {
+                    assertThat(thrown.get()).isNull();
+                }
+            }
+            assertNamesField(() -> {
+                throw thrown.get();
+            }, "extra", "kept");
+        }
+
+        /** Stores what is only in memory and opens the table again. */
+        void reopen() throws Exception {
+            // A database has stored each write already.
+        }
+
+        @Test
+        @DisplayName("control: a field that keeps every digit stores a number that is too large for a double")
+        void exactFieldsKeepLargeNumbers() throws Exception {
+            BigDecimal large = new BigDecimal("1e400");
+            JsonObject tree = new JsonObject();
+            tree.addProperty("value", large);
+            ValueRow row = new ValueRow();
+            row.setId("exact");
+            row.exact = large;
+            row.total = BigInteger.TEN.pow(400);
+            row.anyNumber = large;
+            row.extra = tree;
+            row.attributes = new LinkedHashMap<>(Map.of("text", "1e400", "digits", "9".repeat(400), "number", 1e300));
+            operator().insert(row);
+            operator().update(operator().getById("exact"));
+            operator().update("exact", large.negate(), "exact");
+            reopen();
+            ValueRow stored = operator().getById("exact");
+            assertThat(stored.exact).isEqualByComparingTo(large.negate());
+            assertThat(stored.total).isEqualTo(row.total);
+            assertThat(new BigDecimal(stored.anyNumber.toString())).isEqualByComparingTo(large);
+            assertThat(stored.extra.getAsJsonObject().get("value").getAsBigDecimal()).isEqualByComparingTo(large);
+            assertThat(stored.attributes).isEqualTo(row.attributes);
+        }
+
+        /** The Java field behind the column. */
+        private String storedField(String column) {
+            return "label".equals(column) ? "note" : column;
+        }
+
+        @Test
+        @DisplayName("control: the largest finite numbers and null are stored")
+        void finiteBoundariesAndNullAreStored() throws IllegalAccessException {
+            seedMeasurements();
+            ValueRow row = operator().getById("kept");
+            row.ratio = -Float.MAX_VALUE;
+            row.score = null;
+            row.readings = new ArrayList<>(List.of(Double.MAX_VALUE, Double.MIN_VALUE));
+            operator().update(row);
+            operator().update("ratio", (double) Float.MAX_VALUE, "other");
+            operator().update("score", null, "other");
+            ValueRow stored = operator().getById("kept");
+            assertThat(stored.ratio).isEqualTo(-Float.MAX_VALUE);
+            assertThat(stored.score).isNull();
+            assertThat(stored.readings).containsExactly(Double.MAX_VALUE, Double.MIN_VALUE);
+            assertThat(operator().getById("other").ratio).isEqualTo(Float.MAX_VALUE);
+            assertThat(operator().getById("other").score).isNull();
+        }
+
         @Test
         @DisplayName("control: the same calls with a finite value answer normally")
         void finiteValueAnswers() {
@@ -907,6 +1170,31 @@ class ConditionValueParityTest {
             assertLabelUpdate(id, new Date(0), "0");
             assertLabelUpdate(id, LocalDateTime.of(2027, 1, 1, 0, 0), "2027-01-01T00:00");
             assertLabelUpdate(id, new ArrayList<>(List.of("a", "b")), "[a, b]");
+        }
+
+        /** Rows that an earlier version stored: SQLite keeps an infinity as a number, or as Inf in a text column. */
+        @Test
+        void aStoredInfinityIsReportedByTableRowAndField() throws Exception {
+            seedMeasurements();
+            for (String[] stored : new String[][] {{"score", "1e999"}, {"score", "-1e999"}, {"ratio", "1e999"}}) {
+                try (var connection = pool.getConnection(); var statement = connection.createStatement()) {
+                    statement.executeUpdate("UPDATE " + TABLE + " SET " + stored[0] + " = " + stored[1] + " WHERE id = 'kept'");
+                }
+                assertNamesField(() -> operator().getById("kept"), stored[0], "kept");
+                assertNamesField(() -> operator().getAll(), stored[0], "kept");
+                assertThat(operator().getById("other").score).isEqualTo(5.0);
+                operator().update(stored[0], 5.0, "kept");
+                assertThat(operator().getAll()).hasSize(2);
+            }
+        }
+
+        @Test
+        void aRowWithoutAnIdAndAnInfinityDoesNotKeepTheTableClosed() throws SQLException {
+            try (var connection = pool.getConnection(); var statement = connection.createStatement()) {
+                statement.executeUpdate("INSERT INTO " + TABLE + " (id, ratio) VALUES (NULL, 1e999)");
+            }
+            operator = new SQLiteDataOperator<>(pool, ValueRow.class);
+            assertThat(operator.query().count()).isOne();
         }
 
         @Test
@@ -1405,10 +1693,33 @@ class ConditionValueParityTest {
             }
         }
 
+        /** Files that were edited by hand, or that an earlier version wrote. */
+        @Test
+        void aStoredInfinityIsReportedByTableRowAndField() throws Exception {
+            Path rows = tempDir.resolve("json").resolve("rows");
+            Files.writeString(rows.resolve("kept.json"), "{\"id\": \"kept\", \"note\": \"kept\", \"ratio\": 1e40}");
+            Files.writeString(rows.resolve("other.json"), "{\"id\": \"other\", \"note\": \"other\", \"score\": 5.0, \"ratio\": 2.5}");
+            open();
+            assertNamesField(() -> operator().getById("kept"), "ratio", "kept");
+            assertNamesField(() -> operator().getAll(), "ratio", "kept");
+            assertThat(operator().getAll(condition("ratio", Comparison.LESS, 3.0))).hasSize(1);
+            operator().update("ratio", 2.5, "kept");
+            assertThat(operator().getAll()).hasSize(2);
+            operator.flush();
+            open();
+            assertThat(operator().getById("kept").ratio).isEqualTo(2.5f);
+        }
+
         @BeforeEach
         void open() throws IOException {
             Path tableDirectory = Files.createDirectories(tempDir.resolve("json").resolve("rows"));
             operator = new SimpleJsonDataOperator<>(tableDirectory.toFile().getAbsolutePath(), ValueRow.class);
+        }
+
+        @Override
+        void reopen() throws Exception {
+            operator.flush();
+            open();
         }
 
         @Override
