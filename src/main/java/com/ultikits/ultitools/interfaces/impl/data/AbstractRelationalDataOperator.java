@@ -590,7 +590,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * cannot be read as the entity. Only the {@code id} column is written, guarded by {@code id IS NULL} and
      * keyed by the engine's row identifier, all rows in one transaction. A second start writes
      * nothing and logs no INFO line; rows that were left are counted again. A failure rolls the
-     * whole repair back and is logged at {@code SEVERE}; the table is still usable, and an update
+     * whole repair back and is logged at {@code SEVERE}. If the commit and then the rollback fail, the
+     * ids may already be stored, and the record says so (#1972). In every case the table is still usable, and an update
      * or delete through a row without an id is refused rather than silently matching nothing.
      * <p>
      * Called by the subclass whose engine can hold a {@code NULL} id ({@code SQLiteDataOperator});
@@ -616,6 +617,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         int unusable = 0;
         Connection conn = null;
         boolean discarded = false;
+        boolean commitUnresolved = false;
         try {
             conn = dataSource.getConnection();
             boolean autoCommit = conn.getAutoCommit();
@@ -652,7 +654,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     }
                 }
                 if (repair == null) {
+                    commitUnresolved = true;
                     conn.commit();
+                    commitUnresolved = false;
                 } else {
                     conn.releaseSavepoint(repair);
                 }
@@ -661,6 +665,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 try {
                     rollbackIdRepair(conn, repair);
                     ended = true;
+                    commitUnresolved = false;
                 } catch (Throwable rollbackFailure) {
                     failure.addSuppressed(rollbackFailure);
                     if (repair != null) {
@@ -670,15 +675,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
                 throw failure;
             } finally {
-                if (repair == null && ended) {
-                    conn.setAutoCommit(autoCommit);
-                } else if (repair == null) {
+                if (repair == null && !(ended && restoreAutoCommit(conn, autoCommit))) {
                     discarded = true;
                     DataSourceTransactionManager.discardConnection(dataSource, conn);
                 }
             }
         } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Could not assign ids to the rows of table '" + tableName
+            LOGGER.log(Level.SEVERE, commitUnresolved
+                    ? "Could not confirm that ids were assigned to the rows of table '" + tableName
+                    + "' that have none: the commit and the rollback both failed, so the ids may already be stored. "
+                    + "The next start checks again and assigns ids only to rows that still have none."
+                    : "Could not assign ids to the rows of table '" + tableName
                     + "' that have none; nothing was changed. Rows without an id cannot be updated or deleted "
                     + "until this succeeds on a later start.", e);
             return 0;
@@ -711,6 +718,18 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     + "updated or deleted by id.");
         }
         return repaired;
+    }
+
+    /** Returns whether auto-commit was restored; the outcome of the finished repair stands either way. */
+    private boolean restoreAutoCommit(Connection conn, boolean autoCommit) {
+        try {
+            conn.setAutoCommit(autoCommit);
+            return true;
+        } catch (SQLException e) {
+            LOGGER.log(Level.WARNING, "Failed to restore auto-commit after the id backfill of table '" + tableName
+                    + "'; discarding the connection", e);
+            return false;
+        }
     }
 
     private static void rollbackIdRepair(Connection conn, Savepoint repair) throws SQLException {

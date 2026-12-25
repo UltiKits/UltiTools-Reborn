@@ -42,7 +42,8 @@ public final class CommandContext {
     private final String alias;
 
     /**
-     * The raw arguments passed to the command.
+     * The typed text split at whitespace, so a quoted argument with a space takes several entries and
+     * keeps its quotes. Use {@link #getParam(String)} for parsed values.
      */
     private final String[] rawArgs;
 
@@ -147,7 +148,7 @@ public final class CommandContext {
     }
 
     /**
-     * Gets the number of arguments.
+     * Gets the number of raw arguments, which are the typed text split at whitespace without regard to quotes.
      *
      * @return the number of raw arguments
      */
@@ -156,7 +157,8 @@ public final class CommandContext {
     }
 
     /**
-     * Gets an argument at the specified index.
+     * Gets a raw argument at the specified index. Raw arguments are the typed text split at whitespace
+     * without regard to quotes; use {@link #getParam(String)} for a parsed value.
      *
      * @param index the argument index (0-based)
      * @return the argument value, or null if index is out of bounds

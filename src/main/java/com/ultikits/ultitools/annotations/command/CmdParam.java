@@ -75,7 +75,10 @@ public @interface CmdParam {
      * the current input. If that request offers no match, the provider is called again with the input it
      * received before 7.10.0: split at whitespace, with the quote. After {@code "my sh}, the first current
      * input is {@code my sh} and the second is {@code sh}; the second time, only
-     * {@code TabCompletionContext.getPartialArg()} holds the whole text {@code "my sh}. Values for
+     * {@code TabCompletionContext.getPartialArg()} holds the whole text {@code "my sh}. As of 7.10.1, an
+     * earlier quoted argument is one entry of the arguments a provider receives, without its quotes; that
+     * second request still splits it at whitespace. An earlier {@link #raw()} argument keeps its quotes.
+     * Values for
      * {@link #raw()} arguments, {@code <name...>} placeholders and other argument types are never
      * quoted, and neither is a hint from step 4.
      *

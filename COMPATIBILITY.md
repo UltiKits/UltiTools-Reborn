@@ -912,14 +912,76 @@ This patch only fixes defects and adds no public API.
 
 #### Data and storage (7.10.1)
 
+- As of 7.10.1, the log of the SQLite id repair for rows without an id says that nothing was changed only when
+  that is certain (#1972). Previously it also said so after the ids were stored but auto-commit could not be
+  switched back on. That case now logs a warning, discards the connection and reports the assigned rows as usual.
+  If the commit and the rollback both fail, the message says that the ids may already be stored and that the next
+  start checks again. This covers tables of modules and of external plugins; no action is needed.
+
 #### Commands (7.10.1)
 
+- As of 7.10.1, a command argument whose `TypeParser` returns `null` is refused with
+  `'<value>' is not a valid value.` in the sender's language, and the handler does not run (#1964). This applies
+  to commands of modules and connected external plugins. Previously a single argument ended in a
+  `NullPointerException`, and an array bound to `<name...>` reached the handler with a `null` element. A parser
+  that uses `null` for a failure, as its Javadoc allows, needs no change. A handler that skipped `null` elements
+  now does not run if one element is refused; return a marker value from the parser to keep accepting such input.
+  Tab completion offers nothing for the arguments after a refused one, as after a `TypeParseException`.
+- As of 7.10.1, a quoted argument before the one being completed is one entry, without its quotes, in the
+  `String[]` passed to `@CmdParam(suggest = ...)` providers, `TabCompletionContext#getArgs()` and the executor's
+  `suggest` hook (#1951). After `/warp share "my home" `, the array is `share`, `my home` and an empty string.
+  Previously it was `share`, `"my`, `home"` and an empty string, so later indexes shifted. This applies to
+  commands of modules and connected external plugins. Code that strips quotes from an entry needs no change.
+  Remove code that joins the pieces of a quoted argument or corrects the index for them.
+  - `raw = true` arguments keep their quotes, and the text of a `<name...>` parameter is still split at whitespace.
+    A native argument written as several words, such as a `Location`, still takes one entry per word.
+  - If the current argument is an open quote and the first request offers no match, the second request still
+    splits all arguments at whitespace, as described in [Commands (7.10)](#commands-710).
+  - `CommandContext#getRawArgs()`, `getArg` and `getArgCount` are unchanged: they split the typed text at
+    whitespace. Use `getParam` for a parsed value.
+
 #### User interfaces (7.10.1)
+
+- As of 7.10.1, a player who missed a delivery on the death screen receives items again after the respawn (#1950).
+  The server removes a dead player's entity about one second after the death. If `UiService#deliver`, `show` or a
+  container return was used for the player after that, every later `deliver` reported all items as undelivered and
+  `canDeliver` answered `false`, until the player left and joined again. The same happened after the end credits.
+  Module authors and external plugin developers need no change.
+  - What a delivery on the death screen gives is unchanged. In the first second the items are given, and the player
+    still has them after the respawn. Later they are undelivered: keep them and deliver again after the respawn, or
+    use `OwedItems`, which does that for you. One case differs: after a failed delivery, a call on the unloading
+    thread during the owner's unload now gives the items at once, as it does without an earlier failure. Before, it
+    reported them as undelivered.
+  - `canDeliver` now answers `false` while the entity is removed, also when no delivery was tried before. Previously
+    it could answer `true` although `deliver` then gave nothing. Inside `PlayerRespawnEvent` it still answers for the
+    player who is about to return.
+  - If a delivery fails immediately before the respawn, others are undelivered too until the framework has reported
+    that failure, and `canDeliver` answers `false` until then. This ends within the next tick, but a task that a
+    respawn listener submits with `Bukkit.getScheduler().runTask` can still run too early. Submit it with
+    `scheduler.entity(player).run`, or handle `undelivered()`.
+  - `canDeliver` can also answer `false` for items that are then given: when it is asked on the death screen and the
+    player respawns before the delivery runs in the next tick.
+  - Documentation correction: `ContainerSpec.Builder#returnDuringQuit` said that a respawn discards the inventory.
+    It does not: the inventory is emptied at the death. A dead player's items still go to the undelivered handler.
+
+- As of 7.10.1, a `Player` object kept from before the player left and rejoined no longer receives items or screens
+  in place of the new connection. An asynchronous load can end with such an object. Its `isOnline()` is `true`,
+  because the server looks the player up by UUID, so `UiService#deliver` could report items as given that went into
+  the inventory of the ended connection and were lost. Now `deliver` reports them as undelivered, `canDeliver`
+  answers `false` and `show` ends with `DISCONNECTED`. The new connection is not affected. Module authors and external
+  plugin developers: after asynchronous work, get the player again with `Bukkit.getPlayer(uuid)`.
 
 #### Configuration (7.10.1)
 
 #### Module loading (7.10.1)
 
+- As of 7.10.1, a class that does not match the installed UltiTools-API is no longer reported as `built against an
+  older UltiTools-API version`, because the failure does not show which side is older (#1989). The startup scan
+  summary (`ULTI-6017`, modules and external plugins) and the refusal of a module's main class (`ULTI-6011`) now say
+  `not compatible with the installed UltiTools-API version`, name the missing class or member, and say what to do
+  for a JAR built for a newer version and for an older one. A module that declares a higher `api-version` than the
+  installed one is still told that it requires a newer UltiTools-API. What is skipped or refused is unchanged.
+  Update log filters that match the old text.
 - As of 7.10.1, a `plugin.yml` that breaks the YAML parser affects only its own module
   ([#1990](https://github.com/UltiKits/UltiTools-Reborn/issues/1990)). It happens when the file has an empty key
   (`'': value`) or an anchor that refers to itself (`extra: &self {again: *self}`), under any key. Before, one JAR with
@@ -960,6 +1022,22 @@ This patch only fixes defects and adds no public API.
 #### Services and helpers (7.10.1)
 
 #### Test kit (7.10.1)
+
+- As of 7.10.1, a player who leaves the server of an `@UltiToolsTest` takes the waiting entity tasks along, as on
+  Paper (#1965). Previously MockBukkit kept them. A task of a living player still ran when it was due, and a
+  repeating task or one submitted with `WhenUnavailable.DEFER` waited forever if the player had left while dead. Now
+  every waiting task ends `RETIRED` without running, `runOrElse` reports `ENTITY_UNAVAILABLE`,
+  `PendingTasks.isPending` is `false`, and new tasks for the player are refused until the player joins again. This
+  applies to `disconnect()`, kicks, bans, refused joins and `ServerMock.setPlayers`, and also to tasks submitted to
+  Paper's `player.getScheduler()` directly.
+  - Module authors and external plugin developers: a test that expected such a task to run after the quit now fails,
+    as the code would on a server. Otherwise no action is needed.
+  - Only players created by `ServerMock.addPlayer()`, `addPlayer(String)` and `setPlayers(int)` are covered. A
+    `PlayerMock` that the test constructs itself, or that `OfflinePlayerMock.join` creates, keeps MockBukkit's behavior.
+    So does a player removed by calling `getPlayerList().clearOnlinePlayers()` directly.
+  - In the callback of a task that a quit or kick ended, `player.isOnline()` is `false` in an in-process test. On a
+    server it is still `true`, although the player's data has already been saved. Do not decide there by `isOnline()`
+    whether to give an item: on a server the item would be lost.
 
 ### Data and storage (7.10)
 
@@ -1135,9 +1213,10 @@ not find a value returned as `"my shop"`.
 - If one suggestion was meant to fill several arguments, bind the remaining text to `<name...>` instead.
 - `raw = true` and `<name...>` parameters, other argument types and hints shown when `suggest` names no
   method stay unquoted.
-- **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
-  arguments at whitespace, so an index into it shifts after such an argument. Paper's console dispatch and
-  the panel also collapse repeated whitespace inside the quotes before the command is parsed.
+- In 7.10.0, the `String[]` passed to providers and the hook splits earlier quoted arguments at whitespace, so
+  an index into it shifts after such an argument. 7.10.1 fixes this; see [Commands (7.10.1)](#commands-7101).
+- **Known limitation:** Paper's console dispatch and the panel collapse repeated whitespace inside the quotes
+  before the command is parsed.
 
 - As of 7.10.0, a mapping format can end in an optional parameter, such as `<amount> [currency]`. Before, a bracketed parameter was refused with `ULTI-4012`. The method now runs with or without that argument and receives `null` when it is omitted. The parameter must be last and cannot be primitive or greedy, and no other mapping may use a literal at that position. A bracketed word without a matching `@CmdParam` stays a literal. If a format uses `[name]` or `[name...]` as a literal and also has a `<name>` parameter, rename the literal; registration now refuses that format.
 - As of 7.10.0, `@CmdParam(value = "world", byName = true) World world` accepts the name of a loaded world, ignoring case, or its key. Before, a `World` parameter accepted only a resource key; that remains the default. An unknown world gets one framework reply (`command.error.world_not_found`). The option is refused on any other type, including `World[]`. Classes that implement the `CmdParam` interface directly must add `byName()` to recompile; annotation uses need no change.

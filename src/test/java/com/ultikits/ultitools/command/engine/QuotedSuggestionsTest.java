@@ -119,6 +119,53 @@ class QuotedSuggestionsTest {
     }
 
     @ParameterizedTest
+    @CsvSource(quoteCharacter = '\'', value = {
+        "'pair \"my home\" ', 'my home', ''",
+        "'pair \"my home\" ma', 'my home', 'ma'",
+        "'pair \"home\" ma', 'home', 'ma'",
+        "'pair \"a \\\"b\\\" c\" ma', 'a \"b\" c', 'ma'",
+        "'pair \"\" ma', '', 'ma'",
+        "'custompair \"my home\" ma', 'my home', 'ma'"
+    })
+    void anEarlierQuotedArgumentIsOneEntryWithoutItsQuotes(String input, String first, String current) {
+        String route = input.substring(0, input.indexOf(' '));
+        applied("test " + input);
+
+        assertThat(requests).singleElement().satisfies(request -> {
+            assertThat(request.getArgs()).containsExactly(route, first, current);
+            assertThat(request.getCurrentArgIndex()).isEqualTo(2);
+            assertThat(request.getCurrentInput()).isEqualTo(current);
+        });
+    }
+
+    @Test void theHookSeesEveryEarlierQuotedArgumentAsOneEntry() {
+        applied("test hooktriple \"my home\" \"a b c\" ma");
+        assertThat(fixture.hookArgs).singleElement().isEqualTo(new String[]{"hooktriple", "my home", "a b c", "ma"});
+    }
+
+    @Test void trailingTextAfterAQuotedArgumentIsStillSplitAtWhitespace() {
+        applied("test pairmany \"my home\" \"a b\" ma");
+        assertThat(requests).singleElement().satisfies(request ->
+                assertThat(request.getArgs()).containsExactly("pairmany", "my home", "\"a", "b\"", "ma"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"rawpair", "rawcustom"})
+    void quotesInAnEarlierRawArgumentAreKept(String route) {
+        applied("test " + route + " \"home\" ma");
+        applied("test " + route + " \"my ma");
+        assertThat(requests).extracting(TabCompletionContext::getArgs).containsExactly(
+                new String[]{route, "\"home\"", "ma"}, new String[]{route, "\"my", "ma"});
+    }
+
+    @Test void theSecondRequestInsideAnOpenQuoteStillSplitsEarlierQuotedArguments() {
+        fixture.values = List.of("market");
+        applied("test pair \"my home\" \"my sh");
+        assertThat(requests).extracting(TabCompletionContext::getArgs).containsExactly(
+                new String[]{"pair", "my home", "my sh"}, new String[]{"pair", "\"my", "home\"", "\"my", "sh"});
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"named", "method", "hook"})
     void valueTheAuthorAlreadyQuotedIsNotQuotedAgain(String route) {
         fixture.values = List.of("\"my shop\"", "\"market\"");
@@ -232,6 +279,34 @@ class QuotedSuggestionsTest {
         public void pair(@CmdParam(value = "first", suggest = KEY) String first,
                 @CmdParam(value = "second", suggest = KEY) String second) {
             received = first + "|" + second;
+        }
+
+        @CmdMapping(format = "custompair <shop> <second>")
+        public void custompair(@CmdParam("shop") Shop shop, @CmdParam(value = "second", suggest = KEY) String second) {
+            received = shop.name() + "|" + second;
+        }
+
+        @CmdMapping(format = "rawpair <first> <second>")
+        public void rawpair(@CmdParam(value = "first", raw = true) String first,
+                @CmdParam(value = "second", suggest = KEY) String second) {
+            received = first + "|" + second;
+        }
+
+        @CmdMapping(format = "rawcustom <shop> <second>")
+        public void rawcustom(@CmdParam(value = "shop", raw = true) Shop shop,
+                @CmdParam(value = "second", suggest = KEY) String second) {
+            received = shop.name() + "|" + second;
+        }
+
+        @CmdMapping(format = "hooktriple <first> <second> <third>")
+        public void hooktriple(@CmdParam("first") String first, @CmdParam("second") String second,
+                @CmdParam("third") String third) {
+            received = first + "|" + second + "|" + third;
+        }
+
+        @CmdMapping(format = "pairmany <first> <names...>")
+        public void pairmany(@CmdParam("first") String first, @CmdParam(value = "names", suggest = KEY) String[] names) {
+            received = first + "|" + Arrays.toString(names);
         }
 
         @CmdMapping(format = "raw <name>")

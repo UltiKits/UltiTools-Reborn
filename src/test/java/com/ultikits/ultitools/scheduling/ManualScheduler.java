@@ -79,6 +79,7 @@ public final class ManualScheduler implements Scheduler {
         private final Map<String, ManualScheduler> owners = new HashMap<>();
         private final List<ManualTask> tasks = new ArrayList<>();
         private final Set<Entity> retired = Collections.newSetFromMap(new IdentityHashMap<>());
+        private final Set<Entity> removed = Collections.newSetFromMap(new IdentityHashMap<>());
         private final List<LogRecord> warnings = new CopyOnWriteArrayList<>();
         private final Thread tickThread = Thread.currentThread();
         private final ExecutorService asyncExecutor = Executors.newSingleThreadExecutor(action -> {
@@ -120,7 +121,8 @@ public final class ManualScheduler implements Scheduler {
                             return;
                         }
                         now = next.due;
-                        if (next.context.entity != null && retired.contains(next.context.entity)) {
+                        if (next.context.entity != null
+                                && (retired.contains(next.context.entity) || removed.contains(next.context.entity))) {
                             next.retire();
                             continue;
                         }
@@ -191,6 +193,12 @@ public final class ManualScheduler implements Scheduler {
             }
             retiring.forEach(ManualTask::retire);
         }
+
+        /** Takes an entity out of the world for a while, as Paper does with a dead player: a task is refused when due. */
+        public synchronized void remove(Entity entity) { removed.add(entity); }
+
+        /** Puts a removed entity back; tasks that were due meanwhile stay retired. */
+        public synchronized void restore(Entity entity) { removed.remove(entity); }
 
         @Override
         public synchronized void unload(String owner) {
