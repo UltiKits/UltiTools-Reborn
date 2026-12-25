@@ -29,6 +29,8 @@ import io.papermc.paper.command.brigadier.Commands;
 final class CommandBindings {
     private final Map<String, Binding> candidates = new LinkedHashMap<>();
     private final Map<String, Binding> active = new ConcurrentHashMap<>();
+    /** Copies that are being replaced, with their commands. These stay active until the copy is unbound. */
+    private final Map<Object, List<Binding>> leaving = new IdentityHashMap<>();
     private final Map<String, String> delivered = new LinkedHashMap<>();
     private volatile Map<CommandNode<CommandSourceStack>, Registration> registeredNodes = Map.of();
     /** Both are emptied by the first commands event. */
@@ -66,19 +68,53 @@ final class CommandBindings {
                 && current.owner() == owner && current.instance() == instance
                 && HandWrittenCommands.hasCustomParser(current.command().tree())
                 && HandWrittenCommands.hasCustomParser(command.tree())) {
+            candidates.putIfAbsent(command.label(), current);
             return true;
         }
         Binding binding = new Binding(owner, ownerName, instance,
                 withoutTakenAliases(ownerName, instance, command), replies);
         candidates.put(command.label(), binding);
-        if (command.signature().equals(delivered.get(command.label()))) {
-            active.put(command.label(), binding);
-            updatePlayers.run();
-        } else {
-            active.remove(command.label());
-            if (initialComplete) warnDeferred(binding);
+        // A copy that is being replaced keeps answering until it is unbound.
+        if (current == null || !leaving.containsKey(current.owner())) {
+            activate(command.label());
+            if (active.containsKey(command.label())) updatePlayers.run();
         }
         return true;
+    }
+
+    /** Lets the command that holds the label answer it, in one step for a concurrent {@link #find}. */
+    private void activate(String label) {
+        Binding binding = candidates.get(label);
+        if (binding != null && binding.command().signature().equals(delivered.get(label))) {
+            active.put(label, binding);
+        } else {
+            active.remove(label);
+            if (binding != null && initialComplete) warnDeferred(binding);
+        }
+    }
+
+    /**
+     * Frees the labels of a copy that is being replaced, so that its replacement can register them. The copy's
+     * commands keep answering until {@link #unbind}, which hands each label over to the replacement.
+     *
+     * @return the action that gives the copy its labels back when the replacement does not start
+     */
+    synchronized Runnable releaseForSupersede(Object owner) {
+        List<Binding> released = candidates.values().stream().filter(entry -> sameOwner(owner, entry.owner())).toList();
+        released.forEach(entry -> candidates.remove(entry.command().label()));
+        leaving.put(owner, released);
+        return () -> reclaim(owner);
+    }
+
+    private synchronized void reclaim(Object owner) {
+        List<Binding> released = leaving.remove(owner);
+        if (released == null) return;
+        for (Binding entry : released) {
+            // Another owner can have taken a label in the meantime. It keeps it.
+            if (!bind(entry.owner(), entry.ownerName(), entry.instance(), entry.command(), entry.replies())) {
+                activate(entry.command().label());
+            }
+        }
     }
 
     /** Finds the command that keeps this one from using its root label, or null. */
@@ -190,11 +226,12 @@ final class CommandBindings {
 
     synchronized void unbind(Object owner) {
         manual.values().removeIf(entry -> sameOwner(owner, entry.owner()));
-        List<String> labels = candidates.entrySet().stream()
+        leaving.remove(owner);
+        List<String> labels = active.entrySet().stream()
                 .filter(entry -> sameOwner(owner, entry.getValue().owner())).map(Map.Entry::getKey).toList();
-        labels.forEach(candidates::remove);
-        labels.forEach(active::remove);
-        if (!labels.isEmpty()) updatePlayers.run();
+        boolean changed = candidates.values().removeIf(entry -> sameOwner(owner, entry.owner()));
+        labels.forEach(this::activate);
+        if (changed || !labels.isEmpty()) updatePlayers.run();
     }
 
     synchronized void clear() {
@@ -202,6 +239,7 @@ final class CommandBindings {
         registeredNodes = Map.of();
         candidates.clear();
         active.clear();
+        leaving.clear();
         manual.clear();
         offered.clear();
         updatePlayers.run();
@@ -299,7 +337,10 @@ final class CommandBindings {
         String label = input.toLowerCase(Locale.ROOT);
         int namespace = label.indexOf(':');
         if (namespace >= 0) label = label.substring(namespace + 1);
-        for (Binding binding : candidates.values()) {
+        List<Binding> holders = new ArrayList<>();
+        leaving.values().forEach(holders::addAll);
+        holders.addAll(candidates.values());
+        for (Binding binding : holders) {
             CompiledCommand command = binding.command();
             if (command.label().equals(label) || command.aliases().contains(label)) return binding.owner();
         }

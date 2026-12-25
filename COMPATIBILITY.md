@@ -920,6 +920,17 @@ This patch only fixes defects and adds no public API.
 
 #### Commands (7.10.1)
 
+- As of 7.10.1, a command that a module registers itself with `CommandManager#register` survives a live replacement
+  through `PluginManager.register(...)` with a higher version (#1961). Before, the new copy's registration was refused
+  with `ULTI-4017` while the old copy still had the label, and the command disappeared when the old copy was unloaded.
+  Commands that the framework registers from a scan were not affected.
+  - The old copy's commands answer until its unload ends them; the new copy's commands answer from then on. If the
+    new copy does not start, the old copy's commands stay as they are. During the start, `getPluginByLabel` still
+    returns the old copy for a label of the old copy.
+  - A command whose labels, arguments or permission differ from the old version becomes available at the next Paper
+    command lifecycle, as before for scanned commands, and logs a warning.
+  - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
+
 #### User interfaces (7.10.1)
 
 - As of 7.10.1, a player who missed a delivery on the death screen receives items again after the respawn (#1950).
