@@ -61,7 +61,6 @@ import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import net.kyori.adventure.text.Component;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.Mockito.spy;
@@ -222,7 +221,7 @@ class CatalogueClientPagingTest {
             TaskContext async = CommandRuntime.scheduler().async();
             doAnswer(invocation -> {
                 asyncTasks.add(invocation.getArgument(0, Runnable.class));
-                return mock(TaskHandle.class);
+                return CommandTestExtension.acceptedTask();
             }).when(async).run(any(Runnable.class));
             dispatchCatalogueCommand(action, sender, command);
             assertThat(networkThreads).as("dispatch must not perform catalogue I/O or installed-JAR hashing").isEmpty();
