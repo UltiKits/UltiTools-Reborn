@@ -21,10 +21,15 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * AssertJ's {@code hasMessageContaining(text, args...)} passes the later arguments to {@code String.format}.
  * Without a placeholder in the first text they are ignored, so the assertion checks less than it says.
+ * The scan covers every AssertJ assertion whose expected text has such an overload, except
+ * {@code isEqualTo}: by name alone it cannot be told from {@code isEqualTo(number, offset)}.
  */
 class MessageAssertionScanTest {
     private static final Set<String> FORMATTING_ASSERTIONS =
-            Set.of("hasMessageContaining", "withMessageContaining", "hasStackTraceContaining");
+            Set.of("hasMessage", "hasMessageContaining", "hasMessageStartingWith", "hasMessageEndingWith",
+                    "withMessage", "withMessageContaining", "withMessageStartingWith", "withMessageEndingWith",
+                    "hasRootCauseMessage", "hasStackTraceContaining", "withStackTraceContaining",
+                    "hasToString", "doesNotHaveToString");
 
     @Test
     void messageAssertionsCheckEveryExpectedText() throws IOException {

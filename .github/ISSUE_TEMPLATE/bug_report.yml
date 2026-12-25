@@ -20,7 +20,7 @@ body:
     attributes:
       label: Plugin version
       description:
-        'The exact UltiTools version, from the startup log line `UltiTools-API enabled, current version: …` or the command `/version UltiTools`.'
+        'The exact UltiTools version. Run `/version UltiTools`, or look at the UltiTools start-up line in the server log.'
       placeholder: The full version number
     validations:
       required: true
