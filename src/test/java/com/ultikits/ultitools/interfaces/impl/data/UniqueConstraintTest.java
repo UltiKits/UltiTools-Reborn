@@ -472,6 +472,7 @@ class UniqueConstraintTest {
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The overload with the stored rows asserts every write.
         void aRefusedRepeatedValueIsRecognizedButNotRepeated() {
             aRefusedRepeatedValueIsRecognizedButNotRepeated(List.of(new Block("a", VALUE, "t1"), new Block("b", "p2", "t1")));
         }
@@ -513,6 +514,7 @@ class UniqueConstraintTest {
         abstract Map<String, String> refusedStatements();
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The assertions are in the loop over the refused statements.
         void everyKindOfRefusalKeepsItsCodesAndNamesButNoValue() {
             execute("DROP TABLE IF EXISTS refusal_probe");
             setup().forEach(this::execute);
