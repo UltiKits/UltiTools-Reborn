@@ -13,8 +13,10 @@ import com.ultikits.ultitools.websocket.CloudRequest;
 import com.ultikits.ultitools.websocket.CloudRequestHandler;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -45,7 +47,8 @@ import org.jetbrains.annotations.ApiStatus;
  * change of a rule, the time or the weather, and the server does not report it, so every setting is read back: a value
  * other than the requested one is {@code managed_by_plugin}.</p>
  *
- * <p><b>Audit.</b> Each update and save writes one entry naming the world and the settings, never the values. A save
+ * <p><b>Audit.</b> Each update and save writes one entry naming the world and the settings, never the values; rule ids
+ * the server does not know are only counted, so a request cannot fill the log with its own text. A save
  * that outlives {@link #SAVE_DEADLINE_MS} writes {@code UNKNOWN} first and its outcome later. Reads are not
  * recorded.</p>
  */
@@ -288,14 +291,26 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         JsonArray results = new JsonArray();
         List<String> applied = new ArrayList<>();
         List<String> refused = new ArrayList<>();
+        Set<String> known = new HashSet<>();
+        registeredRules.get().forEach(rule -> known.add(rule.getKey().toString()));
+        int unknown = 0;
         for (Change change : changes) {
             Refusal refusal = attempt(world, change);
-            (refusal == null ? applied : refused).add(change.name());
+            if (refusal == null) {
+                applied.add(change.name());
+            } else if (change.rule() == null || known.contains(change.rule())) {
+                refused.add(change.name());
+            } else {
+                unknown++;
+            }
             JsonObject result = new JsonObject();
             result.addProperty("ok", refusal == null);
             result.addProperty("code", refusal == null ? null : refusal.code());
             result.addProperty("message", refusal == null ? null : refusal.message());
             results.add(result);
+        }
+        if (unknown > 0) {
+            refused.add(unknown + " unknown");
         }
         if (applied.isEmpty()) {
             record(RemoteActionLog.Entry.denied(Capability.WORLD_SETTINGS, UPDATE,
@@ -420,8 +435,9 @@ final class WorldSettingsHandler implements CloudRequestHandler {
     // ---- world.save ----
 
     /**
-     * Saves with a flush, so {@code ok} means the files were written and not only queued. The server thread is busy
-     * until then; how long depends on how much of the world is loaded and changed.
+     * Saves with a flush, so {@code ok} means the server finished the save call and did not only queue the files. The
+     * server logs a write error to the console and does not report it to the caller. The server thread is busy until
+     * the call returns; how long depends on how much of the world is loaded and changed.
      */
     private void save(Call call) {
         // Handed over first: if the server thread takes no more work, no deadline is left to answer a second time.

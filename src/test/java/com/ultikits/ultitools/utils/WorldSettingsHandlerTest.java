@@ -239,7 +239,7 @@ class WorldSettingsHandlerTest {
             assertThat(audit).singleElement().satisfies(entry -> {
                 assertThat(entry.getVerdict()).isEqualTo(RemoteActionLog.Verdict.ALLOWED);
                 assertThat(entry.getTarget()).isEqualTo("world: difficulty, pvp; refused: " + TICKS + ", " + KEEP
-                        + ", " + TICKS + ", minecraft:no_such_rule, minecraft:pvp");
+                        + ", " + TICKS + ", minecraft:pvp, 1 unknown");
             });
         }
 
@@ -250,8 +250,29 @@ class WorldSettingsHandlerTest {
             assertThat(payload.get("status").getAsString()).isEqualTo("partial");
             assertThat(audit).singleElement().satisfies(entry -> {
                 assertThat(entry.getVerdict()).isEqualTo(RemoteActionLog.Verdict.DENIED);
-                assertThat(entry.getTarget()).isEqualTo("world: nope");
+                assertThat(entry.getTarget()).isEqualTo("world: 1 unknown");
             });
+        }
+
+        @Test
+        @DisplayName("rule ids the server does not know are counted in the action log, not copied into it")
+        void unknownIdsAreOnlyCounted() {
+            String[] changes = new String[100];
+            for (int i = 0; i < 100; i++) {
+                changes[i] = "{\"target\":\"rule\",\"id\":\"" + "\uD83D\uDE00".repeat(64) + "\",\"value\":" + i + "}";
+            }
+            changes[0] = "{\"target\":\"pvp\",\"value\":false}";
+            update(changes);
+            assertThat(audit).singleElement().satisfies(entry ->
+                    assertThat(entry.getTarget()).isEqualTo("world: pvp; refused: 99 unknown"));
+        }
+
+        @Test
+        @DisplayName("a PvP change another plugin cancels is managed_by_plugin, and PvP stays")
+        void pvpCancelled() {
+            world.cancelRules = true;
+            assertRefused(change("{\"target\":\"pvp\",\"value\":false}"), "managed_by_plugin");
+            assertThat(world.getPVP()).isTrue();
         }
 
         @Test

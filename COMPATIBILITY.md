@@ -932,15 +932,18 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     a whole-number rule is shown when the server limits it.
   - A world without a clock, such as the Nether, has no time setting, and a world the server runs no weather in has
     no weather setting. In a hardcore world the only accepted difficulty is `hard`.
-  - Each change of a request is applied on its own. A refused change keeps its old value and does not stop the others.
+  - Each change of a request is applied on its own. A refused change does not stop the others and
+    keeps its old value, unless another plugin replaced the value with its own; then that value stays.
   - While `time.affects-all-worlds` is on in Paper's `config/paper-global.yml`, changing the time of one world also
     changes it in every world that uses the same clock.
-  - A save writes the whole world to disk before it is answered and occupies the server thread meanwhile. How long
-    depends on how much of the world is loaded and changed. If it takes longer than 25 seconds, the panel is told that
-    it did not finish in time; the save itself continues. While automatic saving is on, the server logs its warning
-    about a manual save the first time.
+  - A save is answered `ok` when the server has finished the save call. A write error, for example on a full disk,
+    appears only in the console. The save occupies the server thread meanwhile; how long depends on how much of the
+    world is loaded and changed. If it takes longer than 25 seconds, the panel is told that it did not finish in time;
+    the save itself continues. If it takes longer than `timeout-time` in `spigot.yml` (60 seconds by default), the
+    server's watchdog treats the server as hung and shuts it down. While automatic saving is on, the server logs its
+    warning about a manual save the first time.
   - Changes, saves and refused attempts are written to the remote action log with the world and the names of the
-    settings, without the values. Reads are not.
+    settings, without the values. Rule ids the server does not know are only counted. Reads are not recorded.
 - As of 7.11.0, a plugin that cancels or replaces a change of a game rule, the time or the weather is respected when the
   change comes from the panel: the panel shows the change as refused by another plugin (`managed_by_plugin`). This
   covers listeners of modules and of external plugins; neither needs a change. The events are the server's own, such

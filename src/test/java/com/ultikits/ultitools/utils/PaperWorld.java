@@ -137,6 +137,14 @@ class PaperWorld extends WorldMock {
         super.setDifficulty(isHardcore() ? Difficulty.HARD : difficulty);
     }
 
+    /** On the server PvP is a game rule, so the same listener can cancel it. */
+    @Override
+    public void setPVP(boolean pvp) {
+        if (!cancelRules) {
+            super.setPVP(pvp);
+        }
+    }
+
     @Override
     public <T> boolean setGameRule(GameRule<T> rule, T value) {
         if (highest != null && value instanceof Integer number && (number < 0 || number > highest)) {
