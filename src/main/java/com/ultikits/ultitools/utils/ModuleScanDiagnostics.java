@@ -64,14 +64,17 @@ public final class ModuleScanDiagnostics {
     /**
      * The cause phrase shared by this class's scan summary and {@code PluginManager}'s refusal of a
      * module whose declared main class fails to link against this framework, so an operator reads one
-     * wording for one cause.
+     * wording for one cause. The failure does not show which side is older, so the phrase does not
+     * say (#1989); the constant keeps its earlier name for binary compatibility.
      */
-    public static final String OLDER_API_CAUSE = "built against an older UltiTools-API version";
+    public static final String OLDER_API_CAUSE = "not compatible with the installed UltiTools-API version";
 
-    /** The pointer to the compatibility record that follows {@link #OLDER_API_CAUSE} in both places. */
+    /** What to do about {@link #OLDER_API_CAUSE}, for either direction, in both places. */
     public static final String COMPATIBILITY_POINTER =
-            "see https://github.com/UltiKits/UltiTools-Reborn/blob/main/COMPATIBILITY.md"
-                    + "#compatibility-and-versioning-policy for the 7.0 migration guide";
+            "If the JAR was built for a newer UltiTools-API version, update UltiTools-API; if it was built for an "
+                    + "older one, install or rebuild the JAR for the installed version (see "
+                    + "https://github.com/UltiKits/UltiTools-Reborn/blob/main/COMPATIBILITY.md"
+                    + "#compatibility-and-versioning-policy for the 7.0 migration guide).";
 
     /** One accumulator entry per scan; cleared as each is emitted. */
     private static final Map<String, List<String>> SKIPPED_CLASSES_BY_SCAN = new ConcurrentHashMap<>();
@@ -120,6 +123,9 @@ public final class ModuleScanDiagnostics {
         String message = ownerLabel + " skipped " + skipped.size()
                 + " class(es) that failed to load or initialize during startup and continued loading without "
                 + "them: " + String.join(", ", skipped) + ".";
+        if (skipped.stream().anyMatch(entry -> entry.contains(OLDER_API_CAUSE))) {
+            message += " " + COMPATIBILITY_POINTER;
+        }
         DIAGNOSTICS_LOGGER.log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED, message).render());
     }
 
@@ -127,7 +133,7 @@ public final class ModuleScanDiagnostics {
         if (cause instanceof ExceptionInInitializerError) {
             return className + " (class initialization failed" + inlineCause(cause) + ")";
         }
-        boolean frameworkMismatch = false;
+        Throwable frameworkMismatch = null;
         Throwable cursor = cause;
         for (int depth = 0; cursor != null && depth < 8; depth++, cursor = cursor.getCause()) {
             String message = cursor.getMessage();
@@ -144,13 +150,16 @@ public final class ModuleScanDiagnostics {
                     return className + " (missing server class " + normalized
                             + "; handlers/signatures requiring this class are unavailable on this server)";
                 }
-                frameworkMismatch |= normalized.startsWith("com.ultikits.ultitools.");
-            } else if (cursor instanceof IncompatibleClassChangeError) {
-                frameworkMismatch |= normalized.contains("com.ultikits.ultitools.");
+                if (frameworkMismatch == null && normalized.startsWith("com.ultikits.ultitools.")) {
+                    frameworkMismatch = cursor;
+                }
+            } else if (cursor instanceof IncompatibleClassChangeError && frameworkMismatch == null
+                    && normalized.contains("com.ultikits.ultitools.")) {
+                frameworkMismatch = cursor;
             }
         }
-        return frameworkMismatch ? className + " (" + OLDER_API_CAUSE + " -- " + COMPATIBILITY_POINTER + ")"
-                : className + " (class linkage failed" + inlineCause(cause) + ")";
+        return className + " (" + (frameworkMismatch == null ? "class linkage failed" + inlineCause(cause)
+                : OLDER_API_CAUSE + inlineCause(frameworkMismatch)) + ")";
     }
 
     /**

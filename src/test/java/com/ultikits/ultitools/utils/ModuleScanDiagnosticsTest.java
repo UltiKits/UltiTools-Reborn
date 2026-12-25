@@ -84,12 +84,38 @@ class ModuleScanDiagnosticsTest {
     }
 
     @Test
-    void genuineFrameworkMismatchKeepsItsExistingAdvice() {
+    @DisplayName("a missing framework class is named without claiming which side is older (#1989)")
+    void missingFrameworkClassIsNamedWithoutClaimingADirection() {
+        String owner = "Plugin 'NewerPlugin-" + System.nanoTime() + "'";
+        ModuleScanDiagnostics.recordSkippedClass(owner, "fixture.NewCommand",
+                new NoClassDefFoundError("com/ultikits/ultitools/NewClass"));
+        ModuleScanDiagnostics.recordSkippedClass(owner, "fixture.OtherCommand",
+                new IllegalStateException("wrapper", new NoClassDefFoundError("com/ultikits/ultitools/OtherClass")));
+        ModuleScanDiagnostics.emitSummary(owner);
+        String message = withLevel(Level.SEVERE).get(0).getMessage();
+        assertFalse(message.contains("built against an older"), message);
+        assertTrue(message.contains("fixture.NewCommand (not compatible with the installed UltiTools-API version: "
+                + "java.lang.NoClassDefFoundError: com/ultikits/ultitools/NewClass)"), message);
+        assertTrue(message.contains("fixture.OtherCommand (not compatible with the installed UltiTools-API version: "
+                + "java.lang.NoClassDefFoundError: com/ultikits/ultitools/OtherClass)"), message);
+        assertEquals(2, message.split("If the JAR was built for a newer UltiTools-API version, "
+                + "update UltiTools-API; if it was built for an older one, "
+                + "install or rebuild the JAR for the installed version", -1).length,
+                "both directions are named, once per summary: " + message);
+        assertDiagnostic(message, ErrorCode.MODULE_CLASSES_SKIPPED, owner);
+        assertTrue(message.contains("or update UltiTools-API if the JAR was built for a newer version"), message);
+    }
+
+    @Test
+    void frameworkMemberMismatchNamesTheMemberAndBothDirections() {
         String module = "framework-gap-" + System.nanoTime();
         ModuleScanDiagnostics.recordSkippedClass(module, "fixture.LegacyBean",
                 new NoSuchMethodError("com.ultikits.ultitools.abstracts.UltiToolsPlugin.removed()V"));
         ModuleScanDiagnostics.emitSummary(module);
-        assertTrue(withLevel(Level.SEVERE).get(0).getMessage().contains(ModuleScanDiagnostics.OLDER_API_CAUSE));
+        String message = withLevel(Level.SEVERE).get(0).getMessage();
+        assertTrue(message.contains("not compatible with the installed UltiTools-API version: "
+                + "java.lang.NoSuchMethodError: com.ultikits.ultitools.abstracts.UltiToolsPlugin.removed()V"), message);
+        assertTrue(message.contains(ModuleScanDiagnostics.COMPATIBILITY_POINTER), message);
     }
 
     @Test
@@ -103,6 +129,7 @@ class ModuleScanDiagnosticsTest {
         assertTrue(message.contains("fixture.OptionalBean"));
         assertTrue(message.contains("fixture.BrokenBean"));
         assertFalse(message.contains(ModuleScanDiagnostics.OLDER_API_CAUSE));
+        assertFalse(message.contains(ModuleScanDiagnostics.COMPATIBILITY_POINTER));
     }
 
     @Test

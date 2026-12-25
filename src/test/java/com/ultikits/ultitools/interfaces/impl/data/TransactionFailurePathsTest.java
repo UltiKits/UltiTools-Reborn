@@ -28,6 +28,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.sql.DataSource;
@@ -123,6 +124,8 @@ class TransactionFailurePathsTest {
     static final class Faults {
         final AtomicInteger rollbackFailures = new AtomicInteger();
         final AtomicInteger commitFailures = new AtomicInteger();
+        /** How many times switching auto-commit back on throws. */
+        final AtomicInteger autoCommitRestoreFailures = new AtomicInteger();
         /** The id-assignment UPDATE number (1-based) that throws, or 0. */
         volatile int failIdAssignment;
         final AtomicInteger idAssignments = new AtomicInteger();
@@ -185,6 +188,11 @@ class TransactionFailurePathsTest {
                     }
                     faults.events.add("commit");
                 } else if ("setAutoCommit".equals(name)) {
+                    if (Boolean.TRUE.equals(args[0])
+                            && faults.autoCommitRestoreFailures.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                        faults.events.add("auto-commit-restore-failed");
+                        throw new SQLException("injected auto-commit failure");
+                    }
                     faults.events.add("setAutoCommit(" + args[0] + ")");
                 } else if ("close".equals(name)) {
                     faults.events.add("close");
@@ -682,6 +690,17 @@ class TransactionFailurePathsTest {
             return log;
         }
 
+        /** The messages logged at {@code level}. */
+        List<String> messages(java.util.logging.Level level) {
+            List<String> found = new ArrayList<>();
+            for (java.util.logging.LogRecord record : records) {
+                if (level.equals(record.getLevel())) {
+                    found.add(record.getMessage());
+                }
+            }
+            return found;
+        }
+
         /** WARNING records saying a rollback found no active transaction. */
         List<String> strayRollbackWarnings() {
             List<String> stray = new ArrayList<>();
@@ -821,11 +840,15 @@ class TransactionFailurePathsTest {
     @Nested
     @DisplayName("the startup id backfill")
     class StartupIdBackfill {
+        private static final String NOTHING_CHANGED = "nothing was changed";
+        private static final String MAY_BE_STORED = "the ids may already be stored";
 
-        @Test
-        @DisplayName("an id assignment fails and the rollback fails: no partial assignment is stored")
-        void failedBackfillRollbackStoresNoPartialAssignment() throws Exception {
-            JdbcDataSource raw = new JdbcDataSource();
+        private JdbcDataSource raw;
+        private FaultyDataSource faulty;
+
+        @BeforeEach
+        void createRowsWithoutId() throws Exception {
+            raw = new JdbcDataSource();
             raw.setURL("jdbc:h2:file:" + tempDir.resolve("backfill").toAbsolutePath() + ";MODE=MySQL");
             raw.setUser("sa");
             try (Connection connection = raw.getConnection(); Statement statement = connection.createStatement()) {
@@ -834,22 +857,84 @@ class TransactionFailurePathsTest {
                 statement.execute("CREATE TABLE tfp_row (`id` VARCHAR(255), `name` VARCHAR(255))");
                 statement.execute("INSERT INTO tfp_row (`id`, `name`) VALUES (NULL, 'a'), (NULL, 'b'), (NULL, 'c')");
             }
-            FaultyDataSource faulty = new FaultyDataSource(raw);
-            faulty.faults.failIdAssignment = 2;
-            faulty.faults.rollbackFailures.set(1);
+            faulty = new FaultyDataSource(raw);
+        }
 
-            new SQLiteDataOperator<>(faulty, Row.class);
-
+        private int rowsWithAnId() throws SQLException {
             try (Connection connection = raw.getConnection(); Statement statement = connection.createStatement();
                  ResultSet resultSet = statement.executeQuery("SELECT COUNT(*) FROM tfp_row WHERE `id` IS NOT NULL")) {
                 resultSet.next();
-                assertThat(resultSet.getInt(1)).as("rows given an id").isZero();
+                return resultSet.getInt(1);
             }
+        }
+
+        private ManagerLog openOperator() {
+            try (ManagerLog log = ManagerLog.capture(AbstractRelationalDataOperator.class)) {
+                new SQLiteDataOperator<>(faulty, Row.class);
+                return log;
+            }
+        }
+
+        @Test
+        @DisplayName("an id assignment fails and the rollback fails: no partial assignment is stored, and the log says so")
+        void failedBackfillRollbackStoresNoPartialAssignment() throws Exception {
+            faulty.faults.failIdAssignment = 2;
+            faulty.faults.rollbackFailures.set(1);
+
+            ManagerLog log = openOperator();
+
+            assertThat(rowsWithAnId()).as("rows given an id").isZero();
             assertThat(faulty.faults.events).contains("id-assignment-failed", "rollback-failed");
             assertThat(faulty.faults.afterFirstFailure()).doesNotContain("commit");
             List<String> afterRollback = new ArrayList<>(faulty.faults.events.subList(
                     faulty.faults.events.indexOf("rollback-failed") + 1, faulty.faults.events.size()));
             assertThat(afterRollback).as("calls after the failed rollback").doesNotContain("setAutoCommit(true)");
+            assertThat(log.messages(Level.SEVERE)).singleElement().asString()
+                    .contains(NOTHING_CHANGED).doesNotContain(MAY_BE_STORED);
+        }
+
+        @Test
+        @DisplayName("the commit fails and the rollback succeeds: the log says that nothing was changed")
+        void failedCommitThatIsRolledBackChangedNothing() throws Exception {
+            faulty.faults.commitFailures.set(1);
+
+            ManagerLog log = openOperator();
+
+            assertThat(rowsWithAnId()).isZero();
+            assertThat(faulty.faults.events).containsSubsequence("commit-failed", "rollback", "setAutoCommit(true)");
+            assertThat(log.messages(Level.SEVERE)).singleElement().asString()
+                    .contains(NOTHING_CHANGED).doesNotContain(MAY_BE_STORED);
+        }
+
+        @Test
+        @DisplayName("the commit and the rollback fail: the log says that the ids may already be stored (#1972)")
+        void failedCommitAndRollbackIsReportedAsUnknown() {
+            faulty.faults.commitFailures.set(1);
+            faulty.faults.rollbackFailures.set(1);
+
+            ManagerLog log = openOperator();
+
+            assertThat(faulty.faults.events).containsSubsequence("commit-failed", "rollback-failed", "close")
+                    .doesNotContain("setAutoCommit(true)");
+            assertThat(log.messages(Level.SEVERE)).singleElement().asString()
+                    .contains("tfp_row", MAY_BE_STORED, "The next start checks again").doesNotContain(NOTHING_CHANGED);
+        }
+
+        @Test
+        @DisplayName("auto-commit cannot be restored after the commit: the repair is reported as done (#1972)")
+        void failedAutoCommitRestoreStillReportsTheStoredIds() throws Exception {
+            faulty.faults.autoCommitRestoreFailures.set(1);
+
+            ManagerLog log = openOperator();
+
+            assertThat(rowsWithAnId()).isEqualTo(3);
+            assertThat(log.messages(Level.SEVERE)).isEmpty();
+            assertThat(log.messages(Level.INFO)).singleElement().asString()
+                    .startsWith("Assigned an id to 3 row(s) of table 'tfp_row'");
+            assertThat(log.messages(Level.WARNING)).singleElement().asString()
+                    .contains("Failed to restore auto-commit", "tfp_row", "discarding the connection");
+            assertThat(faulty.faults.events).containsSubsequence("commit", "auto-commit-restore-failed", "close");
+            assertThat(faulty.faults.count("close")).as("the discarded connection is closed once").isEqualTo(1);
         }
     }
 
