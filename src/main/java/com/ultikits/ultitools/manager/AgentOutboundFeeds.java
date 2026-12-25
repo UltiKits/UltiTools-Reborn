@@ -509,14 +509,7 @@ public final class AgentOutboundFeeds {
         if (current == null) {
             return;
         }
-        if (tpsClockPrimed) {
-            monitor.sampleTpsAndCpu();
-        } else {
-            tpsClockPrimed = monitor.primeTpsClock();
-        }
-        if (telemetryEnabled.getAsBoolean()) {
-            performance.sample();
-        }
+        takeSamples();
         recordMinute(current);
         LiveConnection connection = live;
         if (connection == null || !connection.channel().isOpen() || !telemetryEnabled.getAsBoolean()) {
@@ -535,6 +528,18 @@ public final class AgentOutboundFeeds {
             current.tick(connection.channel());
         } else {
             connection.onDemand().runOnMainThread();
+        }
+    }
+
+    /** Samples TPS and CPU, or starts the TPS clock on the first run, and the tick time while monitoring is on. */
+    private void takeSamples() {
+        if (tpsClockPrimed) {
+            monitor.sampleTpsAndCpu();
+        } else {
+            tpsClockPrimed = monitor.primeTpsClock();
+        }
+        if (telemetryEnabled.getAsBoolean()) {
+            performance.sample();
         }
     }
 
