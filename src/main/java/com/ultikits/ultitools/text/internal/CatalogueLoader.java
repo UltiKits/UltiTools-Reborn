@@ -2,7 +2,9 @@ package com.ultikits.ultitools.text.internal;
 
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URL;
 import java.nio.ByteBuffer;
@@ -23,7 +25,7 @@ import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
-import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -76,8 +78,21 @@ public final class CatalogueLoader {
         return new Loaded(catalogue, diagnostics, files);
     }
 
-    /** Metadata is present only when the external plugin's own code source has a recognized locale file. */
-    record ExternalSource(@Nullable String sourceLanguage) { }
+    /**
+     * Metadata is present only when the external plugin's own code source has a recognized locale file.
+     * A descriptor the server accepts but UltiTools cannot read leaves no source language and says why.
+     */
+    record ExternalSource(@Nullable String sourceLanguage, @Nullable String descriptorProblem) {
+        static final ExternalSource NO_DESCRIPTOR = new ExternalSource(null, null);
+
+        static ExternalSource read(String descriptor, InputStream content) throws IOException {
+            try (var reader = new InputStreamReader(content, StandardCharsets.UTF_8)) {
+                return new ExternalSource(PluginYmlReader.load(reader).getString("source-language"), null);
+            } catch (InvalidConfigurationException malformed) {
+                return new ExternalSource(null, "a " + descriptor + " UltiTools cannot read (" + malformed.getMessage() + ")");
+            }
+        }
+    }
 
     @Nullable ExternalSource inspectExternal(@Nullable URL location) throws IOException {
         if (location == null) {
@@ -92,7 +107,7 @@ public final class CatalogueLoader {
         }
         try (JarFile jar = new JarFile(path.toFile())) {
             return jar.stream().anyMatch(CatalogueLoader::isExternalCatalogue)
-                    ? new ExternalSource(readSourceLanguage(jar)) : null;
+                    ? readExternalDescriptor(jar) : null;
         }
     }
 
@@ -112,11 +127,9 @@ public final class CatalogueLoader {
             descriptor = root.resolve("plugin.yml");
         }
         if (!Files.isRegularFile(descriptor)) {
-            return new ExternalSource(null);
+            return ExternalSource.NO_DESCRIPTOR;
         }
-        try (var reader = Files.newBufferedReader(descriptor)) {
-            return new ExternalSource(YamlConfiguration.loadConfiguration(reader).getString("source-language"));
-        }
+        return ExternalSource.read(descriptor.getFileName().toString(), Files.newInputStream(descriptor));
     }
 
     private static boolean isExternalCatalogue(JarEntry entry) {
@@ -135,17 +148,13 @@ public final class CatalogueLoader {
         return LocaleNames.parse(file.substring(0, file.length() - ".yml".length()));
     }
 
-    private static @Nullable String readSourceLanguage(JarFile jar) throws IOException {
+    private static ExternalSource readExternalDescriptor(JarFile jar) throws IOException {
         JarEntry descriptor = jar.getJarEntry("paper-plugin.yml");
         if (descriptor == null) {
             descriptor = jar.getJarEntry("plugin.yml");
         }
-        if (descriptor == null) {
-            return null;
-        }
-        try (var reader = new InputStreamReader(jar.getInputStream(descriptor), StandardCharsets.UTF_8)) {
-            return YamlConfiguration.loadConfiguration(reader).getString("source-language");
-        }
+        return descriptor == null ? ExternalSource.NO_DESCRIPTOR
+                : ExternalSource.read(descriptor.getName(), jar.getInputStream(descriptor));
     }
 
     /** Reads operator-owned overrides without creating or rewriting any operator file. */

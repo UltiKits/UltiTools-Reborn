@@ -2,6 +2,8 @@ package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doThrow;
@@ -13,12 +15,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.io.File;
 import java.io.Reader;
+import java.io.StringReader;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Handler;
@@ -31,6 +35,9 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -131,6 +138,80 @@ class PluginYmlReaderTest {
         LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
         assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
                 jar.getName(), "plugin.yml");
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void descriptorThatBreaksTheParserReturnsEmptyAndNamesTheJar(String line) throws Exception {
+        File jar = writePluginYmlJar("name: Broken\nmain: fixture.Broken\napi-version: 700\n" + line);
+
+        LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
+        assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                "Malformed plugin.yml in module JAR '" + jar.getName() + "'");
+    }
+
+    @Test
+    void refusedSignatureIsNotReportedAsAMalformedDescriptor() {
+        SecurityException digest = new SecurityException("digest error for plugin.yml");
+        Reader signed = mock(Reader.class, invocation -> {
+            throw digest;
+        });
+
+        assertThatThrownBy(() -> PluginYmlReader.load(signed)).isSameAs(digest);
+    }
+
+    @Test
+    void anchorsThatDoNotContainThemselvesAreAccepted() throws Exception {
+        File jar = writePluginYmlJar("name: Shared\nauthors: &people [Ann, Bob]\ncredits: [*people, *people]\n"
+                + "defaults: &defaults {a: 1}\nfirst: *defaults\nsecond: *defaults\n"
+                + "merged: &merged\n  <<: *merged\n  b: 2\n");
+
+        assertThat(PluginYmlReader.readFromJarFile(jar).getName()).isEqualTo("Shared");
+    }
+
+    @Test
+    void descriptorBeyondTheParsersDefaultLimitsIsAccepted() throws Exception {
+        String yaml = "name: Large\nshared: &shared [a]\nuses: [" + "*shared, ".repeat(60) + "*shared]\n"
+                + "deep: " + "[".repeat(60) + "]".repeat(60) + "\n";
+
+        assertThat(PluginYmlReader.load(new StringReader(yaml)).getString("name")).isEqualTo("Large");
+    }
+
+    /** The exact message also shows that the anchor was found before the parser ran out of stack, which takes seconds. */
+    @ParameterizedTest
+    @ValueSource(strings = {"extra: &self {again: *self}", "extra: &self [*self]", "extra: &self [{again: *self}]",
+            "extra: &self {again: [*self]}", "extra: &self {? *self : value}"})
+    void anchorThatRefersToItselfIsNamedAsTheMistake(String line) {
+        assertThatThrownBy(() -> PluginYmlReader.load(new StringReader("name: Broken\n" + line + "\n")))
+                .isInstanceOf(InvalidConfigurationException.class).hasMessage("an anchor refers to itself");
+    }
+
+    /** The walk skips merge keys, so only the parser notices this one. A small stack runs out at once. */
+    @Test
+    void anchorThatReachesItselfThroughAMergeKeyIsRefused() throws Exception {
+        String yaml = "name: Broken\nextra: &self\n  <<: {again: *self}\n";
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread smallStack = new Thread(null, () -> failure.set(
+                catchThrowable(() -> PluginYmlReader.load(new StringReader(yaml)))), "small-stack", 256 * 1024);
+        smallStack.start();
+        smallStack.join();
+
+        assertThat(failure.get()).isInstanceOf(InvalidConfigurationException.class)
+                .hasMessage("an anchor refers to itself, or values are nested too deeply");
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.ultikits.ultitools.bootstrap.BootstrapFixtures#malformedDescriptorLines")
+    void malformedDescriptorInAClassDirectoryNamesItsPath(String line) throws Exception {
+        Path directory = tempDir.toPath().resolve("directory-classes");
+        Files.createDirectories(directory.resolve("fixture"));
+        Files.write(directory.resolve("fixture/Loose.class"), BootstrapFixtures.plainClass("fixture.Loose"));
+        Path descriptor = Files.writeString(directory.resolve("plugin.yml"), "name: Broken\n" + line);
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {directory.toUri().toURL()}, null)) {
+            Class<?> loose = loader.loadClass("fixture.Loose");
+            LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.read(loose));
+            assertThat(warning.getMessage()).contains(descriptor.toString());
+        }
     }
 
     @Test

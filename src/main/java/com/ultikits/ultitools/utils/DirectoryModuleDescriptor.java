@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import org.bukkit.configuration.InvalidConfigurationException;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -87,9 +86,7 @@ public final class DirectoryModuleDescriptor {
             return false;
         }
         try (var reader = new InputStreamReader(Files.newInputStream(candidate))) {
-            YamlConfiguration configuration = new YamlConfiguration();
-            configuration.load(reader);
-            return moduleClass.equals(configuration.getString("main"));
+            return moduleClass.equals(PluginYmlReader.load(reader).getString("main"));
         } catch (IOException | InvalidConfigurationException ignored) {
             return false;
         }

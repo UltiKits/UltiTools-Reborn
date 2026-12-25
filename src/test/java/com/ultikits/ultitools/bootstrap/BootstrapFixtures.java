@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -21,6 +22,16 @@ import java.util.List;
 public final class BootstrapFixtures {
     private BootstrapFixtures() {
         // Test fixture factory only.
+    }
+
+    /**
+     * Lines that make an otherwise valid {@code plugin.yml} unreadable: an empty key, an empty section key, a
+     * mapping that contains itself, and a list that contains itself at one remove, which parses but
+     * overflows the stack as soon as it is rendered as text.
+     */
+    public static Stream<String> malformedDescriptorLines() {
+        return Stream.of("'': value\n", "'': {nested: value}\n", "extra: &self {again: *self}\n",
+                "source-language: &self [[*self]]\n", "extra: &self [{again: *self}]\n");
     }
 
     public static Path jar(Path path, String descriptor, Map<String, byte[]> classes) throws IOException {
