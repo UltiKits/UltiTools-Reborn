@@ -6,6 +6,7 @@ import static com.ultikits.ultitools.utils.ScheduledTaskTest.task;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonArray;
@@ -23,7 +24,9 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.websocket.CloudLimits;
 import com.ultikits.ultitools.websocket.CloudRequest;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
+import java.io.FilterWriter;
 import java.io.IOException;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,6 +59,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockito.MockedStatic;
 
 /**
  * The four {@code schedule.*} requests against the real task service and a real file. Every answer goes through the
@@ -547,6 +551,80 @@ class ScheduleRequestHandlerTest {
         JsonObject data = list();
         assertThat(data.get("revision").getAsLong()).isEqualTo(1);
         assertThat(data.getAsJsonArray("tasks")).hasSize(1);
+    }
+
+    /** A file this large fails while it is written, not at the flush at its end. */
+    @Test
+    void aDiskThatFillsUpWhileALargeFileIsWrittenKeepsTheOldTasks() throws IOException {
+        String text = "{\"kind\":\"announce\",\"text\":\"" + "x".repeat(1000) + "\"}";
+        String id = "";
+        for (int i = 0; i < 6; i++) {
+            id = create(task(FIVE, text, text, text, text));
+        }
+        byte[] stored = Files.readAllBytes(file);
+        ScheduledTasks.State before = tasks.snapshot();
+        MockedStatic<OwnerOnlyAtomicFile> fullDisk = tasks.submit(ScheduleRequestHandlerTest::fillDisk).join();
+        assertRefused(answer("schedule.save", saving(6, task(FIVE, ANNOUNCE))), "write_denied", null, null);
+        JsonObject update = with(task(FIVE, ANNOUNCE), "id", "\"" + id + "\"");
+        assertRefused(answer("schedule.save", saving(6, update)), "write_denied", null, null);
+        assertRefused(answer("schedule.delete", deleting(6, id)), "write_denied", null, null);
+        assertThat(tasks.snapshot()).isSameAs(before);
+        assertThat(file).hasBinaryContent(stored);
+        assertThat(file.getParent()).as("no half-written file is left").isDirectoryNotContaining("glob:**.tmp");
+        assertThat(audit.subList(6, 9)).extracting(RemoteActionLog.Entry::getReason).containsOnly("write_denied");
+
+        tasks.submit(() -> {
+            fullDisk.close();
+            return null;
+        }).join();
+        assertThat(answer("schedule.delete", deleting(6, id)).get("status").getAsString()).isEqualTo("ok");
+        assertThat(tasks.snapshot().tasks()).hasSize(5);
+    }
+
+    /** Writes the real file, but only its first 20,000 characters fit. Static mocks belong to one thread: the task thread. */
+    private static MockedStatic<OwnerOnlyAtomicFile> fillDisk() {
+        return mockStatic(OwnerOnlyAtomicFile.class, call -> {
+            if (call.getArguments().length != 3) {
+                return call.callRealMethod();
+            }
+            OwnerOnlyAtomicFile.WriterBody body = call.getArgument(2);
+            OwnerOnlyAtomicFile.write(call.getArgument(0), call.getArgument(1),
+                    out -> body.writeTo(new LittleSpace(out)), null);
+            return null;
+        });
+    }
+
+    private static final class LittleSpace extends FilterWriter {
+        private int left = 20_000;
+
+        private LittleSpace(Writer out) {
+            super(out);
+        }
+
+        private void take(int length) throws IOException {
+            left -= length;
+            if (left < 0) {
+                throw new IOException("No space left on device");
+            }
+        }
+
+        @Override
+        public void write(int character) throws IOException {
+            take(1);
+            out.write(character);
+        }
+
+        @Override
+        public void write(char[] buffer, int offset, int length) throws IOException {
+            take(length);
+            out.write(buffer, offset, length);
+        }
+
+        @Override
+        public void write(String text, int offset, int length) throws IOException {
+            take(length);
+            out.write(text, offset, length);
+        }
     }
 
     @Test
