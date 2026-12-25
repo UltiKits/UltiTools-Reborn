@@ -103,9 +103,9 @@ public class PluginModuleException extends UltiToolsException {
 
     /**
      * Creates an exception refusing to register a responder for a message type the framework
-     * itself already owns (D-26). Single-owner semantics apply to the framework's own 24 message
+     * itself already owns (D-26). Single-owner semantics apply to the framework's own message
      * types exactly as they do to another module's — without this check, a module could silently
-     * take over {@code execute_command}.
+     * take over {@code command.execute}.
      *
      * @param messageType the message type the framework already serves
      * @return a new PluginModuleException
