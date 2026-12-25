@@ -918,6 +918,17 @@ This patch only fixes defects and adds no public API.
 
 #### Configuration (7.10.1)
 
+- As of 7.10.1, a configuration whose missing keys or comments could not be written when it was registered keeps the values
+  it read as the baseline of the next reload ([#1959](https://github.com/UltiKits/UltiTools-Reborn/issues/1959)). This
+  concerns configurations a module registers itself, directly or by package, after its start-up load; configurations loaded
+  during module start-up or by `UltiToolsAPI.connect(this)` already did this. Before, a key the operator then deleted kept
+  its old value on reload, and a change the module had made in memory was silently replaced by the file's value. Now the
+  deleted key returns to its declared default and the module's change is kept, as the reload merge rule says. A
+  configuration registered on its own is now also protected after such a failure: nothing is written to the file until a
+  reload succeeds, `saveOperatorChange` and the other operator writes are refused with that reason, and the stop message
+  says the file could not be written instead of listing its settings as never saved. After that reload, `@Scheduled` and
+  `@CmdCD` values bound to it are updated again. Nothing to do.
+
 #### Module loading (7.10.1)
 
 #### Start-up (7.10.1)
@@ -4209,7 +4220,8 @@ record in `compatibility/archive/6.x/records/6.3.0.md`.
 Package/directory configuration registration buffers initialization writes until every
 entity binds and validates. A refused batch creates no file and changes no existing file, including
 missing-key and language-token comment rewrites. Once accepted, files persist independently; an I/O
-failure preserves earlier successful files and protects the failed entity until a successful reload.
+failure preserves earlier successful files and protects the failed entity until a successful reload. As of 7.10.1 the same
+holds for standalone registration.
 The flush writes through the write gate (see "Rendering and save fallback") and only while the file still
 holds the bytes read at registration; an edit made in between is kept, with one warning.
 Standalone registration still writes immediately. Framework-internal initialization bridges are not

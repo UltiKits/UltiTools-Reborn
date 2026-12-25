@@ -225,7 +225,7 @@ final class ConfigEntityComments {
             if (initialize) {
                 return startupWriter.write(entity.configOwner, path, owned.build(), ConfigEntityLoading.expectedBase(loaded),
                         this::updateTokenComments,
-                        () -> failure -> entity.configLoading().initializationNotPublished(loaded.document(), ConfigEntityLoading.expectedBase(loaded), failure));
+                        () -> failure -> entity.configLoading().initializationNotPublished(loaded.document(), entity.savedSnapshot, ConfigEntityLoading.expectedBase(loaded), failure));
             }
             return OperatorFileWriter.write(path, owned.build(), ConfigEntityLoading.expectedBase(loaded), this::updateTokenComments);
         } catch (IOException failure) {

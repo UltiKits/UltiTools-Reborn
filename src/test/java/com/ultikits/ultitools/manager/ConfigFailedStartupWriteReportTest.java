@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -88,11 +89,11 @@ class ConfigFailedStartupWriteReportTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void stopNamesTheFailedWriteAndLeavesTheFileAlone(boolean preparedStartup) throws Exception {
-        denyWrites();
-        if (preparedStartup) { registerDuringPreparedStartup(); } else { registerBatch(); }
+    @EnumSource(Startup.class)
+    void stopNamesTheFailedWriteAndLeavesTheFileAlone(Startup startup) throws Exception {
+        register(startup);
         assertThat(config.limit).as("the valid file was read").isEqualTo(25);
+        clearInvocations(frameworkLogger);
         config.limit = 99;
         config.save();
 
@@ -209,6 +210,57 @@ class ConfigFailedStartupWriteReportTest {
         config.reload();
         assertThat(config.isPresentInFile("limit")).isFalse();
         assertThat(config.isPresentInFile("added")).isTrue();
+    }
+
+    /** The values read before the write failed are the baseline the next reload compares with (#1959). */
+    @ParameterizedTest
+    @EnumSource(Startup.class)
+    void aKeyRemovedAfterAFailedStartupWriteReturnsToItsDefaultOnReload(Startup startup) throws Exception {
+        register(startup);
+        assertThat(config.limit).isEqualTo(25);
+        allowWrites();
+        String edited = "# by hand\nadded:   'x'\nextra: 1.50\n";
+        Files.writeString(file, edited);
+
+        config.reload();
+
+        assertThat(config.limit).as("the declared default").isEqualTo(10);
+        assertThat(config.added).isEqualTo("x");
+        assertThat(Files.readString(file)).as("a reload writes nothing").isEqualTo(edited);
+        assertThat(config.unsavedEntryPaths()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Startup.class)
+    void aModuleChangeAfterAFailedStartupWriteSurvivesTheReload(Startup startup) throws Exception {
+        register(startup);
+        config.limit = 99;
+        allowWrites();
+        String edited = "# by hand\nlimit: 25\nextra: 1.50 # mine\n";
+        Files.writeString(file, edited);
+
+        config.reload();
+
+        assertThat(config.limit).as("the unsaved change").isEqualTo(99);
+        assertThat(Files.readString(file)).as("a reload writes nothing").isEqualTo(edited);
+        config.save();
+        assertThat(Files.readString(file)).isEqualTo(edited.replace("25", "99"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Startup.class)
+    void onlyASuccessfulReloadCompletesAFailedInitialization(Startup startup) throws Exception {
+        register(startup);
+        boolean incomplete = config.isLastInitIncomplete();
+        allowWrites();
+        Files.writeString(file, "limit: -1\n");
+        assertThatThrownBy(config::reload).isInstanceOf(ConfigurationException.class);
+        assertThat(config.isLastInitIncomplete()).as("after a refused reload").isEqualTo(incomplete);
+
+        Files.writeString(file, VALID);
+        config.reload();
+
+        assertThat(config.isLastInitIncomplete()).as("after a reload that read and validated the file").isFalse();
     }
 
     @Test void aMissingFileThatCannotBeCreatedHasNoPresence() throws Exception {
