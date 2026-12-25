@@ -1,0 +1,47 @@
+{
+  "type": "op_result",
+  "stream": "commands",
+  "opId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "kind": "server.scan",
+  "state": "succeeded",
+  "result": {
+    "startedAt": "2025-12-25T08:00:00.000Z",
+    "durationMs": 1850,
+    "complete": true,
+    "chunksScanned": 1200,
+    "chunksTotal": 1200,
+    "entities": [
+      {
+        "type": "minecraft:cow",
+        "count": 640
+      }
+    ],
+    "blockEntities": [],
+    "chunks": [
+      {
+        "world": "world",
+        "x": -12,
+        "z": 40,
+        "entities": 512,
+        "blockEntities": 3,
+        "top": [
+          {
+            "type": "minecraft:cow",
+            "count": 500
+          },
+          {
+            "type": "minecraft:chest",
+            "count": 3
+          }
+        ],
+        "at": {
+          "x": -185.5,
+          "y": 64,
+          "z": 647.25
+        }
+      }
+    ]
+  },
+  "error": null,
+  "finishedAt": "2025-12-25T08:00:00.000Z"
+}

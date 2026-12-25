@@ -1,0 +1,48 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "command.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "output": [
+        "Players: [next]",
+        "",
+        "Docs"
+      ],
+      "truncated": false,
+      "executionMs": 3,
+      "formatted": [
+        [
+          {
+            "text": "Players: ",
+            "color": "#ffaa00",
+            "bold": true
+          },
+          {
+            "text": "[next]",
+            "underlined": true,
+            "hover": "Page 2",
+            "click": {
+              "action": "run_command",
+              "value": "/list 2"
+            }
+          }
+        ],
+        [],
+        [
+          {
+            "text": "Docs",
+            "color": "#55ffff",
+            "click": {
+              "action": "open_url",
+              "value": "https://example.com/docs"
+            }
+          }
+        ]
+      ]
+    }
+  }
+}

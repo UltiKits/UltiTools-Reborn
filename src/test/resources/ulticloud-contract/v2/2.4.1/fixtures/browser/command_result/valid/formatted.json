@@ -1,0 +1,40 @@
+{
+  "type": "command_result",
+  "stream": "commands",
+  "commandId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "success": true,
+  "output": [
+    "Players: [next]",
+    "",
+    "Docs"
+  ],
+  "formatted": [
+    [
+      {
+        "text": "Players: ",
+        "color": "#ffaa00",
+        "bold": true
+      },
+      {
+        "text": "[next]",
+        "underlined": true,
+        "hover": "Page 2",
+        "click": {
+          "action": "run_command",
+          "value": "/list 2"
+        }
+      }
+    ],
+    [],
+    [
+      {
+        "text": "Docs",
+        "color": "#55ffff",
+        "click": {
+          "action": "open_url",
+          "value": "https://example.com/docs"
+        }
+      }
+    ]
+  ]
+}

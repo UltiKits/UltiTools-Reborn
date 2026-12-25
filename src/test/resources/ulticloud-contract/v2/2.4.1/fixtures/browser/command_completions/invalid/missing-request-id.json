@@ -1,0 +1,13 @@
+{
+  "expect": "invalid_message",
+  "why": "必须带回提问时的 requestId",
+  "frame": {
+    "type": "command_completions",
+    "stream": "commands",
+    "start": 9,
+    "suggestions": [
+      "creative"
+    ],
+    "truncated": false
+  }
+}

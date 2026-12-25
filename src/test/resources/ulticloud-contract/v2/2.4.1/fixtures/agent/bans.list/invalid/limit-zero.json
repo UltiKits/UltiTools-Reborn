@@ -1,0 +1,15 @@
+{
+  "expect": "invalid_message",
+  "why": "limit 至少为 1",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "bans.list",
+    "ts": 1766649600000,
+    "payload": {
+      "query": null,
+      "cursor": null,
+      "limit": 0
+    }
+  }
+}

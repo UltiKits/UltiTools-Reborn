@@ -1,0 +1,857 @@
+{
+  "expect": "invalid_message",
+  "why": "实体最多 200 种",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "server.scan.result",
+    "ts": 1766649600000,
+    "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+    "payload": {
+      "status": "ok",
+      "data": {
+        "startedAt": 1766649600000,
+        "durationMs": 1850,
+        "complete": true,
+        "chunksScanned": 1200,
+        "chunksTotal": 1200,
+        "entities": [
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          },
+          {
+            "type": "a",
+            "count": 1
+          }
+        ],
+        "blockEntities": [
+          {
+            "type": "minecraft:chest",
+            "count": 90
+          }
+        ],
+        "chunks": [
+          {
+            "world": "world",
+            "x": -12,
+            "z": 40,
+            "entities": 512,
+            "blockEntities": 3,
+            "top": [
+              {
+                "type": "minecraft:cow",
+                "count": 500
+              },
+              {
+                "type": "minecraft:chest",
+                "count": 3
+              }
+            ],
+            "at": {
+              "x": -185.5,
+              "y": 64,
+              "z": 647.25
+            }
+          }
+        ]
+      }
+    }
+  }
+}

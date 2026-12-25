@@ -236,7 +236,11 @@ class UltiCloudStubSelfTest {
         assertThat(contract.message("command.execute").ackFirst()).isTrue();
         assertThat(contract.message("player.link.create").replies())
                 .containsExactly("player.link.created", "player.link.completed", "player.link.expired");
-        assertThat(contract.messages()).hasSize(68);
+        assertThat(contract.messages()).hasSize(96);
+        assertThat(List.of("server:info", "backups", "commands:formatted", "telemetry:performance",
+                "telemetry:plugin-details")).as("capabilities of requests and of optional fields")
+                .allMatch(contract::knowsCapability);
+        assertThat(contract.knowsCapability("no:such-capability")).isFalse();
     }
 
     @Test

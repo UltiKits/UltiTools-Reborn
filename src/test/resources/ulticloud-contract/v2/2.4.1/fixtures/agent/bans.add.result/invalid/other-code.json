@@ -1,0 +1,16 @@
+{
+  "expect": "invalid_message",
+  "why": "只有列出的错误码",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "bans.add.result",
+    "ts": 1766649600000,
+    "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+    "payload": {
+      "status": "error",
+      "code": "not_banned",
+      "message": "x"
+    }
+  }
+}

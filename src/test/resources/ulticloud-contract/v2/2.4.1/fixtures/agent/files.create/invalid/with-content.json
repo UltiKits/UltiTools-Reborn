@@ -1,0 +1,15 @@
+{
+  "expect": "invalid_message",
+  "why": "新建的文件是空的，内容用 files.write 写",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "files.create",
+    "ts": 1766649600000,
+    "payload": {
+      "path": "a.yml",
+      "type": "file",
+      "content": "x"
+    }
+  }
+}

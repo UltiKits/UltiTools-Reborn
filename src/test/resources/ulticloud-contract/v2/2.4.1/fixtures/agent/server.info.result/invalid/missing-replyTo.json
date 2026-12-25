@@ -1,0 +1,39 @@
+{
+  "expect": "invalid_message",
+  "why": "结果必须带 replyTo",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "server.info.result",
+    "ts": 1766649600000,
+    "payload": {
+      "status": "ok",
+      "data": {
+        "java": {
+          "version": "25.0.1",
+          "vendor": "Eclipse Adoptium",
+          "gc": [
+            "G1 Young Generation",
+            "G1 Old Generation"
+          ]
+        },
+        "os": {
+          "name": "Linux",
+          "version": "6.8.0",
+          "arch": "amd64"
+        },
+        "cpuCores": 8,
+        "software": {
+          "name": "Paper",
+          "minecraftVersion": "26.3",
+          "build": 258,
+          "channel": "stable"
+        },
+        "testedPaper": {
+          "minecraftVersion": "26.3",
+          "build": 258
+        }
+      }
+    }
+  }
+}

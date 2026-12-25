@@ -1,0 +1,26 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "players.get.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+      "name": "Notch",
+      "online": true,
+      "firstSeenAt": 1766563200000,
+      "lastSeenAt": 1766649600000,
+      "op": false,
+      "banned": false,
+      "playSeconds": 36000,
+      "deaths": 12,
+      "playerKills": 1,
+      "mobKills": 340,
+      "sessions": 25,
+      "pingMs": 42,
+      "ban": null
+    }
+  }
+}

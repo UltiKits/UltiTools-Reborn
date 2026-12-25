@@ -1,0 +1,60 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "plugins.snapshot",
+  "ts": 1766649600000,
+  "payload": {
+    "plugins": [
+      {
+        "name": "Shop",
+        "version": "2.1.0",
+        "description": "A shop",
+        "enabled": false,
+        "details": {
+          "authors": [
+            "alice",
+            "bob"
+          ],
+          "website": "https://example.com/shop",
+          "depends": [
+            "Vault"
+          ],
+          "softDepends": [
+            "PlaceholderAPI"
+          ],
+          "missing": [
+            "Vault"
+          ]
+        }
+      }
+    ],
+    "notLoaded": [
+      {
+        "file": "Broken-1.0.jar",
+        "name": null,
+        "version": null,
+        "reason": "invalid_descriptor",
+        "missing": [],
+        "message": "plugin.yml has no main class"
+      },
+      {
+        "file": "Shop.jar",
+        "name": "Shop",
+        "version": "2.1.0",
+        "reason": "missing_dependency",
+        "missing": [
+          "Vault"
+        ],
+        "message": null
+      },
+      {
+        "file": "New.jar",
+        "name": "New",
+        "version": "1.0",
+        "reason": "unknown",
+        "missing": [],
+        "message": "added after the server started"
+      }
+    ]
+  }
+}

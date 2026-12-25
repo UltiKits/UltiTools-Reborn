@@ -1,0 +1,15 @@
+{
+  "expect": "invalid_message",
+  "why": "error.code 取第 6 节的错误码",
+  "frame": {
+    "type": "command_status",
+    "stream": "commands",
+    "commandId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "status": "failed",
+    "at": "2026-12-26T03:00:00.000Z",
+    "error": {
+      "code": "maybe_executed",
+      "message": "x"
+    }
+  }
+}

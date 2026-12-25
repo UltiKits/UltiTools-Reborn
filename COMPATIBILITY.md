@@ -919,6 +919,24 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.11)
 
+#### New reserved panel message names (7.11)
+
+As of 7.11.0, the 28 message names that panel protocol 2.4.0 adds belong to the framework:
+
+- `files.create`, `files.move`, `files.copy`;
+- `command.complete`;
+- `server.info`, `server.scan`;
+- `players.search`, `players.get`;
+- `bans.list`, `bans.add`, `bans.remove`;
+- `world.settings.get`, `world.settings.update`, `world.save`;
+- each of these names followed by `.result`.
+
+`PanelResponderRegistry#registerResponder` refuses a responder registered under one of these exact names with
+`ULTI-7003`. Earlier versions accepted it. The refusal applies to every module and external plugin, whatever its own
+name or identifier is. If a module lets the exception escape from `registerSelf()`, the framework logs it and does not
+load that module. If an external plugin lets it escape from `onEnable()`, Paper logs it and disables that plugin.
+Rename the action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
+
 ### Module loading and components (7.11)
 
 ### Services and helpers (7.11)

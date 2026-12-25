@@ -1,0 +1,19 @@
+{
+  "expect": "invalid_message",
+  "why": "修改时不能写 null",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "world.settings.update",
+    "ts": 1766649600000,
+    "payload": {
+      "world": "world_nether",
+      "changes": [
+        {
+          "target": "weather",
+          "value": null
+        }
+      ]
+    }
+  }
+}

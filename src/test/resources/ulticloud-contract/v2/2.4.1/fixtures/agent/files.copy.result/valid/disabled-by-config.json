@@ -1,0 +1,15 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "files.copy.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "error",
+    "code": "disabled_by_config",
+    "message": "switched off in the server configuration",
+    "details": {
+      "setting": "ultipanel.capabilities.file-write"
+    }
+  }
+}

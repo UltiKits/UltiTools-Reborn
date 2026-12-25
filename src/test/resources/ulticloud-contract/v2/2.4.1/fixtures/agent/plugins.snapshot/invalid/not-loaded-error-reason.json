@@ -1,0 +1,23 @@
+{
+  "expect": "invalid_message",
+  "why": "没有 error 这个原因：框架拿不到",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "plugins.snapshot",
+    "ts": 1766649600000,
+    "payload": {
+      "plugins": [],
+      "notLoaded": [
+        {
+          "file": "Broken-1.0.jar",
+          "name": null,
+          "version": null,
+          "reason": "error",
+          "missing": [],
+          "message": "plugin.yml has no main class"
+        }
+      ]
+    }
+  }
+}

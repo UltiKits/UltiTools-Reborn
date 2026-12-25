@@ -1,0 +1,14 @@
+{
+  "expect": "invalid_message",
+  "why": "requestId 只在浏览器通道，不下发给插件",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "command.complete",
+    "ts": 1766649600000,
+    "payload": {
+      "input": "g",
+      "requestId": 1
+    }
+  }
+}

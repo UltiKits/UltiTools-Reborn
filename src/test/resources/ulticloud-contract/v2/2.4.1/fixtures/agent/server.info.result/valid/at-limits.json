@@ -1,0 +1,42 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "server.info.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "java": {
+        "version": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "vendor": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "gc": [
+          "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+        ]
+      },
+      "os": {
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "version": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "arch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "cpuCores": 4096,
+      "software": {
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "minecraftVersion": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "build": 1000000,
+        "channel": "alpha"
+      },
+      "testedPaper": {
+        "minecraftVersion": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "build": 1000000
+      }
+    }
+  }
+}

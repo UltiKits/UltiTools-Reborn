@@ -1,0 +1,14 @@
+{
+  "expect": "invalid_message",
+  "why": "没有带格式的版本时不出现，不写 null",
+  "frame": {
+    "type": "command_result",
+    "stream": "commands",
+    "commandId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "success": true,
+    "output": [
+      "There are 2 players online"
+    ],
+    "formatted": null
+  }
+}

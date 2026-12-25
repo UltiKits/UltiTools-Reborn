@@ -1,0 +1,523 @@
+{
+  "expect": "invalid_message",
+  "why": "结果最多 100 条",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "world.settings.update.result",
+    "ts": 1766649600000,
+    "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+    "payload": {
+      "status": "ok",
+      "data": {
+        "results": [
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          },
+          {
+            "ok": true,
+            "code": null,
+            "message": null
+          }
+        ]
+      }
+    }
+  }
+}
