@@ -138,38 +138,50 @@ final class BansHandler implements CloudRequestHandler {
             disabled(request, channel, Capability.MONITORING);
             return;
         }
-        Matcher position = CURSOR.matcher(cursor == null ? "" : cursor);
-        if (cursor != null && !(position.matches() && ContractPrimitives.MC_UUID.matcher(position.group(2)).matches())) {
+        if (cursor != null && !isCursor(cursor)) {
             channel.replyError(request.id(), LIST + ".result", "invalid_cursor",
                     "The cursor is not one this server issued; read from the first page.", null);
             return;
         }
-        String wanted = query == null ? "" : query.toLowerCase(Locale.ROOT);
-        List<ServerBan> matching = ServerBan.active(clock.getAsLong()).values().stream()
-                .filter(ban -> wanted.isEmpty()
-                        || ban.name() != null && ban.name().toLowerCase(Locale.ROOT).contains(wanted))
-                .sorted(NEWEST_FIRST).toList();
-        List<ServerBan> rest = matching;
-        if (cursor != null) {
-            // The cursor is the last ban of the page before, so bans added or lifted meanwhile shift nothing.
-            ServerBan last = new ServerBan(UUID.fromString(position.group(2)), null, null, null,
-                    "-".equals(position.group(1)) ? null : Long.valueOf(position.group(1)), null);
-            rest = matching.stream().filter(ban -> NEWEST_FIRST.compare(ban, last) > 0).toList();
-        }
+        List<ServerBan> matching = matching(query);
+        List<ServerBan> rest = cursor == null ? matching : after(cursor, matching);
         JsonArray page = new JsonArray();
         rest.stream().limit(limit).forEach(ban -> page.add(ban.toJson()));
-        String next = null;
-        if (rest.size() > limit) {
-            ServerBan last = rest.get(limit - 1);
-            next = (last.createdAt() == null ? "-" : last.createdAt()) + ":" + last.uuid();
-        }
         JsonObject data = new JsonObject();
         data.add("bans", page);
-        data.addProperty("nextCursor", next);
+        data.addProperty("nextCursor", rest.size() > limit ? cursorAt(rest.get(limit - 1)) : null);
         data.addProperty("total", Math.min(matching.size(), MAX_TOTAL));
         data.addProperty("writable", switches.test(Capability.PLAYER_BANS));
         data.addProperty("setting", Capability.PLAYER_BANS.getConfigPath());
         channel.replyOk(request.id(), LIST + ".result", data);
+    }
+
+    /** The bans in force whose name contains the query, newest first. */
+    private List<ServerBan> matching(String query) {
+        String wanted = query == null ? "" : query.toLowerCase(Locale.ROOT);
+        return ServerBan.active(clock.getAsLong()).values().stream()
+                .filter(ban -> wanted.isEmpty()
+                        || ban.name() != null && ban.name().toLowerCase(Locale.ROOT).contains(wanted))
+                .sorted(NEWEST_FIRST).toList();
+    }
+
+    private static boolean isCursor(String cursor) {
+        Matcher position = CURSOR.matcher(cursor);
+        return position.matches() && ContractPrimitives.MC_UUID.matcher(position.group(2)).matches();
+    }
+
+    /** The cursor names the last ban of a page, so bans added or lifted meanwhile shift nothing. */
+    private static String cursorAt(ServerBan last) {
+        return (last.createdAt() == null ? "-" : last.createdAt()) + ":" + last.uuid();
+    }
+
+    /** The bans that follow the one a valid cursor names. */
+    private static List<ServerBan> after(String cursor, List<ServerBan> bans) {
+        int colon = cursor.indexOf(':');
+        String createdAt = cursor.substring(0, colon);
+        ServerBan last = new ServerBan(UUID.fromString(cursor.substring(colon + 1)), null, null, null,
+                "-".equals(createdAt) ? null : Long.valueOf(createdAt), null);
+        return bans.stream().filter(ban -> NEWEST_FIRST.compare(ban, last) > 0).toList();
     }
 
     /** Runs one change on the main thread, or refuses it while the switch is off. */
@@ -282,10 +294,12 @@ final class BansHandler implements CloudRequestHandler {
             String text = Files.readString(banFile);
             Matcher saved = Pattern.compile("\"uuid\"\\s*:\\s*\"" + uuid
                     + "\"(?:[\\s\\S]*?\"created\"\\s*:\\s*\"([^\"]*)\")?").matcher(text);
-            if (!text.stripTrailing().endsWith("]") || saved.find() != (ban != null)) {
-                return false;
+            boolean complete = text.stripTrailing().endsWith("]");
+            boolean listed = saved.find();
+            if (ban == null) {
+                return complete && !listed;
             }
-            return ban == null || saved.group(1) != null && OffsetDateTime.parse(saved.group(1), SAVED_TIME)
+            return complete && listed && saved.group(1) != null && OffsetDateTime.parse(saved.group(1), SAVED_TIME)
                     .toEpochSecond() == Math.floorDiv(ban.getCreated().getTime(), 1000L);
         } catch (IOException | DateTimeException unreadable) {
             return false;
