@@ -991,8 +991,10 @@ public abstract class AbstractUiServiceContractTest {
         assertThat(delivery.dropped()).containsExactly(UiTestItems.stone(6));
         assertThat(delivery.undelivered()).isEmpty();
         assertThat(viewer.getInventory().getItem(5)).isEqualTo(UiTestItems.stone(64));
-        assertThat(viewer.getWorld().getEntitiesByClass(Item.class)).anySatisfy(item ->
-                assertThat(item.getItemStack()).isEqualTo(UiTestItems.stone(6)));
+        assertThat(viewer.getWorld().getEntitiesByClass(Item.class)).anySatisfy(item -> {
+            assertThat(item.getItemStack()).isEqualTo(UiTestItems.stone(6));
+            assertThat(item.getOwner()).isEqualTo(viewer.getUniqueId());
+        });
         assertThat(entity).hasValue(true);
     }
     @Test

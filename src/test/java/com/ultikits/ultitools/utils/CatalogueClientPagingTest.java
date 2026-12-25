@@ -52,6 +52,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.commands.PluginInstallCommands;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
@@ -60,7 +61,6 @@ import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import net.kyori.adventure.text.Component;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.Mockito.spy;
@@ -203,6 +203,13 @@ class CatalogueClientPagingTest {
         if ("uninstall".equals(action)) {
             Files.write(new File(modules, "demo-1.0.11.jar").toPath(), jar);
             when(instance.getPluginManager()).thenReturn(mock(PluginManager.class));
+        } else if ("update".equals(action)) {
+            UltiToolsPlugin demo = mock(UltiToolsPlugin.class);
+            when(demo.getPluginName()).thenReturn("Demo");
+            when(demo.getIdentifyString()).thenReturn(MODULE);
+            PluginManager manager = mock(PluginManager.class);
+            when(manager.getPluginList()).thenReturn(Collections.singletonList(demo));
+            when(instance.getPluginManager()).thenReturn(manager);
         }
         PluginInstallCommands command = spy(new PluginInstallCommands());
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
@@ -214,7 +221,7 @@ class CatalogueClientPagingTest {
             TaskContext async = CommandRuntime.scheduler().async();
             doAnswer(invocation -> {
                 asyncTasks.add(invocation.getArgument(0, Runnable.class));
-                return mock(TaskHandle.class);
+                return CommandTestExtension.acceptedTask();
             }).when(async).run(any(Runnable.class));
             dispatchCatalogueCommand(action, sender, command);
             assertThat(networkThreads).as("dispatch must not perform catalogue I/O or installed-JAR hashing").isEmpty();

@@ -1214,10 +1214,10 @@ class UsageLockValidatorTest {
         }
 
         @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
-        private Map<String, UsageLockValidator.ServerLock> serverLocksField() throws Exception {
+        private Map<String, UsageLockValidator.HeldLock> serverLocksField() throws Exception {
             Field field = UsageLockValidator.class.getDeclaredField("serverLocks");
             field.setAccessible(true);
-            return (Map<String, UsageLockValidator.ServerLock>) field.get(validator);
+            return (Map<String, UsageLockValidator.HeldLock>) field.get(validator);
         }
 
         @Test
@@ -1249,7 +1249,7 @@ class UsageLockValidatorTest {
 
             // A second, distinct ALL-scope entry held by a DIFFERENT player -- inserted directly
             // since acquiring the SAME method key twice would be blocked by design.
-            serverLocksField().put(otherMethodKey, new UsageLockValidator.ServerLock(player2UUID, new Object()));
+            serverLocksField().put(otherMethodKey, new UsageLockValidator.HeldLock(player2UUID, new Object(), null));
 
             liveManager.onPlayerQuit(player1UUID);
 
@@ -1289,10 +1289,10 @@ class UsageLockValidatorTest {
         }
 
         @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
-        private Map<String, UsageLockValidator.ServerLock> serverLocksField() throws Exception {
+        private Map<String, UsageLockValidator.HeldLock> serverLocksField() throws Exception {
             Field field = UsageLockValidator.class.getDeclaredField("serverLocks");
             field.setAccessible(true);
-            return (Map<String, UsageLockValidator.ServerLock>) field.get(validator);
+            return (Map<String, UsageLockValidator.HeldLock>) field.get(validator);
         }
 
         @Test
@@ -1351,7 +1351,7 @@ class UsageLockValidatorTest {
                 + "offline holders' locks are gone and the online holders' locks remain")
         void serverScopeDistinguishesCorrectSweepFromBluntClear() throws Exception {
             UUID[] holders = soakInsertServerLocks(SOAK_N);
-            Map<String, UsageLockValidator.ServerLock> serverLocks = serverLocksField();
+            Map<String, UsageLockValidator.HeldLock> serverLocks = serverLocksField();
 
             // Odd-indexed holders quit; even-indexed holders remain online.
             for (int i = 1; i < SOAK_N; i += 2) {
@@ -1404,12 +1404,12 @@ class UsageLockValidatorTest {
             lenient().when(registrationTrigger.getUniqueId()).thenReturn(UUID.randomUUID());
             validator.validate(createPlayerContext(senderMethod, registrationTrigger));
 
-            Map<String, UsageLockValidator.ServerLock> serverLocks = serverLocksField();
+            Map<String, UsageLockValidator.HeldLock> serverLocks = serverLocksField();
             UUID[] holders = new UUID[n];
             for (int i = 0; i < n; i++) {
                 UUID holderUuid = UUID.randomUUID();
                 holders[i] = holderUuid;
-                serverLocks.put("soak-method-key-" + i, new UsageLockValidator.ServerLock(holderUuid, new Object()));
+                serverLocks.put("soak-method-key-" + i, new UsageLockValidator.HeldLock(holderUuid, new Object(), null));
             }
             return holders;
         }

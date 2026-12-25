@@ -553,8 +553,9 @@ class PluginInstallUtilsUninstallTest {
         File secondJar = writeModuleJar("Foo", "2.0.0");
 
         var request = PluginInstallUtils.requestUninstall("Foo", null, module -> module == first ? firstJar : secondJar);
-        assertThat(PendingTestValues.keys(request)).containsExactly(UpmKeys.UNINSTALL_REFUSED_AMBIGUOUS);
-        assertThat(PendingTestValues.values(request.replies().getFirst().args())).contains("FirstModule, SecondModule");
+        assertThat(PendingTestValues.keys(request)).containsExactly(UpmKeys.UNINSTALL_REFUSED_SEVERAL);
+        assertThat(PendingTestValues.values(request.replies().getFirst().args())).contains("FirstModule / Foo (" + firstJar.getName()
+                + "), SecondModule / Foo (" + secondJar.getName() + ")", "/upm uninstall FirstModule, /upm uninstall SecondModule");
         assertThat(pluginManager.getPluginList()).containsExactly(first, second);
         assertThat(firstJar).exists();
         assertThat(secondJar).exists();
