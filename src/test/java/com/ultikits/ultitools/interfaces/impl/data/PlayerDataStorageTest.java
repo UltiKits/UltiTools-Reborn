@@ -753,8 +753,9 @@ class PlayerDataStorageTest {
                     .isBetween(Duration.ofMillis(500), Duration.ofSeconds(8));
             assertThatThrownBy(() -> endless.get(10, TimeUnit.SECONDS))
                     .hasRootCauseInstanceOf(RejectedExecutionException.class);
-            assertThat(logged).extracting(LogRecord::getMessage)
-                    .anySatisfy(entry -> assertThat(entry).contains("A change was refused", ALICE.toString()));
+            // At the limit the next change is either waiting already or about to be called.
+            assertThat(logged).extracting(LogRecord::getMessage).anySatisfy(entry -> assertThat(entry)
+                    .containsAnyOf("1 operation(s) were dropped", "A change was refused").contains(ALICE.toString()));
         }
 
         private CompletableFuture<ModifyResult> addForever() {
