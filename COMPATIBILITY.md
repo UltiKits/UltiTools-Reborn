@@ -919,6 +919,25 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.11)
 
+As of 7.11.0, the panel console can complete a command as the server console does with Tab. Previously it offered no
+suggestions. The existing switch `ultipanel.capabilities.commands` (default `false`) covers this, so a server that lets
+the panel run commands also answers its completion requests. With the switch off, the answer is `disabled_by_config` and
+names it. The server declares the capability `commands:complete` either way.
+
+Modules and external plugins need no change. Their completers and their `AsyncTabCompleteEvent` and `TabCompleteEvent`
+listeners are asked with the same sender that runs panel commands, which has the console's permissions and is not a
+`Player`. What to know:
+
+- A command on `ultipanel.commands.blocklist` gets no suggestions and is not suggested, in any spelling the list also
+  refuses to run. The command after `execute ... run` or `return run` is checked too. As when running a command, a
+  Brigadier redirect such as `tp` for `teleport` has to be listed itself, and suggestions that another plugin supplies
+  through an event for the command after `run` are not checked.
+- The typed text can hold a password. The framework never writes it to the log, the action log, the command history or
+  an error report; when a completer or listener fails, it logs only the command or plugin and the exception's type, at
+  most once a minute. A plugin that logs the text itself still does.
+- An answer holds at most 100 suggestions of at most 256 characters each. If a completer or listener takes longer than
+  2.5 seconds, the panel gets no suggestions. A completer runs on the server thread and cannot be interrupted.
+
 ### Module loading and components (7.11)
 
 ### Services and helpers (7.11)

@@ -328,6 +328,9 @@ class CommandCompletionHandlerTest {
             Thread.sleep(10);
         }
         release.countDown();
+        register("shop", "warp", List.of(), "own");
+        assertThat(suggestions(complete("warp "))).containsExactly("own");
+        assertThat(asked).as("only the request that was still open reached the server thread").hasValue(1);
         assertThat(serverThread).isEmpty();
     }
 

@@ -180,11 +180,6 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
             return answered.get() || !channel.isOpen();
         }
 
-        /** Without arguments the last word is a command name being typed, and only the names offered are checked. */
-        private boolean hasArguments() {
-            return line.text.indexOf(' ') >= 0;
-        }
-
         private void answer(JsonObject data) {
             if (answered.compareAndSet(false, true)) {
                 channel.replyOk(id, RESULT, data);
@@ -216,9 +211,6 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
 
         private JsonObject ask() throws InterruptedException, ExecutionException, TimeoutException {
             CommandExecutionManager policy = commands.get();
-            if (hasArguments() && !policy.isCommandAllowed("/" + line.text).isAllowed()) {
-                return data(CommandCompleter.Found.none(line.text), null);
-            }
             CommandSender sender = Bukkit.getServer().createCommandSender(ignored -> { });
             AsyncTabCompleteEvent event = new AsyncTabCompleteEvent(sender, "/" + line.text, true, null);
             CommandExecutionManager.duringPanelCompletion(() -> call(event, AsyncTabCompleteEvent.getHandlerList()));
@@ -237,7 +229,8 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
 
         private void complete(CommandCompleter completer, CommandSender sender, List<String> handled,
                               CompletableFuture<JsonObject> result) throws ReflectiveOperationException {
-            if (hasArguments() && completer.refuses(line.text)) {
+            // Without arguments the last word is a command name being typed, and only the names offered are checked.
+            if (line.text.indexOf(' ') >= 0 && completer.refuses(line.text)) {
                 result.complete(data(CommandCompleter.Found.none(line.text), completer));
                 return;
             }
@@ -297,7 +290,7 @@ public final class CommandCompletionHandler implements CloudRequestHandler {
 
         /** Hands one step to the server thread, unless the request is already over when its turn comes. */
         private void onServerThread(CompletableFuture<JsonObject> result, ServerStep step) {
-            if (result.isDone()) {
+            if (result.isDone() || isOver()) {
                 return;
             }
             serverTask.set(() -> {

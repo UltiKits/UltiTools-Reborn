@@ -6,7 +6,6 @@ import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.suggestion.Suggestion;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -158,7 +157,7 @@ final class CommandCompleter {
             }
         }
         names.sort(String.CASE_INSENSITIVE_ORDER);
-        return new LinkedHashSet<>(names);
+        return names;
     }
 
     private static boolean isBrigadier(Command command) {
