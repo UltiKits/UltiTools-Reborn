@@ -4,8 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.DirectoryIteratorException;
-import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -19,12 +17,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.regex.Pattern;
 
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
+import com.ultikits.ultitools.entities.AccessDecision;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.FileOperationManager.ResolveMode;
 import com.ultikits.ultitools.utils.ContractPrimitives;
@@ -41,7 +38,8 @@ import org.jetbrains.annotations.ApiStatus;
  *
  * <p><b>Paths.</b> Every path goes through {@link FileOperationManager#resolveTarget}, as for the other file requests.
  * A new entry is judged in entry mode (its directory is followed, its name is taken as sent); a source must be allowed
- * for what it reaches, and for a move also as the entry itself. The paths are resolved again under the lock,
+ * for what it reaches, and for a move also as the entry itself. A new entry is also refused where the framework deletes
+ * files by their name ({@link FileOperationManager#deniedAsCleanedUp}). The paths are resolved again under the lock,
  * immediately before the step that takes effect.</p>
  *
  * <p><b>Never overwrites.</b> The file system decides in one step who gets the new name: an exclusive create, or a hard
@@ -59,14 +57,12 @@ final class RemoteFileChanges implements CloudRequestHandler {
 
     /** A copy still running after this long is given up, so the panel is told the truth within its 30 seconds. */
     static final long COPY_DEADLINE_MS = 25_000L;
-    /** The name of an unfinished copy; {@link #TEMPORARY} matches exactly what {@link Files#createTempFile} makes. */
+    /** How the name of an unfinished copy begins. A crash leaves the file: nothing is ever deleted by this name. */
     static final String TEMPORARY_PREFIX = ".ultitools-copy-";
-    private static final Pattern TEMPORARY = Pattern.compile("\\.ultitools-copy-\\d{1,20}\\.tmp");
-    /** An unfinished copy this old belongs to a server that stopped: a running one ends within its deadline. */
-    private static final long ABANDONED_MS = TimeUnit.HOURS.toMillis(1);
 
     private static final Logger LOGGER = Logger.getLogger(RemoteFileChanges.class.getName());
     private static final String DISABLED = "disabled_by_config";
+    private static final String PATH_NOT_ALLOWED = "path_not_allowed";
     private static final String NOT_FOUND = "not_found";
     private static final String WRITE_DENIED = "write_denied";
     private static final String INTERNAL_ERROR = "internal_error";
@@ -147,7 +143,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
 
     private Result move(String from, String to, int maxBytes) throws IOException {
         source(from);
-        Path entry = resolve(from, ResolveMode.ENTRY);
+        Path entry = resolveEntry(from);
         if (Files.isSymbolicLink(entry)) {
             throw new Refusal(WRITE_DENIED, "The path is a symbolic link.");
         }
@@ -162,7 +158,6 @@ final class RemoteFileChanges implements CloudRequestHandler {
     private Result copy(String from, String to, int maxBytes) throws IOException {
         Path source = source(from);
         Path target = destination(to);
-        deleteAbandoned(target.getParent());
         Path temporary = Files.createTempFile(target.getParent(), TEMPORARY_PREFIX, ".tmp");
         try {
             Result result = copyBytes(source, temporary, maxBytes);
@@ -263,7 +258,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
 
     /** The regular file a source path reaches. */
     private Path source(String path) throws IOException {
-        Path file = resolve(path, ResolveMode.FOLLOW);
+        Path file = allowed(files.resolveFile(path));
         if (!Files.exists(file)) {
             throw new Refusal(NOT_FOUND, "The requested file does not exist.");
         }
@@ -278,7 +273,11 @@ final class RemoteFileChanges implements CloudRequestHandler {
 
     /** The place of a new entry in an existing directory. That the name is free here is not what protects it. */
     private Path destination(String path) throws IOException {
-        Path entry = resolve(path, ResolveMode.ENTRY);
+        Path entry = resolveEntry(path);
+        AccessDecision cleanedUp = files.deniedAsCleanedUp(entry);
+        if (cleanedUp != null) {
+            throw new Refusal(PATH_NOT_ALLOWED, cleanedUp.getMessage());
+        }
         if (!Files.exists(entry.getParent())) {
             throw new Refusal(NOT_FOUND, "The target directory does not exist.");
         }
@@ -291,27 +290,15 @@ final class RemoteFileChanges implements CloudRequestHandler {
         return entry;
     }
 
-    private Path resolve(String path, ResolveMode mode) throws IOException {
-        FileOperationManager.ResolvedTarget target = files.resolveTarget(path, mode);
-        if (!target.getDecision().isAllowed()) {
-            throw new Refusal("path_not_allowed", target.getDecision().getMessage());
-        }
-        return target.getOperand().toPath();
+    private Path resolveEntry(String path) throws IOException {
+        return allowed(files.resolveTarget(path, ResolveMode.ENTRY));
     }
 
-    /** Removes unfinished copies a stopped server left in {@code directory}: own names only, see {@link #TEMPORARY}. */
-    private static void deleteAbandoned(Path directory) {
-        try (DirectoryStream<Path> leftovers = Files.newDirectoryStream(directory, TEMPORARY_PREFIX + "*")) {
-            for (Path leftover : leftovers) {
-                BasicFileAttributes found = attributes(leftover);
-                if (TEMPORARY.matcher(leftover.getFileName().toString()).matches() && found.isRegularFile()
-                        && System.currentTimeMillis() - found.lastModifiedTime().toMillis() > ABANDONED_MS) {
-                    deleteQuietly(leftover);
-                }
-            }
-        } catch (IOException | DirectoryIteratorException unreadable) {
-            LOGGER.log(Level.FINE, "UltiCloud: could not look for unfinished copies.", unreadable);
+    private static Path allowed(FileOperationManager.ResolvedTarget target) throws IOException {
+        if (!target.getDecision().isAllowed()) {
+            throw new Refusal(PATH_NOT_ALLOWED, target.getDecision().getMessage());
         }
+        return target.getOperand().toPath();
     }
 
     private static void deleteQuietly(Path temporary) {

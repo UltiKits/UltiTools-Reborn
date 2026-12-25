@@ -82,7 +82,7 @@ class RemoteFileChangesTest {
         pointManagerAt(files, tmp, tmp.resolve("plugins"), tmp.resolve("logs"));
         handler = new RemoteFileOperations(files, tmp.toFile(), audit::add, () -> running);
         router = new AgentMessageRouter(capability -> true, capability -> "disabled");
-        for (String type : new String[] {"files.create", "files.move", "files.copy", "files.write", "files.delete"}) {
+        for (String type : new String[] {"files.create", "files.move", "files.copy", "files.read", "files.write", "files.delete"}) {
             router.register(type, handler);
         }
         channel = new RecordingChannel();
@@ -270,6 +270,50 @@ class RemoteFileChangesTest {
     }
 
     @Test
+    @DisplayName("a named pipe is neither copied nor moved, and nobody waits for it")
+    void onlyRegularFilesAreMovedAndCopied() throws Exception {
+        Path pipe = tmp.resolve("plugins/pipe");
+        try {
+            org.junit.jupiter.api.Assumptions.assumeTrue(
+                    new ProcessBuilder("mkfifo", pipe.toString()).start().waitFor() == 0);
+        } catch (IOException missing) {
+            org.junit.jupiter.api.Assumptions.abort("needs mkfifo");
+        }
+        // Open for reading and writing, so that opening it again would not block a broken version of the check.
+        try (java.io.RandomAccessFile open = new java.io.RandomAccessFile(pipe.toFile(), "rw")) {
+            assertThat(assertError(copy("plugins/pipe", "plugins/b.txt"), "write_denied")).contains("not a regular file");
+            assertThat(assertError(move("plugins/pipe", "plugins/b.txt"), "write_denied")).contains("not a regular file");
+        }
+        assertThat(tree()).containsExactly("plugins/pipe");
+    }
+
+    @Test
+    @DisplayName("the new name is taken under the configuration write lock; the bytes of a copy are not written under it")
+    void theNewNameIsTakenUnderTheWriteLock() throws Exception {
+        write("plugins/a.txt", "source\n");
+        Field field = com.ultikits.ultitools.config.document.AtomicConfigWriter.class.getDeclaredField("WRITE_LOAD_LOCK");
+        field.setAccessible(true);
+        Object lock = field.get(null);
+        List<String> steps = new ArrayList<>();
+        useDisk(new RemoteFileChanges.Disk() {
+            @Override
+            void link(Path link, Path existing) throws IOException {
+                steps.add("link " + Thread.holdsLock(lock));
+                super.link(link, existing);
+            }
+
+            @Override
+            java.io.OutputStream open(Path temporary) throws IOException {
+                steps.add("write " + Thread.holdsLock(lock));
+                return super.open(temporary);
+            }
+        });
+        ok(copy("plugins/a.txt", "plugins/b.txt"));
+        ok(move("plugins/a.txt", "plugins/c.txt"));
+        assertThat(steps).containsExactly("write false", "link true", "link true");
+    }
+
+    @Test
     @DisplayName("with file-write off nothing changes and the reply names the setting")
     void switchedOffNamesTheSetting() throws IOException {
         write("plugins/a.txt", "source\n");
@@ -327,7 +371,7 @@ class RemoteFileChangesTest {
     // --------------------------------------------------------------------------------------- the name on disk
 
     @Test
-    @DisplayName("delete, move and copy judge an existing entry by its name on disk as well")
+    @DisplayName("every request judges an existing entry by its name on disk as well")
     void existingEntriesAreJudgedByTheirNameOnDisk() throws IOException {
         write("plugins/a.txt", "source\n");
         write("plugins/named.txt", "keep me\n");
@@ -335,12 +379,20 @@ class RemoteFileChangesTest {
 
         JsonObject delete = ContractFixtures.object("fixtures/agent/files.delete/valid/file.json");
         delete.getAsJsonObject("payload").addProperty("path", "plugins/named.txt");
-        for (JsonObject reply : List.of(send(delete), move("plugins/named.txt", "plugins/out.txt"),
+        JsonObject read = ContractFixtures.object("fixtures/agent/files.read/valid/config.json");
+        read.getAsJsonObject("payload").addProperty("path", "plugins/named.txt");
+        JsonObject write = ContractFixtures.object("fixtures/agent/files.write/valid/with-base-version.json");
+        write.getAsJsonObject("payload").addProperty("path", "plugins/named.txt");
+        write.getAsJsonObject("payload").addProperty("baseVersion",
+                RemoteFilesEndToEndTest.sha256("keep me\n".getBytes(StandardCharsets.UTF_8)));
+        for (JsonObject reply : List.of(send(delete), send(read), send(write),
+                move("plugins/named.txt", "plugins/out.txt"), copy("plugins/named.txt", "plugins/out.txt"),
                 move("plugins/a.txt", "plugins/named.txt"), copy("plugins/a.txt", "plugins/named.txt"),
                 create("plugins/named.txt", "file"))) {
             assertThat(assertError(reply, "path_not_allowed")).contains("'named.key' matches a protected");
         }
         assertThat(tree()).containsExactly("plugins/a.txt", "plugins/named.txt");
+        assertThat(tmp.resolve("plugins/named.txt")).hasContent("keep me\n");
 
         delete.getAsJsonObject("payload").addProperty("path", "plugins/a.txt");
         assertThat(send(delete).get("status").getAsString()).as("an ordinary name is still deleted").isEqualTo("ok");
@@ -354,6 +406,67 @@ class RemoteFileChangesTest {
             throw new IOException("unreadable directory");
         });
         assertError(move("plugins/a.txt", "plugins/b.txt"), "path_not_allowed");
+        assertThat(tree()).containsExactly("plugins/a.txt");
+    }
+
+    @Test
+    @DisplayName("a file in a directory the server may not list is refused and stays")
+    void aDirectoryThatCannotBeListedIsRefused() throws IOException {
+        write("plugins/sub/a.txt", "source\n");
+        Path directory = tmp.resolve("plugins/sub");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"));
+        Files.setPosixFilePermissions(directory, java.nio.file.attribute.PosixFilePermissions.fromString("-wx------"));
+        try {
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(directory), "needs a user who is not root");
+            JsonObject delete = ContractFixtures.object("fixtures/agent/files.delete/valid/file.json");
+            delete.getAsJsonObject("payload").addProperty("path", "plugins/sub/a.txt");
+            for (JsonObject reply : List.of(send(delete), move("plugins/sub/a.txt", "plugins/b.txt"),
+                    copy("plugins/sub/a.txt", "plugins/b.txt"))) {
+                assertThat(assertError(reply, "path_not_allowed")).contains("could not be determined");
+            }
+        } finally {
+            Files.setPosixFilePermissions(directory, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+        assertThat(tree()).containsExactly("plugins/sub/a.txt");
+    }
+
+    @Test
+    @DisplayName("protected names are compared without regard to case")
+    void protectedNamesAreComparedWithoutRegardToCase() throws IOException {
+        write("plugins/a.txt", "source\n");
+        int[] letters = {0x17F, 0xDF, 0x1E9E, 0x212A, 0xFB00, 0xFB01, 0xFB02, 0xFB03, 0xFB04, 0xFB05, 0xFB06};
+        String[] plain = {"s", "ss", "ss", "k", "ff", "fi", "fl", "ffi", "ffl", "st", "st"};
+        for (int i = 0; i < letters.length; i++) {
+            assertThat(FileOperationManager.comparable(Character.toString(letters[i]))).isEqualTo(plain[i]);
+        }
+        for (String name : new String[] {"run.\u017Fh", "A.cla\u00DF", "A.cla\u1E9E", "a.\u212Aey", "whiteli\uFB05.json",
+                "whiteli\uFB06.json", "RUN.SH", "Server.Properties"}) {
+            for (JsonObject reply : List.of(create("plugins/" + name, "file"), move("plugins/a.txt", "plugins/" + name),
+                    copy("plugins/a.txt", "plugins/" + name))) {
+                assertThat(assertError(reply, "path_not_allowed")).contains("protected");
+            }
+        }
+        assertThat(tree()).containsExactly("plugins/a.txt");
+    }
+
+    @Test
+    @DisplayName("a name the file system cannot hold is refused as a path and recorded")
+    void invalidNamesAreRefusedAndRecorded() throws IOException {
+        write("plugins/a.txt", "source\n");
+        String name = "plugins/\uD800.txt";
+        JsonObject delete = ContractFixtures.object("fixtures/agent/files.delete/valid/file.json");
+        JsonObject read = ContractFixtures.object("fixtures/agent/files.read/valid/config.json");
+        JsonObject write = ContractFixtures.object("fixtures/agent/files.write/valid/with-base-version.json");
+        for (JsonObject frame : List.of(delete, read, write)) {
+            frame.getAsJsonObject("payload").addProperty("path", name);
+        }
+        for (JsonObject reply : List.of(create(name, "file"), create(name, "dir"), move("plugins/a.txt", name),
+                copy("plugins/a.txt", name), move(name, "plugins/b.txt"), copy(name, "plugins/b.txt"),
+                send(delete), send(read), send(write))) {
+            assertThat(assertError(reply, "path_not_allowed")).contains("not a valid file name");
+        }
+        assertThat(audit).hasSize(9).allSatisfy(entry ->
+                assertThat(entry.getVerdict()).isEqualTo(RemoteActionLog.Verdict.DENIED));
         assertThat(tree()).containsExactly("plugins/a.txt");
     }
 
@@ -607,20 +720,62 @@ class RemoteFileChangesTest {
     }
 
     @Test
-    @DisplayName("a copy removes unfinished copies of a stopped server beside its target, and nothing else")
-    void abandonedCopiesAreRemovedByName() throws IOException {
+    @DisplayName("a copy deletes no file but its own, whatever the name and age of the others")
+    void aCopyDeletesOnlyItsOwnFile() throws IOException {
         write("plugins/a.txt", "source\n");
-        String abandoned = "plugins/sub/.ultitools-copy-123.tmp";
-        String recent = "plugins/sub/.ultitools-copy-456.tmp";
-        String operators = "plugins/sub/.ultitools-copy-mine.tmp";
-        String elsewhere = "logs/.ultitools-copy-789.tmp";
-        for (String name : new String[] {abandoned, recent, operators, elsewhere}) {
-            write(name, "x");
+        write("plugins/kept.txt", "keep me\n");
+        String[] names = {"plugins/sub/.ultitools-copy-123.tmp", "plugins/sub/.ultitools-copy-1.tmp"};
+        write(names[0], "x");
+        send(request("files.move", "plugins/kept.txt", names[1]));
+        for (String name : tree()) {
             Files.setLastModifiedTime(tmp.resolve(name), java.nio.file.attribute.FileTime.fromMillis(
-                    System.currentTimeMillis() - (name.equals(recent) ? 60_000L : TimeUnit.HOURS.toMillis(2))));
+                    System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2)));
         }
+        List<String> before = tree();
         ok(copy("plugins/a.txt", "plugins/sub/b.txt"));
-        assertThat(tree()).containsExactlyInAnyOrder("plugins/a.txt", "plugins/sub/b.txt", recent, operators, elsewhere);
+        assertThat(tree()).containsAll(before).hasSize(before.size() + 1);
+    }
+
+    @Test
+    @DisplayName("a file moved beside a configuration file is still there after that file was loaded")
+    void aMovedFileSurvivesTheNextConfigurationLoad() throws IOException {
+        write("plugins/kept.txt", "keep me\n");
+        Path config = tmp.resolve("plugins/sub/config.yml");
+        write("plugins/sub/config.yml", "a: 1\n");
+        for (String suffix : new String[] {".tmp-0123456789abcdef", ".tmp-0123456789ABCDEF", ".tmp-0123456789abcdef."}) {
+            assertError(move("plugins/kept.txt", "plugins/sub/config.yml" + suffix), "path_not_allowed");
+        }
+        com.ultikits.ultitools.config.document.AtomicConfigWriter.finishStartupMaintenance(config, null);
+        assertThat(tree()).containsExactly("plugins/kept.txt", "plugins/sub/config.yml");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"plugins/sub/config.yml.tmp-0123456789abcdef", "plugins/UltiTools/plugins/Mod-1.0.jar.part",
+            "plugins/UltiTools/bootstrap/.contributions-1.tmp", "plugins/UltiTools/bootstrap/datapacks/m.a.zip",
+            "plugins/UltiTools/messages/reference/xx.yml", "plugins/sub/data/.ultitools-journal/5.tmp",
+            "plugins/sub/data/table.ultitools-journal/tmp/x.part"})
+    @DisplayName("nothing new gets a name, or a place, whose files the framework deletes by itself")
+    void namesTheFrameworkCleansUpAreRefused(String target) throws IOException {
+        write("plugins/a.txt", "source\n");
+        Files.createDirectories(tmp.resolve(target).getParent());
+        for (JsonObject reply : List.of(create(target, "file"), create(target, "dir"), move("plugins/a.txt", target),
+                copy("plugins/a.txt", target))) {
+            assertThat(assertError(reply, "path_not_allowed")).contains("the framework deletes");
+        }
+        assertThat(tmp.resolve(target)).doesNotExist();
+        assertThat(tree()).containsExactly("plugins/a.txt");
+        assertThat(audit).hasSize(4).allSatisfy(entry ->
+                assertThat(entry.getVerdict()).isEqualTo(RemoteActionLog.Verdict.DENIED));
+    }
+
+    @Test
+    @DisplayName("ordinary names that only look similar are allowed")
+    void similarNamesAreAllowed() throws IOException {
+        for (String name : new String[] {"plugins/sub/a.tmp", "plugins/sub/a.tmp-0123", "plugins/sub/a.part",
+                "plugins/sub/reference/en.yml", "plugins/sub/bootstrap/a.yml", "plugins/sub/messages/en.yml"}) {
+            Files.createDirectories(tmp.resolve(name).getParent());
+            ok(create(name, "file"));
+        }
     }
 
     @Test

@@ -123,6 +123,7 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.files.manage",
             "ultitools.cloud.files.manage.neg-target-exists",
             "ultitools.cloud.files.manage.neg-protected",
+            "ultitools.cloud.files.manage.neg-cleaned-names",
             "ultitools.cloud.files.manage.neg-link-outside",
             "ultitools.cloud.files.manage.neg-directory",
             "ultitools.cloud.files.manage.neg-disabled",

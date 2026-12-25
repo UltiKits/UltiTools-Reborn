@@ -41,7 +41,8 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
  * Answers the UltiCloud protocol 2.1.0 {@code files.*} requests for one connection; internal, not
  * for module use.
  *
- * <p>Every request resolves its path through {@link FileOperationManager#resolveTarget} unchanged,
+ * <p>Every request resolves its path through {@link FileOperationManager#resolveTarget} unchanged
+ * (a read or write through {@link FileOperationManager#resolveFile}, which calls it),
  * so the whole 6.3.0 guard set applies to protocol v2 exactly as it applied to v1: the editable
  * roots, the protected server files and extensions, the credential basenames and glob patterns,
  * the remote action log's directory and (since plan 22-07) the framework's own
@@ -222,7 +223,7 @@ final class RemoteFileOperations implements CloudRequestHandler {
                 .keys(new String[]{"path"});
         String path = reader.string("path", 1, MAX_PATH_LENGTH, ContractPrimitives.SERVER_PATH);
 
-        FileOperationManager.ResolvedTarget target = files.resolveTarget(path, FileOperationManager.ResolveMode.FOLLOW);
+        FileOperationManager.ResolvedTarget target = files.resolveFile(path);
         if (!target.getDecision().isAllowed()) {
             refuseRead(channel, request.id(), path, "path_not_allowed", target.getDecision().getMessage());
             return;
@@ -470,7 +471,7 @@ final class RemoteFileOperations implements CloudRequestHandler {
             return;
         }
 
-        FileOperationManager.ResolvedTarget target = files.resolveTarget(path, FileOperationManager.ResolveMode.FOLLOW);
+        FileOperationManager.ResolvedTarget target = files.resolveFile(path);
         if (!target.getDecision().isAllowed()) {
             refuseWrite(channel, request.id(), path, "path_not_allowed", target.getDecision().getMessage());
             return;

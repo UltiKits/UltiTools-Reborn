@@ -935,14 +935,22 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     target first and gets its name when it is complete. It is given up after 25 seconds, when the server stops, when
     there is not enough free space, or when the source changes meanwhile; nothing is left then. A source above the
     panel's file limit may grow, as a log does: the copy ends where the file ended when copying began. Other file
-    requests of the panel wait until a copy has ended. A crash can leave the temporary file; the next copy into the
-    same directory removes it once it is an hour old.
+    requests of the panel wait until a copy has ended.
+  - Nothing new can be put where the framework deletes files by their name: a name that ends in `.tmp-` and 16
+    hexadecimal digits or in `.jar.part`, and the directories `plugins/UltiTools/bootstrap`, `messages/reference` and
+    those whose name ends in `.ultitools-journal`. Such a target is refused (`path_not_allowed`).
+  - Known limitations: a crash during a copy leaves its temporary file, which is never deleted by itself; delete it once
+    no copy is running. On a file system without hard links, a crash at the moment a file gets its new name can leave an
+    empty file of that name, and what another program writes into that file at that moment is lost.
   - Each request that is decided is one entry in the remote action log, with `<from> -> <to>` as the target of a move or
     copy.
   - Modules and external plugins need no change. They are not told about these changes and see them when they next read
     the file, as after a change made on disk.
-- As of 7.11.0, `files.delete` judges the protected files by the name an entry has on disk as well as by the name in the
-  request.
+- As of 7.11.0, `files.read`, `files.write` and `files.delete` judge the protected files by the name an entry has on disk
+  as well as by the name in the request. A file whose name on disk cannot be determined, because the server may not list
+  its directory, is refused (`path_not_allowed`); before, it could be read, written and deleted.
+- As of 7.11.0, a file request whose path the server's file system cannot represent is answered `path_not_allowed` and
+  recorded in the remote action log. Before, it was answered `internal_error` and not recorded.
 
 ### Module loading and components (7.11)
 
