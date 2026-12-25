@@ -911,11 +911,50 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.12)
 
+#### `/ul schedule` (7.12)
+
+As of 7.12.0, two subcommands of `/ul` manage the [tasks the server runs on a schedule](#scheduling-712). Like the rest
+of `/ul` they need operator status, and they work in the console without a panel connection.
+
+- `/ul schedule list` shows each task with its next run and last result.
+- `/ul schedule disable all` disables every task and cancels every countdown to a restart. The stop takes effect at
+  once, even if the disk cannot be written; the reply then says that the tasks are enabled again after the next restart.
+
+The help text of `/ul` has two more lines for them. Module authors and external plugin developers who compare the
+message `ul.help` exactly should update the check, and add the lines to a message override to keep the help complete.
+
 ### User interfaces (7.12)
 
 ### Configuration (7.12)
 
 ### Scheduling (7.12)
+
+#### Tasks the server runs on a schedule (7.12)
+
+As of 7.12.0, the framework can run tasks for the operator at a time of day or at an interval: run commands, announce
+a line to the players, and restart the server. The tasks run without a panel connection. They belong to the server and
+have nothing to do with `@Scheduled`, `TaskManager` or the scheduler that module authors and external plugin developers
+use; there is no API for them.
+
+- **When.** Times are in the server's time zone. A time missed while the server was stopped, or by more than 60 seconds,
+  is not made up. A time that daylight saving skips runs at the first moment after the gap; a repeated one runs once. A
+  clock set back by up to one day does not repeat a run. After a larger step the schedule starts again from the new time.
+- **Checks.** Every run needs the switches of what it does (`ultipanel.capabilities.commands`,
+  `ultipanel.capabilities.power-actions`) and obeys `ultipanel.commands.blocklist`, all read when it runs. If one check
+  fails, no action of the task is performed. The entries `stop` and `restart` of the blocklist do not affect the
+  restart action, which has its own switch and needs an existing `settings.restart-script` in `spigot.yml`.
+- **Restarts.** Players are warned during the countdown. The result is saved before the server restarts; if it cannot
+  be saved, the server does not restart, and the log says why.
+- **Disabling.** `/ul schedule disable all` cancels every countdown. Disabling a single task cancels its countdown
+  too, except when somebody started that task by hand while it was already disabled: that restart continues.
+- **The file.** The tasks are kept in `.ultikits/schedule.json` in the server root. The file belongs to the framework;
+  do not edit it. If it cannot be read at startup, no task runs, one warning names the file, and the framework leaves
+  it unchanged. Repair or remove it and restart. If the server process dies during a countdown, that run leaves no
+  result and is not made up.
+
+Module authors and external plugin developers: a scheduled command reaches your command with the same kind of sender as
+a command from the panel, at any time and possibly with nobody online. Arguments of commands registered in the
+`SensitiveCommandRegistry` are hidden in the action log as they are for panel commands.
 
 ### Events and panel (7.12)
 
