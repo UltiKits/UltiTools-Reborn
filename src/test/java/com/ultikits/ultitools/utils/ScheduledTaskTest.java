@@ -106,6 +106,20 @@ class ScheduledTaskTest {
                 .containsExactly("2026-06-07T05:00:00Z", "2026-06-08T05:00:00Z", "2026-06-14T05:00:00Z");
     }
 
+    @Test
+    void numbersAreStoredInTheirShortestForm() {
+        // Gson reads a longer literal as text.
+        String zeros = "0".repeat(1000);
+        ScheduledTask weekly = ScheduledTask.parse(task("{\"kind\":\"weekly\",\"days\":[1." + zeros
+                + ",7e0,1],\"time\":\"05:00\"}", "{\"kind\":\"restart\",\"warnMinutes\":3." + zeros + "}"));
+        assertThat(weekly.toDefinition()).hasToString(task("{\"kind\":\"weekly\",\"days\":[1,7,1],\"time\":\"05:00\"}",
+                "{\"kind\":\"restart\",\"warnMinutes\":3}").toString());
+        ScheduledTask interval = ScheduledTask.parse(
+                task("{\"kind\":\"interval\",\"minutes\":5." + zeros + "}", command("say hi")));
+        assertThat(interval.toDefinition()).hasToString(
+                task("{\"kind\":\"interval\",\"minutes\":5}", command("say hi")).toString());
+    }
+
     /** New York 2026: 02:00 becomes 03:00 on 8 March; 02:00 becomes 01:00 on 1 November. */
     @ParameterizedTest(name = "after {0}, a daily {1} task runs at {2}")
     @CsvSource({

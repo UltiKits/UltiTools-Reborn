@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -23,7 +24,9 @@ import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ScheduledTask.LastRun;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
+import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,6 +68,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockito.MockedStatic;
 
 /**
  * Scheduled tasks against real commands and a real file. The wall clock, the countdown clock and the server thread are
@@ -95,16 +99,23 @@ class ScheduledTasksTest {
         }
 
         @Override
-        public void flush() { }
+        public void flush() {
+            // Nothing is buffered.
+        }
 
         @Override
-        public void close() { }
+        public void close() {
+            // Nothing is held open.
+        }
     };
     private ServerMock server;
     private CommandMessageTestSupport messages;
     private AutoCloseable messageScope;
     private CommandExecutionManager commands;
     private ScheduledTasks tasks;
+    /** While set, the server thread takes no work, as when Bukkit's scheduler is not available. */
+    private volatile boolean serverUnavailable;
+    private MockedStatic<OwnerOnlyAtomicFile> fullDisk;
 
     private static final class TestClock extends Clock {
         private volatile Instant now = Instant.parse("2026-06-01T04:59:00Z");
@@ -168,9 +179,16 @@ class ScheduledTasksTest {
     }
 
     private ScheduledTasks open() {
-        return new ScheduledTasks(file, clock, nanos::get, serverThread::add, commands,
+        return new ScheduledTasks(file, clock, nanos::get, this::toServerThread, commands,
                 new BukkitPowerExecutor(directory.toFile(), () -> "start.sh", () -> done.add("STOP"), this::restarted),
                 audit::add);
+    }
+
+    private void toServerThread(Runnable work) {
+        if (serverUnavailable) {
+            throw new IllegalStateException("no scheduler");
+        }
+        serverThread.add(work);
     }
 
     /** What the restart finds on disk is what the next start will read. */
@@ -183,11 +201,15 @@ class ScheduledTasksTest {
     }
 
     private void register(String name, BiConsumer<CommandSender, String[]> body, String... aliases) {
+        register(name, true, body, aliases);
+    }
+
+    private void register(String name, boolean accepted, BiConsumer<CommandSender, String[]> body, String... aliases) {
         Command command = new Command(name, "", "", List.of(aliases)) {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {
                 body.accept(sender, args);
-                return true;
+                return accepted;
             }
         };
         server.getCommandMap().register("test", command);
@@ -358,6 +380,31 @@ class ScheduledTasksTest {
         assertThat(tasks.nextRuns(current(id)).getFirst()).isEqualTo(Instant.parse("2026-06-02T05:00:00Z").toEpochMilli());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"name", "when", "enabled", "delete"})
+    void aChangeInTheSecondATaskIsDueDoesNotLoseThatRun(String change) {
+        String id = add(task(FIVE, command("first")));
+        add(task(FIVE, command("second")));
+        clock.now = Instant.parse("2026-06-01T05:00:00.300Z");
+        switch (change) {
+            case "name" -> set(id, "name", "\"Renamed\"");
+            case "when" -> set(id, "when", DAILY.formatted("06:00"));
+            case "enabled" -> set(id, "enabled", false);
+            default -> tasks.delete(tasks.snapshot().revision(), id).join();
+        }
+        at("05:00:00.500");
+        at("05:00:01.500");
+
+        if ("name".equals(change) || "when".equals(change)) {
+            assertThat(done).containsExactlyInAnyOrder("first ", "second");
+            assertLast(id, "succeeded", null);
+            assertThat(tasks.nextRuns(current(id)).getFirst()).isEqualTo(Instant.parse(
+                    "name".equals(change) ? "2026-06-02T05:00:00Z" : "2026-06-01T06:00:00Z").toEpochMilli());
+        } else {
+            assertThat(done).as("a task that was turned off in time does not run").containsExactly("second");
+        }
+    }
+
     @Test
     void anIntervalKeepsItsRhythmAcrossARestartAndStartsAgainWhenEnabledOrChanged() {
         String id = add(task("{\"kind\":\"interval\",\"minutes\":10}", command("first")));
@@ -469,6 +516,8 @@ class ScheduledTasksTest {
         at("05:00:00");
         assertThat(done).containsExactly("panel true", "refused true", "second");
         assertLast(id, "succeeded", null);
+        assertThat(audit).filteredOn(entry -> entry.getVerdict() == RemoteActionLog.Verdict.DENIED)
+                .singleElement().extracting(RemoteActionLog.Entry::getActor).isEqualTo("schedule:Nightly restart");
     }
 
     @Test
@@ -488,6 +537,17 @@ class ScheduledTasksTest {
         assertThat(audit).allSatisfy(entry -> assertThat(entry.getTarget() + entry.getReason()).doesNotContain("hunter2"));
         assertThat(current(id).lastRun().message()).doesNotContain("hunter2");
         assertThat(logged).allSatisfy(line -> assertThat(line.getMessage()).doesNotContain("hunter2", "marker77"));
+    }
+
+    @Test
+    void aRefusedCommandThatPrintsItsSecretDoesNotGetItIntoTheResult() {
+        sensitive.register("secretcmd");
+        register("secretcmd", false, (sender, args) -> sender.sendMessage(Component.text("Unknown: " + args[0])));
+        String id = add(task(FIVE, command("secretcmd hunter2")));
+        at("05:00:00");
+        assertLast(id, "failed", "error");
+        assertThat(current(id).lastRun().message()).isEqualTo("Action 1 failed.");
+        assertThat(logged).allSatisfy(line -> assertThat(line.getMessage()).doesNotContain("hunter2"));
     }
 
     @Test
@@ -554,6 +614,103 @@ class ScheduledTasksTest {
         assertThat(current(id).lastRun().message()).contains("not restarted", ".ultikits/schedule.json");
         assertThat(warnings()).as("the operator is told why there was no restart").anyMatch(line ->
                 line.contains("Nightly restart (" + id + ")") && line.contains(current(id).lastRun().message()));
+        assertThat(manualRun(id)).isNull();
+    }
+
+    /** Above the size of the write buffers the disk fails while Gson is writing, not at the flush after it. */
+    @Test
+    void aRestartOnAFullDiskIsNotReportedAsDoneWhenTheFileIsLarge() {
+        String id = add(task(FIVE, restart(1)));
+        addLargeTasks();
+        at("05:00:00");
+        fillDisk();
+        countDown(Duration.ofMinutes(1));
+        assertThat(done).isEmpty();
+        assertLast(id, "failed", "error");
+        assertThat(current(id).lastRun().message()).contains("not restarted", ".ultikits/schedule.json");
+
+        freeDisk();
+        assertThat(manualRun(id)).as("the task does not count as running").isNull();
+        countDown(Duration.ofMinutes(1));
+        assertThat(done).containsExactly("RESTART, stored: true");
+    }
+
+    @Test
+    void disableAllOnAFullDiskIsNotReportedAsStoredWhenTheFileIsLarge() {
+        addLargeTasks();
+        fillDisk();
+        String id = tasks.snapshot().tasks().getFirst().id();
+        assertRefused(tasks.save(6, task(FIVE, ANNOUNCE)), "write_denied", null);
+        assertRefused(tasks.delete(6, id), "write_denied", null);
+        assertRefused(tasks.disableAll(), "write_denied", null);
+        assertRefused(tasks.disableAll(), "write_denied", null);
+
+        freeDisk();
+        assertThat(tasks.disableAll().join()).as("none was still enabled").isZero();
+        tasks.close();
+        tasks = open();
+        assertThat(tasks.snapshot().tasks()).as("the last answer was true after a restart too")
+                .hasSize(6).noneMatch(ScheduledTask::enabled);
+    }
+
+    private void addLargeTasks() {
+        String text = "{\"kind\":\"announce\",\"text\":\"" + "x".repeat(1000) + "\"}";
+        for (int i = 0; i < 6; i++) {
+            add(task(DAILY.formatted("12:00"), text, text, text, text));
+        }
+    }
+
+    /** Static mocks belong to one thread, so this one is made and closed on the task thread. */
+    private void fillDisk() {
+        tasks.submit(() -> {
+            fullDisk = mockStatic(OwnerOnlyAtomicFile.class, call -> {
+                try (Writer out = new BufferedWriter(new FullDisk())) {
+                    call.<OwnerOnlyAtomicFile.WriterBody>getArgument(2).writeTo(out);
+                }
+                return null;
+            });
+            return null;
+        }).join();
+    }
+
+    private void freeDisk() {
+        tasks.submit(() -> {
+            fullDisk.close();
+            return null;
+        }).join();
+    }
+
+    private static final class FullDisk extends Writer {
+        @Override
+        public void write(char[] buffer, int offset, int length) throws IOException {
+            throw new IOException("No space left on device");
+        }
+
+        @Override
+        public void flush() {
+            // Nothing is buffered.
+        }
+
+        @Override
+        public void close() {
+            // Nothing is held open.
+        }
+    }
+
+    @Test
+    void aRunThatCannotReachTheServerThreadDoesNotCountAsRunningForEver() {
+        String id = add(task(FIVE, restart(1)));
+        serverUnavailable = true;
+        at("05:00:00");
+        assertThatThrownBy(() -> tasks.run(id).join()).as("the manual run is answered").isInstanceOf(CompletionException.class);
+        serverUnavailable = false;
+        assertThat(manualRun(id)).isNull();
+
+        serverUnavailable = true;
+        countDown(Duration.ofMinutes(1));
+        serverUnavailable = false;
+        assertThat(done).isEmpty();
+        assertLast(id, "failed", "error");
         assertThat(manualRun(id)).isNull();
     }
 
@@ -907,6 +1064,15 @@ class ScheduledTasksTest {
     }
 
     @Test
+    void aFileFromANewerVersionIsNamedAsSuchEvenWithNewFields() throws IOException {
+        tasks.close();
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "{\"version\":2,\"revision\":1,\"tasks\":[],\"extra\":1}");
+        tasks = open();
+        assertThat(warnings()).singleElement().asString().contains("newer version of UltiTools");
+    }
+
+    @Test
     void aFileThatIsUnchangedReadsBackAsTheSameTasks() {
         add(task(FIVE, command("first"), ANNOUNCE, restart(3)));
         add(task("{\"kind\":\"interval\",\"minutes\":7}", ANNOUNCE));
@@ -975,6 +1141,31 @@ class ScheduledTasksTest {
             assertThat(Bukkit.getScheduler().getPendingTasks()).hasSize(1);
             server.getScheduler().performOneTick();
             assertThat(started.join()).isNull();
+            assertThat(done).hasSize(1);
+        } finally {
+            live.close();
+            CredentialStore.setTargetPathForTesting(null);
+        }
+    }
+
+    @Test
+    void theProductionServiceStartsADueTaskByItself() throws Exception {
+        String id = add(task("{\"kind\":\"interval\",\"minutes\":5}", command("first")));
+        String stored = Files.readString(file);
+        // Due a good second after the start; the production clock is the real one.
+        long anchor = System.currentTimeMillis() - Duration.ofMinutes(5).toMillis() + 1200;
+        Files.writeString(file, stored.replaceFirst("\"anchor\":\\d+", "\"anchor\":" + anchor));
+        CredentialStore.setTargetPathForTesting(file.resolveSibling("credentials.json"));
+        var plugin = com.ultikits.ultitools.UltiTools.getInstance();
+        when(plugin.getCommandExecutionManager()).thenReturn(commands);
+        ScheduledTasks live = ScheduledTasks.start(plugin);
+        try {
+            assertThat(live.snapshot().tasks()).singleElement().extracting(ScheduledTask::id).isEqualTo(id);
+            while (Bukkit.getScheduler().getPendingTasks().isEmpty()) {
+                // The class time-out ends this when the task is never started.
+                Thread.sleep(20);
+            }
+            server.getScheduler().performOneTick();
             assertThat(done).hasSize(1);
         } finally {
             live.close();

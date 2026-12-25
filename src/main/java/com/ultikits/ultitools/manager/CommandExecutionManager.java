@@ -44,7 +44,11 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public class CommandExecutionManager {
     /** Panel origin exists only inside synchronous main-thread dispatch, including nested commands. */
-    private static final ThreadLocal<CommandExecutionManager> PANEL_DISPATCH = new ThreadLocal<>();
+    private static final ThreadLocal<Dispatch> PANEL_DISPATCH = new ThreadLocal<>();
+
+    /** The outer request: whose policy applies, and who a nested refusal is recorded for (null for the panel). */
+    private record Dispatch(CommandExecutionManager manager, String actor) { }
+
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 
     /**
@@ -519,10 +523,11 @@ public class CommandExecutionManager {
      * @since 6.5.0
      */
     public static boolean refusePanelCommand(CommandSender sender, Command command, String commandLine) {
-        CommandExecutionManager manager = PANEL_DISPATCH.get();
-        if (manager == null) {
+        Dispatch outer = PANEL_DISPATCH.get();
+        if (outer == null) {
             return false;
         }
+        CommandExecutionManager manager = outer.manager();
         String canonical = canonicalCommandLine(commandLine);
         AccessDecision decision = manager.canonicalCommandDecision(canonical);
         if (decision.isAllowed() && command != null) {
@@ -535,7 +540,7 @@ public class CommandExecutionManager {
             return false;
         }
         String shown = loggedCommandLine(commandLine, canonical);
-        manager.recordCommandDecision(shown, "panel", decision.getMessage());
+        manager.recordCommandDecision(shown, outer.actor(), decision.getMessage());
         frameworkLogger().log(Level.WARNING,
                 "[Remote command] Blocked a nested panel command: " + loggedName(canonical));
         sender.sendMessage(resultMessage(decision.getMessage()));
@@ -543,9 +548,9 @@ public class CommandExecutionManager {
     }
 
     /** Restores the caller's origin even when a nested dispatch throws. */
-    private boolean dispatchPanelCommand(CommandSender sender, String command) {
-        CommandExecutionManager previous = PANEL_DISPATCH.get();
-        PANEL_DISPATCH.set(this);
+    private boolean dispatchPanelCommand(CommandSender sender, String command, String actor) {
+        Dispatch previous = PANEL_DISPATCH.get();
+        PANEL_DISPATCH.set(new Dispatch(this, actor));
         try {
             return Bukkit.dispatchCommand(sender, command);
         } finally {
@@ -605,7 +610,7 @@ public class CommandExecutionManager {
         long started = System.nanoTime();
         boolean accepted;
         try {
-            accepted = dispatchPanelCommand(sender, commandLine);
+            accepted = dispatchPanelCommand(sender, commandLine, actor);
         } catch (Exception | LinkageError ex) {
             commandFailed(commandLine, feedback, sink, ex);
             return;

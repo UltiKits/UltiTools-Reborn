@@ -919,6 +919,7 @@ of `/ul` they need operator status, and they work in the console without a panel
 - `/ul schedule list` shows each task with its next run and last result.
 - `/ul schedule disable all` disables every task and cancels every countdown to a restart. The stop takes effect at
   once, even if the disk cannot be written; the reply then says that the tasks are enabled again after the next restart.
+  The reply comes after the write, so it is late when the disk is slow; the stop is not.
 
 The help text of `/ul` has two more lines for them. Module authors and external plugin developers who compare the
 message `ul.help` exactly should update the check, and add the lines to a message override to keep the help complete.
@@ -940,8 +941,9 @@ use; there is no API for them.
   is not made up. A time that daylight saving skips runs at the first moment after the gap; a repeated one runs once. A
   clock set back by up to one day does not repeat a run. After a larger step the schedule starts again from the new time.
 - **Checks.** Every run needs the switches of what it does (`ultipanel.capabilities.commands`,
-  `ultipanel.capabilities.power-actions`) and obeys `ultipanel.commands.blocklist`, all read when it runs. If one check
-  fails, no action of the task is performed. The entries `stop` and `restart` of the blocklist do not affect the
+  `ultipanel.capabilities.power-actions`) and obeys `ultipanel.commands.blocklist`. All are checked at every run. A
+  switch counts as it is after the last `/ul reload`; a change of the blocklist needs a server restart, as it does for
+  commands from the panel. If one check fails, no action of the task is performed. The entries `stop` and `restart` of the blocklist do not affect the
   restart action, which has its own switch and needs an existing `settings.restart-script` in `spigot.yml`.
 - **Restarts.** Players are warned during the countdown. The result is saved before the server restarts; if it cannot
   be saved, the server does not restart, and the log says why.
@@ -953,6 +955,9 @@ use; there is no API for them.
   do not edit it. If it cannot be read at startup, no task runs, one warning names the file, and the framework leaves
   it unchanged. Repair or remove it and restart. If the server process dies during a countdown, that run leaves no
   result and is not made up.
+- **Known limitation.** If `/ul schedule disable all` could not be saved and the server restarts, the list has its
+  earlier revision number again. A panel page that was open since before that restart may then, after one more change,
+  save over that change without a warning. Reload such a page after the restart.
 
 Module authors and external plugin developers: a scheduled command reaches your command with the same kind of sender as
 a command from the panel, at any time and possibly with nobody online. Arguments of commands registered in the
