@@ -37,6 +37,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -73,10 +74,12 @@ class DataStoreStartupTest {
     @TempDir
     Path root;
     private final List<LogRecord> log = new CopyOnWriteArrayList<>();
+    private Set<Thread> housekeepersBefore;
 
     @BeforeEach
     void cleanState() {
         MockBukkitHelper.ensureCleanState();
+        housekeepersBefore = housekeepers();
     }
 
     @AfterEach
@@ -281,17 +284,25 @@ class DataStoreStartupTest {
         }
     }
 
-    private static void assertNoPoolThreads() throws InterruptedException {
+    /** Looks only at threads this test started: another test class may have left a pool open in the same JVM. */
+    private void assertNoPoolThreads() throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-        while (!housekeepers().isEmpty() && System.nanoTime() < deadline) {
+        while (!newHousekeepers().isEmpty() && System.nanoTime() < deadline) {
             Thread.sleep(20);
         }
-        assertThat(housekeepers()).isEmpty();
+        assertThat(newHousekeepers()).isEmpty();
     }
 
-    private static List<String> housekeepers() {
-        return Thread.getAllStackTraces().keySet().stream().map(Thread::getName)
-                .filter(name -> name.startsWith("HikariPool") && name.endsWith("housekeeper")).toList();
+    private Set<Thread> newHousekeepers() {
+        Set<Thread> found = housekeepers();
+        found.removeAll(housekeepersBefore);
+        return found;
+    }
+
+    private static Set<Thread> housekeepers() {
+        return Thread.getAllStackTraces().keySet().stream().filter(thread ->
+                thread.getName().startsWith("HikariPool") && thread.getName().endsWith("housekeeper"))
+                .collect(Collectors.toSet());
     }
 
     private static final class Recorder extends Handler {

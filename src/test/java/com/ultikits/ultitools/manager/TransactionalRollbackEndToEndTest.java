@@ -24,6 +24,7 @@ import java.util.Collections;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,7 +56,7 @@ import com.zaxxer.hikari.HikariDataSource;
 @DisplayName("wireAop -> @Transactional -> real JDBC rollback (Phase 2 Plan 1 tracer)")
 class TransactionalRollbackEndToEndTest {
 
-    private static DataSource h2DataSource;
+    private static HikariDataSource h2DataSource;
 
     private MockedStatic<UltiTools> ultiToolsMock;
     private DataScope scope;
@@ -69,6 +70,11 @@ class TransactionalRollbackEndToEndTest {
         // connection, and passing an empty string reads as a hardcoded credential to static
         // analysis (Codacy/Semgrep). There is no credential here.
         h2DataSource = new HikariDataSource(config);
+    }
+
+    @AfterAll
+    static void closeDataSource() {
+        h2DataSource.close();
     }
 
     @BeforeEach
