@@ -29,6 +29,10 @@ final class CommandCompleter {
 
     private static final String VANILLA_WRAPPER = "org.bukkit.craftbukkit.command.VanillaCommandWrapper";
 
+    private final CommandExecutionManager policy;
+    private final Map<String, String> blocked;
+    private final CommandSender sender;
+
     /**
      * Suggestions before the policy filter and the contract's limits.
      *
@@ -57,10 +61,6 @@ final class CommandCompleter {
             super("the completer of /" + command, cause);
         }
     }
-
-    private final CommandExecutionManager policy;
-    private final Map<String, String> blocked;
-    private final CommandSender sender;
 
     CommandCompleter(CommandExecutionManager policy, CommandSender sender) {
         this.policy = policy;

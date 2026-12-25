@@ -85,8 +85,12 @@ class CommandCompletionHandlerTest {
         logger.setUseParentHandlers(false);
         logger.addHandler(new Handler() {
             @Override public void publish(LogRecord record) { log.add(record.getMessage() + " " + record.getThrown()); }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() {
+                // Records are kept in memory; there is nothing to flush.
+            }
+            @Override public void close() {
+                // Records are kept in memory; there is nothing to close.
+            }
         });
         TestHelper.mockUltiToolsInstance(plugin -> lenient().when(plugin.getLogger()).thenReturn(logger));
         manager = new CommandExecutionManager();
@@ -305,8 +309,12 @@ class CommandCompletionHandlerTest {
         List<LogRecord> records = new CopyOnWriteArrayList<>();
         Handler capture = new Handler() {
             @Override public void publish(LogRecord record) { records.add(record); }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() {
+                // Records are kept in memory; there is nothing to flush.
+            }
+            @Override public void close() {
+                // Records are kept in memory; there is nothing to close.
+            }
         };
         Logger logger = Logger.getLogger(MethodInvocationCompleter.class.getName());
         logger.addHandler(capture);
@@ -386,8 +394,12 @@ class CommandCompletionHandlerTest {
         List<String> serverLog = new CopyOnWriteArrayList<>();
         Handler capture = new Handler() {
             @Override public void publish(LogRecord record) { serverLog.add(record.getMessage() + record.getThrown()); }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() {
+                // Records are kept in memory; there is nothing to flush.
+            }
+            @Override public void close() {
+                // Records are kept in memory; there is nothing to close.
+            }
         };
         server.getLogger().addHandler(capture);
         try {

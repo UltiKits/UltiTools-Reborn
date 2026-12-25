@@ -124,8 +124,12 @@ class CommandCompleterTest {
         List<LogRecord> records = new CopyOnWriteArrayList<>();
         Handler capture = new Handler() {
             @Override public void publish(LogRecord record) { records.add(record); }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() {
+                // Records are kept in memory; there is nothing to flush.
+            }
+            @Override public void close() {
+                // Records are kept in memory; there is nothing to close.
+            }
         };
         Logger logger = Logger.getLogger(MethodInvocationCompleter.class.getName());
         logger.addHandler(capture);

@@ -53,8 +53,12 @@ class CommandCompletionEndToEndTest {
     private final List<String> logged = new CopyOnWriteArrayList<>();
     private final Handler capture = new Handler() {
         @Override public void publish(LogRecord record) { logged.add(text(record)); }
-        @Override public void flush() { }
-        @Override public void close() { }
+        @Override public void flush() {
+            // Records are kept in memory; there is nothing to flush.
+        }
+        @Override public void close() {
+            // Records are kept in memory; there is nothing to close.
+        }
     };
 
     @BeforeEach
