@@ -914,6 +914,13 @@ This patch only fixes defects and adds no public API.
 
 #### Commands (7.10.1)
 
+- As of 7.10.1, a command argument whose `TypeParser` returns `null` is refused with
+  `'<value>' is not a valid value.` in the sender's language, and the handler does not run (#1964). This applies
+  to commands of modules and connected external plugins. Previously a single argument ended in a
+  `NullPointerException`, and an array bound to `<name...>` reached the handler with a `null` element. A parser
+  that uses `null` for a failure, as its Javadoc allows, needs no change. A handler that skipped `null` elements
+  now does not run if one element is refused; return a marker value from the parser to keep accepting such input.
+
 #### User interfaces (7.10.1)
 
 #### Configuration (7.10.1)
