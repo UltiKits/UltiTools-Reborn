@@ -2,6 +2,7 @@ package com.ultikits.ultitools.utils;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -16,13 +17,21 @@ public final class ModuleNames {
     private ModuleNames() {
     }
 
+    /** The loaded modules the argument names; case is ignored only if nothing matches exactly. */
+    public static List<UltiToolsPlugin> find(String requested, List<UltiToolsPlugin> modules) {
+        Function<UltiToolsPlugin, String> declaredName = module -> PluginYmlReader.read(module.getClass()).getName();
+        List<UltiToolsPlugin> found = exact(requested, modules, declaredName);
+        return !found.isEmpty() ? found : spellings(requested, modules, declaredName).stream()
+                .flatMap(name -> exact(name, modules, declaredName).stream()).distinct().toList();
+    }
+
     /**
      * The first of these that any module matches: its runtime name, the name its JAR declares, its identifier.
      * Only the identifier ignores case.
      */
     static List<UltiToolsPlugin> exact(String requested, Collection<UltiToolsPlugin> modules,
                                        Function<UltiToolsPlugin, String> declaredName) {
-        String identifier = PluginInstallUtils.normalizeIdentifyString(requested);
+        String identifier = normalize(requested);
         List<Function<UltiToolsPlugin, Boolean>> tests = List.of(
                 module -> requested.equals(module.getPluginName()),
                 module -> requested.equals(declaredName.apply(module)),
@@ -46,6 +55,12 @@ public final class ModuleNames {
     }
 
     static String identifierOf(UltiToolsPlugin module) {
-        return PluginInstallUtils.normalizeIdentifyString(module.getIdentifyString());
+        return normalize(module.getIdentifyString());
+    }
+
+    /** An identifier without surrounding space and in lower case, or {@code null} if nothing is left. */
+    public static String normalize(String identifier) {
+        String normalized = identifier == null ? "" : identifier.trim().toLowerCase(Locale.ROOT);
+        return normalized.isEmpty() ? null : normalized;
     }
 }

@@ -411,6 +411,12 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.undetermined");
     public static final MessageKey UPDATE_ALL_DONE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.all_done");
+    public static final MessageKey UPDATE_AMBIGUOUS =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.ambiguous");
+    public static final MessageKey UPDATE_NO_IDENTIFIER =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.no_identifier");
+    public static final MessageKey UPDATE_UNKNOWN_MODULE =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.unknown_module");
     public static final MessageKey UPDATE_NONE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.none");
     static final MessageKey UPDATE_NOT_NEWER =

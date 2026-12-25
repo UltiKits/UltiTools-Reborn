@@ -19,11 +19,15 @@ import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.mockito.MockedStatic;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
+import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.UpdateInfo;
 import com.ultikits.ultitools.manager.UpdateManager;
@@ -56,6 +60,7 @@ class ModuleUpdateCommandTest {
     private CommandSender sender;
     private final List<String> messages = new ArrayList<>();
     private final Map<String, UpdateInfo> updates = new LinkedHashMap<>();
+    private final List<UltiToolsPlugin> loaded = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -66,6 +71,9 @@ class ModuleUpdateCommandTest {
         when(updateManager.isCheckComplete()).thenReturn(true);
         when(updateManager.getModuleUpdates()).thenReturn(updates);
         when(ultiTools.getUpdateManager()).thenReturn(updateManager);
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getPluginList()).thenReturn(loaded);
+        when(ultiTools.getPluginManager()).thenReturn(pluginManager);
         sender = mock(CommandSender.class);
         org.mockito.Mockito.doAnswer(invocation -> messages.add(invocation.getArgument(0)))
                 .when(sender).sendMessage(anyString());
@@ -82,7 +90,15 @@ class ModuleUpdateCommandTest {
         MockBukkitHelper.safeUnmock();
     }
 
+    private void load(String name, String identify) {
+        UltiToolsPlugin module = mock(UltiToolsPlugin.class);
+        when(module.getPluginName()).thenReturn(name);
+        when(module.getIdentifyString()).thenReturn(identify);
+        loaded.add(module);
+    }
+
     private void available(String name, String identify, String current, String latest) {
+        load(name, identify);
         UpdateInfo info = new UpdateInfo();
         info.setPluginName(name);
         info.setIdentifyString(identify);
@@ -119,6 +135,78 @@ class ModuleUpdateCommandTest {
 
         assertThat(all()).contains("Demo 将在下次重启时从 1.0 更新到 1.1").contains("下次重启时").contains("恢复为 1.0")
                 .doesNotContain("更新成功");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UltiTools-Chat", "ultitools-chat", "ultichat", "UltiChat"})
+    @DisplayName("#2004: the runtime name in any case and the identifier all stage the update, reported under the runtime name")
+    void everyNameOfTheModuleFindsItsUpdate(String name) {
+        available("UltiTools-Chat", "UltiChat", "1.0", "1.1");
+        load("Other", "other");
+        var staged = result(ModuleFileTransactions.StageResult.Outcome.STAGED, "1.0", "1.1", null);
+        utils.when(() -> PluginInstallUtils.stageUpdate("UltiChat", sender)).thenReturn(staged);
+
+        executor.updatePlugin(sender, name);
+
+        assertThat(messages).first().isEqualTo("正在更新 UltiTools-Chat...");
+        assertThat(all()).contains("可用 /upm revoke UltiTools-Chat 撤销").doesNotContain("没有可用的更新");
+    }
+
+    @Test
+    @DisplayName("#2004: a name that fits no loaded module is not reported as up to date")
+    void anUnknownNameIsNotUpToDate() {
+        load("Demo", "demo");
+
+        executor.updatePlugin(sender, "Demmo");
+
+        assertThat(messages).containsExactly("无法更新 Demmo：没有与这个名字匹配的已加载模块。请用 /ul list 查看已加载的模块。没有做任何改动。");
+    }
+
+    @Test
+    void aNameThatFitsTwoLoadedModulesStagesNeither() {
+        available("Twin", "amber", "1.0", "1.1");
+        available("twin", "blue", "1.0", "1.1");
+        load("Twin", null);
+
+        executor.updatePlugin(sender, "Twin");
+        executor.updatePlugin(sender, "TWIN");
+
+        assertThat(messages).containsExactly(
+                "无法更新 Twin：它匹配到多个已加载的模块（Twin / amber, Twin）。请改用其中只属于一个模块的名字或标识字符串。没有做任何改动。",
+                "无法更新 TWIN：它匹配到多个已加载的模块（Twin / amber, Twin, twin / blue）。请改用其中只属于一个模块的名字或标识字符串。没有做任何改动。");
+        utils.verify(() -> PluginInstallUtils.stageUpdate(anyString(), any()), never());
+    }
+
+    @Test
+    @DisplayName("the check records one update per runtime name; an identifier never stages the other module's")
+    void anIdentifierNeverStagesTheUpdateOfANamesake() {
+        available("Twin", "amber", "1.0", "1.1");
+        load("Twin", "blue");
+
+        executor.updatePlugin(sender, "blue");
+
+        assertThat(messages).containsExactly("没有可用的更新。");
+        utils.verify(() -> PluginInstallUtils.stageUpdate(anyString(), any()), never());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " "})
+    void aModuleWithoutAnIdentifierWasNeverChecked(String identifier) {
+        load("Demo", identifier);
+
+        executor.updatePlugin(sender, "Demo");
+
+        assertThat(messages).containsExactly("无法检查 Demo 的更新：它没有声明 identify-string。没有做任何改动。");
+    }
+
+    @Test
+    @DisplayName("control: a loaded module without a newer version still has no updates")
+    void anUpToDateModuleKeepsItsReply() {
+        load("Demo", "demo");
+
+        executor.updatePlugin(sender, "demo");
+
+        assertThat(messages).containsExactly("没有可用的更新。");
     }
 
     @Test

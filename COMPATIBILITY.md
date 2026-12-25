@@ -925,7 +925,14 @@ This patch only fixes defects and adds no public API.
   kept and listed as a file that could not be identified. Module authors: declare an `identify-string` of your own.
 - As of 7.10.1, `/upm uninstall` also finds a module that is not loaded by its identifier, and any module when only the case
   of the name differs. An exact match always comes first. Before, both were reported as not found.
-  Both changes concern module JARs only, so connected external plugins are not affected.
+- As of 7.10.1, `/upm update <name>` finds a loaded module by the same names as `/upm uninstall`: its runtime name, the name
+  its JAR declares or its identifier, ignoring case when nothing matches exactly
+  ([#2004](https://github.com/UltiKits/UltiTools-Reborn/issues/2004)). Before, only the exact runtime name worked, and every
+  other name was answered with `No updates available.`, as if the module were current. That reply now means that the check
+  found nothing newer. An unknown name, a name that fits several loaded modules and a module without an `identify-string`,
+  which is never checked, each get their own reply, and nothing is queued. Scripts that look for
+  `No updates available.` after a wrong name need the new text.
+- The `/upm` changes above concern module JARs only, so connected external plugins are not affected.
 
 #### User interfaces (7.10.1)
 

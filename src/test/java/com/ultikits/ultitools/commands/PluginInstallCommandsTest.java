@@ -289,6 +289,7 @@ class PluginInstallCommandsTest {
         when(updates.isCheckComplete()).thenReturn(true);
         when(updates.getModuleUpdates()).thenReturn(Map.of("demo", update));
         when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
+        loadDemo();
 
         CommandTestSupport.dispatch(executor, remote, mockCommand, "upm", new String[]{"update", target});
 
@@ -354,6 +355,7 @@ class PluginInstallCommandsTest {
         UpdateManager updates = mock(UpdateManager.class);
         when(updates.isCheckComplete()).thenReturn(true);
         when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
+        loadDemo();
         var refused = PendingCommandTestSupport.reply(false, UpmKeys.INSTALL_FAILED);
         mockedUtils.when(() -> PluginInstallUtils.installReporting("demo", null, sender)).thenReturn(refused);
         var missing = PendingCommandTestSupport.reply(false, UpmKeys.UNINSTALL_NOT_FOUND);
@@ -382,6 +384,13 @@ class PluginInstallCommandsTest {
         } else if (sender != console) {
             Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
         }
+    }
+
+    private void loadDemo() {
+        UltiToolsPlugin demo = mock(UltiToolsPlugin.class);
+        when(demo.getPluginName()).thenReturn("demo");
+        when(demo.getIdentifyString()).thenReturn("demo-id");
+        when(mockPluginManager.getPluginList()).thenReturn(List.of(demo));
     }
 
     private CommandSender delayedSender(String source, ConsoleCommandSender console) {
