@@ -615,7 +615,8 @@ public class UltiTools extends JavaPlugin {
         // HikariCP reads 0 as no limit.
         Duration limit = Duration.ofMillis((connectionTimeout == 0 ? Integer.MAX_VALUE : connectionTimeout) + 2000L);
         var opened = new CompletableFuture<MysqlDataStore>();
-        Thread worker = Thread.ofVirtual().name("ultitools-mysql-startup").start(() -> {
+        Thread worker = Thread.ofVirtual().name("ultitools-mysql-startup")
+                .uncaughtExceptionHandler((thread, failure) -> opened.completeExceptionally(failure)).start(() -> {
             MysqlDataStore store = new MysqlDataStore();
             if (!opened.complete(store) && store.getDataSource() != null) {
                 store.destroyAllOperators();
@@ -625,7 +626,7 @@ public class UltiTools extends JavaPlugin {
             if (!worker.join(limit)) {
                 worker.interrupt();
                 // Enough for the closed socket to be reported. A host name lookup cannot be interrupted.
-                worker.join(Duration.ofSeconds(1));
+                worker.join(Duration.ofMillis(500));
             }
         } catch (InterruptedException interrupted) {
             worker.interrupt();

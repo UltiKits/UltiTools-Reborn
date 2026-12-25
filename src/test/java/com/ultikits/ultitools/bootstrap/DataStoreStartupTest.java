@@ -26,11 +26,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -60,7 +61,8 @@ import com.ultikits.ultitools.utils.TestHelper;
         TestHelper.UltiToolsStateExtension.class})
 class DataStoreStartupTest {
     private static final String EFFECT = "The server keeps running, but the modules and plugins that depend on UltiTools"
-            + " are not active. The protection they provide, such as login protection, is not in effect.";
+            + " are not active. The protection they provide, such as login protection, is not in effect."
+            + " Errors they report next about missing com.ultikits.ultitools classes have the same cause.";
     private static final String FIX = "Fix config.yml or the database, then restart the server. datasource.type must be"
             + " exactly json, sqlite or mysql. To start on the json store instead, set datasource.allow-json-fallback"
             + " to true: json does not contain the data of the configured store, and what is written to it is not merged"
@@ -158,14 +160,11 @@ class DataStoreStartupTest {
         var late = connection();
         var answer = new CountDownLatch(1);
         try (var driver = new StubDriver(() -> {
-            boolean answered = false;
-            while (!answered) {
-                try {
-                    answer.await();
-                    answered = true;
-                } catch (InterruptedException ignored) {
-                    // Keep waiting, as a native lookup does.
-                }
+            // Ignores interrupts, as a native lookup does. The limit only keeps a broken framework from hanging the test.
+            long giveUp = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+            while (answer.getCount() > 0 && System.nanoTime() < giveUp) {
+                LockSupport.parkNanos(Duration.ofMillis(10).toNanos());
+                Thread.interrupted();
             }
             return late;
         })) {
