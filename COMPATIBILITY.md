@@ -916,9 +916,55 @@ This patch only fixes defects and adds no public API.
 
 #### User interfaces (7.10.1)
 
+- As of 7.10.1, a player who missed a delivery on the death screen receives items again after the respawn (#1950).
+  The server removes a dead player's entity about one second after the death. If `UiService#deliver`, `show` or a
+  container return was used for the player after that, every later `deliver` reported all items as undelivered and
+  `canDeliver` answered `false`, until the player left and joined again. The same happened after the end credits.
+  Module authors and external plugin developers need no change.
+  - What a delivery on the death screen gives is unchanged. In the first second the items are given, and the player
+    still has them after the respawn. Later they are undelivered: keep them and deliver again after the respawn, or
+    use `OwedItems`, which does that for you. One case differs: after a failed delivery, a call on the unloading
+    thread during the owner's unload now gives the items at once, as it does without an earlier failure. Before, it
+    reported them as undelivered.
+  - `canDeliver` now answers `false` while the entity is removed, also when no delivery was tried before. Previously
+    it could answer `true` although `deliver` then gave nothing. Inside `PlayerRespawnEvent` it still answers for the
+    player who is about to return.
+  - If a delivery fails immediately before the respawn, others are undelivered too until the framework has reported
+    that failure, and `canDeliver` answers `false` until then. This ends within the next tick, but a task that a
+    respawn listener submits with `Bukkit.getScheduler().runTask` can still run too early. Submit it with
+    `scheduler.entity(player).run`, or handle `undelivered()`.
+  - `canDeliver` can also answer `false` for items that are then given: when it is asked on the death screen and the
+    player respawns before the delivery runs in the next tick.
+  - Documentation correction: `ContainerSpec.Builder#returnDuringQuit` said that a respawn discards the inventory.
+    It does not: the inventory is emptied at the death. A dead player's items still go to the undelivered handler.
+
+- As of 7.10.1, a `Player` object kept from before the player left and rejoined no longer receives items or screens
+  in place of the new connection. An asynchronous load can end with such an object. Its `isOnline()` is `true`,
+  because the server looks the player up by UUID, so `UiService#deliver` could report items as given that went into
+  the inventory of the ended connection and were lost. Now `deliver` reports them as undelivered, `canDeliver`
+  answers `false` and `show` ends with `DISCONNECTED`. The new connection is not affected. Module authors and external
+  plugin developers: after asynchronous work, get the player again with `Bukkit.getPlayer(uuid)`.
+
 #### Configuration (7.10.1)
 
 #### Module loading (7.10.1)
+
+- As of 7.10.1, a `plugin.yml` that breaks the YAML parser affects only its own module
+  ([#1990](https://github.com/UltiKits/UltiTools-Reborn/issues/1990)). It happens when the file has an empty key
+  (`'': value`) or an anchor that refers to itself (`extra: &self {again: *self}`), under any key. Before, one JAR with
+  such an anchor kept UltiTools, every module and every plugin that depends on UltiTools from starting, and the log did
+  not name the JAR; a JAR with either mistake in the modules folder made `/upm uninstall` fail for every module. Now the
+  module is refused, an `ULTI-6006` line names its JAR, the other modules load, and `/upm uninstall` lists the JAR as a
+  file it could not identify. A list that contains itself was accepted under a key UltiTools does not read as text; it is now
+  refused too. Module authors: remove the empty key or the anchor and rebuild. Other descriptors are read as before.
+- As of 7.10.1, a module that code registers directly and whose `plugin.yml` is malformed is refused with a message that
+  names the module class, the JAR and the mistake. Before, invalid YAML was reported as a missing `name:` key.
+- As of 7.10.1, `UltiToolsAPI.connect(this)` succeeds for an external plugin whose descriptor Paper accepts but the YAML
+  parser of UltiTools does not, for the two reasons above. Before, the connection failed if the plugin bundled a
+  `messages/<locale>.yml` file, and an anchor that refers to itself made it fail without one. Now the log
+  names the plugin and the mistake, the bundled messages use English as their source language, and the
+  `softdepend` list is not used when UltiTools explains a class it could not load.
+  External plugin developers: remove the empty key or the anchor to use both again.
 
 #### Start-up (7.10.1)
 

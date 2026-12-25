@@ -164,7 +164,7 @@ class RuntimeSession<R> implements UiSession<R> {
 
     /** Returns whether a backend opened the screen; otherwise the session has ended or is ending. */
     private boolean openOnBackend() {
-        if (!viewer.isOnline()) {
+        if (!runtime.isConnected(viewer)) {
             takeBindings();
             requestClose(CloseReason.DISCONNECTED);
             return false;
