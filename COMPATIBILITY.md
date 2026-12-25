@@ -900,6 +900,53 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.12
+
+If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Data and storage (7.12)
+
+### Commands (7.12)
+
+### User interfaces (7.12)
+
+### Configuration (7.12)
+
+### Scheduling (7.12)
+
+### Events and panel (7.12)
+
+As of 7.12.0, the panel can show what a linked server runs on, what its plugins depend on, and which files in the
+plugin folder did not load and why. Earlier versions sent each plugin's name, version, description and state only.
+
+- `server.info` answers with the Java version, vendor and garbage collectors, the operating system, the number of
+  processors, the server software with its Minecraft version, build and channel, and the Paper build this UltiTools
+  version was compiled and tested against. The start parameters of the server may contain passwords, so the
+  framework neither reads nor sends them.
+- `plugins.snapshot` may carry `details` for each plugin (authors, website, required and optional dependencies, and
+  the required ones that are not loaded) and `notLoaded`: the JARs directly in the server's `plugins/` folder that
+  no loaded plugin came from. The reason is `missing_dependency` with the missing names, `invalid_descriptor` or
+  `api_version` when it can be told, and `unknown` otherwise. A file added or changed after the start is always
+  `unknown`. Only file names and public descriptor fields are sent, never a path.
+- The `hello` always declares the new capabilities `server:info` and `telemetry:plugin-details`. There is no new
+  configuration key: while `ultipanel.capabilities.monitoring` (default `true`) is off, `server.info` is answered
+  `disabled_by_config` and no snapshot is sent. A gateway that does not accept `telemetry:plugin-details` gets
+  `plugins.snapshot` as before.
+- UltiTools modules (`plugins/UltiTools/plugins/`) are not Paper plugins and appear in neither list.
+
+Module authors need no change, and nothing new is sent about a module. External plugin developers using
+`UltiToolsAPI.connect(this)` need no change either: the authors, website and dependencies in their `plugin.yml` or
+`paper-plugin.yml` now appear in the panel.
+
+### Module loading and components (7.12)
+
+### Services and helpers (7.12)
+
+### Test kit (7.12)
+
 ## 7.11
 
 If your module depends on 7.11.0 behavior, declare at least `api-version: 71100`
@@ -6084,6 +6131,7 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 | Power | `server.power` (stop, restart) answered by `command.ack` and `server.power.result`, sent before the stop begins; `power_disabled` when the switch is off | `power-actions` |
 | Structured player actions | `player.action` (kick, game mode, teleport to a player or to coordinates) and its result; `player_not_online`, `world_not_found` | `player-actions` |
 | Telemetry and snapshot requests | `status`, `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
+| Server information | `server.info` and its result, as of 7.12.0 ([what it contains](#events-and-panel-712)) | `monitoring` |
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
 | Files with versions | `files.list`, `files.read` (content, `version` = SHA-256 of the raw bytes), `files.write` (requires `baseVersion`, `file_changed` on mismatch), `files.delete` (files only), inside the editable roots | `file-read`, `file-write`, `file-delete` |
