@@ -407,6 +407,9 @@ final class ModuleRegistration {
      * #discardSupersededRegistrations(PluginManager, UltiToolsPlugin)} or {@link
      * #restoreSupersededRegistrations(PluginManager, UltiToolsPlugin)}. Registrations filed under a module name only
      * are not touched: they belong to whichever copy is listed under that name.
+     * <p>
+     * Commands are the exception to "hold no entries": only their labels are freed (#1961). The superseded copy's
+     * commands keep answering until it is unloaded, so there is no moment at which neither copy has them.
      */
     void releaseSupersededRegistrations(PluginManager manager, UltiToolsPlugin incoming) {
         List<UltiToolsPlugin> superseded = copiesSupersededBy(manager, incoming);
@@ -418,7 +421,11 @@ final class ModuleRegistration {
         UltiTools framework = frameworkSupplier.get();
         EventBus eventBus = framework == null ? null : framework.getEventBus();
         PanelResponderRegistry panelResponders = framework == null ? null : framework.getPanelResponderRegistry();
+        CommandManager commands = framework == null ? null : framework.getCommandManager();
         for (UltiToolsPlugin existing : superseded) {
+            if (commands != null) {
+                restores.add(commands.releaseForSupersede(existing));
+            }
             restores.add(completersSupplier.get().releaseForSupersede(existing));
             if (eventBus != null) {
                 restores.add(eventBus.releaseForSupersede(existing));

@@ -939,6 +939,18 @@ This patch only fixes defects and adds no public API.
     splits all arguments at whitespace, as described in [Commands (7.10)](#commands-710).
   - `CommandContext#getRawArgs()`, `getArg` and `getArgCount` are unchanged: they split the typed text at
     whitespace. Use `getParam` for a parsed value.
+- As of 7.10.1, a command that a module registers itself with `CommandManager#register` survives a live replacement
+  through `PluginManager.register(...)` with a higher version (#1961). Before, the new copy's registration was refused
+  with `ULTI-4017` while the old copy still had the label, and the command disappeared when the old copy was unloaded.
+  Commands that the framework registers from a scan were not affected.
+  - The old copy's commands answer until its unload ends them; the new copy's commands answer from then on. If the
+    new copy does not start, the old copy's commands stay as they are. During the start, `getPluginByLabel` still
+    returns the old copy for a label of the old copy.
+  - A command whose labels, arguments or permission differ from the old version becomes available at the next Paper
+    command lifecycle, as before for scanned commands, and logs a warning.
+  - With the storage type `json`, still do not replace a running module this way: the last changes of the old copy can
+    be lost ([Data and storage (7.10)](#data-and-storage-710), #1981).
+  - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
 
 #### User interfaces (7.10.1)
 
