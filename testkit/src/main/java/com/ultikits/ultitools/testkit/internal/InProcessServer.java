@@ -76,7 +76,7 @@ final class InProcessServer extends ServerMock {
         }
 
         /** Paper creates a new player for each session; a test keeps using the same object. */
-        private void startSession() {
+        void startSession() {
             if (session.isRetired()) {
                 session = new Session(super.getScheduler());
             }
@@ -112,11 +112,11 @@ final class InProcessServer extends ServerMock {
             this.live = live;
         }
 
-        private synchronized boolean isRetired() {
+        synchronized boolean isRetired() {
             return retired;
         }
 
-        private void retire() {
+        void retire() {
             List<Waiting> ended;
             synchronized (this) {
                 retired = true;
@@ -138,7 +138,7 @@ final class InProcessServer extends ServerMock {
             return submitted;
         }
 
-        private synchronized boolean claim(Waiting task) {
+        synchronized boolean claim(Waiting task) {
             return task.repeating ? waiting.contains(task) : waiting.remove(task);
         }
 
@@ -183,7 +183,7 @@ final class InProcessServer extends ServerMock {
             this.repeating = repeating;
         }
 
-        private Runnable ifWaiting(Runnable action) {
+        Runnable ifWaiting(Runnable action) {
             return () -> {
                 if (session.claim(this)) {
                     action.run();
@@ -191,7 +191,7 @@ final class InProcessServer extends ServerMock {
             };
         }
 
-        private Consumer<ScheduledTask> ifWaiting(Consumer<ScheduledTask> action) {
+        Consumer<ScheduledTask> ifWaiting(Consumer<ScheduledTask> action) {
             return scheduled -> {
                 if (session.claim(this)) {
                     action.accept(scheduled);
@@ -200,7 +200,7 @@ final class InProcessServer extends ServerMock {
         }
 
         /** Like Paper, logs a callback that throws, so that the other tasks still retire. */
-        private void runRetired() {
+        void runRetired() {
             if (onRetired == null) {
                 return;
             }
