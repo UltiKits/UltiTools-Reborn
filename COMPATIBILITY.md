@@ -1209,6 +1209,19 @@ Cancel only your own plugin's tasks.
 
 #### Services and helpers (7.10.1)
 
+As of 7.10.1, `EconomyUtils.deposit`, `withdraw` and `transfer` accept finite amounts greater than zero. For every
+other amount they return `false`, and nothing is passed to the economy plugin. `getBalance` and `has` are unchanged.
+This applies equally to module authors and connected external plugins. No code change is needed if you check the
+returned value.
+
+As of 7.10.1, the framework's email service sends over SSL or STARTTLS only when the server's certificate comes from a
+trusted issuer and is valid for the name in `email.smtp.host`. Otherwise sending and `testConnection()` return
+`false`. If only the name does not match, `getLastError()` and the log name the setting. This affects server owners
+who configured an IP address, or an alias that the certificate does not cover. Set `email.smtp.host` to a DNS name
+that the certificate covers, then restart the server: `/ul reload` does not rebuild the mail session. An IP address
+listed in the certificate's alternative names is not accepted. Module authors and connected external plugins that use
+`EmailService` need no code change. A replacement `EmailService` implementation is not affected.
+
 #### Test kit (7.10.1)
 
 - As of 7.10.1, a player who leaves the server of an `@UltiToolsTest` takes the waiting entity tasks along, as on

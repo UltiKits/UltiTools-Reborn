@@ -75,6 +75,8 @@ email:
   enable: false
   smtp:
     # SMTP服务器地址 (如: smtp.gmail.com, smtp.qq.com, smtp.163.com)
+    # 使用 SSL 或 STARTTLS 时，请填写服务器证书所包含的域名，不要填写 IP 地址
+    # With SSL or STARTTLS, use a DNS name that the server's certificate covers, not an IP address.
     host: "smtp.example.com"
     # SMTP端口 (常用: 25, 465(SSL), 587(TLS))
     port: 587
