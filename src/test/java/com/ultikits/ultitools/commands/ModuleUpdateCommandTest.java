@@ -185,7 +185,7 @@ class ModuleUpdateCommandTest {
 
         executor.updatePlugin(sender, "blue");
 
-        assertThat(messages).containsExactly("没有可用的更新。");
+        assertThat(messages).containsExactly("更新检查未完成：无法确认 Twin 的最新版本。");
         utils.verify(() -> PluginInstallUtils.stageUpdate(anyString(), any()), never());
     }
 

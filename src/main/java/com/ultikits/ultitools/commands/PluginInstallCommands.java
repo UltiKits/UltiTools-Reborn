@@ -578,7 +578,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             send(sender, UpmKeys.UPDATE_NO_IDENTIFIER, string("module", name));
         } else if (info != null && identify.equals(ModuleNames.normalize(info.getIdentifyString()))) {
             return info;
-        } else if (!updateManager.getUnconfirmed().contains(name)) {
+        } else if (info == null && !updateManager.getUnconfirmed().contains(name)) {
             send(sender, UpmKeys.UPDATE_NONE);
         } else {
             sendIncompleteIfAny(sender, Collections.singletonList(name));

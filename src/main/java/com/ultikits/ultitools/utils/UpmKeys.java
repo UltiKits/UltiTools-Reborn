@@ -391,8 +391,6 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.queued");
     static final MessageKey UNINSTALL_QUEUED_NOT_LOADED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.queued_not_loaded");
-    public static final MessageKey UNINSTALL_REFUSED_AMBIGUOUS =
-            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.ambiguous");
     public static final MessageKey UNINSTALL_REFUSED_HELD_FOR_OPERATOR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.held_for_operator");
     static final MessageKey UNINSTALL_REFUSED_LOADED_AND_PENDING =
@@ -407,6 +405,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.several");
     static final MessageKey UNINSTALL_REFUSED_SEVERAL_NO_COMMAND =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.several_no_command");
+    static final MessageKey UNINSTALL_REFUSED_SEVERAL_PARTIAL =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.several_partial");
     public static final MessageKey UNINSTALL_REFUSED_SHARED_JAR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.shared_jar");
     public static final MessageKey UNINSTALL_UNDETERMINED =

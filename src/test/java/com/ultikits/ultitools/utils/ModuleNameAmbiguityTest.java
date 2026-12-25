@@ -43,6 +43,7 @@ class ModuleNameAmbiguityTest {
     private ModuleFileTransactions transactions;
     private final Map<UltiToolsPlugin, File> loaded = new java.util.LinkedHashMap<>();
     private final Map<UltiToolsPlugin, String> mainClasses = new HashMap<>();
+    private final Map<File, String> declaredMains = new HashMap<>();
 
     @BeforeEach
     void setUp() {
@@ -212,17 +213,161 @@ class ModuleNameAmbiguityTest {
                 .containsExactly(UpmKeys.UNINSTALL_QUEUED);
     }
 
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    @DisplayName("two modules with one identifier and different names are two modules, loaded or not")
+    void twoModulesShareAnIdentifier(boolean amberLoaded, boolean blueLoaded) throws IOException {
+        File amber = jar("amber-1.0.jar", "Amber", "twin");
+        File blue = jar("blue-1.0.jar", "Blue", "twin");
+        if (amberLoaded) {
+            load("Amber", "twin", amber);
+        }
+        if (blueLoaded) {
+            load("Blue", "twin", blue);
+        }
+
+        assertRefused("twin", Map.of("Amber", amber, "Blue", blue), "Amber / twin (amber-1.0.jar)", "Blue / twin (blue-1.0.jar)");
+    }
+
+    @Test
+    void theSharedIdentifierIsAlsoTheNameOfOneOfThem() throws IOException {
+        File twin = jar("twin-1.0.jar", "twin", "twin");
+        File blue = jar("blue-1.0.jar", "Blue", "twin");
+
+        assertRefused("twin", Map.of("Blue", blue), "twin (twin-1.0.jar)", "Blue / twin (blue-1.0.jar)");
+        assertThat(twin).exists();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"twin,false", "twin,true"})
+    void jarsWithTheSameMainClassAreOneModuleWhateverTheirNames(String argument, boolean isLoaded) throws IOException {
+        File amber = jar("amber-1.0.jar", "Amber", "twin", "fixture.Same");
+        File renamed = jar("renamed.jar", "Blue", "twin", "fixture.Same");
+        if (isLoaded) {
+            load("Amber", "twin", amber);
+        }
+
+        assertQueues(argument, amber, renamed);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Blue,false", "blue-id,false", "Blue,true", "blue-id,true"})
+    @DisplayName("the name and the identifier of a module remove the same JARs")
+    void theNameAndTheIdentifierRemoveTheSameJars(String argument, boolean isLoaded) throws IOException {
+        File plain = jar("blue-0.9.jar", "Blue", null);
+        File blue = jar("blue-1.0.jar", "Blue", "blue-id");
+        File refactored = jar("blue-2.0.jar", "Blue", "blue-id");
+        if (isLoaded) {
+            load("Blue", "blue-id", blue);
+        }
+
+        assertQueues(argument, plain, blue, refactored);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Amber,Amber", "Amber,Twin", "amber-id,Amber", "amber-id,Twin"})
+    void everyNameOfALoadedModuleFindsTheSameCopies(String argument, String copyName) throws IOException {
+        File amber = load("Amber", "amber-id", jar("amber-1.0.jar", "Twin", "amber-id"));
+        File copy = jar("copy.jar", copyName, null);
+
+        assertQueues(argument, amber, copy);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,false", "true,true"})
+    @DisplayName("an unclear copy is reported whichever of the two modules is removed, loaded or not")
+    void anUnclearCopyIsReportedForAModuleSelectedByItsIdentifier(boolean amberLoaded, boolean blueLoaded) throws IOException {
+        File amber = jar("amber-1.0.jar", "Twin", "amber");
+        File oldAmber = jar("amber-old.jar", "Twin", "amber");
+        File blue = jar("blue-1.0.jar", "Twin", "blue");
+        File unclear = jar("unclear.jar", "Twin", null);
+        if (amberLoaded) {
+            load("Twin", "amber", amber);
+        }
+        if (blueLoaded) {
+            load("Twin", "blue", blue);
+        }
+
+        for (var reply : List.of(assertQueues("amber", amber, oldAmber), assertQueues("blue", blue))) {
+            assertThat(argument(reply, "files", UpmKeys.UNINSTALL_UNDETERMINED)).isEqualTo(unclear.getAbsolutePath());
+        }
+    }
+
+    @Test
+    void twoLoadedModulesShareADeclaredName() throws IOException {
+        File amber = load("My Amber", "a", jar("amber-1.0.jar", "Twin", "a"));
+        File blue = load("Blue", "b", jar("blue-1.0.jar", "Twin", "b"));
+
+        assertRefused("Twin", Map.of("\"My Amber\"", amber, "Blue", blue),
+                "My Amber / Twin / a (amber-1.0.jar)", "Blue / Twin / b (blue-1.0.jar)");
+    }
+
+    @Test
+    @DisplayName("a loaded module without an identifier does not take a JAR of the same name that has one and another main class")
+    void aLoadedModuleWithoutAnIdentifierKeepsTheOther() throws IOException {
+        File twin = load("Twin", null, jar("twin-1.0.jar", "Twin", null));
+        File blue = jar("blue-1.0.jar", "Twin", "blue");
+
+        assertRefused("Twin", Map.of("blue", blue), "Twin (twin-1.0.jar)", "Twin / blue (blue-1.0.jar)");
+        assertThat(twin).exists();
+    }
+
+    @Test
+    void theOtherOneIsStillRemovedByItsIdentifier() throws IOException {
+        load("Twin", null, jar("twin-1.0.jar", "Twin", null));
+        File blue = jar("blue-1.0.jar", "Twin", "blue");
+        File unclear = jar("unclear.jar", "Twin", null);
+
+        var reply = assertQueues("blue", blue);
+
+        assertThat(argument(reply, "files", UpmKeys.UNINSTALL_UNDETERMINED)).isEqualTo(unclear.getAbsolutePath());
+    }
+
+    @Test
+    void theRuntimeNameOfAModuleWithoutAnIdentifierKeepsTheOther() throws IOException {
+        File amber = load("Amber", null, jar("amber-1.0.jar", "Twin", null));
+        File blue = jar("blue-1.0.jar", "Twin", "blue");
+
+        var reply = assertQueues("Amber", amber);
+
+        assertThat(argument(reply, "files", UpmKeys.UNINSTALL_UNDETERMINED)).isEqualTo(blue.getAbsolutePath());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    @DisplayName("known limit: modules that share a name and both lack an identifier count as one")
+    void withoutIdentifiersTheNameDecides(boolean isLoaded) throws IOException {
+        File first = jar("first.jar", "Twin", null);
+        File second = jar("second.jar", "Twin", null);
+        if (isLoaded) {
+            load("Twin", null, first);
+        }
+
+        assertQueues("Twin", first, second);
+    }
+
+    @Test
+    void theModulesWithoutACommandAreNamed() throws IOException {
+        File amber = load("Amber", "twin", jar("amber-1.0.jar", "Amber", "twin"));
+        jar("plain.jar", "Twin", null);
+
+        var reply = PluginInstallUtils.requestUninstall("Twin", null, loaded::get);
+        assertThat(argument(reply, "without_command")).isEqualTo("Twin (plain.jar)");
+        assertRefused("Twin", Map.of("Amber", amber), "Amber / twin (amber-1.0.jar)", "Twin (plain.jar)");
+    }
+
     /** Refused without a change, and every offered command then queues exactly the JAR of the module it is for. */
     private void assertRefused(String argument, Map<String, File> commands, String... modulesListed) {
         File[] jars = modules.listFiles();
         var reply = PluginInstallUtils.requestUninstall(argument, null, loaded::get);
 
-        assertThat(PendingTestValues.keys(reply)).containsExactly(UpmKeys.UNINSTALL_REFUSED_SEVERAL);
+        assertThat(PendingTestValues.keys(reply)).containsExactly(commands.size() < modulesListed.length
+                ? UpmKeys.UNINSTALL_REFUSED_SEVERAL_PARTIAL : UpmKeys.UNINSTALL_REFUSED_SEVERAL);
         assertNothingChanged(jars);
         assertThat(argument(reply, "modules").split(", (?![^(]*\\))")).containsExactlyInAnyOrder(modulesListed);
         assertThat(argument(reply, "uninstall_commands").split(", "))
                 .containsExactlyInAnyOrderElementsOf(commands.keySet().stream().map(COMMAND::concat).toList());
-        commands.forEach(this::assertQueues);
+        commands.forEach((command, jar) -> assertQueues(command.replace("\"", ""), jar));
     }
 
     private PluginInstallUtils.PendingResult assertQueues(String argument, File... files) {
@@ -261,7 +406,7 @@ class ModuleNameAmbiguityTest {
         when(plugin.getIdentifyString()).thenReturn(identifier);
         when(plugin.getVersion()).thenReturn("1.0");
         loaded.put(plugin, jar);
-        mainClasses.put(plugin, "fixture." + runtimeName);
+        mainClasses.put(plugin, declaredMains.get(jar));
         return jar;
     }
 
@@ -271,6 +416,7 @@ class ModuleNameAmbiguityTest {
 
     private File jar(String fileName, String name, String identifier, String main) throws IOException {
         File jar = new File(modules, fileName);
+        declaredMains.put(jar, main);
         try (var file = new FileOutputStream(jar); var out = new JarOutputStream(file)) {
             out.putNextEntry(new JarEntry("plugin.yml"));
             out.write(("name: " + name + "\nversion: 1.0\nmain: " + main + "\n"
