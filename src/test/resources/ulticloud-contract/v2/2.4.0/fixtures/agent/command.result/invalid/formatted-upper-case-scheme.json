@@ -1,0 +1,32 @@
+{
+  "expect": "invalid_message",
+  "why": "协议只收小写，大写的由插件去掉点击动作",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "command.result",
+    "ts": 1766649600000,
+    "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+    "payload": {
+      "status": "ok",
+      "data": {
+        "output": [
+          "Docs"
+        ],
+        "truncated": false,
+        "executionMs": 3,
+        "formatted": [
+          [
+            {
+              "text": "Docs",
+              "click": {
+                "action": "open_url",
+                "value": "HTTPS://example.com/docs"
+              }
+            }
+          ]
+        ]
+      }
+    }
+  }
+}

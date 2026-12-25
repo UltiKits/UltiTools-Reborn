@@ -207,24 +207,28 @@ public final class EconomyUtils {
         return has(Bukkit.getOfflinePlayer(uuid), amount);
     }
 
+    private static boolean isTransactionAmount(double amount) {
+        return Double.isFinite(amount) && amount > 0;
+    }
+
     /**
      * Deposits money into a player's account.
      *
      * @param player the player
-     * @param amount the amount to deposit
-     * @return true if the deposit was successful
+     * @param amount the amount to deposit, finite and greater than zero
+     * @return true if the deposit was successful; always false for zero, a negative amount, an infinity or NaN
      */
     public static boolean deposit(OfflinePlayer player, double amount) {
         reportIfUnavailable();
-        return provider.deposit(player, amount);
+        return isTransactionAmount(amount) && provider.deposit(player, amount);
     }
 
     /**
      * Deposits money into a player's account.
      *
      * @param uuid   the player's UUID
-     * @param amount the amount to deposit
-     * @return true if the deposit was successful
+     * @param amount the amount to deposit, finite and greater than zero
+     * @return true if the deposit was successful; always false for zero, a negative amount, an infinity or NaN
      */
     public static boolean deposit(UUID uuid, double amount) {
         return deposit(Bukkit.getOfflinePlayer(uuid), amount);
@@ -234,20 +238,20 @@ public final class EconomyUtils {
      * Withdraws money from a player's account.
      *
      * @param player the player
-     * @param amount the amount to withdraw
-     * @return true if the withdrawal was successful
+     * @param amount the amount to withdraw, finite and greater than zero
+     * @return true if the withdrawal was successful; always false for zero, a negative amount, an infinity or NaN
      */
     public static boolean withdraw(OfflinePlayer player, double amount) {
         reportIfUnavailable();
-        return provider.withdraw(player, amount);
+        return isTransactionAmount(amount) && provider.withdraw(player, amount);
     }
 
     /**
      * Withdraws money from a player's account.
      *
      * @param uuid   the player's UUID
-     * @param amount the amount to withdraw
-     * @return true if the withdrawal was successful
+     * @param amount the amount to withdraw, finite and greater than zero
+     * @return true if the withdrawal was successful; always false for zero, a negative amount, an infinity or NaN
      */
     public static boolean withdraw(UUID uuid, double amount) {
         return withdraw(Bukkit.getOfflinePlayer(uuid), amount);
@@ -258,11 +262,11 @@ public final class EconomyUtils {
      *
      * @param from   the player to withdraw from
      * @param to     the player to deposit to
-     * @param amount the amount to transfer
-     * @return true if the transfer was successful
+     * @param amount the amount to transfer, finite and greater than zero
+     * @return true if the transfer was successful; always false for zero, a negative amount, an infinity or NaN
      */
     public static boolean transfer(OfflinePlayer from, OfflinePlayer to, double amount) {
-        if (amount <= 0) {
+        if (!isTransactionAmount(amount)) {
             return false;
         }
         if (!has(from, amount)) {
@@ -284,8 +288,8 @@ public final class EconomyUtils {
      *
      * @param from   the UUID of the player to withdraw from
      * @param to     the UUID of the player to deposit to
-     * @param amount the amount to transfer
-     * @return true if the transfer was successful
+     * @param amount the amount to transfer, finite and greater than zero
+     * @return true if the transfer was successful; always false for zero, a negative amount, an infinity or NaN
      */
     public static boolean transfer(UUID from, UUID to, double amount) {
         return transfer(Bukkit.getOfflinePlayer(from), Bukkit.getOfflinePlayer(to), amount);
@@ -345,7 +349,7 @@ public final class EconomyUtils {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(onFailure, "onFailure");
         Objects.requireNonNull(delivery, "delivery");
-        if (!Double.isFinite(price) || price <= 0) {
+        if (!isTransactionAmount(price)) {
             throw new IllegalArgumentException("price must be finite and greater than zero: " + price);
         }
         if (!Purchase.onServerThread()) {

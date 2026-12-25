@@ -1,0 +1,17 @@
+{
+  "type": "metrics",
+  "stream": "status",
+  "point": {
+    "at": "2026-10-24T03:00:00.000Z",
+    "playerCount": 2,
+    "tps": 19.9,
+    "cpuPercent": 12.5,
+    "memUsedMb": 2048,
+    "performance": {
+      "msptAvg": 39.87,
+      "msptMax": 52.4,
+      "entities": null,
+      "loadedChunks": 1203
+    }
+  }
+}

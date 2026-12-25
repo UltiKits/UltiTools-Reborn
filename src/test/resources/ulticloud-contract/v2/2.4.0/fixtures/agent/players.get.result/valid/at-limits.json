@@ -1,0 +1,38 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "players.get.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+      "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "online": false,
+      "firstSeenAt": 1766563200000,
+      "lastSeenAt": 1766649600000,
+      "op": false,
+      "banned": true,
+      "playSeconds": 10000000000,
+      "deaths": 2147483647,
+      "playerKills": 2147483647,
+      "mobKills": 2147483647,
+      "sessions": 2147483647,
+      "pingMs": 1000000,
+      "ban": {
+        "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "bannedBy": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "createdAt": 1766649600000,
+        "expiresAt": 1766649600000,
+        "source": {
+          "kind": "plugin",
+          "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+        },
+        "removable": false
+      }
+    }
+  }
+}

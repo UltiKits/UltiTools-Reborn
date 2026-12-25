@@ -1,0 +1,520 @@
+{
+  "expect": "invalid_message",
+  "why": "一次最多 100 项",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "world.settings.update",
+    "ts": 1766649600000,
+    "payload": {
+      "world": "world",
+      "changes": [
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        },
+        {
+          "target": "rule",
+          "id": "minecraft:keep_inventory",
+          "value": true
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "expect": "invalid_message",
+  "why": "结果必须带 replyTo",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "server.scan.result",
+    "ts": 1766649600000,
+    "payload": {
+      "status": "ok",
+      "data": {
+        "startedAt": 1766649600000,
+        "durationMs": 1850,
+        "complete": true,
+        "chunksScanned": 1200,
+        "chunksTotal": 1200,
+        "entities": [
+          {
+            "type": "minecraft:cow",
+            "count": 640
+          }
+        ],
+        "blockEntities": [
+          {
+            "type": "minecraft:chest",
+            "count": 90
+          }
+        ],
+        "chunks": [
+          {
+            "world": "world",
+            "x": -12,
+            "z": 40,
+            "entities": 512,
+            "blockEntities": 3,
+            "top": [
+              {
+                "type": "minecraft:cow",
+                "count": 500
+              },
+              {
+                "type": "minecraft:chest",
+                "count": 3
+              }
+            ],
+            "at": {
+              "x": -185.5,
+              "y": 64,
+              "z": 647.25
+            }
+          }
+        ]
+      }
+    }
+  }
+}

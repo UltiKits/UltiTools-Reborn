@@ -42,10 +42,10 @@ public interface StorageFaults {
      * A failure that the framework treats as a lost database connection, as with a remote MySQL server.
      * If it happens in a transaction, everything the transaction wrote is lost.
      *
-     * @return a new exception with SQLState {@code 08006}
+     * @return a new exception with SQLState {@code 08006}. An error of the framework names it {@code PlannedConnectionLoss}
      */
     static SQLException connectionLost() {
-        return new SQLException("Connection lost (planned by StorageFaults)", "08006");
+        return new PlannedConnectionLoss();
     }
 
     /** The kinds of write to one table. */
@@ -79,6 +79,12 @@ public interface StorageFaults {
     interface Fault {
         /**
          * Fails without writing anything.
+         *
+         * <p>The framework leaves the text of a driver's exception out of its own, because such a text can
+         * contain row values. Check the SQLState or error code of the first {@code SQLException} in the
+         * {@code getCause()} chain instead. {@code commit()} is the exception: the cause of the
+         * {@link com.ultikits.ultitools.exceptions.CommitOutcomeUnknownException} is {@code failure} itself,
+         * with its message.
          *
          * @param failure what the database driver throws
          */

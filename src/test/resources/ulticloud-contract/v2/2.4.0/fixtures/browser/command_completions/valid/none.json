@@ -1,0 +1,8 @@
+{
+  "type": "command_completions",
+  "stream": "commands",
+  "requestId": 7,
+  "start": 0,
+  "suggestions": [],
+  "truncated": false
+}

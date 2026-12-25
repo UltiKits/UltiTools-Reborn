@@ -1,0 +1,21 @@
+{
+  "type": "op_result",
+  "stream": "commands",
+  "opId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "kind": "files.list",
+  "state": "succeeded",
+  "result": {
+    "path": "plugins",
+    "entries": [
+      {
+        "name": "config.yml",
+        "type": "file",
+        "sizeBytes": 120,
+        "modifiedAt": "2026-12-26T03:00:00.000Z"
+      }
+    ],
+    "truncated": true
+  },
+  "error": null,
+  "finishedAt": "2026-12-26T03:00:00.000Z"
+}

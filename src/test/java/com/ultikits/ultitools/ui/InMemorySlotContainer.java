@@ -36,6 +36,8 @@ final class InMemorySlotContainer implements SlotContainer {
     private final Consumer<InMemorySlotContainer> redraw;
     private final Set<UiSession<?>> viewers = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<Contribution> ledger = new ArrayList<>();
+    private final List<Contribution> puts = new ArrayList<>();
+    private final List<Contribution> takes = new ArrayList<>();
     private final List<ItemStack> taken = new ArrayList<>();
     private List<ItemStack> contents;
     private List<ItemStack> baseline;
@@ -89,8 +91,7 @@ final class InMemorySlotContainer implements SlotContainer {
         List<ItemStack> copy = checkedContents(next);
         contents = new ArrayList<>(copy);
         baseline = new ArrayList<>(UiTestItems.copies(copy));
-        ledger.clear();
-        taken.clear();
+        clearLedger();
         redraw.accept(this);
     }
     private List<ItemStack> checkedContents(List<ItemStack> next) {
@@ -103,7 +104,7 @@ final class InMemorySlotContainer implements SlotContainer {
     @Override public ContainerChanges changes() {
         checkThread();
         Map<UUID, List<ItemStack>> by = new LinkedHashMap<>();
-        for (Contribution entry : ledger) {
+        for (Contribution entry : credits()) {
             by.computeIfAbsent(entry.player, ignored -> new ArrayList<>()).add(entry.item);
         }
         return new Changes(ledger.stream().map(entry -> entry.item).toList(), taken, by);
@@ -155,19 +156,38 @@ final class InMemorySlotContainer implements SlotContainer {
     private void contribute(UUID player, ItemStack item) {
         if (!item.isEmpty()) {
             ledger.add(new Contribution(player, UiTestItems.copy(item)));
+            puts.add(new Contribution(player, UiTestItems.copy(item)));
         }
     }
+    /** Replays every transfer: a take-out reduces the taker's own put-ins, then the oldest ones of others. */
+    private List<Contribution> credits() {
+        List<Contribution> credits = new ArrayList<>();
+        puts.forEach(entry -> credits.add(new Contribution(entry.player, entry.item)));
+        List<Contribution> open = new ArrayList<>();
+        takes.forEach(entry -> open.add(new Contribution(entry.player,
+                amount(entry.item, withdrawPass(credits, entry.player, entry.item, count(entry.item), true)))));
+        open.forEach(entry -> withdrawPass(credits, entry.player, entry.item, count(entry.item), false));
+        credits.removeIf(entry -> entry.item.isEmpty());
+        return credits;
+    }
+    private void clearLedger() {
+        ledger.clear();
+        taken.clear();
+        puts.clear();
+        takes.clear();
+    }
     private void withdraw(UUID player, ItemStack item, int moved) {
-        int remaining = withdrawPass(player, item, moved, true);
-        remaining = withdrawPass(player, item, remaining, false);
+        int remaining = withdrawPass(ledger, player, item, moved, true);
+        remaining = withdrawPass(ledger, player, item, remaining, false);
+        takes.add(new Contribution(player, amount(item, moved)));
         ledger.removeIf(entry -> entry.item.isEmpty());
         if (remaining > 0) {
             taken.add(amount(item, remaining));
         }
     }
-    private int withdrawPass(UUID player, ItemStack item, int remaining, boolean own) {
+    private static int withdrawPass(List<Contribution> entries, UUID player, ItemStack item, int remaining, boolean own) {
         int left = remaining;
-        for (Contribution entry : ledger) {
+        for (Contribution entry : entries) {
             if (entry.player.equals(player) == own && entry.item.isSimilar(item)) {
                 int removed = Math.min(left, count(entry.item));
                 entry.item = amount(entry.item, count(entry.item) - removed);
@@ -185,6 +205,7 @@ final class InMemorySlotContainer implements SlotContainer {
         }
         requireMutable();
         if (changes().isEmpty()) {
+            clearLedger();
             return CompletableFuture.completedFuture(CommitOutcome.UNCHANGED).minimalCompletionStage();
         }
         ContainerState previous = state;
@@ -231,8 +252,7 @@ final class InMemorySlotContainer implements SlotContainer {
         }
         if (normalized instanceof StoreAnswer.Written) {
             baseline = new ArrayList<>(pending.snapshot().contents());
-            ledger.clear();
-            taken.clear();
+            clearLedger();
             state = pending.previous();
             pending.result().complete(CommitOutcome.WRITTEN);
         } else if (normalized instanceof StoreAnswer.Refused refused) {
@@ -258,8 +278,7 @@ final class InMemorySlotContainer implements SlotContainer {
         contents = new ArrayList<>(current);
         baseline = new ArrayList<>(UiTestItems.copies(current));
         redraw.accept(this);
-        ledger.clear();
-        taken.clear();
+        clearLedger();
         refunded.whenComplete((ignored, failure) -> onThread(() -> {
             if (state != ContainerState.ENDED) {
                 state = previous;
@@ -347,8 +366,7 @@ final class InMemorySlotContainer implements SlotContainer {
             ContainerState previous, CompletableFuture<StoreAnswer> answer, long deadline) { }
     private void clearAndEnd() {
         contents = UiTestItems.empty(spec.size());
-        ledger.clear();
-        taken.clear();
+        clearLedger();
         viewers.clear();
         state = ContainerState.ENDED;
         redraw.accept(this);
@@ -362,7 +380,7 @@ final class InMemorySlotContainer implements SlotContainer {
                     return null;
                 }).toCompletableFuture()));
         if (includeBaseline) {
-            List<ItemStack> remaining = subtract(contents, changes().putIn());
+            List<ItemStack> remaining = subtract(contents, batches.values().stream().flatMap(List::stream).toList());
             undelivered(NIL, remaining);
         }
         return CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new));

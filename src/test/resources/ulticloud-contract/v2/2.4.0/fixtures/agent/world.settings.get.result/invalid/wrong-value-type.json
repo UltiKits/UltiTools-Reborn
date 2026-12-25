@@ -1,0 +1,32 @@
+{
+  "expect": "invalid_message",
+  "why": "value 的类型与 type 一致",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "world.settings.get.result",
+    "ts": 1766649600000,
+    "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+    "payload": {
+      "status": "ok",
+      "data": {
+        "world": "world",
+        "difficulty": "hard",
+        "pvp": true,
+        "time": 6000,
+        "weather": "clear",
+        "rules": [
+          {
+            "id": "minecraft:keep_inventory",
+            "type": "boolean",
+            "value": 1,
+            "default": false
+          }
+        ],
+        "managed": [],
+        "writable": true,
+        "setting": "ultipanel.capabilities.world-settings"
+      }
+    }
+  }
+}

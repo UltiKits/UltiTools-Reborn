@@ -1,0 +1,28 @@
+{
+  "expect": "invalid_message",
+  "why": "浏览器通道的时间是 ISO",
+  "frame": {
+    "type": "op_result",
+    "stream": "commands",
+    "opId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "kind": "bans.add",
+    "state": "succeeded",
+    "result": {
+      "ban": {
+        "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        "name": "Notch",
+        "reason": "griefing",
+        "bannedBy": "Console",
+        "createdAt": 1766649600000,
+        "expiresAt": null,
+        "source": {
+          "kind": "server"
+        },
+        "removable": true
+      },
+      "kicked": true
+    },
+    "error": null,
+    "finishedAt": "2025-12-25T08:00:00.000Z"
+  }
+}

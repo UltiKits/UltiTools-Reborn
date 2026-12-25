@@ -38,6 +38,7 @@ As of `7.8.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.4` from Mave
 As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Maven Central.
 As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
+As of `7.11.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -941,6 +942,40 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   - A refused change now logs a warning with the entity and the player's UUID, because the exception may end in a
     future that nobody reads. The warning about storage that did not finish now ends with the players concerned.
 
+### Commands (7.11)
+
+### User interfaces (7.11)
+
+### Configuration (7.11)
+
+### Scheduling (7.11)
+
+### Events and panel (7.11)
+
+#### New reserved panel message names (7.11)
+
+As of 7.11.0, the 28 message names that panel protocol 2.4.0 adds belong to the framework:
+
+- `files.create`, `files.move`, `files.copy`;
+- `command.complete`;
+- `server.info`, `server.scan`;
+- `players.search`, `players.get`;
+- `bans.list`, `bans.add`, `bans.remove`;
+- `world.settings.get`, `world.settings.update`, `world.save`;
+- each of these names followed by `.result`.
+
+`PanelResponderRegistry#registerResponder` refuses a responder registered under one of these exact names with
+`ULTI-7003`. Earlier versions accepted it. The refusal applies to every module and external plugin, whatever its own
+name or identifier is. If a module lets the exception escape from `registerSelf()`, the framework logs it and does not
+load that module. If an external plugin lets it escape from `onEnable()`, Paper logs it and disables that plugin.
+Rename the action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
+
+### Module loading and components (7.11)
+
+### Services and helpers (7.11)
+
+### Test kit (7.11)
+
 ## 7.10
 
 If your module depends on 7.10.0 behavior, declare at least `api-version: 71000`, not `710`
@@ -950,7 +985,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Additional changes in 7.10.1
 
-This patch only fixes defects and adds no public API.
+This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Data and storage (7.10.1)
 
@@ -959,9 +994,75 @@ This patch only fixes defects and adds no public API.
   switched back on. That case now logs a warning, discards the connection and reports the assigned rows as usual.
   If the commit and the rollback both fail, the message says that the ids may already be stored and that the next
   start checks again. This covers tables of modules and of external plugins; no action is needed.
+- As of 7.10.1, a write that would store NaN or an infinity throws `DataAccessException` (`ULTI-3007`) before anything
+  is stored, on JSON, SQLite and MySQL. The message names the table, the row and the field. This also covers a finite
+  number that is too large for a `float` field, and a number inside a mapped list or object. A `BigDecimal` or
+  `BigInteger` inside a `Map<String, Object>` or `List<Object>` counts by what the field would read back: `1e400`
+  there reads as an infinity, so it is refused, but a `BigDecimal`, `BigInteger`, `Number` or `JsonElement` field
+  keeps it. It applies to every write: `insert`, `insertIfAbsent`, `insertAll`, `update` of an entity or of one
+  column, `updateIf`, `updateAll` and `modify`. A batch with one such number stores no row. Previously the result
+  depended on the storage type. Check a computed number with `Double.isFinite` before writing it, and catch
+  `DataAccessException` instead of `IllegalArgumentException`.
+- As of 7.10.1, reading a row that already holds an infinity throws `DataAccessException` (`ULTI-3007`) that names the
+  table, the row and the field. Correct the value in the database, or replace it with `update(column, value, id)`. If
+  two fields of a JSON row have such a value, use `update(entity)` with a complete entity, because a write of one
+  column is refused for the other. A finite number that is too large for its `float` field still reads as an infinity,
+  but writing that entity back is now refused.
+- As of 7.10.1, the exception of a failed SQL statement does not contain the values of the statement. This holds for
+  its message, causes, next exceptions and suppressed exceptions, so also for logs and error reports. It contains the
+  SQL text with its placeholders and, on MySQL, the SQLState and the error code, on SQLite the name of the result
+  code, with the name of the key, column or table where the database gives one in a known form. A missing permission,
+  a read-only server and a lost connection have a fixed description or the class of the cause. An error of `getById`,
+  `deleteById` or `modify` names the table instead of the id. The standard `java.sql` exception types, SQLState, error
+  codes, SQLite result codes, `BatchUpdateException` update counts and `UniqueConstraintException#columns()` are
+  unchanged. A driver's own subclass is replaced by its closest standard type, and causes that are not an
+  `SQLException` are left out. If MySQL reports errors in a language whose text does not end with the name of the
+  index, such as Japanese, `columns()` is empty, as before. To see a refused value, log it where the write is made.
+  - Code that searched these messages for text of the database should take the first `SQLException` in the `getCause()`
+    chain of the `DataAccessException` and check its `getErrorCode()`. This is the same for single writes, batches and
+    reads, on SQLite and MySQL, but the numbers differ: a repeated unique value is 1062 on MySQL, and any violated
+    constraint is 19 on SQLite. `DataAccessException#getErrorCode()` is the framework's own code, not this number.
+  - On MySQL, `getSQLState()` of the same exception works too. On SQLite it is `null`.
+  - The type of that exception is often only `SQLException`. The more specific one, such as
+    `SQLIntegrityConstraintViolationException` on MySQL or `org.sqlite.SQLiteException`, is then its
+    `getNextException()`, or the `getCause()` of a `BatchUpdateException`.
+  - In a test, the message of an exception that is passed to `StorageFaults`' `failWith` or `applyThenFailWith` is left
+    out too. Check its SQLState or error code in the same way. The exception is replaced by one of its closest
+    `java.sql` type, and the name of its class is only in the message of that one. For `commit()`, the
+    `CommitOutcomeUnknownException` still has your own exception, with its message, as its cause.
 
 #### Commands (7.10.1)
 
+- As of 7.10.1, `/upm uninstall <name>` refuses when the name fits more than one installed module, loaded or not
+  ([#1958](https://github.com/UltiKits/UltiTools-Reborn/issues/1958)). For example, the loaded module `Amber` has the
+  identifier `twin`, and `blue-1.0.jar`, which is not loaded, declares the name `Twin` and the identifier `blue`. Before,
+  `/upm uninstall Twin` queued both JARs for deletion. Now nothing is queued, and the reply lists both modules with a
+  command for each, here `/upm uninstall Amber` and `/upm uninstall blue`. A module that shares
+  every name and identifier has no command; the reply names it and asks you to delete its JAR while the server is stopped.
+  JARs that declare one main class are one module. Otherwise the `identify-string` and the name must both agree: a JAR with
+  the same name and another identifier, or with the same identifier and another name, is another module. A JAR without an
+  identifier still counts as a copy of the only other module with its name, but if two modules share that name, it is kept
+  and listed as a file that could not be identified. A loaded module without an identifier does not take a JAR of the same
+  name that has one. Two modules that share a name and both lack an identifier cannot be told apart and are removed together,
+  as before. Module authors: declare an `identify-string` of your own.
+- As of 7.10.1, `/upm uninstall` also finds a module that is not loaded by its identifier, and any module when only the case
+  of the name differs. An exact match always comes first. Before, both were reported as not found. The name and the identifier of a
+  module now remove the same JARs. The message key `upm.uninstall.refused.ambiguous` is gone; `upm.uninstall.refused.several`,
+  `.several_partial` and `.several_no_command` replace it.
+- As of 7.10.1, `/upm update <name>` finds a loaded module by the same names as `/upm uninstall`: its runtime name, the name
+  its JAR declares or its identifier, ignoring case when nothing matches exactly
+  ([#2004](https://github.com/UltiKits/UltiTools-Reborn/issues/2004)). Before, only the exact runtime name worked, and every
+  other name was answered with `No updates available.`, as if the module were current. That reply now means that the check
+  found nothing newer. If two loaded modules have the same runtime name, the check keeps one result for both, and the other
+  module gets `Update check incomplete: could not confirm the latest version of <module>.` An unknown name, a name that fits several loaded modules and a module without an `identify-string`,
+  which is never checked, each get their own reply, and nothing is queued. Scripts that look for
+  `No updates available.` after a wrong name need the new text.
+- As of 7.10.1, `/upm` no longer says that a module runs when it is not loaded
+  ([#1988](https://github.com/UltiKits/UltiTools-Reborn/issues/1988)). Queuing the removal of such a module has its own
+  reply, `upm.uninstall.queued_not_loaded`, and `/upm pending` and the panel show the version its JAR declares instead of
+  `?` or nothing. The reply that a removal was undone, `upm.revoke.done.uninstall`, now only says that the module stays
+  installed. If you override these texts, check them; an override of `upm.revoke.done.uninstall` keeps its old wording.
+- The `/upm` changes above concern module JARs only, so connected external plugins are not affected.
 - As of 7.10.1, a command argument whose `TypeParser` returns `null` is refused with
   `'<value>' is not a valid value.` in the sender's language, and the handler does not run (#1964). This applies
   to commands of modules and connected external plugins. Previously a single argument ended in a
@@ -981,6 +1082,66 @@ This patch only fixes defects and adds no public API.
     splits all arguments at whitespace, as described in [Commands (7.10)](#commands-710).
   - `CommandContext#getRawArgs()`, `getArg` and `getArgCount` are unchanged: they split the typed text at
     whitespace. Use `getParam` for a parsed value.
+- As of 7.10.1, a command that a module registers itself with `CommandManager#register` survives a live replacement
+  through `PluginManager.register(...)` with a higher version (#1961). Before, the new copy's registration was refused
+  with `ULTI-4017` while the old copy still had the label, and the command disappeared when the old copy was unloaded.
+  Commands that the framework registers from a scan were not affected.
+  - The old copy's commands answer until its unload ends them; the new copy's commands answer from then on. If the
+    new copy does not start, the old copy's commands stay as they are. During the start, `getPluginByLabel` still
+    returns the old copy for a label of the old copy.
+  - A command whose labels, arguments or permission differ from the old version becomes available at the next Paper
+    command lifecycle, as before for scanned commands, and logs a warning.
+  - With the storage type `json`, still do not replace a running module this way: the last changes of the old copy can
+    be lost ([Data and storage (7.10)](#data-and-storage-710), #1981).
+  - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
+
+As of 7.10.1, a `@UsageLimit` lock (`SENDER` or `ALL`) belongs to one command call and stays held
+until that call is done. Until then, the next call gets the ordinary lock message instead. The lock
+is released when the body returns or throws, when the body is refused or cancelled before it starts,
+and when its module or connected external plugin unloads or the server stops. This applies to
+modules and connected external plugins without a code change, except for a subclass of
+`UsageLockValidator` that already declares one of the two methods named below.
+
+The timeout of `@AsyncCommand` still only sends its notice. The body keeps running and keeps its
+lock. **A body that never returns therefore keeps its lock until its module or plugin unloads, the
+server restarts, or your code calls `UsageLockValidator#clearPlayerLocks(playerId)`; with `ALL` that
+blocks the command for every player.** Give every external call in such a body, such as an HTTP
+request or a database query, its own time limit.
+
+As of 7.10.1, an executor that overrides `executeCommand` and passes its own copy of the context to
+`super.executeCommand` holds and releases the lock of the call that was validated, even when the
+copy names another player or method. Pass on the validation result you received; the lock belongs to
+it. If the override runs the command itself instead of calling `super.executeCommand`, or passes
+`null` for that result, the framework cannot tell when the call ends, and quitting releases its
+lock. The same applies until an override that calls `super.executeCommand` later has called it: if
+the player quits in between, the body then runs without the lock.
+
+As of 7.10.1, `UsageLockValidator#savePlayerData`, which the framework calls when a player quits,
+keeps the locks described above and releases only the player's others, such as one your code took
+with `acquireLock`. `clearPlayerLocks` still releases every lock of the player, including that of a
+running body. Remove any quit listener of yours that calls it, unless overlapping bodies are
+acceptable. A subclass of `UsageLockValidator` that overrides `onComplete`, `onRefused` or
+`releaseLock` must call the `super` method. Otherwise the lock of a call the framework ran stays
+held until its module or plugin unloads.
+
+7.10.1 also adds two `public final` methods to `UsageLockValidator` that only the framework calls:
+`void holdUntilDone(Object, Object)` and `void releaseLocksOf(Object)`. If a subclass in your module or
+external plugin already declares a non-private instance method with the same name, parameters and return
+type, that class loaded before but no longer loads once the server runs 7.10.1. The error is
+`IncompatibleClassChangeError`. Rename your method and recompile.
+
+As of 7.10.1, `CommandValidator#onRefused` is also called, for each validator that passed, when a
+command body was queued but is cancelled before it starts. A validator that undoes something in
+`onRefused` needs no change.
+
+As of 7.10.1, a checked exception that a validator throws without declaring it, which Kotlin and
+Lombok's `@SneakyThrows` allow, does not keep the remaining validators' `onComplete` or `onRefused`
+from running. It is still rethrown unchanged afterwards.
+
+**Known limitation:** if another plugin cancels the tasks UltiTools has queued with Paper, for
+example with `Bukkit.getAsyncScheduler().cancelTasks(plugin)` on the UltiTools plugin, the framework is
+not told. A command body cancelled that way keeps its lock until its module or plugin unloads.
+Cancel only your own plugin's tasks.
 
 #### User interfaces (7.10.1)
 
@@ -1013,7 +1174,84 @@ This patch only fixes defects and adds no public API.
   answers `false` and `show` ends with `DISCONNECTED`. The new connection is not affected. Module authors and external
   plugin developers: after asynchronous work, get the player again with `Bukkit.getPlayer(uuid)`.
 
+- As of 7.10.1, a storage container gives back to each player at most what they put in minus what they took out. This
+  applies to a refused commit and to the end of a `RETURN_TO_CONTRIBUTORS` container. Put-ins and take-outs of similar
+  items by the same player offset each other in any order.
+  - If one player takes baseline items out and another puts similar items in, those restore the baseline and are not
+    given back. If the first player puts theirs back as well, the second player's credit returns.
+    In the same way, items that one player takes out of another's put-ins and puts back stay credited to the other.
+    When a `RETURN_TO_CONTRIBUTORS` container ends, items that restored the baseline go to the undelivered handler under
+    the nil UUID, like the rest of the baseline.
+  - `ContainerChanges#putInBy()` reports these net amounts, so they can add up to less than `putIn()`. `putIn()`,
+    `takenOut()` and `isEmpty()` are unchanged: a change of the layout alone is still written to the store.
+  - A commit that answers `UNCHANGED` starts this account again, like one that answers `WRITTEN`.
+  - A refused commit still does not take back items that a viewer took out and kept.
+  - Module authors and external plugin developers need no change, unless their code expects the amounts of `putInBy()`
+    to add up to `putIn()`. A journal of `putInBy()` now holds what the container would give back.
+
+- As of 7.10.1, items that `UiService#deliver` or a container return drops because the inventory is full belong to the
+  recipient: no other player can pick them up until they despawn. The framework sets `Item#setOwner` before the item
+  spawns, so `ItemSpawnEvent` listeners see the owner and can change it.
+  - The owner stays set when the recipient leaves the server. Hoppers, hopper minecarts and mobs that collect items
+    ignore it, and the item despawns at the usual time. `Delivery#dropped()` therefore still does not mean that the
+    player has the item.
+  - Items the server itself drops, for example a cursor item when a screen closes with a full inventory, are unchanged.
+  - Module authors and external plugin developers: if another player is meant to pick up the overflow, drop the items
+    yourself with `World#dropItemNaturally` instead of delivering them.
+
 #### Configuration (7.10.1)
+
+- As of 7.10.1, a configuration whose missing keys or comments could not be written when it was registered keeps the values
+  it read as the baseline of the next reload ([#1959](https://github.com/UltiKits/UltiTools-Reborn/issues/1959)). This
+  concerns configurations a module registers itself, directly or by package, after its start-up load; configurations loaded
+  during module start-up or by `UltiToolsAPI.connect(this)` already did this. Before, a key the operator then deleted kept
+  its old value on reload, and a change the module had made in memory was silently replaced by the file's value. Now the
+  deleted key returns to its declared default and the module's change is kept, as the reload merge rule says. A
+  configuration registered on its own is now also protected when its missing keys could not be written: nothing is written
+  to the file until a reload succeeds, `saveOperatorChange` and the other operator writes are refused with that reason, and
+  the stop message says the file could not be written instead of listing its settings as never saved. After that reload,
+  `@Scheduled`, `@CmdCD` and `@EnabledBy` values bound to it are updated again. When only its comments could not be
+  refreshed, one warning says so and the file is not protected, as before. Nothing to do.
+- As of 7.10.1, writing one entry of a map setting records the order the module's map holds
+  ([#1980](https://github.com/UltiKits/UltiTools-Reborn/issues/1980)). Before, the record put a new entry last, so a sorted
+  map, a hash map, or a `LinkedHashMap` whose entries were written in another order than they were added was reported as
+  never saved at server stop although the file was right. A later `putOperatorEntry` or `changeAndSave` with the unchanged
+  held object could be refused as changed in place, and a reload after the operator deleted the whole setting did not
+  return to its default.
+  The file itself is written as before: a new entry goes last and no existing line moves. Reordering a map in memory
+  without a write still counts as an unsaved change. Once an entry of that map is written and no other entry is unsaved,
+  the new order is no longer reported, as after `save()`, and because no write moves existing lines, the next reload
+  returns the map to the file's order. Applies to modules and connected external plugins. Nothing to do.
+- As of 7.10.1, a write of one entry of a map with non-text keys, such as `Map<Integer, Integer>`, finds it by the spelling the
+  file has at that moment ([#1979](https://github.com/UltiKits/UltiTools-Reborn/issues/1979)). Before, the spelling came
+  from the last read, so when the operator had added or respelled a key by hand since (`'07':`), a command removing key `7`
+  reported success and the entry came back on reload; writing key `7` added a second spelling; `MUST_BE_PRESENT` did not
+  find the entry and `MUST_BE_ABSENT` let the write through. Now `removeOperatorEntry`, `putOperatorEntry` and
+  `saveOperatorMapEntry` change or remove the operator's `'07':` line, in the operator's spelling. `save()` follows its usual
+  rule on that line: it is written or removed only while it holds the value last read; otherwise it stays and one warning
+  names the change as not written. `BigDecimal` keys written with another number of decimals are still not found; see the
+  known limits of typed map keys. Applies to modules and connected external plugins. Nothing to do.
+- As of 7.10.1, UltiTools' own `config.yml` is changed on the server only. A `files.write` or `files.delete` request
+  for that file is answered `path_not_allowed`. The file keeps its bytes, and the remote action log records one
+  `DENIED` entry. No setting turns this off.
+  - The rule follows the data folder UltiTools really uses and the file a request really reaches: a linked folder,
+    `config.yml` being a link itself, a hard link under another name and a different letter case are all recognised.
+  - It also covers every file beside it whose name starts with `config.yml.`, such as a backup. A `config.update` for
+    a registered module configuration that leads to this file is refused too.
+  - A write through any symbolic link that leads to the file is refused. A delete is refused for the symbolic links
+    UltiTools itself passes on its way to the file. Any other symbolic link to it can still be deleted: only the link
+    is removed, and the configuration stays as it was.
+  - Reading and listing the file are unchanged, and so is every other plugin's or module's configuration,
+    including one named `config.yml`.
+  - **Operators:** edit `plugins/UltiTools/config.yml` on the server, then run `/ul reload` or restart. Some settings
+    take effect only after a restart.
+  - **Module authors and external plugin developers:** nothing to do.
+  - Known limitation: this rule needs a filesystem that reports a stable file identity. On a filesystem that does not,
+    keep `ultipanel.capabilities.file-write` and `ultipanel.capabilities.file-delete` off.
+  - Known limitation: while UltiTools' `config.yml` cannot be examined, because it is a looping symbolic link or its
+    folder is not accessible, `files.write` and `config.update` for every other existing file are refused as well, and
+    so is `files.delete` except for symbolic links. The answer still names UltiTools' `config.yml`. Repair the link or
+    the folder's permissions on the server.
 
 #### Module loading (7.10.1)
 
@@ -1043,7 +1281,40 @@ This patch only fixes defects and adds no public API.
 
 #### Start-up (7.10.1)
 
+- As of 7.10.1, UltiTools does not start when `plugins/UltiTools/config.yml` exists but the server cannot read
+  settings from it (#2008). That is the case when the file is not valid YAML, does not contain `key: value` settings
+  (for example because it was saved as UTF-16), is empty (0 bytes), cannot be opened, is a directory, or is a link whose target does not exist. Previously UltiTools started on
+  its default settings, so a server configured for MySQL started on an empty SQLite store and wrote new data there.
+  Now UltiTools disables itself before it loads modules, as it does when the
+  [configured store cannot be used](#data-and-storage-710). The console names the file and, for invalid YAML, the
+  line and column, in English and Chinese. Unlike the server's own message, it does not quote the file.
+  - Server owners: fix the file or restore it from a backup, then restart. UltiTools does not change it. For the
+    default settings, delete the file and restart: a missing file is still created from the defaults. Bytes that are
+    not UTF-8 in a comment still do not stop the start.
+  - `/ul reload` with such a file keeps the settings UltiTools is running with and reports the same position. Modules
+    and external plugins are still reloaded. Previously every framework setting changed to its default.
+  - A file of 0 bytes is what a full disk or a power loss can leave behind, so it stops the start too. Previously the
+    first start with such a file added the missing panel keys to it. A `config.yml` with only comments or blank lines
+    still starts on the defaults, and UltiTools no longer adds the panel keys to it.
+  - Module authors and external plugin developers need no code change. What happens to a module, a module update and
+    an external plugin at a refused start is described for #2002 in the same section. One difference: here
+    `UltiTools.getInstance()` already returns `null` in the `onLoad()` of a plugin that loads after UltiTools. With a
+    store that cannot be used it still returns the instance there. In `onEnable()` it is `null` in both cases.
+
 #### Services and helpers (7.10.1)
+
+As of 7.10.1, `EconomyUtils.deposit`, `withdraw` and `transfer` accept finite amounts greater than zero. For every
+other amount they return `false`, and nothing is passed to the economy plugin. `getBalance` and `has` are unchanged.
+This applies equally to module authors and connected external plugins. No code change is needed if you check the
+returned value.
+
+As of 7.10.1, the framework's email service sends over SSL or STARTTLS only when the server's certificate comes from a
+trusted issuer and is valid for the name in `email.smtp.host`. Otherwise sending and `testConnection()` return
+`false`. If only the name does not match, `getLastError()` and the log name the setting. This affects server owners
+who configured an IP address, or an alias that the certificate does not cover. Set `email.smtp.host` to a DNS name
+that the certificate covers, then restart the server: `/ul reload` does not rebuild the mail session. An IP address
+listed in the certificate's alternative names is not accepted. Module authors and connected external plugins that use
+`EmailService` need no code change. A replacement `EmailService` implementation is not affected.
 
 #### Test kit (7.10.1)
 
@@ -1913,9 +2184,8 @@ acquired it. This applies to modules and connected external plugins without a co
 Previously a lock was matched by player and method. If a player quit while an asynchronous
 body was running, reconnected and ran the command again, the first body released the second
 call's lock when it finished, and a third call could run beside the second. Now the third
-call gets the ordinary lock message until the second body finishes. Quitting still clears
-the player's locks and does not stop a running body, so the first and second bodies can still
-overlap. If they must not, keep your own guard for as long as the body runs.
+call gets the ordinary lock message until the second body finishes. As of 7.10.1 the lock
+stays held [until the call is done](#commands-7101), also when its player quits.
 
 As of 7.9.0, code that calls `UsageLockValidator` directly must release a lock with the
 `CommandContext` that acquired it or one derived from it through `toBuilder()`,
@@ -4131,8 +4401,11 @@ A map declared with non-text keys - `Integer`, `Long`, `Boolean`, `UUID` and the
 written under the key text the file holds: a quoted (`'01'`), whole dotted (`1.0`), exponent (`1.0e10`), alternative
 (`yes`, `off`) or upper-case spelling stays as written. Only a key the file lacks is written in its canonical text, and only
 when that text reads back to the same key (text that would load as a number is quoted, such as `'25565'`). A save, a panel
-edit, `saveOperatorChange` and `saveOperatorMapEntry` therefore never rename, requote, reorder or restructure an existing
-key, and removing an entry removes exactly its line. `saveOperatorMapEntry`, with or without an `EntryPresence` condition,
+edit and a write of one entry therefore never rename, requote, reorder or restructure an existing key, and removing an
+entry removes exactly its line. `saveOperatorChange` and `changeAndSave` with a map setting write the whole map as the
+module holds it, with the spellings of the last read: a key the operator respelled by hand since (`7: 70 # note` to
+`'07': 70 # note`) is replaced by the module's entry and loses its comment on that line. Write the one entry instead, or
+reload first. `saveOperatorMapEntry`, with or without an `EntryPresence` condition,
 accepts the key's canonical text: `saveOperatorMapEntry("limits", "1")` reaches the entry the file spells `'01'`. A key the
 operator respells by hand (`'01'` to `1`) is adopted on the next reload, without a conflict and without a write.
 
@@ -4146,12 +4419,13 @@ module removed that key or emptied the map. The file's other settings are writte
 Known limits of typed map keys. (1) If the operator respells a key by hand (`'01':` to `1:`) while the module holds an
 unsaved change to that same entry, the next reload keeps the file (the operator's bytes win, with the existing conflict
 warning) and the module's unsaved change to that entry is dropped; save module changes before hand-editing that entry.
-(2) If the operator adds a key by hand in one spelling (`'01':`) and the module writes the same key before the next reload,
-a second spelling (`1:`) can be inserted; the file then holds one key in two spellings and further writes of that setting
-are refused with the several-spellings warning above until the operator removes one and reloads, so reload after
-hand-editing map keys before the module writes them. (3) For a `SortedMap` whose key type compares different texts as one key
-(`BigDecimal` `1.0` and `1.00`), the several-spellings check does not detect the two spellings as one key, because it
-matches keys with `equals`; no shipped module uses such a map, so avoid writing one key in two numeric spellings.
+(2) Before 7.10.1, a key the operator added or respelled by hand (`'01':`) was not found by a write before the next
+reload: a removal left it, and a write of the same key could add a second spelling (`1:`). As of 7.10.1 the write uses the
+file's spelling; on an older version, reload after hand-editing map keys before the module writes them.
+(3) For a `SortedMap` whose key type compares different texts as one key (`BigDecimal` `1.0` and `1.00`), the several-spellings check does not detect the two spellings as one key,
+because it matches keys with `equals`. For the same reason a write of one entry does not find a key the operator respelled
+that way since the last read: with `'1.0'` changed to `'1.00'`, a command removing `1.0` returns normally, but the file is
+unchanged and the entry returns on reload. No shipped module uses such a map; avoid writing one key in two numeric spellings.
 
 A declared setting written as a flat dotted key is that setting (#612). When a module declares
 `@ConfigEntry(path = "features.chat")` and the file holds `features.chat: false` instead of `features:` / `chat: false`,
@@ -4348,7 +4622,8 @@ record in `compatibility/archive/6.x/records/6.3.0.md`.
 Package/directory configuration registration buffers initialization writes until every
 entity binds and validates. A refused batch creates no file and changes no existing file, including
 missing-key and language-token comment rewrites. Once accepted, files persist independently; an I/O
-failure preserves earlier successful files and protects the failed entity until a successful reload.
+failure preserves earlier successful files and protects the failed entity until a successful reload. As of 7.10.1 the same
+holds for standalone registration, except that a failure to refresh only its comments logs a warning and protects nothing.
 The flush writes through the write gate (see "Rendering and save fallback") and only while the file still
 holds the bytes read at registration; an edit made in between is kept, with one warning.
 Standalone registration still writes immediately. Framework-internal initialization bridges are not

@@ -1,0 +1,21 @@
+{
+  "type": "op_result",
+  "stream": "commands",
+  "opId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "kind": "config.update",
+  "state": "succeeded",
+  "result": {
+    "outcome": "saved",
+    "keys": [
+      {
+        "key": "chat.prefix",
+        "ok": true,
+        "message": null
+      }
+    ],
+    "version": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "reloadWarning": "saved, but the module did not reload: chat.cooldown must be positive"
+  },
+  "error": null,
+  "finishedAt": "2026-12-26T03:00:00.000Z"
+}

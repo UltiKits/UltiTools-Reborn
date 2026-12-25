@@ -1,0 +1,29 @@
+{
+  "expect": "invalid_message",
+  "why": "颜色一律是十六进制",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "command.result",
+    "ts": 1766649600000,
+    "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+    "payload": {
+      "status": "ok",
+      "data": {
+        "output": [
+          "x"
+        ],
+        "truncated": false,
+        "executionMs": 3,
+        "formatted": [
+          [
+            {
+              "text": "x",
+              "color": "gold"
+            }
+          ]
+        ]
+      }
+    }
+  }
+}

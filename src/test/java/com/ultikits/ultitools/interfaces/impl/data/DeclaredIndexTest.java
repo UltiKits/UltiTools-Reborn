@@ -200,7 +200,7 @@ public class DeclaredIndexTest {
             assertThat(first.getAll()).isEmpty();
             assertThat(attempts).hasSize(1);
             assertThat(warnings.messages).singleElement().asString()
-                    .contains("homes", "owner_id", "timed out", "still", "next open");
+                    .contains("homes", "owner_id", "08S01", "still", "next open");
             // The server finishes the captured DDL after the caller has already seen a timeout.
             new QueryRunner(pool).update(attempts.getFirst());
             var restarted = new MysqlDataOperator<>(source, Home.class);

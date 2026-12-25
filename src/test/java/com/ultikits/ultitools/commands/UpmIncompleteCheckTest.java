@@ -28,6 +28,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
+import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.utils.UpmKeys;
@@ -77,6 +79,12 @@ class UpmIncompleteCheckTest {
         when(updateManager.isCheckComplete()).thenReturn(true);
         when(instance.getUpdateManager()).thenReturn(updateManager);
         when(updateManager.getModuleUpdates()).thenReturn(new HashMap<>());
+        UltiToolsPlugin demo = mock(UltiToolsPlugin.class);
+        when(demo.getPluginName()).thenReturn("Demo");
+        when(demo.getIdentifyString()).thenReturn("demo-id");
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getPluginList()).thenReturn(List.of(demo));
+        when(instance.getPluginManager()).thenReturn(pluginManager);
         sender = mock(CommandSender.class);
         doAnswer(inv -> said.add(LegacyComponentSerializer.legacySection().serialize(inv.getArgument(0))))
                 .when(sender).sendMessage(any(Component.class));
@@ -239,12 +247,13 @@ class UpmIncompleteCheckTest {
         assertThat(all()).doesNotContain("更新检查未完成");
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"Demo", "demo", "demo-id"})
     @DisplayName("/upm update <module> whose lookup failed: incomplete naming that module, not No updates available")
-    void updateOneWithFailedLookup() {
+    void updateOneWithFailedLookup(String name) {
         when(updateManager.getUnconfirmed()).thenReturn(Collections.singletonList("Demo"));
 
-        new PluginInstallCommands().updatePlugin(sender, "Demo");
+        new PluginInstallCommands().updatePlugin(sender, name);
 
         assertThat(all()).doesNotContain(NONE);
         assertThat(all()).contains(String.format(INCOMPLETE, "Demo"));

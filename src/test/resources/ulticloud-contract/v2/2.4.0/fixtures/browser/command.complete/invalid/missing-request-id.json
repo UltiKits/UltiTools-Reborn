@@ -1,0 +1,8 @@
+{
+  "expect": "invalid_message",
+  "why": "没有 requestId 就分不清答的是哪一次",
+  "frame": {
+    "type": "command.complete",
+    "input": "g"
+  }
+}

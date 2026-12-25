@@ -1,0 +1,38 @@
+{
+  "expect": "invalid_message",
+  "why": "这个世界没有时间时写 null，不能省略",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "world.settings.get.result",
+    "ts": 1766649600000,
+    "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+    "payload": {
+      "status": "ok",
+      "data": {
+        "world": "world",
+        "difficulty": "hard",
+        "pvp": true,
+        "weather": "clear",
+        "rules": [
+          {
+            "id": "minecraft:keep_inventory",
+            "type": "boolean",
+            "value": false,
+            "default": false
+          },
+          {
+            "id": "minecraft:random_tick_speed",
+            "type": "integer",
+            "value": 3,
+            "default": 3,
+            "min": 0
+          }
+        ],
+        "managed": [],
+        "writable": true,
+        "setting": "ultipanel.capabilities.world-settings"
+      }
+    }
+  }
+}

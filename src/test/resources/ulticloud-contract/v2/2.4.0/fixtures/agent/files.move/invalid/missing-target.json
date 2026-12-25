@@ -1,0 +1,13 @@
+{
+  "expect": "invalid_message",
+  "why": "必须写明目标",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "files.move",
+    "ts": 1766649600000,
+    "payload": {
+      "from": "a.yml"
+    }
+  }
+}

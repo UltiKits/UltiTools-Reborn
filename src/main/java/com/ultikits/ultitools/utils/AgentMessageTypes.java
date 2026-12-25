@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 
 final class AgentMessageTypes {
-    static final String CONTRACT_VERSION = "2.3.0";
+    static final String CONTRACT_VERSION = "2.4.0";
     enum Direction { UP, DOWN, BOTH }
     enum ReplyTo { REQUIRED, FORBIDDEN, OPTIONAL }
 
@@ -86,6 +86,34 @@ final class AgentMessageTypes {
         add(specs, "history.request", Direction.DOWN, ReplyTo.FORBIDDEN, "on-demand", false, false);
         add(specs, "history.request.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
         add(specs, "stats.hourly", Direction.UP, ReplyTo.FORBIDDEN, "on-demand", false, true);
+        add(specs, "files.create", Direction.DOWN, ReplyTo.FORBIDDEN, "files:manage", false, false);
+        add(specs, "files.create.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "files.move", Direction.DOWN, ReplyTo.FORBIDDEN, "files:manage", false, false);
+        add(specs, "files.move.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "files.copy", Direction.DOWN, ReplyTo.FORBIDDEN, "files:manage", false, false);
+        add(specs, "files.copy.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "command.complete", Direction.DOWN, ReplyTo.FORBIDDEN, "commands:complete", false, false);
+        add(specs, "command.complete.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "server.info", Direction.DOWN, ReplyTo.FORBIDDEN, "server:info", false, false);
+        add(specs, "server.info.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "server.scan", Direction.DOWN, ReplyTo.FORBIDDEN, "server:scan", false, false);
+        add(specs, "server.scan.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "players.search", Direction.DOWN, ReplyTo.FORBIDDEN, "players:directory", false, false);
+        add(specs, "players.search.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "players.get", Direction.DOWN, ReplyTo.FORBIDDEN, "players:directory", false, false);
+        add(specs, "players.get.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "bans.list", Direction.DOWN, ReplyTo.FORBIDDEN, "players:bans", false, false);
+        add(specs, "bans.list.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "bans.add", Direction.DOWN, ReplyTo.FORBIDDEN, "players:bans", false, false);
+        add(specs, "bans.add.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "bans.remove", Direction.DOWN, ReplyTo.FORBIDDEN, "players:bans", false, false);
+        add(specs, "bans.remove.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "world.settings.get", Direction.DOWN, ReplyTo.FORBIDDEN, "worlds:settings", false, false);
+        add(specs, "world.settings.get.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "world.settings.update", Direction.DOWN, ReplyTo.FORBIDDEN, "worlds:settings", false, false);
+        add(specs, "world.settings.update.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
+        add(specs, "world.save", Direction.DOWN, ReplyTo.FORBIDDEN, "worlds:settings", false, false);
+        add(specs, "world.save.result", Direction.UP, ReplyTo.REQUIRED, null, false, false);
         SPECS = Collections.unmodifiableMap(specs);
     }
 

@@ -29,6 +29,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import com.ultikits.ultitools.annotations.ConfigEntity;
@@ -84,6 +86,11 @@ class ConfigTypedMapKeyTest {
             + "  1: gamma-value\n"
             + "  '01': delta-value\n"
             + "other: kept\n";
+
+    private static final String TWO = "  2: two\n";
+
+    /** What the operator makes of {@link #SPELLED} by hand while the configuration is loaded: key 7, written as '07'. */
+    private static final String HAND_ADDED = SPELLED.replace(TWO, TWO + "  '07': seventy\n");
 
     @TempDir
     Path tempDir;
@@ -172,6 +179,15 @@ class ConfigTypedMapKeyTest {
         Map<Boolean, String> flags = new LinkedHashMap<>();
 
         BooleanKeyConfig(String configFilePath) {
+            super(configFilePath);
+        }
+    }
+
+    static class NestedKeyConfig extends AbstractConfigEntity {
+        @ConfigEntry(path = "nested")
+        Map<Integer, Map<Boolean, String>> nested = new LinkedHashMap<>();
+
+        NestedKeyConfig(String configFilePath) {
             super(configFilePath);
         }
     }
@@ -408,6 +424,101 @@ class ConfigTypedMapKeyTest {
         config.limits.put(1, "eins");
         assertThatCode(() -> config.saveOperatorMapEntry("limits", "1")).doesNotThrowAnyException();
         assertThat(text()).isEqualTo(SPELLED.replace("  '01': one\n", "  '01': eins\n"));
+    }
+
+    /** Every write addresses the entry as the file it writes to spells it, not as it was last read (#1979). */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("a command removing key 7 removes the '07' line the operator added or respelled by hand, and nothing else")
+    void removalReachesAKeySpelledByHandSinceTheLoad(boolean respelled) throws IOException {
+        put(respelled ? SPELLED.replace(TWO, TWO + "  7: seventy\n") : SPELLED);
+        SpelledKeyConfig config = initialized();
+        put(HAND_ADDED);
+        config.removeOperatorEntry("limits", "7");
+        assertThat(text()).isEqualTo(SPELLED);
+
+        put(HAND_ADDED);
+        config.limits.remove(7);
+        config.saveOperatorMapEntry("limits", "7");
+        assertThat(text()).isEqualTo(SPELLED);
+
+        config.reload();
+        assertThat(config.limits).containsOnlyKeys(1, 2);
+    }
+
+    @Test
+    @DisplayName("a command or a panel edit writing key 7 changes the hand-added '07' entry instead of adding a second one")
+    void writeReachesAKeySpelledByHandSinceTheLoad() throws IOException {
+        put(SPELLED);
+        SpelledKeyConfig config = new SpelledKeyConfig(PATH);
+        ConfigManager manager = new ConfigManager();
+        manager.register(plugin, config);
+        put(HAND_ADDED);
+
+        assertThatThrownBy(() -> config.putOperatorEntry("limits", "7", "seven", EntryPresence.MUST_BE_ABSENT))
+                .isInstanceOf(ConfigEntryPresenceException.class);
+        assertThat(text()).as("a refused create writes nothing").isEqualTo(HAND_ADDED);
+
+        config.putOperatorEntry("limits", "7", "seven", EntryPresence.MUST_BE_PRESENT);
+        assertThat(text()).isEqualTo(HAND_ADDED.replace("seventy", "seven"));
+
+        manager.loadFromJson(PATH, "{\"limits.7\":\"sept\"}");
+        assertThat(text()).isEqualTo(HAND_ADDED.replace("seventy", "sept"));
+        assertThat(config.limits).containsEntry(7, "sept");
+        assertThat(config.unsavedEntryPaths()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("save() never adds key 7 beside a hand-added '07', nor removes an '07' whose value the operator changed")
+    void saveLeavesAnEntryTheOperatorChangedUnderAnotherSpelling() throws IOException {
+        put(SPELLED);
+        SpelledKeyConfig added = initialized();
+        added.limits.put(7, "seven");
+        put(SPELLED.replace(TWO, TWO + "  7: seven\n"));
+        SpelledKeyConfig removed = initialized();
+        removed.limits.remove(7);
+        put(HAND_ADDED);
+
+        for (SpelledKeyConfig config : List.of(added, removed)) {
+            try (ConfigWarningCapture warnings = ConfigWarningCapture.install()) {
+                config.save();
+                assertThat(warnings.messages()).as("the change is named as not written").singleElement()
+                        .satisfies(message -> assertThat(message).contains("'limits.7'", "were not written"));
+            }
+            assertThat(text()).isEqualTo(HAND_ADDED);
+        }
+    }
+
+    @Test
+    @DisplayName("save() writes and removes an entry whose key alone was respelled by hand, on the operator's line")
+    void saveFollowsARespelledKey() throws IOException {
+        put(HAND_ADDED.replace("'07'", "7"));
+        SpelledKeyConfig config = initialized();
+        put(HAND_ADDED);
+
+        try (ConfigWarningCapture warnings = ConfigWarningCapture.install()) {
+            config.limits.put(7, "seven");
+            config.save();
+            assertThat(text()).isEqualTo(HAND_ADDED.replace("seventy", "seven"));
+            config.limits.remove(7);
+            config.save();
+            assertThat(warnings.messages()).as("no warning").isEmpty();
+        }
+        assertThat(text()).isEqualTo(SPELLED);
+    }
+
+    @Test
+    @DisplayName("each level of a map in a map is found in the operator's spelling")
+    void nestedKeysSpelledByHandAreFound() throws IOException {
+        put("nested: {}\n");
+        NestedKeyConfig config = new NestedKeyConfig(PATH);
+        config.init(plugin);
+        String byHand = "# by hand\nnested:\n  '07':\n    off: a\n    yes: b # kept\n  8: {}\n";
+        put(byHand);
+
+        config.saveOperatorMapEntry("nested", "7", "false");
+
+        assertThat(text()).isEqualTo(byHand.replace("    off: a\n", ""));
     }
 
     @Test

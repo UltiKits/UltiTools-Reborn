@@ -1,0 +1,13 @@
+{
+  "expect": "invalid_message",
+  "why": "input 不含换行",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "command.complete",
+    "ts": 1766649600000,
+    "payload": {
+      "input": "say a\nstop"
+    }
+  }
+}
