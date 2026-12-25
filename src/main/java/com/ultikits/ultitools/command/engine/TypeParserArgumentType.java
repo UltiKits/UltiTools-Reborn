@@ -6,8 +6,10 @@ import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParseException;
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 
@@ -31,8 +33,14 @@ final class TypeParserArgumentType<T> implements CustomArgumentType<T, String> {
 
     @Override public T parse(StringReader reader) throws CommandSyntaxException {
         String value = tokenType.parse(reader);
-        try { return parser.parse(value); }
-        catch (WorldNameParser.UnknownWorld error) {
+        try {
+            T result = parser.parse(value);
+            // TypeParser allows null for a failure; Brigadier and optional parameters do not accept it as a value.
+            if (result == null) {
+                throw TypeParseException.localized(Text.of(CommandKeys.ARGUMENT_INVALID, Arg.string("value", value)));
+            }
+            return result;
+        } catch (WorldNameParser.UnknownWorld error) {
             throw new ParserFailure(error.reply()).createWithContext(reader);
         } catch (DurationTypeParser.Rejected error) {
             throw new ParserFailure(error.reply()).createWithContext(reader);

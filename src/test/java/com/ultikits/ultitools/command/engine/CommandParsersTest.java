@@ -200,6 +200,16 @@ class CommandParsersTest {
         verify(CommandRuntime.messages(), times(2)).send(sender, argumentError(NOT_FOUND));
     }
 
+    @Test void aParserThatReturnsNullRefusesTheArgumentAndTheHandlerDoesNotRun() throws Exception {
+        var probe = new Probe();
+        var dispatcher = dispatcher(probe, new LevelParser(null, 0));
+        dispatcher.execute("probe level x", source);
+        dispatcher.execute("probe levels x", source);
+        assertThat(probe.value).isNull();
+        verify(CommandRuntime.messages(), times(2)).send(sender, argumentError(
+                Text.of(CommandKeys.ARGUMENT_INVALID, Arg.string("value", "x"))));
+    }
+
     @Test void aFailingSuggestionProviderOffersNothing() throws Exception {
         assertThat(complete(dispatcher(new Probe(), new RefusingParser()), "probe level ")).isEmpty();
     }

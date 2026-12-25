@@ -80,7 +80,7 @@ final class FrameworkBoot implements AutoCloseable {
                 defaults.put(module, new ConfigOverrides.ModuleDefaults(descriptor.getName(),
                         directoryDescriptor == null ? source : directoryDescriptor.getParent()));
             }
-            boot.server = MockBukkit.mock();
+            boot.server = MockBukkit.mock(new InProcessServer());
             // MockBukkit owns a fresh parent directory per server and removes it on unmock.
             // Use that same directory as the framework root so plugin data (including SQLite)
             // and root-relative framework files belong to the same test class.

@@ -16,6 +16,7 @@ command:
     execution_failed: "<red>Command execution failed: <error>"
     invalid_choice: "<value> is not an accepted value. Accepted values: <accepted>"
   argument:
+    invalid: "'<value>' is not a valid value."
     duration:
       invalid: "'<value>' is not a valid length of time. Write a number before each unit, largest unit first: w (weeks), d (days), h (hours), m (minutes), s (seconds). Example: 1d12h30m"
       too_long: "'<value>' is too long."

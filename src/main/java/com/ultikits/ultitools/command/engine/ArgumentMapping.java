@@ -158,7 +158,9 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         return value;
     }
 
-    boolean raw() {
+    boolean raw() { return raw(type); }
+
+    static boolean raw(ArgumentType<?> type) {
         return type instanceof RawArgumentType
                 || type instanceof TypeParserArgumentType<?> parser && parser.tokenType() instanceof RawArgumentType;
     }

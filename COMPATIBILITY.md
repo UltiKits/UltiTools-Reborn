@@ -944,6 +944,25 @@ This patch only fixes defects and adds no public API.
   `?` or nothing. The reply that a removal was undone, `upm.revoke.done.uninstall`, now only says that the module stays
   installed. If you override these texts, check them; an override of `upm.revoke.done.uninstall` keeps its old wording.
 - The `/upm` changes above concern module JARs only, so connected external plugins are not affected.
+- As of 7.10.1, a command argument whose `TypeParser` returns `null` is refused with
+  `'<value>' is not a valid value.` in the sender's language, and the handler does not run (#1964). This applies
+  to commands of modules and connected external plugins. Previously a single argument ended in a
+  `NullPointerException`, and an array bound to `<name...>` reached the handler with a `null` element. A parser
+  that uses `null` for a failure, as its Javadoc allows, needs no change. A handler that skipped `null` elements
+  now does not run if one element is refused; return a marker value from the parser to keep accepting such input.
+  Tab completion offers nothing for the arguments after a refused one, as after a `TypeParseException`.
+- As of 7.10.1, a quoted argument before the one being completed is one entry, without its quotes, in the
+  `String[]` passed to `@CmdParam(suggest = ...)` providers, `TabCompletionContext#getArgs()` and the executor's
+  `suggest` hook (#1951). After `/warp share "my home" `, the array is `share`, `my home` and an empty string.
+  Previously it was `share`, `"my`, `home"` and an empty string, so later indexes shifted. This applies to
+  commands of modules and connected external plugins. Code that strips quotes from an entry needs no change.
+  Remove code that joins the pieces of a quoted argument or corrects the index for them.
+  - `raw = true` arguments keep their quotes, and the text of a `<name...>` parameter is still split at whitespace.
+    A native argument written as several words, such as a `Location`, still takes one entry per word.
+  - If the current argument is an open quote and the first request offers no match, the second request still
+    splits all arguments at whitespace, as described in [Commands (7.10)](#commands-710).
+  - `CommandContext#getRawArgs()`, `getArg` and `getArgCount` are unchanged: they split the typed text at
+    whitespace. Use `getParam` for a parsed value.
 
 #### User interfaces (7.10.1)
 
@@ -1009,6 +1028,22 @@ This patch only fixes defects and adds no public API.
 #### Services and helpers (7.10.1)
 
 #### Test kit (7.10.1)
+
+- As of 7.10.1, a player who leaves the server of an `@UltiToolsTest` takes the waiting entity tasks along, as on
+  Paper (#1965). Previously MockBukkit kept them. A task of a living player still ran when it was due, and a
+  repeating task or one submitted with `WhenUnavailable.DEFER` waited forever if the player had left while dead. Now
+  every waiting task ends `RETIRED` without running, `runOrElse` reports `ENTITY_UNAVAILABLE`,
+  `PendingTasks.isPending` is `false`, and new tasks for the player are refused until the player joins again. This
+  applies to `disconnect()`, kicks, bans, refused joins and `ServerMock.setPlayers`, and also to tasks submitted to
+  Paper's `player.getScheduler()` directly.
+  - Module authors and external plugin developers: a test that expected such a task to run after the quit now fails,
+    as the code would on a server. Otherwise no action is needed.
+  - Only players created by `ServerMock.addPlayer()`, `addPlayer(String)` and `setPlayers(int)` are covered. A
+    `PlayerMock` that the test constructs itself, or that `OfflinePlayerMock.join` creates, keeps MockBukkit's behavior.
+    So does a player removed by calling `getPlayerList().clearOnlinePlayers()` directly.
+  - In the callback of a task that a quit or kick ended, `player.isOnline()` is `false` in an in-process test. On a
+    server it is still `true`, although the player's data has already been saved. Do not decide there by `isOnline()`
+    whether to give an item: on a server the item would be lost.
 
 ### Data and storage (7.10)
 
@@ -1184,9 +1219,10 @@ not find a value returned as `"my shop"`.
 - If one suggestion was meant to fill several arguments, bind the remaining text to `<name...>` instead.
 - `raw = true` and `<name...>` parameters, other argument types and hints shown when `suggest` names no
   method stay unquoted.
-- **Known limitation:** the `String[]` passed to providers and the hook still splits earlier quoted
-  arguments at whitespace, so an index into it shifts after such an argument. Paper's console dispatch and
-  the panel also collapse repeated whitespace inside the quotes before the command is parsed.
+- In 7.10.0, the `String[]` passed to providers and the hook splits earlier quoted arguments at whitespace, so
+  an index into it shifts after such an argument. 7.10.1 fixes this; see [Commands (7.10.1)](#commands-7101).
+- **Known limitation:** Paper's console dispatch and the panel collapse repeated whitespace inside the quotes
+  before the command is parsed.
 
 - As of 7.10.0, a mapping format can end in an optional parameter, such as `<amount> [currency]`. Before, a bracketed parameter was refused with `ULTI-4012`. The method now runs with or without that argument and receives `null` when it is omitted. The parameter must be last and cannot be primitive or greedy, and no other mapping may use a literal at that position. A bracketed word without a matching `@CmdParam` stays a literal. If a format uses `[name]` or `[name...]` as a literal and also has a `<name>` parameter, rename the literal; registration now refuses that format.
 - As of 7.10.0, `@CmdParam(value = "world", byName = true) World world` accepts the name of a loaded world, ignoring case, or its key. Before, a `World` parameter accepted only a resource key; that remains the default. An unknown world gets one framework reply (`command.error.world_not_found`). The option is refused on any other type, including `World[]`. Classes that implement the `CmdParam` interface directly must add `byName()` to recompile; annotation uses need no change.
