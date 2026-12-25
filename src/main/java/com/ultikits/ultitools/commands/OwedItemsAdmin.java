@@ -32,7 +32,7 @@ import org.bukkit.entity.Player;
 
 /** {@code /ul owed}: lists deliveries with an unknown result and applies the administrator's decision. */
 final class OwedItemsAdmin {
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z");
+    static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z");
 
     /** For tab completion, which cannot wait for the database. */
     private volatile List<String> listed = List.of();
@@ -79,8 +79,8 @@ final class OwedItemsAdmin {
         if (entry.running()) { send(sender, UL_OWED_RUNNING); }
     }
 
-    /** RCON and the panel close their reply when the command returns, before the database answers. */
-    private static CommandSender recipient(CommandSender requester) {
+    /** RCON and the panel close their reply when the command returns, before the result is known. */
+    static CommandSender recipient(CommandSender requester) {
         CommandSender console = Bukkit.getConsoleSender();
         if (requester instanceof Player || requester == console) { return requester; }
         send(requester, UL_OWED_SUBMITTED);

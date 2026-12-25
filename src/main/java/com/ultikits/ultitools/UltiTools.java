@@ -92,6 +92,7 @@ import com.ultikits.ultitools.utils.LegacyLangFolderNotice;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.PluginInitiationUtils;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
+import com.ultikits.ultitools.utils.ScheduledTasks;
 import com.ultikits.ultitools.utils.ServerRoot;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
@@ -255,6 +256,10 @@ public class UltiTools extends JavaPlugin {
     // PMD.FieldDeclarationsShouldBeAtStartOfClass: same rationale as remoteActionLog above.
     @SuppressWarnings("PMD.FieldDeclarationsShouldBeAtStartOfClass")
     private CloudFeatures cloudFeatures;
+    /** The tasks this server runs on a schedule, with or without a panel connection; created by each enable. */
+    // PMD.FieldDeclarationsShouldBeAtStartOfClass: same rationale as remoteActionLog above.
+    @SuppressWarnings("PMD.FieldDeclarationsShouldBeAtStartOfClass")
+    private ScheduledTasks scheduledTasks;
 
     /**
      * Receives the one module-set decision made by the Paper bootstrapper.
@@ -264,6 +269,18 @@ public class UltiTools extends JavaPlugin {
     @ApiStatus.Internal
     public UltiTools(BootstrapResult bootstrap) {
         this.bootstrap = bootstrap;
+    }
+
+    private void stopScheduledTasks() {
+        if (scheduledTasks != null) {
+            scheduledTasks.close();
+        }
+    }
+
+    /** @return the scheduled tasks of this server; stopped, not null, after a disable */
+    @ApiStatus.Internal
+    public ScheduledTasks getScheduledTasks() {
+        return scheduledTasks;
     }
 
     /** @return whether this plugin was prepared through the in-process test boot entry */
@@ -491,6 +508,7 @@ public class UltiTools extends JavaPlugin {
         initPluginModules();
         migrateCapabilitiesConfig();
         initWebSocketManagers();
+        scheduledTasks = ScheduledTasks.start(this);
         if (!isTestBoot()) {
             metrics = startMetrics(this, 8652, getLogger());
         }
@@ -1057,6 +1075,8 @@ public class UltiTools extends JavaPlugin {
         // and every scheduler hand-off from the WebSocket thread is dropped with one FINE line,
         // instead of scheduling a task the scheduler refuses for a disabled plugin.
         steps.run("stop accepting panel messages", PluginInitiationUtils::stopAcceptingPanelMessages);
+        // Before the action log closes: a countdown that ends here is recorded as cancelled.
+        steps.run("stop the scheduled tasks", this::stopScheduledTasks);
         // Core executors are constructed outside the root container. Drain them while every
         // framework service is still available; module/root drains reuse this remaining allowance.
         steps.run("begin command shutdown", CommandRuntime::beginShutdown);

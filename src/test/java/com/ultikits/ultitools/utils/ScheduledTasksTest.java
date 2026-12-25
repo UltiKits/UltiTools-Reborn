@@ -551,7 +551,9 @@ class ScheduledTasksTest {
         countDown(Duration.ofMinutes(1));
         assertThat(done).isEmpty();
         assertLast(id, "failed", "error");
-        assertThat(warnings()).isNotEmpty();
+        assertThat(current(id).lastRun().message()).contains("not restarted", ".ultikits/schedule.json");
+        assertThat(warnings()).as("the operator is told why there was no restart").anyMatch(line ->
+                line.contains("Nightly restart (" + id + ")") && line.contains(current(id).lastRun().message()));
         assertThat(manualRun(id)).isNull();
     }
 

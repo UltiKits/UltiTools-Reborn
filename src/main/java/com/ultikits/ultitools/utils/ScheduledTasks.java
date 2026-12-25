@@ -76,6 +76,23 @@ public final class ScheduledTasks implements AutoCloseable {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     private static final Logger LOGGER = Logger.getLogger(ScheduledTasks.class.getName());
 
+    private final Path file;
+    private final Clock clock;
+    private final LongSupplier nanos;
+    private final Executor server;
+    private final CommandExecutionManager commands;
+    private final BukkitPowerExecutor power;
+    private final Consumer<RemoteActionLog.Entry> actionLog;
+    private final ScheduledThreadPoolExecutor worker;
+    private final Map<String, Run> running = new ConcurrentHashMap<>();
+    /** Raised by {@link #disableAll()} on the caller's thread, so that a stop never waits for the disk. */
+    private final AtomicInteger stopsAsked = new AtomicInteger();
+    /** Written by the task thread, as are the fields below; null in {@link #state} means an unreadable file. */
+    private volatile State state;
+    private int stopsApplied;
+    private boolean unsaved;
+    private long lastSeen;
+
     /** All tasks in the order they were created; {@code revision} counts the changes, not the runs. */
     public record State(long revision, List<ScheduledTask> tasks) { }
 
@@ -134,23 +151,6 @@ public final class ScheduledTasks implements AutoCloseable {
             this.stops = stops;
         }
     }
-
-    private final Path file;
-    private final Clock clock;
-    private final LongSupplier nanos;
-    private final Executor server;
-    private final CommandExecutionManager commands;
-    private final BukkitPowerExecutor power;
-    private final Consumer<RemoteActionLog.Entry> actionLog;
-    private final ScheduledThreadPoolExecutor worker;
-    private final Map<String, Run> running = new ConcurrentHashMap<>();
-    /** Raised by {@link #disableAll()} on the caller's thread, so that a stop never waits for the disk. */
-    private final AtomicInteger stopsAsked = new AtomicInteger();
-    /** Written by the task thread, as are the fields below; null in {@link #state} means an unreadable file. */
-    private volatile State state;
-    private int stopsApplied;
-    private boolean unsaved;
-    private long lastSeen;
 
     ScheduledTasks(Path file, Clock clock, LongSupplier nanos, Executor server, CommandExecutionManager commands,
                    BukkitPowerExecutor power, Consumer<RemoteActionLog.Entry> actionLog) {
@@ -219,30 +219,46 @@ public final class ScheduledTasks implements AutoCloseable {
             State now = snapshot();
             ScheduledTask task = parsed(definition);
             requireRevision(now, revision);
-            ScheduledTask old = task.id() == null ? null : require(now, task.id());
-            if (old == null && now.tasks().size() >= MAX_TASKS) {
+            boolean created = task.id() == null;
+            ScheduledTask old = created ? null : require(now, task.id());
+            if (created && now.tasks().size() >= MAX_TASKS) {
                 throw new Refusal("schedule_limit", null, "This server already has " + MAX_TASKS + " scheduled tasks.");
             }
-            Problem problem = task.enabled() ? switchedOff(task) : null;
-            if (problem != null) {
-                boolean blocked = "command_blocked".equals(problem.reason());
-                throw new Refusal(blocked ? problem.reason() : "disabled_by_config", problem.detail(),
-                        blocked ? "The command '" + problem.detail() + "' is blocked."
-                                : Capability.configurableRefusal(problem.detail()));
+            if (task.enabled()) {
+                requireSwitchedOn(task);
             }
-            long time = clock.millis();
-            boolean sameRhythm = old != null && old.enabled() && old.when().equals(task.when());
-            ScheduledTask saved = task.saved(old == null ? UUID.randomUUID().toString() : old.id(),
-                    sameRhythm ? old.anchor() : time, old == null ? null : old.lastRun(), old == null ? 0L : old.fired())
-                    .scheduled(time, clock.getZone());
             List<ScheduledTask> tasks = new ArrayList<>(now.tasks());
-            if (old == null) {
+            ScheduledTask saved = created ? created(task) : replacing(old, task);
+            if (created) {
                 tasks.add(saved);
             } else {
                 tasks.set(tasks.indexOf(old), saved);
             }
             return new Saved(commit(now, tasks), saved.id());
         });
+    }
+
+    private void requireSwitchedOn(ScheduledTask task) {
+        Problem problem = switchedOff(task);
+        if (problem != null && "command_blocked".equals(problem.reason())) {
+            throw new Refusal(problem.reason(), problem.detail(), "The command '" + problem.detail() + "' is blocked.");
+        }
+        if (problem != null) {
+            throw new Refusal("disabled_by_config", problem.detail(), Capability.configurableRefusal(problem.detail()));
+        }
+    }
+
+    private ScheduledTask created(ScheduledTask task) {
+        long time = clock.millis();
+        return task.saved(UUID.randomUUID().toString(), time, null, 0L).scheduled(time, clock.getZone());
+    }
+
+    /** An interval keeps its rhythm unless the task was disabled or its time changed. */
+    private ScheduledTask replacing(ScheduledTask old, ScheduledTask task) {
+        long time = clock.millis();
+        boolean sameRhythm = old.enabled() && old.when().equals(task.when());
+        return task.saved(old.id(), sameRhythm ? old.anchor() : time, old.lastRun(), old.fired())
+                .scheduled(time, clock.getZone());
     }
 
     /** Deletes a task. Completes with the new revision once the change is on disk. */
@@ -398,7 +414,8 @@ public final class ScheduledTasks implements AutoCloseable {
             if (store()) {
                 server.execute(() -> restart(run));
             } else {
-                finish(run, failed(run, "error", "The result could not be stored, so the server was not restarted."));
+                finish(run, failed(run, "error", "The server was not restarted, because the result could "
+                        + "not be saved to .ultikits/schedule.json first. Check the disk space and the file permissions."));
             }
         } else {
             long seconds = TimeUnit.NANOSECONDS.toSeconds(left + TimeUnit.SECONDS.toNanos(1) - 1);
@@ -444,7 +461,8 @@ public final class ScheduledTasks implements AutoCloseable {
             store();
         }
         if (LastRun.FAILED.equals(result.outcome())) {
-            LOGGER.warning("The scheduled task '" + run.name + "' failed: " + result.reason() + ".");
+            LOGGER.warning("The scheduled task '" + run.name + "' failed: " + result.reason()
+                    + (result.message() == null ? "." : ". " + result.message()));
         }
         audit(run, result);
     }
@@ -601,13 +619,7 @@ public final class ScheduledTasks implements AutoCloseable {
 
     /** @return the result, or null when the run goes on with a countdown or a manual run did not start */
     private LastRun perform(Run run, ScheduledTask task) {
-        Problem problem = switchedOff(task);
-        if (problem == null && task.restarts() && !power.restartSupported()) {
-            problem = new Problem("power_unsupported", null);
-        }
-        if (problem == null && task.onlyWhenEmpty() && !Bukkit.getOnlinePlayers().isEmpty()) {
-            problem = new Problem("players_online", null);
-        }
+        Problem problem = problem(task);
         if (problem != null) {
             if (!run.manual) {
                 return new LastRun(run.at, LastRun.SKIPPED, problem.reason(), null);
@@ -634,6 +646,18 @@ public final class ScheduledTasks implements AutoCloseable {
             }
         }
         return new LastRun(run.at, LastRun.SUCCEEDED, null, null);
+    }
+
+    /** Every check of the contract, before the first action. */
+    private Problem problem(ScheduledTask task) {
+        Problem problem = switchedOff(task);
+        if (problem == null && task.restarts() && !power.restartSupported()) {
+            return new Problem("power_unsupported", null);
+        }
+        if (problem == null && task.onlyWhenEmpty() && !Bukkit.getOnlinePlayers().isEmpty()) {
+            return new Problem("players_online", null);
+        }
+        return problem;
     }
 
     private void startCountdown(Run run, int minutes) {
