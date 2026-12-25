@@ -90,7 +90,7 @@ ultipanel:
     # Whether the panel may kick players, change their game mode or teleport them.
     player-actions: false
     # Whether the panel may change a world's game rules, difficulty, PvP, time and weather, and save a world.
-    # Reading these settings follows `monitoring`. UltiTools does not add this key to an existing config.yml.
+    # Reading these settings follows `monitoring`.
     world-settings: false
 
   commands:

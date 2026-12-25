@@ -134,8 +134,8 @@ class CapabilityConfigTest {
     class Migration {
 
         @Test
-        @DisplayName("完全没有 capabilities 块：新增十个键，各带注释，不加 world-settings，其余内容不变")
-        void addsAllTenKeysWhenBlockAbsent() throws Exception {
+        @DisplayName("完全没有 capabilities 块：新增全部十一个键，各带注释，其余内容不变")
+        void addsAllElevenKeysWhenBlockAbsent() throws Exception {
             File configFile = writeConfig(tempDir, "language: \"en\"\n");
             Logger logger = mock(Logger.class);
 
@@ -147,7 +147,7 @@ class CapabilityConfigTest {
             assertThat(result.getBoolean("ultipanel.capabilities.monitoring")).isTrue();
             assertThat(result.getBoolean("ultipanel.capabilities.commands")).isFalse();
             for (Capability capability : Capability.values()) {
-                if (capability.getConfigKey() == null || capability == Capability.WORLD_SETTINGS) {
+                if (capability.getConfigKey() == null) {
                     continue;
                 }
                 assertThat(result.getComments(capability.getConfigPath()))
@@ -157,24 +157,54 @@ class CapabilityConfigTest {
         }
 
         @Test
-        @DisplayName("只缺 world-settings 的已有文件：一个字节都不改，开关读为关")
-        void leavesAFileWithoutWorldSettingsAlone() throws Exception {
-            File configFile = writeConfig(tempDir, "language: \"en\"\n");
-            invokeMigration(configFile, mock(Logger.class));
-            byte[] before = Files.readAllBytes(configFile.toPath());
+        @DisplayName("只缺 world-settings 的已有文件：只插入 false 和注释，服主写的每个字节都不变")
+        void insertsOnlyWorldSettingsAndKeepsEveryOperatorByte() throws Exception {
+            String before = allKeysExceptWorldSettings();
+            File configFile = writeConfig(tempDir, before);
 
-            assertThat(invokeMigration(configFile, mock(Logger.class))).isFalse();
+            assertThat(invokeMigration(configFile, mock(Logger.class))).isTrue();
 
-            assertThat(Files.readAllBytes(configFile.toPath())).isEqualTo(before);
-            assertThat(new String(before, StandardCharsets.UTF_8)).doesNotContain("world-settings");
-            YamlConfiguration config = loadYaml(configFile);
-            TestHelper.mockUltiToolsInstance(ultiTools ->
-                    lenient().when(ultiTools.getConfig()).thenReturn(config));
-            assertThat(Capability.WORLD_SETTINGS.isEnabled()).isFalse();
+            StringBuilder inserted = new StringBuilder();
+            for (String comment : Capability.WORLD_SETTINGS.getCommentLines()) {
+                inserted.append("    # ").append(comment).append('\n');
+            }
+            inserted.append("    world-settings: false\n");
+            String after = new String(Files.readAllBytes(configFile.toPath()), StandardCharsets.UTF_8);
+            assertThat(after).contains(inserted);
+            assertThat(after.replace(inserted, "")).isEqualTo(before);
         }
 
         @Test
-        @DisplayName("操作员已设置 commands: true：迁移后原样保留，其余九个被补上")
+        @DisplayName("服主已写 world-settings: true：文件一个字节都不改，开关读为开")
+        void keepsAnOperatorsWorldSettingsValue() throws Exception {
+            String before = allKeysExceptWorldSettings().replace("  capabilities:\n",
+                    "  capabilities:\n    world-settings: true # mine\n");
+            File configFile = writeConfig(tempDir, before);
+
+            assertThat(invokeMigration(configFile, mock(Logger.class))).isFalse();
+
+            assertThat(new String(Files.readAllBytes(configFile.toPath()), StandardCharsets.UTF_8)).isEqualTo(before);
+            YamlConfiguration config = loadYaml(configFile);
+            TestHelper.mockUltiToolsInstance(ultiTools ->
+                    lenient().when(ultiTools.getConfig()).thenReturn(config));
+            assertThat(Capability.WORLD_SETTINGS.isEnabled()).isTrue();
+        }
+
+        private String allKeysExceptWorldSettings() {
+            StringBuilder content = new StringBuilder("# my own note\nhex: 0x1F\nultipanel:\n  capabilities:\n");
+            for (Capability capability : Capability.values()) {
+                if (capability.getConfigKey() != null && capability != Capability.WORLD_SETTINGS) {
+                    content.append("    ").append(capability.getConfigKey()).append(": ")
+                            .append(capability.getDefaultEnabled()).append(" # kept\n");
+                }
+            }
+            return content.append("  commands:\n    blocklist: []\n  files:\n    editable-roots: []\n")
+                    .append("  logging:\n    action-log:\n      max-size-bytes: 1048576\n      max-files: 5\n")
+                    .toString();
+        }
+
+        @Test
+        @DisplayName("操作员已设置 commands: true：迁移后原样保留，其余的被补上")
         void preservesOperatorSetValueAndAddsTheRest() throws Exception {
             String original = "ultipanel:\n  capabilities:\n    commands: true\n";
             File configFile = writeConfig(tempDir, original);

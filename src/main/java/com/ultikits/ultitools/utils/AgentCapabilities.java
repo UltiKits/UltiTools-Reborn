@@ -146,8 +146,8 @@ final class AgentCapabilities {
     /**
      * @param contractCapability a contract capability name, or the module sentinel
      * @return whether the operator allows it now: its switch for a mapped name; always for {@code power} and
-     *         {@code worlds:settings} (their handlers apply the switches), {@code link}, module names and the module sentinel; never for {@code backups} or an
-     *         unknown name
+     *         {@code worlds:settings} (their handlers apply the switches), {@code link}, module names and
+     *         the module sentinel; never for {@code backups} or an unknown name
      */
     boolean enabled(String contractCapability) {
         if (contractCapability == null) {

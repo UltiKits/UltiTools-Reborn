@@ -63,8 +63,7 @@ public enum Capability {
             "面板是否可以踢出玩家、修改他们的游戏模式或传送他们。"
     )),
     /**
-     * Changing and saving worlds from the panel. A server whose {@code config.yml} predates this key reads it as off;
-     * the start-up migration does not add it.
+     * Changing and saving worlds from the panel; reading them follows {@link #MONITORING}.
      *
      * @since 7.11.0
      */

@@ -923,8 +923,9 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   world (capability `worlds:settings`). Reading (`world.settings.get`) follows `ultipanel.capabilities.monitoring`.
   Changing (`world.settings.update`) and saving (`world.save`) need the new switch
   `ultipanel.capabilities.world-settings`, which is `false` by default.
-  - An existing `config.yml` does not gain the key, unlike the older switches: the file is left as it is and the
-    switch is off. To allow changes, add `world-settings: true` under `ultipanel.capabilities` and run `/ul reload`.
+  - The first start after the upgrade inserts `world-settings: false` with its comments under `ultipanel.capabilities`
+    in an existing `config.yml`; the rest of the file stays as it is. To allow changes, set it to `true` and run
+    `/ul reload`.
   - The `hello` declares `worlds:settings` whatever the two switches say, so its presence does not mean that changes
     are allowed. A request whose switch is off is answered `disabled_by_config`, with the key in `details.setting`.
   - The panel lists the true/false and whole-number rules the server has registered, with their defaults. The range of
