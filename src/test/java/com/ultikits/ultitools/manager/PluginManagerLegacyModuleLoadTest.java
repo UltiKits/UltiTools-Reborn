@@ -255,7 +255,7 @@ class PluginManagerLegacyModuleLoadTest {
                 .contains(NEWER_API)
                 .contains("api-version 9999")
                 .contains("installed UltiTools-API is at api-version 710")
-                .contains("upgrade UltiTools-API if the module declares a higher api-version")
+                .contains("upgrade UltiTools-API if the module was built for a newer version")
                 .contains("refusing to load")
                 .contains("FutureHook")
                 .doesNotContain(API_MISMATCH)

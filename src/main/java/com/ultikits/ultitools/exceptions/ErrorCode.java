@@ -304,7 +304,7 @@ public enum ErrorCode {
                     + "conflicting obsolete JAR before restarting."),
     MODULE_API_LINKAGE_MISMATCH(6011, "Module main class does not link to the running UltiTools API",
             "Install or rebuild a module compatible with the running UltiTools API, or upgrade "
-                    + "UltiTools-API if the module declares a higher api-version. Changing only api-version does not "
+                    + "UltiTools-API if the module was built for a newer version. Changing only api-version does not "
                     + "repair binary compatibility."),
     MODULE_MAIN_CLASS_UNLOADABLE(6012, "Declared module main class could not be loaded",
             "Check that main matches the class packaged in the JAR and make every required runtime "
@@ -332,7 +332,8 @@ public enum ErrorCode {
     MODULE_DEPENDENCY_CLASS_UNAVAILABLE(6019, "Class is not available to modules",
             "Make the required class available at runtime; if a server plugin provides it, install "
                     + "the plugin and declare it in the module plugin.yml under depend or softdepend as "
-                    + "appropriate, or rebuild the module against the running UltiTools-API."),
+                    + "appropriate, rebuild the module against the running UltiTools-API, or update "
+                    + "UltiTools-API if the module was built for a newer version."),
 
     // Additional WARNING-level diagnostics reserved after the initial inventory.
     BEAN_CONTEXT_ENTRY_CREATION_FAILED(2013, "Module context entry could not be registered",
