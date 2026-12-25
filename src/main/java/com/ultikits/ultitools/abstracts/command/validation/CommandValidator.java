@@ -91,6 +91,10 @@ public interface CommandValidator {
      * the argument-count check, or because a parameter could not be parsed. Validators are invoked
      * in chain order. Never invoked for a validator that did not run or that refused.
      * <p>
+     * As of 7.10.1 it is also invoked, instead of {@code onComplete}, when the mapped method was queued
+     * but is cancelled before it starts. It then runs on the thread that cancels the queued work.
+     * Before, neither hook was invoked.
+     * <p>
      * A validator that acquires something in {@code validate} -- {@code UsageLockValidator} takes
      * its lock there -- releases it here; the mapped method never ran, so effects that belong to an
      * invocation (a cooldown) are not applied. Before 6.3.0 these refusals released nothing, and a

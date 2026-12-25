@@ -13,7 +13,6 @@ import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.TaskManager;
 import com.ultikits.ultitools.manager.TaskManagerTestAccess;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskState;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -55,7 +54,7 @@ class CommandManagerUnloadOrderTest {
         var async = CommandRuntime.scheduler().async();
         doAnswer(call -> {
             body.set(call.getArgument(0));
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         }).when(async).run(any(Runnable.class));
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -113,7 +112,7 @@ class CommandManagerUnloadOrderTest {
         var async = CommandRuntime.scheduler().async();
         doAnswer(call -> {
             body.set(call.getArgument(0));
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         }).when(async).run(any(Runnable.class));
         TaskManagerTestAccess.onHostRetirement(tasks, module, call -> { order.add("tasks"); return null; });
         doAnswer(call -> { order.add("cache"); return null; }).when(caches).unregisterBean(executor);
