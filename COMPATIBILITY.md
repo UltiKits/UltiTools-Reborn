@@ -1099,6 +1099,12 @@ Rename the action, and have the panel side send the new `action`. Other actions 
   Downloads use the existing switch `ultipanel.capabilities.file-read`, which is `true` by default, and uploads
   `ultipanel.capabilities.file-write`, which is `false` by default. A server that already has a switch on allows its
   direction after the upgrade; to keep the panel from it, set the switch to `false` and run `/ul reload`.
+  - Because `file-read` is on by default, the panel can download files after the upgrade that it could not open before:
+    `files.read` takes only text of up to 384 KiB, a download takes any content. Examples are databases under `plugins/`
+    and compressed old logs under `logs/`. A download leaves no entry in the remote action log. If you do not want this,
+    set `file-read` to `false`. The panel then can no longer list directories, open files or show the configuration of
+    modules either. It therefore cannot edit an existing file or a module setting, even with `file-write` on, because
+    such a change names the version that was read.
   - The `hello` declares `files:transfer` whatever the switches say. With one off, a request of its direction is
     answered `disabled_by_config`, with the key in `details.setting`. A transfer can be aborted with both off.
   - An upload never replaces a file: when the target name exists, when the upload starts or when it ends, the answer is
