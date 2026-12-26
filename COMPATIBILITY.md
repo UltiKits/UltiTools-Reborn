@@ -6484,12 +6484,16 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 | Class | Messages | Switch |
 |---|---|---|
 | Commands | `command.execute` answered by `command.ack` before it runs and `command.result` with the output lines the command printed before its dispatch returned (capped, with `truncated`). Lines it prints later, for example from an asynchronous body, are written to the server console and reach the panel through the log stream, not the result. The blocklist applies | `commands` |
+| Command completion (as of 7.11.0) | `command.complete`: suggestions for an unfinished command line. The blocklist applies | `commands` |
 | Power | `server.power` (stop, restart) answered by `command.ack` and `server.power.result`, sent before the stop begins; `power_disabled` when the switch is off | `power-actions` |
 | Structured player actions | `player.action` (kick, game mode, teleport to a player or to coordinates) and its result; `player_not_online`, `world_not_found` | `player-actions` |
+| Player list (as of 7.11.0) | `players.search` and `players.get`: everyone who ever played on the server | `monitoring` |
+| Player bans (as of 7.11.0) | `bans.list`, `bans.add`, `bans.remove` on the server's own player ban list | `monitoring` (list), `player-bans` (add, remove) |
+| World settings (as of 7.11.0) | `world.settings.get`, `world.settings.update`, `world.save` | `monitoring` (get), `world-settings` (update, save) |
 | Telemetry and snapshot requests | `status` (as of 7.11.0 with [tick times and counts](#events-and-panel-711)), `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
-| Files with versions | `files.list`, `files.read` (content, `version` = SHA-256 of the raw bytes), `files.write` (requires `baseVersion`, `file_changed` on mismatch), `files.delete` (files only), inside the editable roots | `file-read`, `file-write`, `file-delete` |
+| Files with versions | `files.list`, `files.read` (content, `version` = SHA-256 of the raw bytes), `files.write` (requires `baseVersion`, `file_changed` on mismatch), `files.delete` (files only) and, as of 7.11.0, `files.create`, `files.move`, `files.copy`, inside the editable roots | `file-read`, `file-write` (also create, move and copy), `file-delete` |
 | `server.properties` | `properties.get` (the 14 common keys, typed, with `version`) and `properties.update` (12 writable keys); `online-mode` and `white-list` are read-only | `server-properties` |
 | Module requests | `module.request` and `module.response`, as above | `modules:<id>@<X.Y.Z>` |
 | Player links | `player.link.create`, `.created`, `.completed`, `.completed.result`, `.expired` | always declared |
@@ -6545,6 +6549,8 @@ the changelogs across pages. JAR size and hash verification are unchanged.
 `plugins/UltiTools/security/action.log.0` keeps one JSON line per panel request that reached a decision. The
 `action` of a file, configuration or `server.properties` request is the protocol 2.1.0 request type
 (`files.read`, `files.list`, `files.write`, `files.delete`, `config.update`, `properties.get`, `properties.update`);
+as of 7.11.0 the same holds for `files.create`, `files.move`, `files.copy`, `bans.add`, `bans.remove`,
+`world.settings.update` and `world.save`;
 power and player actions are `server.power.<action>`
 and `player.action.<action>`, and a run or blocked command keeps `execute_command` (a switch refusal is written with
 the request type, `command.execute`). A permitted file request that
@@ -6595,9 +6601,17 @@ then fail, so a redelivery after the restart is acknowledged and never run; `fil
 7.11.0, `files.create`, `files.move`, `files.copy`, `bans.add`, `bans.remove`, `world.settings.update` and `world.save`;
 `credential.rotate` gets a generic error, and the gateway sends it again after the next `welcome`. A
 `player.link.completed` is left unanswered and delivered again after the restart. Read-only requests keep
-working until the connection closes, except `snapshot.request`: its server-thread hand-off is dropped, so it
-sends neither snapshots nor a result and writes no action-log entry. The disable waits, at most 5 seconds, for
-changes already under way,
+working until the connection closes, except those that need the server thread, which takes no more work then:
+
+- `snapshot.request`, `config.tree`, `config.entries` and, as of 7.11.0, `world.settings.get` and `players.get` for a
+  player who is online are dropped without an answer. `snapshot.request` sends no snapshots either and writes no
+  action-log entry.
+- As of 7.11.0, `players.search` and every `players.get` are dropped too if the panel had not asked for either
+  before the disable began, because the first of these requests starts the player list on the server thread.
+- As of 7.11.0, `command.complete` gets no suggestions: it fails with `internal_error` after 2.5 seconds, or stays
+  unanswered if the connection closes first.
+
+The disable waits, at most 5 seconds, for changes already under way,
 including work handed to a module responder or the player-link handler, so no change happens after the remote
 action log closes.
 
