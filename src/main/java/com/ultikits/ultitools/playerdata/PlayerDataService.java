@@ -29,10 +29,10 @@ import org.jetbrains.annotations.ApiStatus;
  * It ends with its owner: the copies are dropped when the module is unloaded or the external
  * plugin is disconnected.
  * <p>
- * <b>Replacing a running module.</b> With the storage type {@code json}, do not replace a running
- * module through {@code PluginManager#register} with a copy from another class loader: the new copy
- * can miss the last changes of the old one and overwrite them. Restart the server instead. Updates
- * installed through {@code /upm} take effect at a restart, so they are not affected.
+ * <b>Replacing a running module</b> through {@code PluginManager#register} with a copy from another
+ * class loader keeps the last changes of the old copy. With the storage type {@code json}, this needs
+ * 7.12.1 or later. On every storage type, stop the server for an update that converts stored values.
+ * Updates installed through {@code /upm} take effect at a restart, so they are not affected.
  *
  * @since 7.10.0
  */
