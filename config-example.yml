@@ -89,6 +89,9 @@ ultipanel:
     power-actions: false
     # Whether the panel may kick players, change their game mode or teleport them.
     player-actions: false
+    # Whether the panel may ban players and lift bans in the server's own ban list. Reading the list
+    # follows monitoring.
+    player-bans: false
 
   commands:
     # Remote command blocklist. Fully operator-editable in both directions — add or remove any
