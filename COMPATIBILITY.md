@@ -1084,11 +1084,19 @@ Rename the action, and have the panel side send the new `action`. Other actions 
 
 ### Module loading and components (7.12)
 
-As of 7.12.0, a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than 100,000 values once every
-use is written out is refused like any other unreadable descriptor. Before, a file of a few hundred bytes could use up
-the server's memory. The log names the JAR and says `its anchors repeat too much`. For comparison, EssentialsX 2.22.0,
-with 67 KB of commands and permissions, holds 3,718 values. Module authors and external plugin developers: nothing to
-change, unless a descriptor repeats large anchors; then write the values once and rebuild.
+As of 7.12.0, UltiTools no longer reads a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than
+100,000 values once every use is written out. Before, a file of a few hundred bytes could use up the server's memory.
+The log says `its anchors repeat too much`. For comparison, EssentialsX 2.22.0, with 67 KB of commands and permissions,
+holds 3,718 values.
+
+- A module with such a `plugin.yml` is not loaded, as with any other unreadable descriptor.
+- An external plugin still loads if Paper accepts the file. UltiTools then does not know the `softdepend` list of its
+  `plugin.yml`, so the log may report entity classes that need an absent optional plugin as classes that failed to load.
+  If the plugin ships messages, their source language is `en`, whatever the `source-language` in its `paper-plugin.yml`
+  or `plugin.yml` says.
+
+Module authors and external plugin developers: nothing to change, unless a descriptor repeats large anchors; then write
+the values once and rebuild.
 
 ### Services and helpers (7.12)
 
