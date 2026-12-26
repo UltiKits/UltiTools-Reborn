@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.bootstrap;
 
+import java.util.List;
 import java.util.logging.Formatter;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -10,6 +11,11 @@ import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 
 /** Keeps the module JUL contract while routing early output through Paper's bootstrap logger. */
 final class BootstrapLogger extends Logger {
+    /** The names the framework's static loggers use: its package, for every logger below it, and ModuleClassPath's. */
+    private static final List<String> FRAMEWORK_LOGGERS = List.of("com.ultikits.ultitools", "UltiTools");
+    /** The redirected loggers. Held here because java.util.logging would let them go, with their handlers. */
+    private static List<Redirect> redirects = List.of();
+
     private BootstrapLogger(String name) {
         super(name, null);
         setLevel(Level.ALL);
@@ -26,6 +32,36 @@ final class BootstrapLogger extends Logger {
         BootstrapLogger logger = new BootstrapLogger("UltiTools/" + name);
         logger.setParent(parent);
         return logger;
+    }
+
+    /**
+     * Sends the framework's static loggers to Paper's bootstrap logger. Paper connects java.util.logging to its log file
+     * only when the server starts; until then a line written there is on the console only (#2043). An earlier redirect
+     * is undone first.
+     */
+    static synchronized void redirectFrameworkLoggers(ComponentLogger target) {
+        restoreFrameworkLoggers();
+        redirects = FRAMEWORK_LOGGERS.stream().map(name -> Redirect.to(Logger.getLogger(name), target)).toList();
+    }
+
+    /** Puts the framework's static loggers back as they were; does nothing when they are not redirected. */
+    static synchronized void restoreFrameworkLoggers() {
+        redirects.forEach(Redirect::undo);
+        redirects = List.of();
+    }
+
+    private record Redirect(Logger logger, Handler handler, boolean usedParentHandlers) {
+        static Redirect to(Logger logger, ComponentLogger target) {
+            var redirect = new Redirect(logger, new PaperHandler(target), logger.getUseParentHandlers());
+            logger.addHandler(redirect.handler());
+            logger.setUseParentHandlers(false);
+            return redirect;
+        }
+
+        void undo() {
+            logger.removeHandler(handler);
+            logger.setUseParentHandlers(usedParentHandlers);
+        }
     }
 
     private static final class PaperHandler extends Handler {

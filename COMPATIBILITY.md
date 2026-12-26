@@ -919,6 +919,12 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Module loading (7.12.1)
 
+As of 7.12.1, a warning UltiTools logs before the server starts is also in `logs/latest.log` (#2043). An example is the
+reason why a module's `plugin.yml` cannot be read. Previously such a line was on the console only, and the log file had
+just the later message that the module has no readable `plugin.yml`. On the console the line now has the server's
+format, with time, level and `[UltiTools]`, instead of the two-line Java format; update log filters that match the old one.
+Loggers of modules and other plugins are not changed. Module authors and external plugin developers need no change.
+
 #### Start-up (7.12.1)
 
 As of 7.12.1, UltiTools logs a warning when `plugins/UltiTools/config.yml` does not exist and cannot be created, for
