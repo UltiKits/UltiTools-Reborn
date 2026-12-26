@@ -314,7 +314,7 @@ class ModuleUpdateStagingTest {
         var threads = java.lang.management.ManagementFactory.getThreadMXBean();
         while (true) {
             var info = threads.getThreadInfo(thread.threadId());
-            if (info != null && info.getThreadState() == Thread.State.BLOCKED
+            if (info != null && Thread.State.BLOCKED.equals(info.getThreadState())
                     && info.getLockOwnerId() == Thread.currentThread().threadId()) {
                 return;
             }
