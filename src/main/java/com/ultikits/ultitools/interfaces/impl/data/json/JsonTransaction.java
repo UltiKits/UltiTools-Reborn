@@ -280,8 +280,9 @@ public final class JsonTransaction {
      * already checkpointed by this operator, there is no record to write and neither the gate
      * nor the visibility lock is taken. The first save of a loaded row can persist new defaults.
      *
-     * @throws DataAccessException ({@code TRANSACTION_FAILED}) if the journal record could not be
-     *         written; nothing was committed, and the transaction is rolled back
+     * @throws DataAccessException if the journal record could not be written ({@code TRANSACTION_FAILED}),
+     *         or if a table's operator was retired because another copy of the module took its place;
+     *         nothing was committed, and the transaction is rolled back
      */
     public void commit() {
         try {
@@ -293,6 +294,7 @@ public final class JsonTransaction {
             ReentrantReadWriteLock.ReadLock gate = identity.commitGate().readLock();
             gate.lock();
             try {
+                overlays.keySet().forEach(SimpleJsonDataOperator::requireInUse);
                 writeRecord(identity, record);
                 applyOverlays();
                 stepHook.onStep(STEP_APPLIED);

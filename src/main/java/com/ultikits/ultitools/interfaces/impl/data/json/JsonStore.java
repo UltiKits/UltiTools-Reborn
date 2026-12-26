@@ -4,10 +4,22 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.jetbrains.annotations.ApiStatus;
 
 import com.google.common.base.Equivalence;
 import com.google.common.collect.MapMaker;
@@ -17,6 +29,7 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataStore;
@@ -42,6 +55,8 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  * @version 1.0.0
  */
 public class JsonStore implements DataStore {
+
+    private static final Logger LOGGER = Logger.getLogger(JsonStore.class.getName());
 
     /**
      * Operator cache, keyed by (requesting identity, entity class). Not static -- see class
@@ -78,6 +93,19 @@ public class JsonStore implements DataStore {
      * the same wait bookkeeping.
      */
     private final JsonLockTable lockTable = new JsonLockTable();
+
+    /** The replacements of module copies that are running, the latest first. */
+    private final List<Replacement> replacements = new CopyOnWriteArrayList<>();
+
+    /**
+     * A module copy that is being replaced, from before the newer one opens a table until that has started or failed.
+     *
+     * @param older    the older copy's scope, compared by identity: the newer copy's can be equal
+     * @param location where the older copy's tables are
+     * @param newer    the entity classes that the newer copy has asked for
+     * @param merges   the tables that both have open, guarded by the identity's checkpoint mutex
+     */
+    private record Replacement(DataScope older, Location location, Set<Class<?>> newer, List<JsonTableMerge> merges) { }
 
     /**
      * Initialize the flush scheduler. Called lazily when first JsonStore is created.
@@ -196,7 +224,73 @@ public class JsonStore implements DataStore {
     @Override
     public <T extends BaseDataEntity<String>> DataOperator<T> getOperatorUnchecked(DataScope scope, Class<T> dataEntity) {
         ensureTableAnnotation(dataEntity);
-        return getOperatorForIdentity(locationFor(scope), dataEntity);
+        return getOperatorForIdentity(scope, locationFor(scope), dataEntity);
+    }
+
+    /**
+     * Starts the replacement of a module copy by a newer one that has not opened a table yet. The tables that both
+     * open from here on are merged when it ends. Framework-internal.
+     *
+     * @param older the scope of the copy to replace
+     * @return ends the replacement: {@code true} merges the tables once the older copy is unloaded, {@code false} only
+     *         forgets them because the newer copy did not start. Only the first call counts.
+     */
+    @ApiStatus.Internal
+    public Consumer<Boolean> beginReplacement(DataScope older) {
+        Replacement replacement = new Replacement(older, locationFor(older), ConcurrentHashMap.newKeySet(), new ArrayList<>());
+        replacements.addFirst(replacement);
+        return replaced -> {
+            if (!replaced) {
+                replacements.remove(replacement);
+            } else if (replacements.contains(replacement)) {
+                endReplacement(replacement);
+            }
+        };
+    }
+
+    /** Retires the operators of the older copy and merges what it stored into the newer copy's. */
+    private void endReplacement(Replacement replacement) {
+        String name = replacement.location.identity();
+        JsonIdentity identity = transactionManagerFor(name, replacement.location.root()).journalIdentity();
+        List<SimpleJsonDataOperator<?>> retired = new ArrayList<>();
+        // With the mutex, no table is half open; with the gate, no write is half done.
+        identity.checkpointMutex().lock();
+        try {
+            replacements.remove(replacement);
+            Set<Class<?>> leaving = new HashSet<>(replacement.older.getOwnedEntities());
+            leaving.removeAll(replacement.newer); // A class both use: they come from one class loader.
+            leaving.stream().map(type -> dataOperatorMap.remove(new OperatorKey(name, type))).filter(Objects::nonNull)
+                    .forEach(operator -> retired.add((SimpleJsonDataOperator<?>) operator));
+            identity.commitGate().writeLock().lock();
+            retired.forEach(SimpleJsonDataOperator::retire);
+            identity.commitGate().writeLock().unlock();
+        } finally {
+            identity.checkpointMutex().unlock();
+        }
+        replacement.merges.forEach(merge -> logFailure(name, merge::settle));
+        // The changes of a table that only the retired operator has are still dirty there. Nobody can open the table
+        // before a checkpoint has written them, so the operator stays registered if this one fails.
+        logFailure(name, () -> {
+            identity.checkpoint();
+            identity.operators().removeAll(retired);
+        });
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingThrowable") // Module code can fail; the other tables have to be merged.
+    private static void logFailure(String name, Runnable step) {
+        try {
+            step.run();
+        } catch (Throwable failure) {
+            LOGGER.log(Level.SEVERE, failure, () -> "Could not store everything that two copies of " + name
+                    + " changed while one replaced the other. Changes that are still pending are written by the next flush.");
+        }
+    }
+
+    /** The running replacement whose newer copy opens tables of {@code identity} with {@code scope}, or {@code null}. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private Replacement replacementBy(DataScope scope, String identity) {
+        return replacements.stream().filter(each -> each.older != scope && each.location.identity().equals(identity))
+                .findFirst().orElse(null);
     }
 
     /**
@@ -211,12 +305,78 @@ public class JsonStore implements DataStore {
      */
     @SuppressWarnings("unchecked")
     private <T extends BaseDataEntity<String>> DataOperator<T> getOperatorForIdentity(
-            Location location, Class<T> dataEntity) {
+            DataScope scope, Location location, Class<T> dataEntity) {
         JsonTransactionManager manager = transactionManagerFor(location.identity(), location.root());
-        manager.journalIdentity().recoverOnce();
-        Cached cached = dataOperatorMap.computeIfAbsent(new OperatorKey(location.identity(), dataEntity),
-                key -> new SimpleJsonDataOperator<>(location.table(dataEntity), dataEntity, manager, lockTable));
+        JsonIdentity identity = manager.journalIdentity();
+        identity.recoverOnce();
+        Replacement replacement = replacementBy(scope, location.identity());
+        if (replacement != null) {
+            replacement.newer.add(dataEntity);
+        }
+        OperatorKey key = new OperatorKey(location.identity(), dataEntity);
+        Cached cached = dataOperatorMap.get(key);
+        if (cached == null) {
+            cached = replacement == null && !identity.hasRowsToWrite(location.table(dataEntity))
+                    ? dataOperatorMap.computeIfAbsent(key, absent -> construct(location, dataEntity, manager))
+                    : openAfterCheckpoint(scope, location, dataEntity, manager);
+        }
         return (SimpleJsonDataOperator<T>) cached;
+    }
+
+    @SuppressWarnings("unchecked") // Every data entity uses String ids.
+    private SimpleJsonDataOperator<?> construct(Location location, Class<?> type, JsonTransactionManager manager) {
+        return new SimpleJsonDataOperator<>(location.table(type), (Class<? extends BaseDataEntity<String>>) type, manager, lockTable);
+    }
+
+    /**
+     * Opens a table whose files can be older than the rows of another operator. Table files change only while the
+     * checkpoint mutex is held, because a commit writes the journal alone. So the new operator reads exactly the rows
+     * that the other one had when the checkpoint captured them.
+     */
+    private Cached openAfterCheckpoint(DataScope scope, Location location, Class<?> type, JsonTransactionManager manager) {
+        JsonIdentity identity = manager.journalIdentity();
+        identity.checkpointMutex().lock();
+        try {
+            Replacement replacement = replacementBy(scope, location.identity());
+            SimpleJsonDataOperator<?> older = replacement == null ? null : olderOperator(replacement, type, manager);
+            Map<Object, Object> olderRows = new HashMap<>();
+            identity.checkpoint(() -> {
+                if (older != null) {
+                    olderRows.putAll(older.rows());
+                }
+            });
+            return dataOperatorMap.computeIfAbsent(new OperatorKey(location.identity(), type), absent -> {
+                SimpleJsonDataOperator<?> opened = construct(location, type, manager);
+                if (older != null) {
+                    replacement.merges.add(new JsonTableMerge(older, olderRows, opened));
+                }
+                return opened;
+            });
+        } finally {
+            identity.checkpointMutex().unlock();
+        }
+    }
+
+    /**
+     * The older copy's operator for the table of {@code type}, or {@code null} if it does not map that table or cannot
+     * open it. Of several entity classes for the table, the one with the same name counts, else the first. Opens the
+     * table if the older copy has not used it yet, because it still can.
+     */
+    private SimpleJsonDataOperator<?> olderOperator(Replacement replacement, Class<?> type, JsonTransactionManager manager) {
+        Location location = replacement.location;
+        Set<Class<?>> owned = replacement.older.getOwnedEntities();
+        Optional<Class<?>> older = owned.contains(type) ? Optional.empty() : owned.stream()
+                .filter(each -> each.isAnnotationPresent(Table.class) && location.table(each).equals(location.table(type)))
+                .min(Comparator.<Class<?>, Boolean>comparing(each -> !each.getName().equals(type.getName()))
+                        .thenComparing(Class::getName));
+        try {
+            return older.map(each -> (SimpleJsonDataOperator<?>) dataOperatorMap.computeIfAbsent(
+                    new OperatorKey(location.identity(), each), absent -> construct(location, each, manager))).orElse(null);
+        } catch (DataAccessException failure) {
+            LOGGER.log(Level.WARNING, failure, () -> "The module copy that is being replaced cannot open "
+                    + location.table(type) + ". What it stores there from now on can be lost.");
+            return null;
+        }
     }
 
     private static void ensureTableAnnotation(Class<?> dataEntity) {

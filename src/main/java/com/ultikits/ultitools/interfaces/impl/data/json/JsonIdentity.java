@@ -5,7 +5,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
@@ -31,6 +33,11 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  * <b>Checkpoint.</b> {@link #checkpoint()} writes every entry changed since the last checkpoint, of
  * every operator of the identity, to its file through one checkpoint record, then truncates the
  * journal. Checkpoints of one identity run one at a time, from capture to clearing the dirty marks.
+ * <p>
+ * <b>Lock order.</b> Table locks, then the checkpoint mutex, then the store's map of operators; and table locks, then the
+ * commit gate, then the visibility lock. A checkpoint takes the gate while it holds the mutex. An operator is
+ * constructed inside a computation of the map, so its constructor must never take the mutex, and nobody touches the
+ * map while holding the gate or the visibility lock.
  * <p>
  * <b>Recovery.</b> {@link #recoverOnce()} replays the identity's committed records into its table
  * files before any of its tables is read. Success is remembered; a refusal (a damaged record, an
@@ -72,6 +79,13 @@ public final class JsonIdentity {
 
     /** The identity's operators, in registration order. */
     private final List<SimpleJsonDataOperator<?>> operators = new CopyOnWriteArrayList<>();
+
+    /**
+     * Files to write that belong to no operator's dirty rows, by table and key. The end of a module copy's replacement
+     * leaves them: a row as the other copy's entity class wrote it, or one to delete. Changed under the commit gate's
+     * read side and the visibility write side. No row is here and dirty in an operator at once.
+     */
+    private final Map<List<String>, JsonJournal.Entry> unowned = new ConcurrentHashMap<>();
 
     /** Source of dirty-mark generations; a mark's generation changes whenever its key is written again. */
     private final AtomicLong generations = new AtomicLong();
@@ -150,6 +164,30 @@ public final class JsonIdentity {
         }
     }
 
+    /** Lets the next checkpoint write {@code entry}, unless an operator has a change of that row to write. */
+    void writeUnowned(JsonJournal.Entry entry) {
+        if (operators.stream().noneMatch(operator -> operator.journalTable().equals(entry.table())
+                && operator.dirtyKeys().contains(entry.key()))) {
+            unowned.put(List.of(entry.table(), entry.key()), entry);
+        }
+    }
+
+    /** Called when an operator has changed the row, and so writes it itself. */
+    void forgetUnowned(String table, Object key) {
+        if (!unowned.isEmpty()) {
+            unowned.remove(List.of(table, key.toString()));
+        }
+    }
+
+    /**
+     * Whether the files of {@code tableDirectory} can be older than the rows an operator has, so that a checkpoint has
+     * to come before another operator reads them.
+     */
+    boolean hasRowsToWrite(String tableDirectory) {
+        String table = tableName(tableDirectory);
+        return !unowned.isEmpty() || operators.stream().anyMatch(operator -> operator.journalTable().equals(table));
+    }
+
     List<SimpleJsonDataOperator<?>> operators() {
         return operators;
     }
@@ -194,8 +232,8 @@ public final class JsonIdentity {
      *   <li>take the checkpoint mutex, so checkpoints of this identity run one at a time, waiting
      *       for one already running;</li>
      *   <li>under the commit gate's write side, capture every dirty key of every operator with its
-     *       generation and its committed value or absence, and allocate the checkpoint's sequence
-     *       number K; nothing captured: return without writing anything;</li>
+     *       generation and its committed value or absence, and the unowned files to write, and allocate
+     *       the checkpoint's sequence number K; nothing captured: return without writing anything;</li>
      *   <li>write checkpoint record K, then the captured entity files (deleting those of deleted
      *       entries), force the table directories, and delete every record numbered up to K in
      *       ascending order, K last ({@link JsonJournal#checkpoint(long, List)});</li>
@@ -211,9 +249,18 @@ public final class JsonIdentity {
      *         to disk; the dirty marks stay, so the next checkpoint writes the same entries again
      */
     void checkpoint() {
+        checkpoint(() -> { /* Nothing else to capture. */ });
+    }
+
+    /**
+     * {@link #checkpoint()}, which also runs {@code whileCapturing} at the instant it captures, when no commit or plain
+     * write is applying. What that sees is what the files hold afterwards, as long as the caller keeps the mutex.
+     */
+    void checkpoint(Runnable whileCapturing) {
         checkpointMutex.lock();
         try {
             List<Captured> captured = new ArrayList<>();
+            List<JsonJournal.Entry> ownerless;
             long sequence;
             ReentrantReadWriteLock.WriteLock gate = commitGate.writeLock();
             gate.lock();
@@ -221,7 +268,9 @@ public final class JsonIdentity {
                 for (SimpleJsonDataOperator<?> operator : operators) {
                     operator.captureDirty(captured);
                 }
-                if (captured.isEmpty()) {
+                ownerless = List.copyOf(unowned.values());
+                whileCapturing.run();
+                if (captured.isEmpty() && ownerless.isEmpty()) {
                     return;
                 }
                 sequence = journal.nextSequence();
@@ -229,11 +278,15 @@ public final class JsonIdentity {
                 gate.unlock();
             }
             fire(STEP_CHECKPOINT_CAPTURED);
-            journal.checkpoint(sequence, entriesOf(captured));
+            List<JsonJournal.Entry> entries = entriesOf(captured);
+            entries.addAll(0, ownerless);
+            journal.checkpoint(sequence, entries);
             fire(STEP_CHECKPOINT_TRUNCATED);
             for (Captured each : captured) {
                 each.operator.clearDirty(each.key, each.generation);
             }
+            // An equal entry that has been put here since writes the same file, so it can go as well.
+            ownerless.forEach(entry -> unowned.remove(List.of(entry.table(), entry.key()), entry));
         } catch (IOException e) {
             throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
                     "Failed to flush the JSON data of " + name + " to disk; the changed entries stay pending and"
