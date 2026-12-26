@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -61,7 +60,6 @@ import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.exceptions.UniqueConstraintException;
 import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
@@ -126,7 +124,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private final String storeLocation;
     private final Class<T> type;
     private final Map<Object, T> cache = new ConcurrentHashMap<>();
-    /** Populated by the parallel load before any write can run, and by {@link #takeOver}. */
+    /** Populated by the parallel load before any plain or transactional write can run. */
     private final Set<File> unreadableFiles = ConcurrentHashMap.newKeySet();
     // Binding can supply defaults or convert an old representation. Until an explicit write
     // publishes the key, the cached entity cannot stand in for the file we read at open.
@@ -169,9 +167,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private final Map<Object, Long> dirty = new ConcurrentHashMap<>();
     /** Last publication to this table, guarded by the visibility lock. */
     private long revision;
-
-    /** Set, under the commit gate's write side, once another copy of the module stays in place of this one's. */
-    private volatile boolean retired;
 
     private final List<UniqueKey> uniqueKeys;
     /** The mapped fields that {@link #uniqueKeys} name, by column. */
@@ -387,35 +382,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return lockTable;
     }
 
-    /** This table's name in journal records, the same for every operator of one table directory. */
-    String journalTable() {
-        return journalTable;
-    }
-
-    /** Refuses every later write. Reads go on, from rows that no longer change. Called under the gate's write side. */
-    void retire() {
-        retired = true;
-    }
-
-    /** Refuses a write of a retired operator. Under the gate's read side the answer holds until the write is done. */
-    void requireInUse() {
-        if (retired) {
-            throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
-                    "Refusing to write to JSON table '" + tableName() + "': the module copy that opened it was replaced"
-                            + " or did not start.");
-        }
-    }
-
-    /** The committed rows. The references stay valid because a stored row is never changed in place. */
-    Map<Object, T> rows() {
-        return new HashMap<>(cache);
-    }
-
-    /** The keys changed since the last checkpoint. */
-    Set<Object> dirtyKeys() {
-        return dirty.keySet();
-    }
-
     /** The name of this operator's table for messages: its {@code @Table} value, else the entity's simple name. */
     String tableName() {
         Table table = type.getAnnotation(Table.class);
@@ -441,11 +407,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * @param body the write, given the calling thread's transaction or {@code null} outside one
      * @param <R>  the write's result
      * @return what {@code body} returned
-     * @throws DataAccessException if the transaction is read-only or past its deadline, the lock
-     *                             wait fails (deadlock or lock-wait timeout), or this operator is retired
+     * @throws DataAccessException if the transaction is read-only or past its deadline, or the lock
+     *                             wait fails (deadlock or lock-wait timeout)
      */
     private <R> R write(Function<JsonTransaction, R> body) {
-        requireInUse();
         JsonTransaction transaction = transactionManager().currentTransaction();
         if (transaction != null) {
             transaction.beforeWrite(this);
@@ -619,110 +584,16 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         ReentrantReadWriteLock.ReadLock gate = transactionManager.journalIdentity().commitGate().readLock();
         gate.lock();
         try {
-            requireInUse();
             return transactionManager.publishUnderVisibilityLock(apply);
         } finally {
             gate.unlock();
         }
     }
 
-    /**
-     * Ends the replacement of a module copy for this table, whose operator stays; see {@link JsonTableMerge}. Taken
-     * rows are treated as if they had been read from disk: they do not become dirty here, and the identity writes their
-     * files as they are, because this entity class may not know every field. A row that this class cannot read is
-     * treated like an unreadable file. A row that repeats a unique value of this operator is refused, and this
-     * operator's own value, or its absence, is stored instead.
-     * <p>
-     * The caller holds this table's write lock, or has waited for it in vain ({@code locked} is {@code false}). An open
-     * transaction may then rely on what it has read, so every row to take counts as unreadable.
-     *
-     * @param left the retired operator, whose changes are not written any more
-     * @param now  this operator's rows when the caller made the plan
-     */
-    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity: any other write replaces the instance.
-    void takeOver(SimpleJsonDataOperator<?> left, JsonTableMerge.Plan plan, Map<Object, ?> now, boolean locked) {
-        Map<Object, T> rows = new HashMap<>();
-        plan.taken.forEach((key, entry) -> {
-            T row = entry.isDelete() || !locked ? null : readRow(key, entry.afterImage());
-            if (row != null) {
-                rows.put(key, row);
-            } else if (!entry.isDelete()) {
-                plan.unreadable.add(key);
-            }
-        });
-        Optional<Object> repeated;
-        while ((repeated = findRepeated(rows, plan.taken.keySet())).isPresent()) {
-            // One at a time: this operator's own row is back now, and can collide with another one of the rows.
-            rows.remove(repeated.get());
-            plan.taken.remove(repeated.get());
-            plan.own.add(repeated.get());
-            plan.overruled.add(repeated.get());
-        }
-        JsonIdentity identity = transactionManager.journalIdentity();
-        publishPlainWrite(() -> {
-            left.dirty.clear();
-            plan.own.forEach(this::markDirty);
-            plan.taken.forEach((key, entry) -> {
-                if (cache.get(key) != now.get(key)) {
-                    markDirty(key); // Only without the lock: a transaction has changed the row since.
-                    return;
-                }
-                cache.remove(key);
-                loadedFromDisk.remove(key);
-                dirty.remove(key);
-                File file = new File(storeLocation, key + JsonFileNames.EXTENSION);
-                unreadableFiles.remove(file);
-                if (rows.containsKey(key)) {
-                    cache.put(key, rows.get(key));
-                    loadedFromDisk.add(key);
-                } else if (!entry.isDelete()) {
-                    unreadableFiles.add(file);
-                }
-                identity.writeUnowned(entry);
-            });
-            plan.written.forEach(identity::writeUnowned);
-            revision = identity.nextGeneration();
-            return null;
-        });
-    }
-
-    /** The row that {@code json} holds, or {@code null} if this entity class cannot read it. Runs module code. */
-    @SuppressWarnings("PMD.AvoidCatchingThrowable") // Also a class of the module that cannot be initialized.
-    private T readRow(Object key, String json) {
-        try {
-            T row = Objects.requireNonNull(entityReader.read(GSON, GSON.fromJson(json, JsonObject.class)));
-            if (row.getId() != null) {
-                requireMatchingId(key, row.getId());
-            }
-            uniqueValuesOf(key, row);
-            return row;
-        } catch (Throwable unreadable) {
-            LOGGER.log(Level.FINE, unreadable, () -> "Cannot read row '" + key + "' of table '" + tableName() + "'");
-            return null;
-        }
-    }
-
-    /** One of {@code rows} that would repeat a unique value once they are here in place of the rows {@code replaced}. */
-    private Optional<Object> findRepeated(Map<Object, T> rows, Set<Object> replaced) {
-        Map<Object, T> merged = rows();
-        merged.keySet().removeAll(replaced);
-        merged.putAll(rows);
-        List<Map.Entry<Object, T>> all = List.copyOf(merged.entrySet());
-        return rows.entrySet().stream().filter(row -> {
-            try {
-                requireUnique(row.getKey(), row.getValue(), all);
-                return false;
-            } catch (UniqueConstraintException taken) {
-                return true;
-            }
-        }).map(Map.Entry::getKey).findFirst();
-    }
-
     /** Marks {@code key} changed since the last checkpoint, with a fresh generation. */
     private void markDirty(Object key) {
         revision = transactionManager.journalIdentity().nextGeneration();
         dirty.put(key, revision);
-        transactionManager.journalIdentity().forgetUnowned(journalTable, key);
         // All published puts and deletes come here. A failed checkpoint keeps the dirty
         // generation, and only a successful checkpoint can make this value clean again.
         loadedFromDisk.remove(key);
@@ -814,7 +685,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     /** {@inheritDoc} */
     @Override
     public Set<String> unreadableIds() {
-        // Changed after the load only by takeOver: puts to these files are refused and deletes find no entry.
+        // Fixed after the load: puts to these files are refused and deletes find no entry.
         return unreadableFiles.stream().map(FileUtils::mainName).collect(Collectors.toUnmodifiableSet());
     }
 

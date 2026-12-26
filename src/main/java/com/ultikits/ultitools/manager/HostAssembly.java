@@ -35,7 +35,6 @@ final class HostAssembly {
     private final HostRegistrationScope registrationScope;
     private final Consumer<Step> checkpoint;
     private Runnable writeMessageReferences;
-    private DataScope dataScope;
     private boolean assembled;
 
     HostAssembly(PluginHost host, SimpleContainer context) {
@@ -55,11 +54,6 @@ final class HostAssembly {
 
     PluginHost host() {
         return host;
-    }
-
-    /** The scope of the host's stored data, once assembled. */
-    DataScope dataScope() {
-        return dataScope;
     }
 
     void recordManualCleanup() {
@@ -96,7 +90,6 @@ final class HostAssembly {
             context.setBeanInstantiationExtensions(
                     BeanInstantiationExtensions.discover(source, host.sourceType().getClassLoader(), host.name()));
             var scope = host.createDataScope(source);
-            dataScope = scope;
             checkpoint.accept(Step.DISCOVER_ENTITIES);
             host.manager().reserveEntityOwnership(scope, lifetime.forStep("release entity ownership"));
             host.attachDataScope(scope, lifetime);

@@ -7,7 +7,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -19,7 +18,6 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.events.EventBus;
-import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -439,26 +437,6 @@ final class ModuleRegistration {
                 restores.add(manager.recipeManager.releaseForSupersede(existing));
             }
         }
-    }
-
-    /**
-     * Tells the JSON store which copies {@code incoming} supersedes, before {@code incoming} opens a table, so that the
-     * changes of neither copy are lost (#1981). SQLite and MySQL read each row from the database and need nothing.
-     *
-     * @return ends the replacement, see {@link JsonStore#beginReplacement}
-     */
-    Consumer<Boolean> beginJsonReplacement(PluginManager manager, UltiToolsPlugin incoming) {
-        Consumer<Boolean> end = replaced -> { /* Nothing to end without JSON. */ };
-        UltiTools framework = frameworkSupplier.get();
-        if (framework != null && framework.getDataStore() instanceof JsonStore json) {
-            for (UltiToolsPlugin existing : copiesSupersededBy(manager, incoming)) {
-                HostAssembly assembly = manager.attachedModules.get(existing);
-                if (assembly != null) {
-                    end = end.andThen(json.beginReplacement(assembly.dataScope()));
-                }
-            }
-        }
-        return end;
     }
 
     /**

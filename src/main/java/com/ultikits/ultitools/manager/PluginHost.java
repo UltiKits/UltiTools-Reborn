@@ -22,7 +22,6 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
@@ -99,8 +98,6 @@ final class ModuleHost implements PluginHost {
     private List<AbstractConfigEntity> configEntities = List.of();
     private final ModulePermissions permissions = new ModulePermissions();
     private final Object declaredPermissions;
-    /** Ends what {@link #prepare} starts. Dropped with the old copy, whose classes it refers to. */
-    private Consumer<Boolean> endJsonReplacement;
 
     ModuleHost(PluginManager manager, UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> sourceType,
             ClassLoader classLoader) {
@@ -148,9 +145,6 @@ final class ModuleHost implements PluginHost {
         if (commands != null) activation.pushForRollback(() -> commands.unregisterAll(plugin));
         lifetime.push("delist the module", () -> manager.delistModule(plugin));
         lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
-        var endReplacement = manager.moduleRegistration().beginJsonReplacement(manager, plugin);
-        lifetime.pushForRollback(() -> endReplacement.accept(false));
-        endJsonReplacement = endReplacement;
         lifetime.pushForRollback(() -> manager.restoreSupersededRegistrations(plugin));
         manager.releaseSupersededRegistrations(plugin);
     }
@@ -260,8 +254,6 @@ final class ModuleHost implements PluginHost {
     public void completeActivation(RegistrationLedger lifetime) {
         manager.discardSupersededRegistrations(plugin);
         manager.unregisterSupersededVersions(plugin);
-        endJsonReplacement.accept(true);
-        endJsonReplacement = null;
         manager.listModule(plugin);
         // After registerSelf(), so a module that registers the same nodes in code keeps its own definitions,
         // and after a superseded copy has withdrawn its nodes.
