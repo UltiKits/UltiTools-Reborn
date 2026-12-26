@@ -465,7 +465,8 @@ public class UltiTools extends JavaPlugin {
             }
             return null;
         } catch (IOException failure) {
-            return failure;
+            // Another program may have created the file meanwhile; its settings are then the ones in use.
+            return Files.notExists(file, LinkOption.NOFOLLOW_LINKS) ? failure : null;
         }
     }
 
