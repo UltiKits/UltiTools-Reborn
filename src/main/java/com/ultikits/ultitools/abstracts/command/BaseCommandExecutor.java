@@ -145,6 +145,13 @@ public abstract class BaseCommandExecutor {
 
     private static final Object DISPATCHED_EXECUTORS_LOCK = new Object();
 
+    /**
+     * Identities of the calls handed to {@link #executeCommand} that the framework's own implementation
+     * has not taken over yet. Whoever removes one owes its validators their hooks. Shared by all
+     * executors, because an override may pass its call on to another instance.
+     */
+    private static final Set<Object> CALLS_NOT_TAKEN_OVER = ConcurrentHashMap.newKeySet();
+
     /** Whether this executor is in {@link #DISPATCHED_EXECUTORS}; written under its lock. */
     private volatile boolean dispatchedExecutorMember;
     
@@ -583,7 +590,18 @@ public abstract class BaseCommandExecutor {
             confirmations.ask(this, context, confirm, origin);
             return true;
         }
-        executeCommand(context, context.getMatchedMethod(), methodParams, validationResult);
+        CALLS_NOT_TAKEN_OVER.add(context.callIdentity());
+        try {
+            executeCommand(context, context.getMatchedMethod(), methodParams, validationResult);
+        } catch (Throwable failure) {
+            // An override threw before it passed the call on: the body never ran (#2042).
+            if (CALLS_NOT_TAKEN_OVER.remove(context.callIdentity())) {
+                ValidatorChain.notifyRefused(context, validationResult.getPassedValidators(), failure);
+            }
+            throw failure;
+        } finally {
+            CALLS_NOT_TAKEN_OVER.remove(context.callIdentity());
+        }
         return true;
     }
 
@@ -626,6 +644,10 @@ public abstract class BaseCommandExecutor {
      * command block or the panel sends -- and is handed to {@code global().run} only when it is not
      * (as of 6.3.0, #541; before, every synchronous body was deferred one tick). An
      * {@code @AsyncCommand}/{@code @RunAsync} body always runs asynchronously.
+     * <p>
+     * As of 7.12.1, if an override throws before it calls this method, the validators that passed
+     * receive {@link CommandValidator#onRefused(CommandContext)}, which releases a usage lock, and the
+     * exception is thrown on. An exception thrown after that call changes nothing for them.
      *
      * @param context          the command context
      * @param method           the method to execute
@@ -674,9 +696,12 @@ public abstract class BaseCommandExecutor {
         Runnable runnable = () -> invokeCommandBody(call, method, params, ranValidators,
                 triggerCtx, reported, timeoutWatcher);
 
+        boolean inline = !isAsync && CommandRuntime.scheduler().global().isCurrentThread();
+        // From here on every way out reaches the validators' hooks, whatever an override does next.
+        CALLS_NOT_TAKEN_OVER.remove(call.callIdentity());
         if (isAsync) {
             dispatchAsyncCommand(call, method, asyncCommand, runnable, reported, timeoutWatcher, ranValidators);
-        } else if (CommandRuntime.scheduler().global().isCurrentThread()) {
+        } else if (inline) {
             // #541 (maintainer's answer of 2026-09-29): on the server thread the body runs now,
             // inside the dispatch, as Bukkit's own commands do -- so a command block, a command
             // minecart, the panel's remote command and RCON receive its replies while their
