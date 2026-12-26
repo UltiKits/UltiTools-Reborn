@@ -926,7 +926,19 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     server thread.
   - The limit of an unload or a server stop is still 10 seconds for each module or plugin. Within that limit it now
     waits for such a change. Previously the change failed after about 3 seconds and was lost.
-  - The busy timeout is unchanged, and so are direct `DataOperator` calls, JSON and MySQL.
+  - Do not wait for another change, or for the server thread, in `onUpdate` or `onCreate` of the entity. These run
+    while the change has its turn, so no other player data of the module or plugin is stored meanwhile, for up to 30
+    seconds. The function passed to `change` can still wait for a change of another player.
+  - Known limitation: if other writers hold the lock almost without a gap for the whole 30 seconds, the change still
+    fails.
+  - Known limitation: if the lock is still held when the 10 seconds of an unload are over, each change that has begun
+    makes its last try, up to ten at a time and for about 3 seconds each. A direct read or write of the same database
+    in `@PreDestroy` or `unregisterSelf()` can then wait a few seconds for a free connection.
+  - JSON and MySQL are unchanged.
+- As of 7.12.1, every write on SQLite that waits for the lock looks for it every millisecond (#2046). Previously the
+  interval grew to 10 ms, so a writer that kept writing with short gaps could make others miss every gap. The wait
+  still ends after 3 seconds, and direct `DataOperator` calls are still not repeated. While ten connections wait at
+  once, this takes roughly a tenth of one CPU core instead of a fiftieth. No action is needed.
 
 #### Commands (7.12.1)
 
@@ -2840,7 +2852,8 @@ If WAL is unavailable or the configured value is unrecognized, the framework use
 An invalid setting also triggers one warning per database when its pool opens.
 
 As of 7.8.0, retryable SQLite lock waits start at 1 ms, double to 2, 4 and 8 ms, then
-use the previous 10 ms interval. The elapsed-time budget remains 3 seconds. Writes
+use the previous 10 ms interval. As of 7.12.1, they are always 1 ms.
+The elapsed-time budget remains 3 seconds. Writes
 blocked by a suspended transaction on the same thread still fail immediately. End
 the blocking transaction before attempting an independent write.
 

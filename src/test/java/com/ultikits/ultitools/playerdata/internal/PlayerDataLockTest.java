@@ -248,6 +248,19 @@ class PlayerDataLockTest {
         assertThat(runs).hasValue(2);
     }
 
+    /** Failing it at the limit instead would lose a change that a lock freed soon after still lets through. */
+    @Test
+    void aChangeThatWaitsForItsTurnAtTheLimitOfTheUnloadStillTriesOnce() throws Exception {
+        other("BEGIN IMMEDIATE");
+        List<CompletableFuture<ModifyResult>> changes = List.of(addOne(ALICE), addOne(BOB));
+        waitUntil(() -> runs.get() == 2);
+
+        host.close(Duration.ofMillis(1));
+        other("COMMIT");
+
+        assertThat(changes).allSatisfy(change -> assertThat(change.get()).isEqualTo(ModifyResult.WRITTEN));
+    }
+
     @Test
     void aLockThatStaysHeldFailsTheChangeWhenItsTimeIsOver() throws Exception {
         HostPlayerData impatient = new HostPlayerData(scheduler(), operators());
