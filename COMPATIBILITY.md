@@ -6882,8 +6882,8 @@ working until the connection closes, except those that need the server thread, w
 
 The disable waits, at most 5 seconds, for changes already under way,
 including work handed to a module responder or the player-link handler, and, as of 7.12.0, at most 3 seconds more
-for changes to the scheduled tasks, so no change happens after the remote
-action log closes.
+for changes to the scheduled tasks. A change therefore normally ends before the remote action log closes; when one
+takes longer, the server log has a warning.
 
 ### Smaller UltiCloud client changes (as of 6.5.0)
 
@@ -6977,8 +6977,12 @@ take.
   10 minutes after the result; a line printed later still is dropped, with one WARNING naming the command.
 - **File and property requests share one worker per connection.** They run in arrival order on one thread, so a
   slow `files.list` delays the next file or property request, never
-  heartbeats, acknowledgements or other request types. More than 64 waiting requests are answered
-  `rate_limited`, and a switch turned off while a request already waits does not stop that request.
+  heartbeats, acknowledgements or other request types. Requests for pending module changes and, as of 7.12.0,
+  scheduled-task requests share this worker too (see
+  [Transferring files with the panel](#transferring-files-with-the-panel-712)). More than 64 waiting requests are
+  answered `rate_limited`. A switch turned off while a `files.list`, `files.read`, `files.write`, `files.delete`,
+  `properties.get` or `properties.update` already waits does not stop that request; the others check their switch, if
+  they have one, when their turn comes.
 - **Error-report attribution.** `error.report.moduleName` is `null` when no loaded module can be identified.
   Command executors and AOP beans are attributed by their concrete class's JAR (see
   [Error-report ownership and text bounds](#error-report-ownership-and-text-bounds-as-of-650)); an unavailable,
