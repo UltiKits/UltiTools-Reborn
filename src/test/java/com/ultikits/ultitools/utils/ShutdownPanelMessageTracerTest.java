@@ -224,6 +224,9 @@ class ShutdownPanelMessageTracerTest {
                     {"config.update", "two-changes", "config.update.result"},
                     {"command.execute", "say", "command.result"},
                     {"files.write", "with-base-version", "files.write.result"},
+                    {"files.create", "file", "files.create.result"},
+                    {"files.move", "basic", "files.move.result"},
+                    {"files.copy", "basic", "files.copy.result"},
                     {"properties.update", "motd-and-view-distance", "properties.update.result"},
                     {"module.request", "ultimail", "module.response"},
             };

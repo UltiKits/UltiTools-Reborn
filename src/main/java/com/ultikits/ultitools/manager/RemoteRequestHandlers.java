@@ -25,7 +25,8 @@ public final class RemoteRequestHandlers {
 
     /** The request types the file handler answers. */
     public static final List<String> FILE_TYPES = Collections.unmodifiableList(
-            Arrays.asList("files.list", "files.read", "files.write", "files.delete"));
+            Arrays.asList("files.list", "files.read", "files.write", "files.delete",
+                    "files.create", "files.move", "files.copy"));
 
     /** The request types the {@code server.properties} handler answers. */
     public static final List<String> PROPERTY_TYPES = Collections.unmodifiableList(

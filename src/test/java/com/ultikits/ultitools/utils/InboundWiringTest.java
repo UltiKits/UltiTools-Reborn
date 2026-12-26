@@ -212,7 +212,8 @@ class InboundWiringTest {
                 "commands", "players:actions", "files:read", "config:read", "files:write", "config:write",
                 "properties:read", "properties:write", "power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
-                "commands:complete", "modules:ultimail@1.2.0");
+                "commands:complete", "files:manage",
+                "modules:ultimail@1.2.0");
         assertThat(hello.getAsJsonObject("payload").getAsJsonObject("settings").get("powerActionsEnabled")
                 .getAsBoolean()).isFalse();
     }
@@ -242,6 +243,9 @@ class InboundWiringTest {
                 {"files.read", "config", "files.read.result"},
                 {"files.list", "root", "files.list.result"},
                 {"files.delete", "file", "files.delete.result"},
+                {"files.create", "file", "files.create.result"},
+                {"files.move", "basic", "files.move.result"},
+                {"files.copy", "basic", "files.copy.result"},
                 {"properties.get", "all", "properties.get.result"},
                 {"properties.update", "motd-and-view-distance", "properties.update.result"},
                 {"config.tree", "empty-payload", "config.tree.result"},

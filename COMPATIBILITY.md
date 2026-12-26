@@ -1007,6 +1007,42 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   covers listeners of modules and of external plugins; neither needs a change. The events are the server's own, such
   as `WorldGameRuleChangeEvent`, `TimeSkipEvent`, `WeatherChangeEvent` and `ThunderChangeEvent`, and are called
   on the server thread.
+- As of 7.11.0, the panel can create an empty file or a directory, move (rename) a file and copy a file inside the
+  editable roots (`files.create`, `files.move`, `files.copy`; capability `files:manage`). They use the existing switch
+  `ultipanel.capabilities.file-write`, which is `false` by default. A server that already has it on allows them after
+  the upgrade; to keep the panel from changing files, set it to `false` and run `/ul reload`.
+  - The `hello` declares `files:manage` whatever the switch says. With it off a request is answered
+    `disabled_by_config`, with the key in `details.setting`.
+  - Nothing is ever overwritten: when the target name exists, the answer is `already_exists` and nothing changes. On a
+    file system that ignores case, a rename that changes only the case is refused the same way.
+  - Source and target are both checked against the editable roots and the protected files, so `a.txt` cannot become
+    `a.jar`. A directory cannot be moved or copied (`is_directory`), and a symbolic link cannot be moved. A copy of a
+    link inside the roots is a copy of the file it leads to.
+  - A move to another file system is refused; copy the file, then delete the original.
+  - A copy keeps the permissions of its source. It is written to a file named `.ultitools-copy-<number>.tmp` beside the
+    target first and gets its name when it is complete. It is given up after 25 seconds, when the server stops, when
+    there is not enough free space, or when the source changes meanwhile; nothing is left then. A source above the
+    panel's file limit may grow, as a log does: the copy ends where the file ended when copying began. Other file
+    requests of the panel wait until a copy has ended.
+  - Nothing new can be put where the framework deletes files by their name: a name that ends in `.tmp-` and 16
+    hexadecimal digits or in `.jar.part`, and the directories `plugins/UltiTools/bootstrap`, `messages/reference` and
+    those whose name ends in `.ultitools-journal`. Such a target is refused (`path_not_allowed`).
+  - UltiTools' own `config.yml`, and any file beside it whose name starts with `config.yml.`, cannot be created, moved
+    or replaced this way (as of 7.10.1 the panel cannot change it); it can still be copied.
+  - Known limitations: a crash during a copy leaves its temporary file, which is never deleted by itself; delete it once
+    no copy is running. On a file system without hard links, a crash at the moment a file gets its new name can leave an
+    empty file of that name, and what another program writes into that file at that moment is lost. After a power
+    failure a file that was just copied can be incomplete: a copy is not forced to the disk, because it has no size
+    limit and forcing it cannot be interrupted.
+  - Each request that is decided is one entry in the remote action log, with `<from> -> <to>` as the target of a move or
+    copy.
+  - Modules and external plugins need no change. They are not told about these changes and see them when they next read
+    the file, as after a change made on disk.
+- As of 7.11.0, `files.read`, `files.write` and `files.delete` judge the protected files by the name an entry has on disk
+  as well as by the name in the request. A file whose name on disk cannot be determined, because the server may not list
+  its directory, is refused (`path_not_allowed`); before, it could be read, written and deleted.
+- As of 7.11.0, a file request whose path the server's file system cannot represent is answered `path_not_allowed` and
+  recorded in the remote action log. Before, it was answered `internal_error` and not recorded.
 
 As of 7.11.0, the panel can list everyone who ever played on the server, search them by name and open one player's
 details: first and last visit, play time, deaths, kills, visits, whether they are an operator and the ban in force.
