@@ -227,7 +227,7 @@ class UnreadableConfigStartupTest {
                 // What an earlier start left behind; only the folder that would hold config.yml is read-only.
                 Files.createDirectories(ModuleFileTransactions.modulesFolder(folder.toFile()).toPath());
                 Files.createDirectory(folder.resolve("sqliteDB"));
-                Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-xr-xr-x"));
+                Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
                 assumeFalse(Files.isWritable(folder), "this user, such as root, writes to every folder");
             }, framework -> {
                 assertThat(framework.isEnabled()).isTrue();
@@ -237,7 +237,7 @@ class UnreadableConfigStartupTest {
             assertThat(messages(Level.WARNING)).filteredOn(line -> line.contains(file.toString())).singleElement().asString()
                     .contains("java.nio.file.AccessDeniedException: " + file, "sqlite").doesNotContain("ultitools:");
         } finally {
-            Files.setPosixFilePermissions(file.getParent(), PosixFilePermissions.fromString("rwxr-xr-x"));
+            Files.setPosixFilePermissions(file.getParent(), PosixFilePermissions.fromString("rwx------"));
         }
     }
 
