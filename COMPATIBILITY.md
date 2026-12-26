@@ -1136,8 +1136,9 @@ Rename the action, and have the panel side send the new `action`. Other actions 
 
 As of 7.12.0, UltiTools no longer reads a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than
 100,000 values once every use is written out. Before, a file of a few hundred bytes could use up the server's memory.
-The log says `its anchors repeat too much`. For comparison, EssentialsX 2.22.0, with 67 KB of commands and permissions,
-holds 3,718 values.
+For a module, the server console says `its anchors repeat too much` at startup; `logs/latest.log` only has the refusal,
+`ULTI-6006`, without this reason. For comparison, EssentialsX 2.22.0, with 67 KB of commands and permissions, holds
+3,718 values.
 
 - A module with such a `plugin.yml` is not loaded, as with any other unreadable descriptor.
 - An external plugin still loads if Paper accepts the file. UltiTools then does not know the `softdepend` list of its
