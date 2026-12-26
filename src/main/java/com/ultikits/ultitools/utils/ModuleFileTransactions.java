@@ -635,7 +635,30 @@ public final class ModuleFileTransactions {
      * @return the queued catalogue identifier, or null if the change cannot be identified
      */
     public String pendingIdentifyString(String name) {
-        return pending().pendingIdentifyString(name);
+        return updateTarget(name, List.of()).identifyString();
+    }
+
+    /**
+     * What {@code /upm update <name>} acts on, if the name fits a pending change.
+     *
+     * @param identifyString the catalogue identifier of the pending change to refresh, or null if the name fits no
+     *                       pending change or several modules
+     * @param modules        the modules the name fits, loaded or pending, if there are several; otherwise empty
+     */
+    public record UpdateTarget(String identifyString, List<String> modules) {
+        static final UpdateTarget NONE = new UpdateTarget(null, List.of());
+    }
+
+    /**
+     * Looks for a name among the pending changes and the loaded modules together. Case is ignored only if neither has
+     * an exact match. A pending change of a loaded module is the same module as that one.
+     *
+     * @param name   a module name, catalogue identifier or JAR name
+     * @param loaded the loaded modules
+     * @return the pending change to refresh, or the modules that share the name
+     */
+    public UpdateTarget updateTarget(String name, List<UltiToolsPlugin> loaded) {
+        return pending().updateTarget(name, loaded);
     }
 
     PendingChanges.PendingChange findPending(String name) {
@@ -782,6 +805,15 @@ public final class ModuleFileTransactions {
                                 string("version", previous.newVersion)).build();
                     }
                     if (Record.REMOVE.equals(previous.type)) {
+                        // The identifier finds the removal, but another module or a later copy can share it.
+                        List<String> queued = previous.removals.stream().map(removal -> removal.name).toList();
+                        List<String> left = files.stream().map(File::getName).filter(file -> !queued.contains(file)).toList();
+                        if (!left.isEmpty()) {
+                            return result.add(UpmKeys.UNINSTALL_OTHER_QUEUED, module, string("files", String.join(", ", left)),
+                                    string("pending", displayName(previous)), string("pending_files", String.join(", ", queued)),
+                                    string("revoke_target", previous.key), string("uninstall_command", "/upm uninstall "
+                                            + StringArgumentType.escapeIfRequired(displayName(record)))).build();
+                        }
                         return result.add(UpmKeys.UNINSTALL_ALREADY_QUEUED, module)
                                 .warning(removalWarningName(previous), pending.removalContent(previous)).build();
                     }
@@ -910,7 +942,8 @@ public final class ModuleFileTransactions {
      * its identity is not deleted either, and keeps its entry exactly as recorded, reported SEVERE
      * with the read error:
      * whether it is still the recorded file is unknown, and dropping the entry would let a module the
-     * operator uninstalled load at every later start.
+     * operator uninstalled load at every later start. One that is gone is reported, and so is any JAR with
+     * its content under another name, which is kept: the owner may have renamed it to keep it.
      */
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     private void applyRemoval(Record record) throws RecordRefused {
@@ -924,11 +957,13 @@ public final class ModuleFileTransactions {
         }
         List<Removal> remaining = new ArrayList<>();
         List<String> deleted = new ArrayList<>();
+        List<Removal> missing = new ArrayList<>();
         boolean skipped = false;
         for (int i = 0; i < recorded.size(); i++) {
             Removal removal = recorded.get(i);
             File file = targets.get(i);
             if (!exists(file)) {
+                missing.add(removal);
                 continue;
             }
             RecordedIdentity identity = recordedIdentity(removal, file);
@@ -959,6 +994,9 @@ public final class ModuleFileTransactions {
             report(Level.INFO, UpmKeys.START_REMOVAL_REMOVED, string("module", displayName(record)),
                     string("files", String.join(", ", deleted)));
         }
+        for (Removal removal : missing) {
+            skipped |= reportMissing(record, removal);
+        }
         outcome(record, remaining.isEmpty() && !skipped ? StartOutcome.Result.APPLIED : StartOutcome.Result.NOT_APPLIED);
         if (remaining.isEmpty()) {
             File file = journal.recordFileOf(record);
@@ -970,6 +1008,18 @@ public final class ModuleFileTransactions {
             record.removals = remaining;
             journal.persist(record);
         }
+    }
+
+    /** Reports a recorded JAR that is gone; returns whether another JAR in the modules folder has its content. */
+    private boolean reportMissing(Record record, Removal removal) {
+        File[] jars = moduleJars(modulesFolder);
+        List<String> copies = Arrays.stream(jars == null ? new File[0] : jars)
+                .filter(jar -> record.removals.stream().noneMatch(other -> jar.getName().equals(other.name)))
+                .filter(jar -> recordedIdentity(removal, jar).same).map(File::getName).toList();
+        report(Level.WARNING, copies.isEmpty() ? UpmKeys.START_REMOVAL_MISSING : UpmKeys.START_REMOVAL_RENAMED,
+                string("module", displayName(record)), string("file", new File(modulesFolder, removal.name).getAbsolutePath()),
+                string("copies", String.join(", ", copies)));
+        return !copies.isEmpty();
     }
 
     /**

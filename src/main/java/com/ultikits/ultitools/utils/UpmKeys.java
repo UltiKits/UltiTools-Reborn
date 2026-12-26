@@ -333,8 +333,12 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.cleanup_deferred");
     public static final MessageKey START_REMOVAL_FAILED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.failed");
+    static final MessageKey START_REMOVAL_MISSING =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.missing");
     public static final MessageKey START_REMOVAL_REMOVED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.removed");
+    static final MessageKey START_REMOVAL_RENAMED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.renamed");
     public static final MessageKey START_REMOVAL_SKIPPED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.skipped");
     public static final MessageKey START_REMOVAL_UNREADABLE =
@@ -387,6 +391,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.not_found");
     public static final MessageKey UNINSTALL_NOT_RECORDED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.not_recorded");
+    static final MessageKey UNINSTALL_OTHER_QUEUED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.other_queued");
     public static final MessageKey UNINSTALL_QUEUED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.queued");
     static final MessageKey UNINSTALL_QUEUED_NOT_LOADED =
@@ -422,6 +428,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.all_done");
     public static final MessageKey UPDATE_AMBIGUOUS =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.ambiguous");
+    public static final MessageKey UPDATE_AMBIGUOUS_PENDING =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.ambiguous_pending");
     public static final MessageKey UPDATE_NO_IDENTIFIER =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.no_identifier");
     public static final MessageKey UPDATE_UNKNOWN_MODULE =
