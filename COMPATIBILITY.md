@@ -929,8 +929,10 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - Do not wait for another change, or for the server thread, in `onUpdate` or `onCreate` of the entity. These run
     while the change has its turn, so no other player data of the module or plugin is stored meanwhile, for up to 30
     seconds. The function passed to `change` can still wait for a change of another player.
-  - Known limitation: if other writers hold the lock almost without a gap for the whole 30 seconds, the change still
-    fails.
+  - Known limitation: SQLite does not queue those who wait, so if another writer frees the lock only to take it again
+    at once, a waiting change needs luck to get it, and can still fail after 30 seconds. With another connection that
+    held it for 200 ms each time without a pause, 30 changes in a row were all stored, but waited 7 seconds on average
+    and up to 24. Leave a pause of a few milliseconds between long transactions.
   - Known limitation: if the lock is still held when the 10 seconds of an unload are over, each change that has begun
     makes its last try, up to ten at a time and for about 3 seconds each. A direct read or write of the same database
     in `@PreDestroy` or `unregisterSelf()` can then wait a few seconds for a free connection.
