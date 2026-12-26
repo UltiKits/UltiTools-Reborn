@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.utils;
 
+import com.ultikits.ultitools.contract.RecordingChannel;
+import com.ultikits.ultitools.websocket.CloudChannel;
 import java.nio.file.Path;
 
 /**
@@ -9,6 +11,11 @@ import java.nio.file.Path;
 public final class CloudTestAccess {
 
     private CloudTestAccess() {
+    }
+
+    /** @return the production framing, whose frames reach {@code socket} as text and are checked against the schema */
+    public static CloudChannel framed(RecordingChannel socket) {
+        return new FramedChannel(socket::accept, socket::isOpen, socket::limits, Ulid::next, () -> 1_766_649_600_000L);
     }
 
     /**

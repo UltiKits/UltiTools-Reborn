@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import org.junit.jupiter.api.Test;
 import com.ultikits.ultitools.UltiTools;
@@ -63,7 +62,7 @@ class CommandDispatchTest {
                 thread.join(5000);
                 assertThat(thread.isAlive()).isFalse();
                 invoked.set(thread);
-                return mock(TaskHandle.class);
+                return CommandTestExtension.acceptedTask();
             }).when(async).run(any(Runnable.class));
             Fixture executor = new Fixture();
             assertThat(dispatcher(executor).execute("test async", source(mock(CommandSender.class)))).isEqualTo(1);

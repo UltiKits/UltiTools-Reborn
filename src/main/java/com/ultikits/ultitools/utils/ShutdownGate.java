@@ -32,9 +32,12 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
  * worker, {@link PlayerLinkChannel} for the link handler thread. {@link PendingChangesHandler} takes its own permit
  * on the serial worker for {@code upm.pending.revoke}, which is not in the refusal table below. If refused, it
  * replies with {@code upm.pending.revoke.result} and {@code internal_error}; {@code upm.pending.list} is read-only
- * and takes no permit. The command handler reads the same flag through {@code Bindings#disabling} on the server
- * thread; work handed to the server thread is not waited for, since it can only run in a later tick and Bukkit
- * cancels it when UltiTools disables.
+ * and takes no permit. {@link ScheduleRequestHandler} hands its change to the thread of {@link ScheduledTasks}
+ * without a permit of its own: {@code onDisable} calls {@link ScheduledTasks#close()} before the action log closes,
+ * and that waits up to three seconds for the changes already handed over. A permit held until the answer would make
+ * the disable wait for a {@code schedule.run} that itself waits for the server thread. The command handler reads the
+ * same flag through {@code Bindings#disabling} on the server thread; work handed to the server thread is not waited
+ * for, since it can only run in a later tick and Bukkit cancels it when UltiTools disables.
  * <p>
  * <b>Types covered by the router and their refusal:</b>
  * <ul>
@@ -42,7 +45,9 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
  *       after a restart is acknowledged and never run), then {@code command.result} / {@code server.power.result}
  *       {@code internal_error};</li>
  *   <li>{@code files.write}, {@code files.delete}, {@code files.create}, {@code files.move}, {@code files.copy},
- *       {@code files.upload.commit}, {@code properties.update}, {@code config.update}, {@code player.action}, {@code module.request}: their result type with {@code internal_error};</li>
+ *       {@code files.upload.commit}, {@code properties.update}, {@code config.update}, {@code player.action},
+ *       {@code bans.add}, {@code bans.remove}, {@code module.request}, {@code world.settings.update},
+ *       {@code world.save}, {@code schedule.save}, {@code schedule.delete}, {@code schedule.run}: their result type with {@code internal_error};</li>
  *   <li>{@code credential.rotate}: its acknowledgement has no failure form, so the generic {@code error}
  *       {@code internal_error} with {@code replyTo}; the gateway sends the rotation again after the next welcome;</li>
  *   <li>{@code player.link.completed}: an at-least-once event, not a request. It is left unanswered, so the gateway
@@ -91,7 +96,14 @@ final class ShutdownGate {
         cover(refusals, results, "properties.update", Refusal.RESULT, "properties.update.result");
         cover(refusals, results, "config.update", Refusal.RESULT, "config.update.result");
         cover(refusals, results, "player.action", Refusal.RESULT, "player.action.result");
+        cover(refusals, results, BansHandler.ADD, Refusal.RESULT, "bans.add.result");
+        cover(refusals, results, BansHandler.REMOVE, Refusal.RESULT, "bans.remove.result");
         cover(refusals, results, "module.request", Refusal.RESULT, "module.response");
+        cover(refusals, results, "world.settings.update", Refusal.RESULT, "world.settings.update.result");
+        cover(refusals, results, "world.save", Refusal.RESULT, "world.save.result");
+        cover(refusals, results, "schedule.save", Refusal.RESULT, "schedule.save.result");
+        cover(refusals, results, "schedule.delete", Refusal.RESULT, "schedule.delete.result");
+        cover(refusals, results, "schedule.run", Refusal.RESULT, "schedule.run.result");
         cover(refusals, results, "credential.rotate", Refusal.GENERIC, GENERIC_ERROR);
         cover(refusals, results, "player.link.completed", Refusal.NONE, null);
         REFUSALS = Collections.unmodifiableMap(refusals);

@@ -223,10 +223,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
     private Result copyBytes(Path source, Path temporary, int maxBytes) throws IOException {
         BasicFileAttributes before = attributes(source);
         long size = before.size();
-        long free = temporary.toFile().getUsableSpace(); // 0 when unknown
-        if (free > 0 && free < size) {
-            throw new Refusal(WRITE_DENIED, "There is not enough free space for the copy.");
-        }
+        requireSpace(temporary, size);
         MessageDigest digest = RemoteFileOperations.sha256();
         long start = System.nanoTime();
         try (InputStream in = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS);
@@ -234,12 +231,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
             byte[] buffer = new byte[65536];
             int read;
             for (long left = size; left > 0; left -= read) {
-                if (!running.getAsBoolean()) {
-                    throw new Refusal(INTERNAL_ERROR, "The server is shutting down; the file was not copied.");
-                }
-                if (System.nanoTime() - start > TimeUnit.MILLISECONDS.toNanos(copyDeadlineMs)) {
-                    throw new Refusal(INTERNAL_ERROR, "The file is too large to be copied in time; it was not copied.");
-                }
+                requireTimeLeft(start);
                 read = in.read(buffer, 0, (int) Math.min(buffer.length, left));
                 if (read < 0) {
                     break;
@@ -248,12 +240,33 @@ final class RemoteFileChanges implements CloudRequestHandler {
                 digest.update(buffer, 0, read);
             }
         }
-        BasicFileAttributes after = attributes(source);
-        boolean grew = size > maxBytes && after.size() > size;
-        if (!grew && (after.size() != size || !after.lastModifiedTime().equals(before.lastModifiedTime()))) {
+        requireUnchanged(before, attributes(source), maxBytes);
+        return new Result(size, size <= maxBytes ? HexFormat.of().formatHex(digest.digest()) : null);
+    }
+
+    private static void requireSpace(Path temporary, long size) throws Refusal {
+        long free = temporary.toFile().getUsableSpace(); // 0 when unknown
+        if (free > 0 && free < size) {
+            throw new Refusal(WRITE_DENIED, "There is not enough free space for the copy.");
+        }
+    }
+
+    private void requireTimeLeft(long start) throws Refusal {
+        if (!running.getAsBoolean()) {
+            throw new Refusal(INTERNAL_ERROR, "The server is shutting down; the file was not copied.");
+        }
+        if (System.nanoTime() - start > TimeUnit.MILLISECONDS.toNanos(copyDeadlineMs)) {
+            throw new Refusal(INTERNAL_ERROR, "The file is too large to be copied in time; it was not copied.");
+        }
+    }
+
+    private static void requireUnchanged(BasicFileAttributes before, BasicFileAttributes after, int maxBytes)
+            throws Refusal {
+        boolean grew = before.size() > maxBytes && after.size() > before.size();
+        boolean same = after.size() == before.size() && after.lastModifiedTime().equals(before.lastModifiedTime());
+        if (!grew && !same) {
             throw new Refusal(INTERNAL_ERROR, "The file changed while it was being copied; try again.");
         }
-        return new Result(size, size <= maxBytes ? HexFormat.of().formatHex(digest.digest()) : null);
     }
 
     /**
@@ -303,7 +316,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
      * @param otherKind the code for what is neither a file nor a directory
      */
     Path source(String path, String use, String otherKind) throws IOException {
-        Path file = allowed(files.resolveFile(path));
+        Path file = allowed(files.resolveFile(path, ResolveMode.FOLLOW));
         if (!Files.exists(file)) {
             throw new Refusal(NOT_FOUND, "The requested file does not exist.");
         }

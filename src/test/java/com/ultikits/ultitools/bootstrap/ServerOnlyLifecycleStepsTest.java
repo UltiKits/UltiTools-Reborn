@@ -105,7 +105,27 @@ class ServerOnlyLifecycleStepsTest {
     }
 
     private static List<Thread> metricsThreads() {
-        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals("bStats-Metrics")).toList();
+        return threads("bStats-Metrics");
+    }
+
+    private static List<Thread> threads(String name) {
+        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals(name)).toList();
+    }
+
+    /** The scheduled tasks need no panel connection, and leave no thread behind. */
+    @Test
+    void scheduledTasksRunFromEnableToDisable(@TempDir Path root) throws Exception {
+        var running = new AtomicReference<Thread>();
+        withFramework(root, false, framework -> {
+            assertThat(framework.getScheduledTasks().snapshot().tasks()).isEmpty();
+            assertThat(framework.getScheduledTasks().disableAll().join()).as("the task thread answers").isZero();
+            assertThat(threads("UltiTools-Schedule")).hasSize(1);
+            running.set(threads("UltiTools-Schedule").getFirst());
+            framework.onDisable();
+            assertThat(running.get().isAlive()).as("onDisable waits for the task thread").isFalse();
+            assertThat(framework.getScheduledTasks().disableAll()).as("a late call is refused").isCompletedExceptionally();
+        });
+        assertThat(threads("UltiTools-Schedule")).isEmpty();
     }
 
     private static boolean withFramework(Path root, boolean testBoot, java.util.function.Consumer<UltiTools> whileEnabled)

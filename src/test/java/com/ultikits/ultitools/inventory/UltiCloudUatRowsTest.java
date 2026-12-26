@@ -113,6 +113,18 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.player-action",
             "ultitools.cloud.player-action.neg-disabled",
             "ultitools.cloud.player-action.neg-offline-player",
+            "ultitools.cloud.bans",
+            "ultitools.cloud.bans.expiry-and-restart",
+            "ultitools.cloud.bans.made-in-game",
+            "ultitools.cloud.bans.neg-disabled",
+            "ultitools.cloud.bans.neg-not-saved",
+            "ultitools.cloud.world-settings",
+            "ultitools.cloud.world-settings.neg-refused-values",
+            "ultitools.cloud.world-settings.neg-out-of-range",
+            "ultitools.cloud.world-settings.neg-hardcore",
+            "ultitools.cloud.world-settings.neg-managed-by-plugin",
+            "ultitools.cloud.world-settings.neg-disabled",
+            "ultitools.cloud.world-save",
             "ultitools.cloud.snapshot-request",
             "ultitools.cloud.config.edit",
             "ultitools.cloud.config.edit.neg-file-changed",
@@ -126,6 +138,7 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.files.manage.neg-cleaned-names",
             "ultitools.cloud.files.manage.neg-link-outside",
             "ultitools.cloud.files.manage.neg-directory",
+            "ultitools.cloud.files.manage.neg-framework-config",
             "ultitools.cloud.files.manage.neg-disabled",
             "ultitools.cloud.files.manage.neg-shutdown",
             "ultitools.cloud.files.transfer",
@@ -139,6 +152,14 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.files.transfer.neg-disabled",
             "ultitools.cloud.properties.update",
             "ultitools.cloud.properties.update.neg-refused-key",
+            "ultitools.cloud.schedule",
+            "ultitools.cloud.schedule.full-list",
+            "ultitools.cloud.schedule.neg-changed",
+            "ultitools.cloud.schedule.neg-refused-content",
+            "ultitools.cloud.schedule.neg-disabled",
+            "ultitools.cloud.schedule.neg-unreadable-file",
+            "ultitools.cloud.schedule.run",
+            "ultitools.cloud.schedule.run.neg-refused",
             "ultitools.cloud.settings-changed",
             "ultitools.cloud.capability-switch-off",
             "ultitools.upm.install.sha256",
@@ -281,7 +302,7 @@ class UltiCloudUatRowsTest {
     private static final Pattern CREATED_SEND =
             Pattern.compile("\"type\":\"player\\.link\\.created\"(?:,\"fixture\":\"([a-z-]+)\")?");
     private static final Path CREATED_FIXTURES = ROOT.resolve(
-            "src/test/resources/ulticloud-contract/v2/2.5.0/fixtures/agent/player.link.created/valid");
+            "src/test/resources/ulticloud-contract/v2/2.5.1/fixtures/agent/player.link.created/valid");
 
     @Test
     void everyListedRowHasItsChecklistAndFeatureRow() throws IOException {

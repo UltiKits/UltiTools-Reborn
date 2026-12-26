@@ -28,6 +28,7 @@ import java.util.regex.Pattern;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.AccessDecision;
 import com.ultikits.ultitools.utils.CredentialStore;
+import com.ultikits.ultitools.utils.ServerOnlyConfigFile;
 import com.ultikits.ultitools.utils.ServerRoot;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -50,6 +51,10 @@ import org.jetbrains.annotations.ApiStatus;
  * path</b> ({@link #deniedAtRealPath(Path, List)}), never by the name of the editable root a
  * request happened to match, so neither an alias root nor the order of the roots moves a
  * protected object out from under the deny layer.
+ *
+ * <p>The framework's own {@code config.yml} is readable but changed on the server only: the modes that
+ * change something ({@link ResolveMode#WRITE}, {@link ResolveMode#ENTRY}) refuse it, wherever the data
+ * folder is and however the request reaches it (see {@link ServerOnlyConfigFile}).
  */
 @ApiStatus.Internal
 public class FileOperationManager {
@@ -59,7 +64,8 @@ public class FileOperationManager {
      * Protected server-core files, matched by exact basename. Kept equal to the panel's protected
      * list ({@code PROTECTED_SERVER_FILES.names} in UltiCloud's
      * {@code packages/contracts/src/rest/server-files.ts}): the panel refuses these first, and this
-     * set refuses them again as defence in depth. Add an entry on both sides together.
+     * set refuses them again as defence in depth. Add an entry on both sides together. A rule that only
+     * the server can judge does not belong here: {@link ServerOnlyConfigFile} depends on the data folder.
      */
     private static final Set<String> BLOCKED_FILES = new HashSet<String>(Arrays.asList(
         "server.properties", "ops.json", "whitelist.json",
@@ -609,8 +615,12 @@ public class FileOperationManager {
      *       subdirectory) is refused with the same non-configurable decision a direct request
      *       for it gets (D-08), whichever root matched and in whatever order the roots are
      *       configured.</li>
+     *   <li><b>Changes on the server only</b> — for {@link ResolveMode#WRITE} and
+     *       {@link ResolveMode#ENTRY}, an operand that is part of the framework's own
+     *       {@code config.yml} ({@link ServerOnlyConfigFile#covers(Path)}) is refused
+     *       non-configurably.</li>
      * </ol>
-     * In {@link ResolveMode#FOLLOW} the operand is the resolved real object, or the real existing
+     * In {@link ResolveMode#FOLLOW} and {@link ResolveMode#WRITE} the operand is the resolved real object, or the real existing
      * prefix plus the ordinary missing names of a new write target. In {@link ResolveMode#ENTRY}
      * (delete, the source of a move, every new entry) the parent is resolved as in follow mode, the
      * terminal name must be an ordinary name, and the operand is the parent's real path plus that
@@ -630,15 +640,17 @@ public class FileOperationManager {
     }
 
     /**
-     * {@link #resolveTarget} in follow mode for a request that opens this one file: an existing file is judged by the
-     * name it has on disk as well. A listing does not use it, because it looks through the file's directory.
+     * {@link #resolveTarget} for a request that opens this one file: an existing file is judged by the name it has on
+     * disk as well. A listing does not use it, because it looks through the file's directory.
+     *
+     * @param mode {@link ResolveMode#FOLLOW} to read the file, {@link ResolveMode#WRITE} to change it
      */
-    ResolvedTarget resolveFile(String path) {
-        ResolvedTarget target = resolveTarget(path, ResolveMode.FOLLOW);
+    ResolvedTarget resolveFile(String path, ResolveMode mode) {
+        ResolvedTarget target = resolveTarget(path, mode);
         if (!target.getDecision().isAllowed() || !target.getOperand().isFile()) {
             return target;
         }
-        AccessDecision deny = deniedByNameOnDisk(normalize(path), target.getOperand().toPath());
+        AccessDecision deny = deniedByNameOnDisk(normalize(path), target.getOperand().toPath(), mode);
         return deny != null ? ResolvedTarget.denied(deny) : target;
     }
 
@@ -657,18 +669,30 @@ public class FileOperationManager {
                     "'" + normalized + "' " + e.getMessage()));
         }
         ResolvedTarget target = containedTarget(normalized, operand);
-        if (mode == ResolveMode.ENTRY && target.getDecision().isAllowed()
-                && !Files.notExists(operand, LinkOption.NOFOLLOW_LINKS)) {
-            AccessDecision deny = deniedByNameOnDisk(normalized, operand);
+        if (mode == ResolveMode.FOLLOW || !target.getDecision().isAllowed()) {
+            return target;
+        }
+        if (ServerOnlyConfigFile.locate(serverRoot).covers(operand)) {
+            return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL));
+        }
+        if (mode == ResolveMode.ENTRY && !Files.notExists(operand, LinkOption.NOFOLLOW_LINKS)) {
+            AccessDecision deny = deniedByNameOnDisk(normalized, operand, mode);
             return deny != null ? ResolvedTarget.denied(deny) : target;
         }
         return target;
     }
 
-    /** The unconditional deny layer once more, on the name the directory holds for an existing entry. */
-    private AccessDecision deniedByNameOnDisk(String normalized, Path entry) {
+    /**
+     * The unconditional deny layer once more, on the name the directory holds for an existing entry, and for a change
+     * the rule for the framework's own configuration too.
+     */
+    private AccessDecision deniedByNameOnDisk(String normalized, Path entry, ResolveMode mode) {
         try {
-            return deniedAtRealPath(entryNames.onDisk(entry), protectedRealLocations());
+            Path onDisk = entryNames.onDisk(entry);
+            if (mode != ResolveMode.FOLLOW && ServerOnlyConfigFile.locate(serverRoot).covers(onDisk)) {
+                return AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL);
+            }
+            return deniedAtRealPath(onDisk, protectedRealLocations());
         } catch (IOException | DirectoryIteratorException unknown) {
             return AccessDecision.deniedNonConfigurable("the name of '" + normalized + "' on disk could not be determined");
         }
@@ -868,8 +892,10 @@ public class FileOperationManager {
      * How {@link #resolveTarget(String, ResolveMode)} treats the request's terminal component.
      */
     enum ResolveMode {
-        /** Read, write, list and list-child marking: every existing component is followed. */
+        /** Read, list and list-child marking: every existing component is followed. */
         FOLLOW,
+        /** Write: followed like {@link #FOLLOW}, and the framework's own configuration is refused. */
+        WRITE,
         /** Delete, move and new entries: the parent is followed; the terminal entry itself never is (D-02). */
         ENTRY
     }

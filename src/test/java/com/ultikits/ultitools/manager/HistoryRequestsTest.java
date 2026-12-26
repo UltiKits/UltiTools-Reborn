@@ -41,13 +41,14 @@ class HistoryRequestsTest {
     private final RecordingChannel channel = new RecordingChannel();
     private LocalHistory history;
     private HistoryRequests requests;
+    private boolean performanceAccepted = true;
 
     @BeforeEach
     void setUp() {
         history = new LocalHistory(millis::get);
         history.open(temp.resolve("history"), "01JTESTSERVER0000000000000");
         LocalHistoryTest.settle(history);
-        requests = new HistoryRequests(history);
+        requests = new HistoryRequests(history, asked -> asked == channel && performanceAccepted);
     }
 
     @AfterEach
@@ -116,6 +117,51 @@ class HistoryRequestsTest {
                 + ",\"limit\":5040}");
         assertThat(page.getAsJsonArray("points")).hasSize(3);
         assertThat(page.get("hasMore").getAsBoolean()).isFalse();
+    }
+
+    @Test
+    void theLoadOfAMinuteIsLeftOutForAGatewayThatDidNotAcceptItAndKeptInTheHistory() {
+        for (int minute = 0; minute < 3; minute++) {
+            history.point(point("metrics-with-performance", minute));
+        }
+        history.point(point("metrics", 3));
+        LocalHistoryTest.settle(history);
+        String all = "{\"kind\":\"metrics\",\"from\":" + START + ",\"to\":" + (START + 600_000L) + ",\"limit\":10}";
+
+        performanceAccepted = false;
+        assertThat(ask(all).getAsJsonArray("points")).hasSize(4).allSatisfy(point -> assertThat(
+                point.getAsJsonObject().keySet()).containsExactly("at", "playerCount", "tps", "cpuPercent",
+                "memUsedMb"));
+        performanceAccepted = true;
+        JsonArray points = ask(all).getAsJsonArray("points");
+        assertThat(points.asList().stream().map(point -> point.getAsJsonObject().has("performance")).toList())
+                .containsExactly(true, true, true, false);
+        assertThat(points.get(0).getAsJsonObject().get("performance"))
+                .isEqualTo(point("metrics-with-performance", 0).get("performance"));
+    }
+
+    @Test
+    void aWeekWithTheLoadOfEveryMinuteFitsItsPages() {
+        millis.set(START + 5_100 * 60_000L);
+        for (int minute = 0; minute < 5_041; minute++) {
+            history.point(point("metrics-with-performance", minute));
+        }
+        LocalHistoryTest.settle(history);
+        JsonObject page = ask("{\"kind\":\"metrics\",\"from\":" + START + ",\"to\":" + (START + 604_800_000L)
+                + ",\"limit\":5040}");
+        assertThat(frameBytes()).isLessThanOrEqualTo(channel.limits().maxFrameBytes());
+        assertThat(page.getAsJsonArray("points")).hasSize(5_040);
+        assertThat(page.get("hasMore").getAsBoolean()).isTrue();
+    }
+
+    private static JsonObject point(String fixture, int minute) {
+        JsonObject point = ContractFixtures.object("fixtures/agent/history.request.result/valid/" + fixture + ".json")
+                .getAsJsonObject("payload").getAsJsonObject("data").getAsJsonArray("points").asList().stream()
+                .map(JsonElement::getAsJsonObject)
+                .filter(stored -> stored.has("performance") == fixture.endsWith("performance")).findFirst()
+                .orElseThrow();
+        point.addProperty("at", START + minute * 60_000L);
+        return point;
     }
 
     @Test

@@ -486,7 +486,8 @@ class RemoteFileTransfersTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"plugins/a.jar", "plugins/a.JAR", "plugins/a.sh", "plugins/ops.json", "plugins/data.json",
-            "plugins/UltiTools/security/x.txt", "world/x.txt", "plugins/sub/config.yml.tmp-0123456789abcdef"})
+            "plugins/UltiTools/security/x.txt", "world/x.txt", "plugins/sub/config.yml.tmp-0123456789abcdef",
+            "plugins/sub/a.jar.part", "plugins/sub/messages/reference/en.yml"})
     @DisplayName("a protected or outside target is refused when the upload is opened")
     void refusedTargets(String target) throws IOException {
         Files.createDirectories(tmp.resolve(target).getParent());

@@ -15,6 +15,8 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -44,14 +46,18 @@ final class RemoteCommandHandler implements CloudRequestHandler {
     private final BooleanSupplier disabling;
     /** Receives the request id and the command line of every command seen for the first time. */
     private final BiConsumer<String, String> received;
+    /** Whether the gateway behind a channel accepted {@code commands:formatted}; asked when a result is sent. */
+    private final Predicate<CloudChannel> formattedAccepted;
 
     RemoteCommandHandler(CommandExecutionManager manager, DedupeLedger ledger, Executor mainThread,
                          BooleanSupplier disabling) {
-        this(manager, ledger, mainThread, disabling, (id, command) -> { });
+        this(manager, ledger, mainThread, disabling, (id, command) -> { }, channel -> false);
     }
 
     RemoteCommandHandler(CommandExecutionManager manager, DedupeLedger ledger, Executor mainThread,
-                         BooleanSupplier disabling, BiConsumer<String, String> received) {
+                         BooleanSupplier disabling, BiConsumer<String, String> received,
+                         Predicate<CloudChannel> formattedAccepted) {
+        this.formattedAccepted = Objects.requireNonNull(formattedAccepted, "formattedAccepted");
         this.received = Objects.requireNonNull(received, "received");
         this.manager = Objects.requireNonNull(manager, "manager");
         this.ledger = Objects.requireNonNull(ledger, "ledger");
@@ -73,11 +79,24 @@ final class RemoteCommandHandler implements CloudRequestHandler {
 
             @Override
             public void completed(List<String> lines, boolean truncated, long executionMs) {
-                BoundedOutput output = fitOutput(lines, channel.limits().commandOutputMaxBytes());
+                completed(lines, maxBytes -> null, truncated, executionMs);
+            }
+
+            @Override
+            public void completed(List<String> lines, IntFunction<JsonArray> formatted, boolean truncated,
+                                  long executionMs) {
+                int maxBytes = channel.limits().commandOutputMaxBytes();
+                BoundedOutput output = fitOutput(lines, maxBytes);
                 JsonObject data = new JsonObject();
                 data.add("output", output.lines);
                 data.addProperty("truncated", truncated || output.truncated);
                 data.addProperty("executionMs", executionMs);
+                // Both versions share the cap, and lines that were cut for it leave no room for the second one.
+                JsonArray styled = output.truncated || !formattedAccepted.test(channel) ? null
+                        : formatted.apply(maxBytes - output.bytes);
+                if (styled != null) {
+                    data.add("formatted", styled);
+                }
                 channel.replyOk(request.id(), "command.result", data);
             }
 
@@ -118,7 +137,7 @@ final class RemoteCommandHandler implements CloudRequestHandler {
         for (int i = 0; i < keep; i++) {
             output.add(lines.get(i));
         }
-        return new BoundedOutput(output, keep < lines.size());
+        return new BoundedOutput(output, keep < lines.size(), (int) Math.min(total, maxBytes));
     }
 
     private static String cut(String text, int maxChars) {
@@ -157,12 +176,14 @@ final class RemoteCommandHandler implements CloudRequestHandler {
         channel.replyError(request.id(), "command.result", "internal_error", "The command could not be processed.", null);
     }
 
-    /** An output array plus whether the byte cap forced lines to be dropped. */
+    /** An output array, whether the byte cap forced lines to be dropped, and its serialized size in bytes. */
     private static final class BoundedOutput {
         private final JsonArray lines;
         private final boolean truncated;
+        private final int bytes;
 
-        private BoundedOutput(JsonArray lines, boolean truncated) {
+        private BoundedOutput(JsonArray lines, boolean truncated, int bytes) {
+            this.bytes = bytes;
             this.lines = lines;
             this.truncated = truncated;
         }
