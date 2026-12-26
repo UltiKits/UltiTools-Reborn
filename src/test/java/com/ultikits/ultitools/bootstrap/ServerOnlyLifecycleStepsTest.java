@@ -122,9 +122,10 @@ class ServerOnlyLifecycleStepsTest {
             assertThat(threads("UltiTools-Schedule")).hasSize(1);
             running.set(threads("UltiTools-Schedule").getFirst());
             framework.onDisable();
-            assertThat(running.get().isAlive()).as("onDisable waits for the task thread").isFalse();
             assertThat(framework.getScheduledTasks().disableAll()).as("a late call is refused").isCompletedExceptionally();
         });
+        // The executor reports its end a moment before its thread is gone.
+        assertThat(running.get().join(Duration.ofSeconds(3))).as("the task thread ends").isTrue();
         assertThat(threads("UltiTools-Schedule")).isEmpty();
     }
 
