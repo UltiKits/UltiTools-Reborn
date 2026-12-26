@@ -91,6 +91,10 @@ public interface PlayerData<T extends BaseDataEntity<String>> {
      * a warning, so an ignored future does not hide it. It is not repeated. If the connection broke
      * during the write, the change may or may not have been stored.
      * <p>
+     * As of 7.12.1, a change on SQLite is repeated from its read on, for about 30 seconds, while other code
+     * or another program keeps the database file locked for writing. It fails only after that, with nothing
+     * stored. Later changes of the same player wait for it. Until 7.12.0 it failed after about 3 seconds.
+     * <p>
      * <b>Unload.</b> Unloading a module and disconnecting a plugin wait up to 10 seconds for its changes
      * that were already called. Stopping the server does so for one module or plugin after another. That
      * happens before {@code @PreDestroy} and {@code unregisterSelf()} run, where this method throws.
