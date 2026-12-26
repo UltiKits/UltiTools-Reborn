@@ -309,7 +309,8 @@ class RemoteFileTransfersEndToEndTest {
 
     private static byte[] random(int size) {
         byte[] bytes = new byte[size];
-        new Random(size).nextBytes(bytes);
+        Random random = new Random(size);
+        random.nextBytes(bytes);
         return bytes;
     }
 
