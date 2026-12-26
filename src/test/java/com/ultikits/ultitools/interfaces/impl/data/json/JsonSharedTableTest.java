@@ -33,6 +33,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Logger;
+import lombok.EqualsAndHashCode;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.junit.jupiter.api.BeforeAll;
@@ -55,6 +56,7 @@ class JsonSharedTableTest {
     private DataOperator<Wallet> wallets;
 
     @Table("wallet")
+    @EqualsAndHashCode(callSuper = true)
     public static class Wallet extends BaseDataEntity<String> {
         private static final long serialVersionUID = 1L;
         @Column("gold")
@@ -73,8 +75,21 @@ class JsonSharedTableTest {
         }
     }
 
+    /** The unchanged class of another copy of the module. */
+    @Table("wallet")
+    public static class SameWallet extends BaseDataEntity<String> {
+        private static final long serialVersionUID = 1L;
+        @Column("gold")
+        private int gold;
+        @Column("label")
+        private String label;
+        @Column("rate")
+        private float rate;
+    }
+
     /** Can only read a label that is a number. */
     @Table("wallet")
+    @EqualsAndHashCode(callSuper = true)
     public static class Purse extends BaseDataEntity<String> {
         private static final long serialVersionUID = 1L;
         @Column("gold")
@@ -156,7 +171,7 @@ class JsonSharedTableTest {
 
     private void openStore(Path plugin) throws Exception {
         store = new JsonStore(folder.resolve("unused").toString());
-        scope = JsonCheckpointTest.newDataScope("shared-table", plugin.toFile(), Wallet.class, Purse.class,
+        scope = JsonCheckpointTest.newDataScope("shared-table", plugin.toFile(), Wallet.class, SameWallet.class, Purse.class,
                 Renamed.class, Watched.class, Sparse.class);
         wallets = open(Wallet.class);
     }
@@ -208,17 +223,17 @@ class JsonSharedTableTest {
     @Test
     void aTransactionThatSavesWhatOnlyMemoryHoldsIsDurable() throws Exception {
         startWith("k", "{\"id\": \"k\", \"gold\": 1}");
-        DataOperator<Purse> purses = open(Purse.class);
-        purses.update("coins", 1, "k");
+        DataOperator<SameWallet> others = open(SameWallet.class);
+        others.updateCounted(others.getById("k"));
         store.flushAllCaches();
         Wallet changed = wallets.getById("k");
         changed.gold = 5;
         wallets.update(changed);
 
-        purses.transaction(() -> {
-            Purse same = purses.getById("k");
+        others.transaction(() -> {
+            SameWallet same = others.getById("k");
             assertThat(same.gold).isEqualTo(5);
-            purses.updateCounted(same);
+            others.updateCounted(same);
         });
         openAfterACrash();
 
