@@ -95,6 +95,11 @@ public interface CommandValidator {
      * but is cancelled before it starts. It then runs on the thread that cancels the queued work.
      * Before, neither hook was invoked.
      * <p>
+     * As of 7.12.1 it is also invoked when an executor's override of {@code executeCommand} throws
+     * before it calls {@code super.executeCommand}. Before, neither hook was invoked. If such an override
+     * has left that call to another thread or a later task, the mapped method still runs when the call is
+     * made, and {@code onComplete} then follows this hook.
+     * <p>
      * A validator that acquires something in {@code validate} -- {@code UsageLockValidator} takes
      * its lock there -- releases it here; the mapped method never ran, so effects that belong to an
      * invocation (a cooldown) are not applied. Before 6.3.0 these refusals released nothing, and a
