@@ -38,7 +38,7 @@ As of `7.8.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.4` from Mave
 As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Maven Central.
 As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
-As of `7.11.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
+As of `7.11.0`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -942,14 +942,6 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   - A refused change now logs a warning with the entity and the player's UUID, because the exception may end in a
     future that nobody reads. The warning about storage that did not finish now ends with the players concerned.
 
-### Commands (7.11)
-
-### User interfaces (7.11)
-
-### Configuration (7.11)
-
-### Scheduling (7.11)
-
 ### Events and panel (7.11)
 
 - As of 7.11.0, the panel can read the server's own player ban list, ban online and offline players and lift bans
@@ -970,11 +962,11 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   answers `already_banned` or `not_banned`. A restart undoes the change, and a full disk can leave the file cut short,
   so that a restart loses every ban in it. Free disk space or make the file writable, then ban or lift any one player
   before restarting: that write saves the whole list, earlier changes included.
-- Known limitation: Paper builds no profile for an offline player whose name is longer than 16 characters or has
-  characters outside printable ASCII. Paper 26.3 lets nobody join under a name outside printable ASCII, but older
-  records can still hold one. Such a player is banned under the name the server still remembers in `usercache.json`,
-  or by UUID alone when it remembers none. The panel lists every such ban and can lift it, but without a name unless
-  the UUID is the offline-mode one of the name.
+- Known limitation: Paper builds no profile for an offline player whose name is longer than 16 characters, has a
+  space or has characters outside printable ASCII. Paper 26.3 lets nobody join under a name outside printable ASCII,
+  but older records can still hold one. Such a player is banned under the name the server still remembers in
+  `usercache.json`, or by UUID alone when it remembers none. The panel lists every such ban and can lift it, but
+  without a name unless the UUID is the offline-mode one of the name.
 - Module authors and external plugin developers need no change: bans made through Bukkit's ban list appear in the
   panel with the source they were given.
 - As of 7.11.0, the panel can read and change a world's game rules, difficulty, PvP, time and weather, and save one
@@ -1019,11 +1011,14 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     `a.jar`. A directory cannot be moved or copied (`is_directory`), and a symbolic link cannot be moved. A copy of a
     link inside the roots is a copy of the file it leads to.
   - A move to another file system is refused; copy the file, then delete the original.
+  - A move needs only `file-write`. `ultipanel.capabilities.file-delete: false` does not keep the panel from moving a
+    file to another place in the editable roots; its content is kept.
   - A copy keeps the permissions of its source. It is written to a file named `.ultitools-copy-<number>.tmp` beside the
     target first and gets its name when it is complete. It is given up after 25 seconds, when the server stops, when
     there is not enough free space, or when the source changes meanwhile; nothing is left then. A source above the
     panel's file limit may grow, as a log does: the copy ends where the file ended when copying began. Other file
-    requests of the panel wait until a copy has ended.
+    requests of the panel wait until a copy has ended, and so do its requests for `server.properties` and for pending
+    module changes.
   - Nothing new can be put where the framework deletes files by their name: a name that ends in `.tmp-` and 16
     hexadecimal digits or in `.jar.part`, and the directories `plugins/UltiTools/bootstrap`, `messages/reference` and
     those whose name ends in `.ultitools-journal`. Such a target is refused (`path_not_allowed`).
@@ -1043,6 +1038,13 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   its directory, is refused (`path_not_allowed`); before, it could be read, written and deleted.
 - As of 7.11.0, a file request whose path the server's file system cannot represent is answered `path_not_allowed` and
   recorded in the remote action log. Before, it was answered `internal_error` and not recorded.
+- As of 7.11.0, the public enum `Capability` has two more constants, `PLAYER_BANS` and `WORLD_SETTINGS`. In a module or
+  external plugin compiled against an earlier version, a `switch` expression over `Capability` without a `default`
+  throws `MatchException` when it meets one of them. Add a `default` branch and recompile; other code needs no change.
+- Known limitation: a connection declares at most 64 capability names, the framework's own first. As of 7.11.0 there
+  are six more of those, which leaves 47 names for modules and external plugins that answer panel requests with the
+  default switches, and 40 with every switch on (53 and 46 in 7.10.1). Those that no longer fit, the last in
+  alphabetical order of their identifiers, have no panel functions, and the log does not say which they are.
 
 As of 7.11.0, the panel can list everyone who ever played on the server, search them by name and open one player's
 details: first and last visit, play time, deaths, kills, visits, whether they are an operator and the ban in force.
@@ -1120,12 +1122,6 @@ As of 7.11.0, the 28 message names that panel protocol 2.4.0 adds belong to the 
 name or identifier is. If a module lets the exception escape from `registerSelf()`, the framework logs it and does not
 load that module. If an external plugin lets it escape from `onEnable()`, Paper logs it and disables that plugin.
 Rename the action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
-
-### Module loading and components (7.11)
-
-### Services and helpers (7.11)
-
-### Test kit (7.11)
 
 ## 7.10
 
@@ -6556,8 +6552,10 @@ then fails for an ordinary reason (a missing file, a directory where a file was 
 matches) is `DENIED` with the reply’s message as `reason`. `ALLOWED` means the
 request was carried out: the file read, the directory listed, the change made, at least one configuration key
 written. A request refused because its `ultipanel.capabilities.*` switch is off is one `DENIED` line from the switch
-gate. A served `snapshot.request` is one `ALLOWED` line with capability `MONITORING`, actor `panel`
-and the requested target names joined by commas in request order as its target. A malformed request,
+gate. As of 7.11.0, the read-only requests `bans.list`, `players.search`, `players.get`, `world.settings.get` and
+`command.complete` are the exception: they write no line, also when their switch is off. A served `snapshot.request`
+is one `ALLOWED` line with capability `MONITORING`, actor `panel` and the requested target names joined by commas in
+request order as its target. A malformed request,
 `config.tree`, `config.entries`, unsolicited telemetry and module requests write no line, and from the first step
 of the disable a read (`files.read`, `files.list`, `properties.get`) is still answered but writes no line either;
 a `snapshot.request` needs the server thread and is dropped unanswered, writing no line (see the shutdown window
@@ -6593,7 +6591,8 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
 From the first step of UltiTools' disable, every request that would change server state is refused with an
 explicit failure saying the server is shutting down: `command.execute` and `server.power` are acknowledged and
 then fail, so a redelivery after the restart is acknowledged and never run; `files.write`, `files.delete`,
-`properties.update`, `config.update`, `player.action` and `module.request` fail with `internal_error`;
+`properties.update`, `config.update`, `player.action` and `module.request` fail with `internal_error`, as do, as of
+7.11.0, `files.create`, `files.move`, `files.copy`, `bans.add`, `bans.remove`, `world.settings.update` and `world.save`;
 `credential.rotate` gets a generic error, and the gateway sends it again after the next `welcome`. A
 `player.link.completed` is left unanswered and delivered again after the restart. Read-only requests keep
 working until the connection closes, except `snapshot.request`: its server-thread hand-off is dropped, so it
