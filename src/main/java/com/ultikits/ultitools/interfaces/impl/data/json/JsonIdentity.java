@@ -31,7 +31,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  * the capture and every other commit is numbered above it.
  * <p>
  * <b>Checkpoint.</b> {@link #checkpoint()} writes every entry changed since the last checkpoint, of
- * every operator of the identity, to its file through one checkpoint record, then truncates the
+ * every table of the identity, to its file through one checkpoint record, then truncates the
  * journal. Checkpoints of one identity run one at a time, from capture to clearing the dirty marks.
  * <p>
  * <b>Recovery.</b> {@link #recoverOnce()} replays the identity's committed records into its table
@@ -203,7 +203,7 @@ public final class JsonIdentity {
      * <ol>
      *   <li>take the checkpoint mutex, so checkpoints of this identity run one at a time, waiting
      *       for one already running;</li>
-     *   <li>under the commit gate's write side, capture every dirty key of every operator with its
+     *   <li>under the commit gate's write side, capture every dirty key of every table with its
      *       generation and its committed value or absence, and allocate the checkpoint's sequence
      *       number K; nothing captured: return without writing anything;</li>
      *   <li>write checkpoint record K, then the captured entity files (deleting those of deleted

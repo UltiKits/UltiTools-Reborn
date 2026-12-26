@@ -91,6 +91,10 @@ final class JsonLockTable {
         return System.nanoTime() + defaultWaitNanos;
     }
 
+    void acquire(SimpleJsonDataOperator<?> operator, long deadlineNanos) {
+        acquire(operator.table(), deadlineNanos);
+    }
+
     /**
      * Takes {@code table} for the calling thread: at once if it is free or the caller already owns
      * it, otherwise after waiting until it is free.
@@ -101,10 +105,6 @@ final class JsonLockTable {
      *                             deadline passes first (lock-wait timeout), or if the thread is
      *                             interrupted while waiting
      */
-    void acquire(SimpleJsonDataOperator<?> operator, long deadlineNanos) {
-        acquire(operator.table(), deadlineNanos);
-    }
-
     void acquire(JsonTable table, long deadlineNanos) {
         Thread caller = Thread.currentThread();
         long start = System.nanoTime();

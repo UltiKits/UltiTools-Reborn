@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 
@@ -248,10 +249,11 @@ public class JsonStore implements DataStore {
                     throw failedWait;
                 }
                 if (cached == null && opened) {
+                    // A diagnostic shows the innermost coded message, so the cause has no code.
                     throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "JSON table '" + table.name
                             + "' could not be opened: another copy of this module, usually the running version, has a"
                             + " transaction open on it. The running version keeps working. Try the update again later"
-                            + " or restart the server.", failedWait);
+                            + " or restart the server.", new TimeoutException(failedWait.getMessage()));
                 }
                 continue;
             }

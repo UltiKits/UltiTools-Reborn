@@ -870,7 +870,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * Returns a detached copy of {@code entity}, produced by the same Gson form this operator
      * persists to disk (#522).
      * <p>
-     * Every read path hands out one of these rather than the instance held in {@link #cache},
+     * Every read path hands out one of these rather than the instance that the table holds,
      * and {@link #insert} stores one rather than the caller's instance. Before 6.3.0 the cached
      * instances themselves were returned, so changing a loaded entity without calling
      * {@code update(...)} changed the store and was written at the next flush -- on
