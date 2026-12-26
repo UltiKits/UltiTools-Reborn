@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710) and [7.11](#711).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711) and [7.12](#712).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -899,6 +899,31 @@ UltiTools, matches a loaded module, or is already published by another external 
 If the external plugin publishes first, a later module trying to publish that namespace is
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
+
+## 7.12
+
+If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Data and storage (7.12)
+
+### Commands (7.12)
+
+### User interfaces (7.12)
+
+### Configuration (7.12)
+
+### Scheduling (7.12)
+
+### Events and panel (7.12)
+
+### Module loading and components (7.12)
+
+### Services and helpers (7.12)
+
+### Test kit (7.12)
 
 ## 7.11
 
