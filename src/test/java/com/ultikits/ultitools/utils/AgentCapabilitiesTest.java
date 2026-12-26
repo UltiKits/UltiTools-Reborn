@@ -49,7 +49,8 @@ class AgentCapabilitiesTest {
         shippedDefaults();
         assertThat(capabilities.helloCapabilities()).containsExactly("telemetry", "logs", "events:players",
                 "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand",
-                "players:directory", "players:bans", "worlds:settings", "telemetry:performance");
+                "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
+                "commands:complete");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
     }
@@ -96,7 +97,8 @@ class AgentCapabilitiesTest {
         errors.set(false);
         List<String> before = capabilities.helloCapabilities();
         assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand",
-                "players:directory", "players:bans", "worlds:settings", "telemetry:performance");
+                "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
+                "commands:complete");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
         after.removeAll(before);
@@ -155,7 +157,7 @@ class AgentCapabilitiesTest {
         names = capabilities.helloCapabilities();
         assertThat(names).hasSize(64);
         assertThat(names).contains("power", "link", "upm:pending", "on-demand", "players:bans", "worlds:settings",
-                "modules:m00@1.0.0", "modules:m48@1.0.0").doesNotContain("modules:m49@1.0.0", "modules:m79@1.0.0");
+                "modules:m00@1.0.0", "modules:m47@1.0.0").doesNotContain("modules:m48@1.0.0", "modules:m79@1.0.0");
     }
 
     @Test

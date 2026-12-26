@@ -43,6 +43,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.AgentOutboundFeeds;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.entities.Capability;
+import com.ultikits.ultitools.manager.CommandCompletionHandler;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.PluginManager;
@@ -83,7 +84,8 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
  * {@code history.request} (contract 2.3.0), {@code players.search}, {@code players.get}, {@code bans.*},
- * {@code world.settings.get}, {@code world.settings.update} and {@code world.save} (contract 2.4.0).
+ * {@code world.settings.get}, {@code world.settings.update}, {@code world.save} and {@code command.complete} (contract
+ * 2.4.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -146,6 +148,9 @@ public final class CloudFeatures {
     /** Lives as long as the plugin is enabled, so a reconnect keeps its index; {@code null} when not bound. */
     private final PlayerDirectory playerDirectory;
 
+    /** Shared by every connection, so at most one completion is on the server thread; {@code null} when not bound. */
+    private final CommandCompletionHandler commandCompletion;
+
     /** Cancels the main-thread sampling task, or {@code null} before the server is linked. Guarded by {@code this}. */
     private Runnable mainTimerCancel;
 
@@ -168,6 +173,9 @@ public final class CloudFeatures {
         this.playerDirectory = bindings.levelDirectory == null || bindings.mainThread == null ? null
                 : new PlayerDirectory(new PlayerFiles(bindings.levelDirectory), bindings.mainThread,
                         bindings.listeners, () -> bindings.switches.test(Capability.MONITORING));
+        this.commandCompletion = bindings.commands == null || bindings.mainThread == null ? null
+                : new CommandCompletionHandler(bindings.commands, () -> bindings.switches.test(Capability.COMMANDS),
+                        bindings.mainThread, timers);
     }
 
     /**
@@ -287,6 +295,9 @@ public final class CloudFeatures {
         outbound.shutdown();
         if (playerDirectory != null) {
             playerDirectory.shutdown();
+        }
+        if (commandCompletion != null) {
+            commandCompletion.shutdown();
         }
     }
 
@@ -597,6 +608,7 @@ public final class CloudFeatures {
             router.register("command.execute",
                     new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling,
                             outbound::recordCommand));
+            router.register(CommandCompletionHandler.TYPE, commandCompletion);
         }
     }
 

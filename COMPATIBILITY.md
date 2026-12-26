@@ -1044,6 +1044,29 @@ versions reported 20 TPS alike for 10 ms and for 48 ms a tick.
 
 Neither modules nor external plugins using `UltiToolsAPI.connect(this)` need a change.
 
+As of 7.11.0, the panel console can complete a command as the server console does with Tab. Previously it offered no
+suggestions. The existing switch `ultipanel.capabilities.commands` (default `false`) covers this, so a server that lets
+the panel run commands also answers its completion requests. With the switch off, the answer is `disabled_by_config` and
+names it. The server declares the capability `commands:complete` either way.
+
+Modules and external plugins need no change. Their completers and their `AsyncTabCompleteEvent` and `TabCompleteEvent`
+listeners are asked with the same sender that runs panel commands, which has the console's permissions and is not a
+`Player`. What to know:
+
+- A command on `ultipanel.commands.blocklist` gets no suggestions and is not suggested, in any spelling the list also
+  refuses to run. The command after `execute ... run` or `return run` is checked too. As when running a command, a
+  Brigadier redirect such as `tp` for `teleport` has to be listed itself, and suggestions that another plugin supplies
+  through an event for the command after `run` are not checked.
+- The typed text can hold a password. The framework never writes it to the log, the action log, the command history or
+  an error report. When a completer or listener fails, or an answer takes too long, it logs one line at most once a
+  minute, with the command or plugin and the exception's type. A failing `@CmdParam(suggest = ...)` method is logged
+  each time, as in the game, but with the method's name and the exception's type only. A plugin that logs the text
+  itself still does.
+- An answer holds at most 100 suggestions of at most 256 characters each. If a completer or listener takes longer than
+  2.5 seconds, the panel gets no suggestions. A completer runs on the server thread and cannot be interrupted.
+- When a listener handles or cancels `AsyncTabCompleteEvent`, the panel shows only what the event holds, or nothing.
+  Paper's own console then still adds Brigadier's suggestions, unless that is switched off in Paper's configuration.
+
 #### New reserved panel message names (7.11)
 
 As of 7.11.0, the 28 message names that panel protocol 2.4.0 adds belong to the framework:
