@@ -1086,7 +1086,7 @@ class ScheduledTasksTest {
     // ---- stopping ----
 
     @Test
-    void closingFinishesAcceptedSavesRecordsACountdownAndEndsTheThread() {
+    void closingFinishesAcceptedSavesRecordsACountdownAndEndsTheThread() throws InterruptedException {
         String counting = add(task(FIVE, restart(5)));
         at("05:00:00");
         CountDownLatch disk = new CountDownLatch(1);
@@ -1105,8 +1105,14 @@ class ScheduledTasksTest {
         });
         tasks.close();
 
+        assertThat(accepted).as("closing waits for the disk").isDone();
         assertThat(accepted.join().revision()).isEqualTo(2);
-        assertThat(Thread.getAllStackTraces().keySet()).noneMatch(thread -> thread.getName().equals("UltiTools-Schedule"));
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().equals("UltiTools-Schedule")) {
+                // The executor reports its end a moment before its thread is gone.
+                assertThat(thread.join(Duration.ofSeconds(3))).as("the task thread ends").isTrue();
+            }
+        }
         assertRefused(tasks.save(2, task(FIVE, ANNOUNCE)), "internal_error", null);
         tasks = open();
         assertThat(tasks.snapshot().tasks()).hasSize(2);
