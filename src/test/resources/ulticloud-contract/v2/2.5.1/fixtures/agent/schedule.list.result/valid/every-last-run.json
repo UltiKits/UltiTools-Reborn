@@ -1,0 +1,236 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "schedule.list.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "revision": 12,
+      "timezone": "Asia/Shanghai",
+      "utcOffsetMinutes": 480,
+      "tasks": [
+        {
+          "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "name": "Nightly restart",
+          "enabled": false,
+          "when": {
+            "kind": "weekly",
+            "days": [
+              1,
+              3,
+              5
+            ],
+            "time": "04:30"
+          },
+          "actions": [
+            {
+              "kind": "command",
+              "command": "say hello"
+            },
+            {
+              "kind": "announce",
+              "text": "服务器将在 5 分钟后重启"
+            },
+            {
+              "kind": "restart",
+              "warnMinutes": 5
+            }
+          ],
+          "onlyWhenEmpty": false,
+          "nextRuns": [],
+          "lastRun": null
+        },
+        {
+          "id": "0b9f3a52-6c1d-4e8a-9f27-3d5c8a1e4b60",
+          "name": "Nightly restart",
+          "enabled": true,
+          "when": {
+            "kind": "interval",
+            "minutes": 60
+          },
+          "actions": [
+            {
+              "kind": "command",
+              "command": "say hello"
+            }
+          ],
+          "onlyWhenEmpty": true,
+          "nextRuns": [
+            1766736000000,
+            1766822400000,
+            1766908800000
+          ],
+          "lastRun": {
+            "at": 1766649600000,
+            "outcome": "skipped",
+            "reason": "players_online",
+            "message": null
+          }
+        },
+        {
+          "id": "3f2b8c1e-5a4d-4f6b-8e9c-1d2e3f4a5b6c",
+          "name": "Nightly restart",
+          "enabled": true,
+          "when": {
+            "kind": "weekly",
+            "days": [
+              1,
+              3,
+              5
+            ],
+            "time": "04:30"
+          },
+          "actions": [
+            {
+              "kind": "command",
+              "command": "say hello"
+            },
+            {
+              "kind": "announce",
+              "text": "服务器将在 5 分钟后重启"
+            },
+            {
+              "kind": "restart",
+              "warnMinutes": 5
+            }
+          ],
+          "onlyWhenEmpty": false,
+          "nextRuns": [
+            1766736000000,
+            1766822400000,
+            1766908800000
+          ],
+          "lastRun": {
+            "at": 1766649600000,
+            "outcome": "failed",
+            "reason": "error",
+            "message": "the command threw an exception"
+          }
+        },
+        {
+          "id": "3f2b8c1e-5a4d-4f6b-8e9c-1d2e3f4a5b70",
+          "name": "Nightly restart",
+          "enabled": false,
+          "when": {
+            "kind": "weekly",
+            "days": [
+              1,
+              3,
+              5
+            ],
+            "time": "04:30"
+          },
+          "actions": [
+            {
+              "kind": "command",
+              "command": "say hello"
+            },
+            {
+              "kind": "announce",
+              "text": "服务器将在 5 分钟后重启"
+            },
+            {
+              "kind": "restart",
+              "warnMinutes": 5
+            }
+          ],
+          "onlyWhenEmpty": false,
+          "nextRuns": [],
+          "lastRun": {
+            "at": 1766649600000,
+            "outcome": "failed",
+            "reason": "cancelled",
+            "message": null
+          }
+        },
+        {
+          "id": "3f2b8c1e-5a4d-4f6b-8e9c-1d2e3f4a5b71",
+          "name": "Nightly restart",
+          "enabled": true,
+          "when": {
+            "kind": "weekly",
+            "days": [
+              1,
+              3,
+              5
+            ],
+            "time": "04:30"
+          },
+          "actions": [
+            {
+              "kind": "command",
+              "command": "say hello"
+            },
+            {
+              "kind": "announce",
+              "text": "服务器将在 5 分钟后重启"
+            },
+            {
+              "kind": "restart",
+              "warnMinutes": 5
+            }
+          ],
+          "onlyWhenEmpty": false,
+          "nextRuns": [
+            1766736000000,
+            1766822400000,
+            1766908800000
+          ],
+          "lastRun": {
+            "at": 1766649600000,
+            "outcome": "failed",
+            "reason": "power_disabled",
+            "message": null
+          }
+        },
+        {
+          "id": "3f2b8c1e-5a4d-4f6b-8e9c-1d2e3f4a5b72",
+          "name": "Nightly restart",
+          "enabled": true,
+          "when": {
+            "kind": "weekly",
+            "days": [
+              1,
+              3,
+              5
+            ],
+            "time": "04:30"
+          },
+          "actions": [
+            {
+              "kind": "command",
+              "command": "say hello"
+            },
+            {
+              "kind": "announce",
+              "text": "服务器将在 5 分钟后重启"
+            },
+            {
+              "kind": "restart",
+              "warnMinutes": 5
+            }
+          ],
+          "onlyWhenEmpty": false,
+          "nextRuns": [
+            1766736000000,
+            1766822400000,
+            1766908800000
+          ],
+          "lastRun": {
+            "at": 1766649600000,
+            "outcome": "failed",
+            "reason": "power_unsupported",
+            "message": null
+          }
+        }
+      ],
+      "writable": true,
+      "setting": "ultipanel.capabilities.schedule",
+      "commandsEnabled": true,
+      "powerEnabled": false,
+      "restartSupported": true
+    }
+  }
+}

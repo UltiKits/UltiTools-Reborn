@@ -38,6 +38,7 @@ import com.ultikits.ultitools.manager.PluginManager;
 @CmdTarget(CmdTarget.CmdTargetType.BOTH)
 public class UltiToolsCommands extends BaseCommandExecutor {
     private final OwedItemsAdmin owedItems = new OwedItemsAdmin();
+    private final ScheduleAdmin schedule = new ScheduleAdmin();
 
     /**
      * Reloads the framework, modules and connected external plugins. {@code /ul reload} is handled by {@link
@@ -144,6 +145,12 @@ public class UltiToolsCommands extends BaseCommandExecutor {
 
     /** The records that {@code /ul owed list} showed last. */
     public List<String> suggestOwedItems() { return owedItems.listed(); }
+
+    @CmdMapping(format = "schedule list")
+    public void listScheduledTasks(@CmdSender CommandSender sender) { schedule.list(sender); }
+
+    @CmdMapping(format = "schedule disable all")
+    public void disableScheduledTasks(@CmdSender CommandSender sender) { schedule.disableAll(sender); }
 
     @CmdMapping(format = "help")
     public void help(@CmdSender CommandSender sender) {

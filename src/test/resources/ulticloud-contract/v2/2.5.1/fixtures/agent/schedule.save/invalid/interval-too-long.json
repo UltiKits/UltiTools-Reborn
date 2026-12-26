@@ -1,0 +1,37 @@
+{
+  "expect": "invalid_message",
+  "why": "间隔最多 10080 分钟",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "schedule.save",
+    "ts": 1766649600000,
+    "payload": {
+      "revision": 12,
+      "task": {
+        "id": null,
+        "name": "Nightly restart",
+        "enabled": true,
+        "when": {
+          "kind": "interval",
+          "minutes": 10081
+        },
+        "actions": [
+          {
+            "kind": "command",
+            "command": "say hello"
+          },
+          {
+            "kind": "announce",
+            "text": "服务器将在 5 分钟后重启"
+          },
+          {
+            "kind": "restart",
+            "warnMinutes": 5
+          }
+        ],
+        "onlyWhenEmpty": false
+      }
+    }
+  }
+}

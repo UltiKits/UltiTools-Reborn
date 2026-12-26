@@ -92,6 +92,9 @@ public class CommandManager {
      */
     public void unregisterAll(UltiToolsPlugin plugin) { engine.unregister(plugin); }
 
+    /** Frees a replaced copy's labels; see {@link CommandEngine#releaseForSupersede}. */
+    Runnable releaseForSupersede(UltiToolsPlugin plugin) { return engine.releaseForSupersede(plugin); }
+
     /** Installs command event recovery beside the framework's other enable-time listeners. */
     @ApiStatus.Internal
     public void registerInternalListeners() { engine.registerInternalListeners(); }

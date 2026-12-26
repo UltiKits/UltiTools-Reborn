@@ -17,6 +17,11 @@ public interface ContainerChanges {
     List<ItemStack> putIn();
     /** Net items taken out of the baseline, merged by similarity. */
     List<ItemStack> takenOut();
-    /** Net put-ins per contributor. */
+    /**
+     * Net put-ins per contributor: what a refused commit or an end with {@link Disposition#RETURN_TO_CONTRIBUTORS}
+     * gives back. As of 7.10.1, similar items one player takes out and puts in offset each other in any order, and what
+     * a player still holds of the container reduces the other contributors' oldest put-ins. The amounts can therefore add
+     * up to less than {@link #putIn()}, which also counts items that were taken out of the baseline and put back.
+     */
     Map<UUID, List<ItemStack>> putInBy();
 }

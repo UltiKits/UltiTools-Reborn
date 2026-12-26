@@ -16,6 +16,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -40,16 +41,18 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
  * Answers the UltiCloud protocol 2.1.0 {@code files.*} requests for one connection; internal, not
  * for module use.
  *
- * <p>Every request resolves its path through {@link FileOperationManager#resolveTarget} unchanged,
+ * <p>Every request resolves its path through {@link FileOperationManager#resolveTarget} unchanged
+ * (a read or write through {@link FileOperationManager#resolveFile}, which calls it),
  * so the whole 6.3.0 guard set applies to protocol v2 exactly as it applied to v1: the editable
  * roots, the protected server files and extensions, the credential basenames and glob patterns,
  * the remote action log's directory and (since plan 22-07) the framework's own
- * {@code .ultikits/} state directory. This class never builds a {@link File} from a request path
+ * {@code .ultikits/} state directory. A write or a delete is also refused for the framework's own
+ * {@code config.yml}, which can still be read. This class never builds a {@link File} from a request path
  * on its own; it acts only on the operand the guard returns.</p>
  *
  * <p><b>Every file decision is recorded.</b> Protocol v1 recorded one {@code RemoteActionLog}
  * entry per remote file operation, reads and listings included (phase 6 D-22); this handler keeps
- * that property for all four requests: one entry per request that reached a decision, ALLOWED when
+ * that property for every request: one entry per request that reached a decision, ALLOWED when
  * the request was carried out (the file read, the directory listed, the change made) and DENIED
  * when it was answered with an error code, with the path as the target (empty for the root
  * listing), the literal {@code "panel"} as the actor and — for a denial — exactly the text the
@@ -58,6 +61,9 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
  * testable and the wiring (plan 22-21) binds it to the live {@code RemoteActionLog}. Reads keep
  * being answered while the server disables, but from the first step of the disable they are no
  * longer recorded: the disable closes the action log, and a read changes nothing.</p>
+ *
+ * <p>{@code files.create}, {@code files.move} and {@code files.copy} are answered by {@link RemoteFileChanges}, with the
+ * same resolution and one entry each.</p>
  *
  * <p>It is package-private on purpose: {@code resolveTarget} and {@code ResolvedTarget} are
  * package-private, and keeping the handler in this package is what makes calling them — rather
@@ -125,6 +131,7 @@ final class RemoteFileOperations implements CloudRequestHandler {
     private final File serverRoot;
     private final Consumer<RemoteActionLog.Entry> actionLog;
     private final BooleanSupplier readsAudited;
+    private final RemoteFileChanges changes;
 
     /** Test seam; see {@link #setWriteGate(Runnable)}. */
     private volatile Runnable writeGate;
@@ -159,6 +166,12 @@ final class RemoteFileOperations implements CloudRequestHandler {
         this.serverRoot = serverRoot;
         this.actionLog = actionLog;
         this.readsAudited = readsAudited;
+        this.changes = new RemoteFileChanges(files, readsAudited, this::record);
+    }
+
+    /** @return the handler of {@code files.create}, {@code files.move} and {@code files.copy} */
+    RemoteFileChanges changes() {
+        return changes;
     }
 
     /**
@@ -184,6 +197,8 @@ final class RemoteFileOperations implements CloudRequestHandler {
             write(request, channel);
         } else if (FILES_DELETE.equals(type)) {
             delete(request, channel);
+        } else if (RemoteFileChanges.TYPES.contains(type)) {
+            changes.handle(request, channel);
         } else {
             throw new IllegalArgumentException("Unhandled files message type");
         }
@@ -209,7 +224,7 @@ final class RemoteFileOperations implements CloudRequestHandler {
                 .keys(new String[]{"path"});
         String path = reader.string("path", 1, MAX_PATH_LENGTH, ContractPrimitives.SERVER_PATH);
 
-        FileOperationManager.ResolvedTarget target = files.resolveTarget(path, FileOperationManager.ResolveMode.FOLLOW);
+        FileOperationManager.ResolvedTarget target = files.resolveFile(path, FileOperationManager.ResolveMode.FOLLOW);
         if (!target.getDecision().isAllowed()) {
             refuseRead(channel, request.id(), path, "path_not_allowed", target.getDecision().getMessage());
             return;
@@ -457,7 +472,7 @@ final class RemoteFileOperations implements CloudRequestHandler {
             return;
         }
 
-        FileOperationManager.ResolvedTarget target = files.resolveTarget(path, FileOperationManager.ResolveMode.FOLLOW);
+        FileOperationManager.ResolvedTarget target = files.resolveFile(path, FileOperationManager.ResolveMode.WRITE);
         if (!target.getDecision().isAllowed()) {
             refuseWrite(channel, request.id(), path, "path_not_allowed", target.getDecision().getMessage());
             return;
@@ -604,7 +619,7 @@ final class RemoteFileOperations implements CloudRequestHandler {
      * @return the file's bytes, or {@code maxBytes + 1} of them when the file is larger
      * @throws IOException if the file cannot be opened or read
      */
-    private static byte[] readAtMost(File file, int maxBytes) throws IOException {
+    static byte[] readAtMost(File file, int maxBytes) throws IOException {
         long cap = (long) maxBytes + 1L;
         ByteArrayOutputStream collected =
                 new ByteArrayOutputStream((int) Math.min(cap, 8192L));
@@ -668,12 +683,12 @@ final class RemoteFileOperations implements CloudRequestHandler {
     }
 
     static String sha256Hex(byte[] bytes) {
+        return HexFormat.of().formatHex(sha256().digest(bytes));
+    }
+
+    static MessageDigest sha256() {
         try {
-            StringBuilder hex = new StringBuilder(64);
-            for (byte value : MessageDigest.getInstance("SHA-256").digest(bytes)) {
-                hex.append(Character.forDigit((value >> 4) & 0xF, 16)).append(Character.forDigit(value & 0xF, 16));
-            }
-            return hex.toString();
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException unattainable) {
             throw new IllegalStateException("SHA-256 is required of every Java platform", unattainable);
         }
@@ -766,7 +781,7 @@ final class RemoteFileOperations implements CloudRequestHandler {
     }
 
     /** The refusal text as the panel receives it: never empty and never above the contract's cap. */
-    private static String capped(String message) {
+    static String capped(String message) {
         String safe = message == null || message.isEmpty() ? "The request was refused." : message;
         if (safe.codePointCount(0, safe.length()) > MAX_MESSAGE_LENGTH) {
             safe = safe.substring(0, safe.offsetByCodePoints(0, MAX_MESSAGE_LENGTH));

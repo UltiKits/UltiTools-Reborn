@@ -307,6 +307,12 @@ class UpmCatalogueRepliesTest {
             ulti.when(UltiTools::getInstance).thenReturn(instance);
             runtime.when(CommandRuntime::messages).thenReturn(text.messages());
             when(instance.getUpdateManager()).thenReturn(updates);
+            UltiToolsPlugin demo = mock(UltiToolsPlugin.class);
+            when(demo.getPluginName()).thenReturn("Demo");
+            when(demo.getIdentifyString()).thenReturn("demo");
+            PluginManager manager = mock(PluginManager.class);
+            when(manager.getPluginList()).thenReturn(List.of(demo));
+            when(instance.getPluginManager()).thenReturn(manager);
             when(updates.isCheckComplete()).thenReturn(true);
             when(updates.getModuleUpdates()).thenReturn(Map.of());
             when(updates.getUnconfirmed()).thenReturn(List.of());

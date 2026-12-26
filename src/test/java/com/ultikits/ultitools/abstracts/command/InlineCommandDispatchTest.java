@@ -102,11 +102,11 @@ class InlineCommandDispatchTest {
         scheduler = CommandRuntime.scheduler();
         lenient().when(scheduler.global().run(any(Runnable.class))).thenAnswer(inv -> {
             deferred.add(inv.getArgument(0));
-            return null;
+            return CommandTestExtension.acceptedTask();
         });
         lenient().when(scheduler.async().run(any(Runnable.class))).thenAnswer(inv -> {
             deferred.add(inv.getArgument(0));
-            return null;
+            return CommandTestExtension.acceptedTask();
         });
         bukkitMock = mockStatic(Bukkit.class);
 

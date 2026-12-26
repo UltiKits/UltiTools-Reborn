@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -45,7 +46,13 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public class CommandExecutionManager {
     /** Panel origin exists only inside synchronous main-thread dispatch, including nested commands. */
-    private static final ThreadLocal<CommandExecutionManager> PANEL_DISPATCH = new ThreadLocal<>();
+    private static final ThreadLocal<Dispatch> PANEL_DISPATCH = new ThreadLocal<>();
+    /** Set while completers run for a {@code command.complete} request, whose input must never be recorded. */
+    private static final ThreadLocal<Boolean> PANEL_COMPLETION = new ThreadLocal<>();
+
+    /** The outer request: whose policy applies, and who a nested refusal is recorded for (null for the panel). */
+    private record Dispatch(CommandExecutionManager manager, String actor) { }
+
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 
     /**
@@ -276,6 +283,22 @@ public class CommandExecutionManager {
         return canonicalCommandDecision(canonicalCommandLine(command));
     }
 
+    /**
+     * Asks the blocklist and the fixed rules about a command without running it. On the server thread this also
+     * resolves the command's other registered names, as {@link #execute} does before it dispatches.
+     *
+     * @param commandLine the command, with or without a leading slash
+     * @return the name that is refused, or null when the command may run
+     * @since 7.12.0
+     */
+    public String blockedCommand(String commandLine) {
+        String command = canonicalCommandLine(commandLine);
+        if (!canonicalCommandDecision(command).isAllowed()) {
+            return baseCommandName(command);
+        }
+        return Bukkit.isPrimaryThread() ? blocklistedTarget(command, blockedSpellings()) : null;
+    }
+
     /** Checks text already normalized at the request boundary; dispatch receives that same text. */
     private AccessDecision canonicalCommandDecision(String command) {
         if (command.isEmpty()) {
@@ -406,7 +429,7 @@ public class CommandExecutionManager {
      * not all {@code isSpaceChar} characters. Collapse their combined runs to make the result
      * stable when Paper normalizes it again (adjacent NBSPs otherwise become adjacent spaces).
      */
-    static String canonicalCommandLine(String raw) {
+    public static String canonicalCommandLine(String raw) {
         if (raw == null) {
             return "";
         }
@@ -449,7 +472,7 @@ public class CommandExecutionManager {
      * @return the text to log and record
      * @since 6.4.0
      */
-    static String loggedCommandLine(String raw, String canonical) {
+    public static String loggedCommandLine(String raw, String canonical) {
         UltiTools instance = UltiTools.getInstance();
         SensitiveCommandRegistry registry = instance == null ? null : instance.getSensitiveCommandRegistry();
         if (registry == null || canonical == null) {
@@ -494,6 +517,36 @@ public class CommandExecutionManager {
     }
 
     /**
+     * Whether completers are running for a panel completion request on this thread. Its input may hold a password,
+     * so a framework log line about a failing completer must then leave out the exception's own text.
+     *
+     * @return true only while such completers run
+     */
+    public static boolean isPanelCompletion() {
+        return PANEL_COMPLETION.get() != null;
+    }
+
+    /** Runs {@code completers} with {@link #isPanelCompletion()} true on this thread. */
+    static void duringPanelCompletion(Runnable completers) {
+        PANEL_COMPLETION.set(Boolean.TRUE);
+        try {
+            completers.run();
+        } finally {
+            PANEL_COMPLETION.remove();
+        }
+    }
+
+    /**
+     * Whether {@link #execute} would refuse this line, asked by command completion. Server thread only.
+     *
+     * @param canonical the line after {@link #canonicalCommandLine(String)}
+     * @param spellings {@link #blockedSpellings()}, read once for a whole list of lines
+     */
+    boolean refuses(String canonical, Map<String, String> spellings) {
+        return !canonicalCommandDecision(canonical).isAllowed() || blocklistedTarget(canonical, spellings) != null;
+    }
+
+    /**
      * Checks an actual framework command reached during synchronous panel dispatch, rather than
      * attempting to predict how arbitrary aliases or third-party wrappers expand. Called before a
      * BaseCommandExecutor runs help, validators or a body. The outer request's manager supplies the
@@ -520,14 +573,15 @@ public class CommandExecutionManager {
      * @since 6.5.0
      */
     public static boolean refusePanelCommand(CommandSender sender, Command command, String commandLine) {
-        CommandExecutionManager manager = PANEL_DISPATCH.get();
-        if (manager == null) {
+        Dispatch outer = PANEL_DISPATCH.get();
+        if (outer == null) {
             return false;
         }
+        CommandExecutionManager manager = outer.manager();
         String canonical = canonicalCommandLine(commandLine);
         AccessDecision decision = manager.canonicalCommandDecision(canonical);
         if (decision.isAllowed() && command != null) {
-            String matched = manager.blocklistedLabel(command, canonical);
+            String matched = manager.blocklistedLabel(command, canonical, manager.blockedSpellings());
             if (matched != null) {
                 decision = manager.canonicalCommandDecision(matched + argumentsOf(canonical));
             }
@@ -536,7 +590,7 @@ public class CommandExecutionManager {
             return false;
         }
         String shown = loggedCommandLine(commandLine, canonical);
-        manager.recordCommandDecision(shown, "panel", decision.getMessage());
+        manager.recordCommandDecision(shown, outer.actor(), decision.getMessage());
         frameworkLogger().log(Level.WARNING,
                 "[Remote command] Blocked a nested panel command: " + loggedName(canonical));
         sender.sendMessage(resultMessage(decision.getMessage()));
@@ -544,9 +598,9 @@ public class CommandExecutionManager {
     }
 
     /** Restores the caller's origin even when a nested dispatch throws. */
-    private boolean dispatchPanelCommand(CommandSender sender, String command) {
-        CommandExecutionManager previous = PANEL_DISPATCH.get();
-        PANEL_DISPATCH.set(this);
+    private boolean dispatchPanelCommand(CommandSender sender, String command, String actor) {
+        Dispatch previous = PANEL_DISPATCH.get();
+        PANEL_DISPATCH.set(new Dispatch(this, actor));
         try {
             return Bukkit.dispatchCommand(sender, command);
         } finally {
@@ -584,7 +638,7 @@ public class CommandExecutionManager {
     }
 
     private void executeCaptured(String commandLine, String shown, String actor, CommandResultSink sink) {
-        String matched = blocklistedTarget(commandLine);
+        String matched = blocklistedTarget(commandLine, blockedSpellings());
         if (matched != null) {
             // Admission is text-only on the calling thread. Resolve registered spellings on the
             // server thread, including a listed sibling alias, and report the spelling that matched.
@@ -606,7 +660,7 @@ public class CommandExecutionManager {
         long started = System.nanoTime();
         boolean accepted;
         try {
-            accepted = dispatchPanelCommand(sender, commandLine);
+            accepted = dispatchPanelCommand(sender, commandLine, actor);
         } catch (Exception | LinkageError ex) {
             commandFailed(commandLine, feedback, sink, ex);
             return;
@@ -644,11 +698,12 @@ public class CommandExecutionManager {
      * aliases into their eventual targets. This is a command-line guard, not a sandbox.
      *
      * @param commandLine the canonical command line, dispatched unchanged
+     * @param spellings {@link #blockedSpellings()}
      * @return the normalized name or alias that was refused, or null when the line may run
      */
-    private String blocklistedTarget(String commandLine) {
+    private String blocklistedTarget(String commandLine, Map<String, String> spellings) {
         for (Command target : resolvedTargets(commandLine)) {
-            String matched = blocklistedLabel(target, commandLine);
+            String matched = blocklistedLabel(target, commandLine, spellings);
             if (matched != null) {
                 return matched;
             }
@@ -657,7 +712,7 @@ public class CommandExecutionManager {
     }
 
     /** Uses symmetric Bukkit alias metadata, never predictions of wrapper expansion. */
-    private String blocklistedLabel(Command target, String commandLine) {
+    private String blocklistedLabel(Command target, String commandLine, Map<String, String> spellings) {
         String arguments = argumentsOf(commandLine);
         for (String candidate : registeredLabels(target)) {
             String normalized = baseCommandName(candidate);
@@ -665,20 +720,25 @@ public class CommandExecutionManager {
                 return normalized;
             }
         }
-        // Paper can split a primary command and its aliases into different wrappers, with alias
-        // metadata only on the primary. Resolve the configured entry as well as the typed label.
-        String invoked = baseCommandName(commandLine);
+        return spellings.get(baseCommandName(commandLine));
+    }
+
+    /**
+     * Every registered spelling of every blocked command, mapped to the list entry that blocks it. Paper can split a
+     * primary command and its aliases into different wrappers, with alias metadata only on the primary, so the
+     * configured entry is resolved as well as the typed label. Server thread only.
+     */
+    Map<String, String> blockedSpellings() {
+        Map<String, String> spellings = new HashMap<>();
         for (String entry : blockedCommands) {
             String normalized = baseCommandName(entry);
             for (Command blocked : resolvedTargets(normalized)) {
                 for (String candidate : registeredLabels(blocked)) {
-                    if (baseCommandName(candidate).equals(invoked)) {
-                        return normalized;
-                    }
+                    spellings.putIfAbsent(baseCommandName(candidate), normalized);
                 }
             }
         }
-        return null;
+        return spellings;
     }
 
     /** A third-party command may return null instead of an empty alias list. */

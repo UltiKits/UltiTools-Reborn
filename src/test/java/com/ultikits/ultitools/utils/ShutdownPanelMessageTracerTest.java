@@ -219,11 +219,19 @@ class ShutdownPanelMessageTracerTest {
             String[][] changes = {
                     {"server.power", "stop", "server.power.result"},
                     {"player.action", "kick-with-reason", "player.action.result"},
+                    {"bans.add", "permanent", "bans.add.result"},
+                    {"bans.remove", "basic", "bans.remove.result"},
                     {"config.update", "two-changes", "config.update.result"},
                     {"command.execute", "say", "command.result"},
                     {"files.write", "with-base-version", "files.write.result"},
+                    {"files.create", "file", "files.create.result"},
+                    {"files.move", "basic", "files.move.result"},
+                    {"files.copy", "basic", "files.copy.result"},
                     {"properties.update", "motd-and-view-distance", "properties.update.result"},
                     {"module.request", "ultimail", "module.response"},
+                    {"schedule.save", "create-weekly", "schedule.save.result"},
+                    {"schedule.delete", "basic", "schedule.delete.result"},
+                    {"schedule.run", "basic", "schedule.run.result"},
             };
             for (String[] change : changes) {
                 String id = session.send(change[0], change[1], null).get("id").getAsString();

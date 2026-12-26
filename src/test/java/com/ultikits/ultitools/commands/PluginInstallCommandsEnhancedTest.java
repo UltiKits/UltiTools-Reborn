@@ -11,7 +11,6 @@ import org.bukkit.scheduler.BukkitScheduler;
 import org.bukkit.Bukkit;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -162,7 +161,7 @@ class PluginInstallCommandsEnhancedTest {
         TaskContext async = CommandRuntime.scheduler().async();
         Mockito.doAnswer(invocation -> {
             invocation.getArgument(0, Runnable.class).run();
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         }).when(async).run(any(Runnable.class));
     }
 

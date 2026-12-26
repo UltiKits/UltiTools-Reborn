@@ -15,7 +15,6 @@ import com.ultikits.ultitools.annotations.command.RunAsync;
 import com.ultikits.ultitools.annotations.command.UsageLimit;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.context.SimpleContainer;
-import com.ultikits.ultitools.scheduling.TaskHandle;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +50,7 @@ class CommandUnloadWaitTest {
         Future<?>[] submitted = new Future<?>[1];
         when(CommandRuntime.scheduler().async().run(any(Runnable.class))).thenAnswer(call -> {
             submitted[0] = worker.submit(call.getArgument(0, Runnable.class));
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         });
         waits.action = (monitor, nanos) -> {
             executor.release.countDown();
@@ -83,7 +82,7 @@ class CommandUnloadWaitTest {
         Future<?>[] submitted = new Future<?>[1];
         when(CommandRuntime.scheduler().async().run(any(Runnable.class))).thenAnswer(call -> {
             submitted[0] = worker.submit(call.getArgument(0, Runnable.class));
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         });
         try (var timing = CommandRuntime.overrideWaitBudgets(waits::budget); var warnings = new Warnings()) {
             assertThat(dispatch(executor, "slow")).isTrue();
@@ -294,7 +293,7 @@ class CommandUnloadWaitTest {
                 .thenThrow(error)
                 .thenAnswer(call -> {
                     call.getArgument(0, Runnable.class).run();
-                    return mock(TaskHandle.class);
+                    return CommandTestExtension.acceptedTask();
                 });
 
         assertThatThrownBy(() -> CommandTestSupport.dispatch(executor, player, null, "probe", new String[] {"locked"}))
@@ -311,7 +310,7 @@ class CommandUnloadWaitTest {
         executor.addValidator(completionCounter(completions));
         when(CommandRuntime.scheduler().async().run(any(Runnable.class))).thenAnswer(call -> {
             call.getArgument(0, Runnable.class).run();
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         });
         try (var warnings = new Warnings()) {
             assertThat(dispatch(executor, "fast")).isTrue();
@@ -357,7 +356,7 @@ class CommandUnloadWaitTest {
         var async = CommandRuntime.scheduler().async();
         doAnswer(call -> {
             bodies.add(call.getArgument(0));
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         }).when(async).run(any(Runnable.class));
         return bodies;
     }
