@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.bukkit.Bukkit;
 import org.jetbrains.annotations.ApiStatus;
@@ -23,17 +24,28 @@ public final class HostPlayerData implements PlayerDataService {
     private final Scheduler scheduler;
     private final Operators operators;
     private final Map<Class<?>, StoredPlayerData<?>> opened = new LinkedHashMap<>();
-    private final Phase phase = new Phase();
+    final Phase phase = new Phase();
     private boolean closed;
     private volatile @Nullable Thread finisher;
 
     /** How far the unload is, for every table of the host. It is also the monitor of their queues. */
     static final class Phase {
+        /**
+         * SQLite allows one writer at a time and gives those who wait no order. The host's own writers take
+         * turns here instead, so they do not compete, and only one of them needs a connection to wait with.
+         */
+        final Semaphore sqliteTurns = new Semaphore(1, true);
+        /** How long a change is repeated while others write. The pool allows as long to wait for a connection. */
+        Duration lockWait = Duration.ofSeconds(30);
         /** Changes are stored on own threads, because the owner's tasks are about to end. */
         boolean ownThreads;
         /** No callback of a cancelled task is left to run, so the unload is over once all queues are empty. */
         boolean ending;
         boolean refusing;
+
+        synchronized boolean isRefusing() {
+            return refusing;
+        }
     }
 
     /** The owner's own way to open a table, which refuses entities of others. */
@@ -113,6 +125,8 @@ public final class HostPlayerData implements PlayerDataService {
                 Thread.currentThread().interrupt(); // By close, which waits no longer.
             }
             phase.refusing = true;
+            // Those who still wait for a turn try once more at once, instead of long after the unload.
+            phase.sqliteTurns.release(Integer.MAX_VALUE / 2);
             reports = all.stream().map(data -> data.stop(!phase.ending)).toList();
         }
         reports.forEach(Runnable::run);

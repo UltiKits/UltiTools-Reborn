@@ -215,6 +215,30 @@ class UnreadableConfigStartupTest {
             assertThat(framework.isEnabled()).isTrue();
             assertThat(file).content(StandardCharsets.UTF_8).contains("datasource:", "allow-json-fallback: false");
         });
+        assertThat(messages(Level.WARNING)).noneMatch(line -> line.contains(file.toString()));
+    }
+
+    /** The defaults can select another data store than the missing file did, so the owner has to be told (#2020). */
+    @Test
+    void missingFileThatCannotBeCreatedStartsOnTheDefaultsWithOneWarning() throws Exception {
+        try {
+            boot(target -> {
+                Path folder = target.getParent();
+                // What an earlier start left behind; only the folder that would hold config.yml is read-only.
+                Files.createDirectories(ModuleFileTransactions.modulesFolder(folder.toFile()).toPath());
+                Files.createDirectory(folder.resolve("sqliteDB"));
+                Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
+                assumeFalse(Files.isWritable(folder), "this user, such as root, writes to every folder");
+            }, framework -> {
+                assertThat(framework.isEnabled()).isTrue();
+                assertThat(framework.getDataStore().getStoreType()).isEqualTo("sqlite");
+                assertThat(file).doesNotExist();
+            });
+            assertThat(messages(Level.WARNING)).filteredOn(line -> line.contains(file.toString())).singleElement().asString()
+                    .contains("java.nio.file.AccessDeniedException: " + file, "sqlite").doesNotContain("ultitools:");
+        } finally {
+            Files.setPosixFilePermissions(file.getParent(), PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @Test

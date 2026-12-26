@@ -35,6 +35,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
 
 @ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class})
+@ExtendWith(FrameworkLoggersExtension.class)
 class ServerOnlyLifecycleStepsTest {
     @Test
     void testBootSkipsMetricsAndConsoleMirror(@TempDir Path root) throws Exception {

@@ -60,6 +60,7 @@ startup:
   server_uuid_failed: "获取服务器UUID失败！<error>"
   legacy_lang_folders: "7.0 不再读取 lang/ 文件夹：<folders>。改过的翻译请按新格式写到 messages/\\<语言>.yml。"
   legacy_lang_folders_more: "另有 <count:'0'> 个"
+  config_defaults: "UltiTools 正在使用内置的默认设置，因为 <file> 不存在，也建不出来（<error>）。现在的数据存储类型是 '<store>'；如果这个服务器原来用的是另一种，那些数据现在没有用上。请让运行服务器的用户能写入这个文件夹，或从备份放回 config.yml，然后重启服务器。"
   config_refused: "UltiTools 没有启动，因为读不出 <file> 里的设置。原因：<reason>。"
   config_refused_fix: "请修好这个文件或从备份恢复，然后重启服务器。UltiTools 没有改动它，也没有改用默认设置启动，因为默认设置可能选中另一个数据存储。想要默认设置，就删掉这个文件再重启。"
   config_problem:

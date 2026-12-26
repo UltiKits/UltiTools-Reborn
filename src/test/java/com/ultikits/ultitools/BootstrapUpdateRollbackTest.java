@@ -22,10 +22,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedConstruction;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.bootstrap.FrameworkLoggersExtension;
 import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.bootstrap.UltiToolsBootstrap;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
@@ -35,6 +37,7 @@ import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.bootstrap.PluginProviderContext;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 
+@ExtendWith(FrameworkLoggersExtension.class)
 class BootstrapUpdateRollbackTest {
     @TempDir File serverRoot;
 
