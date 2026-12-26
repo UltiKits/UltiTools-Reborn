@@ -445,8 +445,8 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
                 return 0;
             }
             try {
-                int delayMillis = previousInvocations >= 4 ? 10 : 1 << previousInvocations;
-                pause.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(delayMillis)));
+                // SQLite does not queue waiters: a longer pause misses the short gaps of a writer that keeps writing.
+                pause.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(1)));
                 return 1;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();

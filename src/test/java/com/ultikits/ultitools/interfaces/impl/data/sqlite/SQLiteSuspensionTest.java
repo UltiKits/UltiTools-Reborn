@@ -209,7 +209,7 @@ class SQLiteSuspensionTest {
     }
 
     @Test
-    void busyWaitStartsAtOneMillisecondAndCapsAtTen() throws SQLException {
+    void busyWaitLooksForTheLockEveryMillisecond() throws SQLException {
         List<Long> pauses = new ArrayList<>();
         try (var holder = source.getConnection(); var lock = holder.createStatement()) {
             var database = new SQLiteBusyDataSource(directory.resolve("data.db").toString(), false, nanos -> {
@@ -222,7 +222,7 @@ class SQLiteSuspensionTest {
                 holder.setAutoCommit(false);
                 lock.executeUpdate("INSERT INTO first_table VALUES (1)");
                 assertThat(writer.executeUpdate("INSERT INTO first_table VALUES (2)")).isOne();
-                assertThat(pauses).containsExactly(1L, 2L, 4L, 8L, 10L, 10L);
+                assertThat(pauses).containsExactly(1L, 1L, 1L, 1L, 1L, 1L);
             }
         }
     }

@@ -6,10 +6,12 @@ import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.playerdata.PlayerData;
 import com.ultikits.ultitools.playerdata.PlayerRow;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import java.lang.reflect.Constructor;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -23,13 +25,17 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
+import org.sqlite.SQLiteErrorCode;
 
 /**
  * One entity's rows. Everything that touches storage for a player goes through that player's queue,
@@ -119,7 +125,7 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
         Objects.requireNonNull(change, "change");
         Callable<ModifyResult> body = () -> {
             try {
-                ModifyResult result = store(playerId.toString(), change);
+                ModifyResult result = storeInTurn(playerId.toString(), change);
                 if (result == ModifyResult.CONTENDED) {
                     warn("A change was not stored, because other writers kept changing the row", playerId, null);
                 }
@@ -152,6 +158,74 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
 
     void left(UUID playerId) {
         online.remove(playerId);
+    }
+
+    /**
+     * On SQLite, repeats a change from its read on while others hold the write lock. A statement that
+     * SQLite refused as busy has stored nothing, because no transaction is active here.
+     */
+    private ModifyResult storeInTurn(String id, Predicate<? super T> change) throws ReflectiveOperationException {
+        if (!(rows instanceof SQLiteDataOperator)) {
+            return store(id, change);
+        }
+        long deadline = System.nanoTime() + phase.lockWait.toNanos();
+        while (true) {
+            Turn<T> turn = new Turn<>(phase.sqliteTurns, change, deadline);
+            try (turn) {
+                return store(id, turn);
+            } catch (DataAccessException refused) {
+                if (turn.inFunction || !isLocked(refused) || deadline - System.nanoTime() <= 0
+                        || Thread.currentThread().isInterrupted() || phase.isRefusing()) {
+                    throw refused;
+                }
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10)); // SQLite can also refuse without having waited.
+        }
+    }
+
+    private static boolean isLocked(DataAccessException refused) {
+        return refused.getCause() instanceof SQLException sql
+                && sql.getErrorCode() == SQLiteErrorCode.SQLITE_BUSY.code;
+    }
+
+    /** Has the host's turn from the end of the author's function, which may wait for other changes, to the write. */
+    private static final class Turn<T> implements Predicate<T>, AutoCloseable {
+        private final Semaphore turns;
+        private final Predicate<? super T> change;
+        private final long deadline;
+        private boolean held;
+        private boolean inFunction;
+
+        Turn(Semaphore turns, Predicate<? super T> change, long deadline) {
+            this.turns = turns;
+            this.change = change;
+            this.deadline = deadline;
+        }
+
+        @Override
+        public boolean test(T row) {
+            close(); // Another writer changed the row, so the function runs again.
+            inFunction = true;
+            boolean write = change.test(row);
+            inFunction = false;
+            if (write) {
+                try {
+                    // Without a turn in time, the write still tries for SQLite's lock.
+                    held = turns.tryAcquire(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return write;
+        }
+
+        @Override
+        public void close() {
+            if (held) {
+                held = false;
+                turns.release();
+            }
+        }
     }
 
     private ModifyResult store(String id, Predicate<? super T> change) throws ReflectiveOperationException {

@@ -170,7 +170,8 @@ class PlayerDataStorageTest {
         @SuppressWarnings("unchecked")
         void openWith(DataOperator<Wallet> operator) {
             stored = operator;
-            seen = mock(DataOperator.class, delegatesTo(operator));
+            // The backend's own type, because player data treats SQLite differently.
+            seen = mock((Class<DataOperator<Wallet>>) operator.getClass(), delegatesTo(operator));
             clock = new ManualScheduler.Engine();
             host = host(clock.scheduler("Fixture"), seen);
             wallets = host.of(Wallet.class);

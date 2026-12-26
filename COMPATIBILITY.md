@@ -915,6 +915,33 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Data and storage (7.12.1)
 
+- As of 7.12.1, `PlayerData#change` on SQLite no longer fails when other code or another program holds the write lock
+  of the database file for more than about 3 seconds (#2046). The change is repeated from its read on, for about 30
+  seconds, and fails only after that, with nothing stored. The changes of one module or external plugin also take turns
+  to write, so they do not compete for the lock, and those that wait hold no database connection. Previously a change
+  failed with `[SQLITE_BUSY]` after about 3 seconds, also when the other writers held the lock only briefly but took it
+  again at once. Module authors and external plugin developers need no change.
+  - The function passed to `change` can run again in this case, as its contract has always allowed.
+  - A future can take longer to complete, and later changes of the same player wait for it. Do not wait for it on the
+    server thread.
+  - The limit of an unload or a server stop is still 10 seconds for each module or plugin. Within that limit it now
+    waits for such a change. Previously the change failed after about 3 seconds and was lost.
+  - Do not wait for another change, or for the server thread, in `onUpdate` or `onCreate` of the entity. These run
+    while the change has its turn, so no other player data of the module or plugin is stored meanwhile, for up to 30
+    seconds. The function passed to `change` can still wait for a change of another player.
+  - Known limitation: SQLite does not queue those who wait, so if another writer frees the lock only to take it again
+    at once, a waiting change needs luck to get it, and can still fail after 30 seconds. With another connection that
+    held it for 200 ms each time without a pause, 30 changes in a row were all stored, but waited 7 seconds on average
+    and up to 24. Leave a pause of a few milliseconds between long transactions.
+  - Known limitation: if the lock is still held when the 10 seconds of an unload are over, each change that has begun
+    makes its last try, up to ten at a time and for about 3 seconds each. A direct read or write of the same database
+    in `@PreDestroy` or `unregisterSelf()` can then wait a few seconds for a free connection.
+  - JSON and MySQL are unchanged.
+- As of 7.12.1, every write on SQLite that waits for the lock looks for it every millisecond (#2046). Previously the
+  interval grew to 10 ms, so a writer that kept writing with short gaps could make others miss every gap. The wait
+  still ends after 3 seconds, and direct `DataOperator` calls are still not repeated. While ten connections wait at
+  once, this takes roughly a tenth of one CPU core instead of a fiftieth. No action is needed.
+
 #### Commands (7.12.1)
 
 - As of 7.12.1, `/upm revoke <module>` ignores case when no pending change matches the name exactly
@@ -2896,7 +2923,8 @@ If WAL is unavailable or the configured value is unrecognized, the framework use
 An invalid setting also triggers one warning per database when its pool opens.
 
 As of 7.8.0, retryable SQLite lock waits start at 1 ms, double to 2, 4 and 8 ms, then
-use the previous 10 ms interval. The elapsed-time budget remains 3 seconds. Writes
+use the previous 10 ms interval. As of 7.12.1, they are always 1 ms.
+The elapsed-time budget remains 3 seconds. Writes
 blocked by a suspended transaction on the same thread still fail immediately. End
 the blocking transaction before attempting an independent write.
 
