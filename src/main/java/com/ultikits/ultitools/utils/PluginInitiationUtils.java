@@ -4,7 +4,6 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
 import com.ultikits.ultitools.scheduling.TaskHandle;
-import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import java.util.concurrent.RejectedExecutionException;
 
 import java.io.IOException;
@@ -12,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 
+import org.bukkit.Bukkit;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -206,7 +206,7 @@ public class PluginInitiationUtils {
      * The one check every scheduler hand-off reachable from the WebSocket thread goes through
      * (UltiTools-Reborn#621, swept by class: the inbound event publish, the queued config callbacks,
      * the remote command dispatch, and the monitoring tasks a completing handshake starts). Runs
-     * {@code scheduling} -- exactly one call into the framework scheduler -- only while
+     * {@code scheduling} -- exactly one scheduler call -- only while
      * {@link #isAcceptingPanelMessages()} holds; otherwise, and when the plugin is disabled or its
      * scheduler owner retires between that check and submission (throwing
      * {@link IllegalPluginAccessException} or {@link RejectedExecutionException}), the work is dropped
@@ -238,6 +238,22 @@ public class PluginInitiationUtils {
             logDroppedWhileDisabling(what);
             return null;
         }
+    }
+
+    /**
+     * Hands work the panel waits for to the server thread, through {@link #scheduleUnlessDisabling}; work with the
+     * same delay runs in the order it was handed over. It uses Bukkit's scheduler and not the framework's: while an
+     * empty server is paused, Paper runs the first but not the global region scheduler behind the second.
+     *
+     * @param what       what is being scheduled, for the FINE line
+     * @param delayTicks how many ticks to wait first, or 0
+     * @param task       the work
+     */
+    static void runForPanel(String what, long delayTicks, Runnable task) {
+        scheduleUnlessDisabling(what, () -> {
+            Bukkit.getScheduler().runTaskLater(UltiTools.getInstance(), task, delayTicks);
+            return null;
+        });
     }
 
     private static void logDroppedWhileDisabling(String what) {
@@ -338,7 +354,7 @@ public class PluginInitiationUtils {
      * all — it only keeps the WebSocket I/O thread unblocked. A Minecraft module's handler
      * touches Bukkit API by definition, so the real choice here was main-thread versus
      * not-main-thread, not sync-dispatch versus async-dispatch; only
-     * the framework's global scheduler context puts a handler on the main thread. The whole
+     * a server-thread task puts a handler on the main thread. The whole
      * helper body is wrapped in a catch so a missing scheduler (no Bukkit server booted, as in a
      * plain unit test) or a missing {@link EventBus} can never break the inbound message path —
      * both are logged no-ops.
@@ -361,7 +377,7 @@ public class PluginInitiationUtils {
             // constructor copies data and the envelope now, so the event carries the request as
             // received whatever any other thread does to those objects before the task runs.
             PanelMessageEvent event = new PanelMessageEvent(type, data, message);
-            scheduleUnlessDisabling("PanelMessageEvent " + type, () -> FrameworkScheduling.scheduler().global().run(() -> {
+            runForPanel("PanelMessageEvent " + type, 0L, () -> {
                 // Two long reads and a comparison on the fast path — no allocation, no logging,
                 // until the slow branch below is actually taken.
                 long startNanos = System.nanoTime();
@@ -380,7 +396,7 @@ public class PluginInitiationUtils {
                             + "drag server tick rate",
                             type, elapsedMillis, SLOW_PANEL_EVENT_HANDLER_THRESHOLD_MILLIS));
                 }
-            }));
+            });
         } catch (Exception e) {
             instance.getLogger().log(Level.WARNING,
                 "[PanelMessageEvent] Failed to publish event for type " + type, e);

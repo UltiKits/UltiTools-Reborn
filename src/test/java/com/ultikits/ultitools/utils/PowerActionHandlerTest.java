@@ -274,6 +274,28 @@ class PowerActionHandlerTest {
         assertThat(relative.restartSupported()).as("a directory is not a restart script").isFalse();
     }
 
+    /** Paper does not run global region tasks while an empty server is paused; Bukkit's scheduler goes on. */
+    @Test
+    void stopAndRestartRunWhileAnEmptyServerIsPaused() {
+        startServerScheduler();
+        FrameworkScheduling.uninstall(scheduler);
+        Plugin host = MockBukkit.createMockPlugin("Paused");
+        engine = new PaperSchedulerEngine(host, host.getLogger(), V2StubSession.pausedBackend(host));
+        scheduler = engine.newOwner("UltiTools");
+        FrameworkScheduling.install(scheduler);
+        List<String> done = new ArrayList<>();
+        BukkitPowerExecutor executor = new BukkitPowerExecutor(workingDirectory,
+                () -> "./start.sh", () -> done.add("stop"), () -> done.add("restart"));
+
+        executor.scheduleStop();
+        executor.scheduleRestart();
+
+        server.getScheduler().performTicks(BukkitPowerExecutor.DELAY_TICKS - 1L);
+        assertThat(done).isEmpty();
+        server.getScheduler().performTicks(1L);
+        assertThat(done).containsExactly("stop", "restart");
+    }
+
     private void startServerScheduler() {
         MockBukkitHelper.ensureCleanState();
         server = MockBukkit.mock();

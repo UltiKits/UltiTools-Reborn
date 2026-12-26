@@ -216,7 +216,7 @@ class ModuleUpdateCommandTest {
         when(updateManager.isCheckComplete()).thenReturn(false);
         var journal = mock(ModuleFileTransactions.class);
         when(framework.getModuleFileTransactions()).thenReturn(journal);
-        when(journal.pendingIdentifyString("Demo")).thenReturn("demo");
+        when(journal.updateTarget("Demo", loaded)).thenReturn(new ModuleFileTransactions.UpdateTarget("demo", List.of()));
         var staged = result(ModuleFileTransactions.StageResult.Outcome.ALREADY_STAGED, null, "1.1", null);
         utils.when(() -> PluginInstallUtils.stageUpdate("demo", sender)).thenReturn(staged);
 

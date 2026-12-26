@@ -1008,8 +1008,7 @@ public final class CloudFeatures {
             Bindings bindings = new Bindings();
             bindings.onlineMode = () -> Bukkit.getServer() != null && Bukkit.getOnlineMode();
             bindings.commands = plugin::getCommandExecutionManager;
-            bindings.mainThread = runnable -> PluginInitiationUtils.scheduleUnlessDisabling("UltiCloud request",
-                    () -> FrameworkScheduling.scheduler().global().run(runnable));
+            bindings.mainThread = runnable -> PluginInitiationUtils.runForPanel("UltiCloud request", 0L, runnable);
             bindings.levelDirectory = () -> Bukkit.getServer().getLevelDirectory();
             bindings.listeners = listener -> Bukkit.getPluginManager().registerEvents(listener, plugin);
             bindings.disabling = () -> !PluginInitiationUtils.isAcceptingPanelMessages();
