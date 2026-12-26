@@ -35,8 +35,10 @@ import com.ultikits.ultitools.entities.Capability;
  * is always declared as well, and {@link ScheduleRequestHandler} answers {@code disabled_by_config} while a switch is
  * off. {@code commands:formatted} is always declared; it adds a field to the result of a command that ran.
  * {@code server:info} and {@code telemetry:plugin-details} are always declared, because they say what this version can
- * do; {@code MONITORING} decides what is sent. {@code backups} is never declared. Module names
- * {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list never exceeds {@link #MAX_NAMES}.
+ * do; {@code MONITORING} decides what is sent. {@code server:scan} (contract 2.4.0) is always declared: it says only
+ * that this version supports it, and its handler answers {@code disabled_by_config} while {@code MONITORING} is off.
+ * {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list
+ * never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
  * switch again for every request; a switch turned off after the handshake refuses the request with
@@ -78,6 +80,8 @@ final class AgentCapabilities {
     static final String TELEMETRY_PLUGIN_DETAILS = "telemetry:plugin-details";
     /** {@code server.info}. Declared whatever the switch; while it is off the request is answered so. */
     static final String SERVER_INFO = "server:info";
+    /** Declared whatever its switch says: {@link ServerScanHandler} itself answers {@code disabled_by_config}. */
+    static final String SERVER_SCAN = "server:scan";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -85,7 +89,7 @@ final class AgentCapabilities {
     private static final List<String> ALWAYS_DECLARED = List.of(
             POWER, LINK, UPM_PENDING, ON_DEMAND, PLAYER_DIRECTORY, BansHandler.CAPABILITY, WORLD_SETTINGS,
             TELEMETRY_PERFORMANCE, COMMAND_COMPLETION, FILES_MANAGE, SCHEDULE, COMMANDS_FORMATTED, SERVER_INFO,
-            TELEMETRY_PLUGIN_DETAILS);
+            TELEMETRY_PLUGIN_DETAILS, SERVER_SCAN);
 
     /** Contract name to the switch that decides it, in hello order; {@code null} is the error-report key. */
     private static final Map<String, Capability> SWITCHES = new LinkedHashMap<>();
@@ -173,8 +177,8 @@ final class AgentCapabilities {
      * @param contractCapability a contract capability name, or the module sentinel
      * @return whether the operator allows it now: its switch for a mapped name; always for {@code power} and
      *         {@code players:directory}, {@code players:bans}, {@code worlds:settings}, {@code commands:complete},
-     *         {@code files:manage} and {@code schedule} (their handlers apply the switches), {@code link}, module names and
-     *         the module sentinel; never for {@code backups} or an unknown name
+     *         {@code files:manage}, {@code schedule} and {@code server:scan} (their handlers apply the switches),
+     *         {@code link}, module names and the module sentinel; never for {@code backups} or an unknown name
      */
     boolean enabled(String contractCapability) {
         if (contractCapability == null) {

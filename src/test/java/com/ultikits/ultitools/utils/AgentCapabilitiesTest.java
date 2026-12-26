@@ -51,7 +51,7 @@ class AgentCapabilitiesTest {
                 "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
                 "commands:complete", "files:manage", "schedule", "commands:formatted",
-                "server:info", "telemetry:plugin-details");
+                "server:info", "telemetry:plugin-details", "server:scan");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
     }
@@ -100,7 +100,7 @@ class AgentCapabilitiesTest {
         assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
                 "commands:complete", "files:manage", "schedule", "commands:formatted",
-                "server:info", "telemetry:plugin-details");
+                "server:info", "telemetry:plugin-details", "server:scan");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
         after.removeAll(before);
@@ -165,7 +165,7 @@ class AgentCapabilitiesTest {
         assertThat(names).hasSize(64);
         assertThat(names).contains("power", "link", "upm:pending", "on-demand", "players:bans", "worlds:settings",
                 "files:manage", "schedule", "commands:formatted", "server:info", "telemetry:plugin-details",
-                "modules:m00@1.0.0", "modules:m42@1.0.0").doesNotContain("modules:m43@1.0.0", "modules:m79@1.0.0");
+                "server:scan", "modules:m00@1.0.0", "modules:m41@1.0.0").doesNotContain("modules:m42@1.0.0", "modules:m79@1.0.0");
     }
 
     @Test
@@ -179,5 +179,13 @@ class AgentCapabilitiesTest {
     @Test
     void helloWithoutInstalledFeaturesAlsoDeclaresPendingChanges() {
         assertThat(CloudSession.frameworkCapabilities()).contains("upm:pending");
+    }
+
+    @Test
+    @DisplayName("the scan is declared and admitted with monitoring off; its handler answers the switch")
+    void scanIsDeclaredWithItsSwitchOff() {
+        assertThat(on).isEmpty();
+        assertThat(capabilities.helloCapabilities()).contains("server:scan").doesNotContain("telemetry");
+        assertThat(capabilities.enabled("server:scan")).isTrue();
     }
 }

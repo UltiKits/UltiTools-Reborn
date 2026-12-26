@@ -33,6 +33,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.server.ServerLoadEvent;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
@@ -85,8 +86,8 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
  * {@code history.request} (contract 2.3.0), {@code players.search}, {@code players.get}, {@code bans.*},
- * {@code world.settings.get}, {@code world.settings.update}, {@code world.save}, {@code command.complete} and
- * {@code server.info} (contract 2.4.0), and {@code schedule.*} (contract 2.5.0).
+ * {@code world.settings.get}, {@code world.settings.update}, {@code world.save}, {@code command.complete},
+ * {@code server.info} and {@code server.scan} (contract 2.4.0), and {@code schedule.*} (contract 2.5.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -153,6 +154,8 @@ public final class CloudFeatures {
     private final CommandCompletionHandler commandCompletion;
     /** One for every connection, because its answer does not change while the server runs. */
     private final ServerInfoHandler serverInfo;
+    /** One for every connection, so requests share a running scan; {@code null} when not bound. */
+    private final ServerScanHandler serverScan;
 
     /** Cancels the main-thread sampling task, or {@code null} before the server is linked. Guarded by {@code this}. */
     private Runnable mainTimerCancel;
@@ -181,6 +184,9 @@ public final class CloudFeatures {
                         bindings.mainThread, timers);
         this.serverInfo = new ServerInfoHandler(() -> bindings.switches.test(Capability.MONITORING));
         outbound.pluginDetailsAccepted(live -> gatewayAccepted(live, AgentCapabilities.TELEMETRY_PLUGIN_DETAILS));
+        this.serverScan = bindings.everyTick == null ? null : new ServerScanHandler(bindings.everyTick,
+                () -> bindings.switches.test(Capability.MONITORING), timers, Bukkit::getWorlds, bindings.clock,
+                System::nanoTime);
     }
 
     /**
@@ -287,6 +293,9 @@ public final class CloudFeatures {
             worker.close();
         }
         playerLinkChannel.onChannelClosed();
+        if (serverScan != null) {
+            serverScan.shutdown();
+        }
         handlerThread.shutdown();
         timers.shutdown();
         Runnable cancel;
@@ -361,6 +370,9 @@ public final class CloudFeatures {
             router.register(PlayerDirectory.GET, playerDirectory);
         }
         router.register(ServerInfoHandler.TYPE, serverInfo);
+        if (serverScan != null) {
+            router.register(ServerScanHandler.TYPE, serverScan);
+        }
         // The protocol layer consumes inbound error frames itself; the link channel hears them as reply listener.
         protocol.addReplyListener(playerLinkChannel::onErrorReply);
         protocol.addLifecycleListener(new AgentProtocol.Listener() {
@@ -938,6 +950,11 @@ public final class CloudFeatures {
          * plugin is disabled; {@code null} measures no ticks.
          */
         Consumer<DoubleConsumer> tickEnds;
+        /**
+         * Runs a task on the server thread once a tick, also while an empty server is paused, and returns what stops
+         * it; called from any thread. {@code null} serves no {@code server.scan}.
+         */
+        Function<Runnable, Runnable> everyTick;
         /** Epoch milliseconds for the telemetry cadence and the log rate bucket. */
         LongSupplier clock = System::currentTimeMillis;
 
@@ -980,6 +997,17 @@ public final class CloudFeatures {
                     Bukkit.getPluginManager().registerEvents(new TickListener(ticks), plugin);
                 }
             });
+            bindings.everyTick = task -> {
+                if (PluginInitiationUtils.isAcceptingPanelMessages()) {
+                    try {
+                        // Not the framework scheduler: Paper does not run its global tasks on a paused empty server.
+                        return Bukkit.getScheduler().runTaskTimer(plugin, task, 1L, 1L)::cancel;
+                    } catch (IllegalPluginAccessException disabledMeanwhile) {
+                        PanelConnectionLog.log(Level.FINE, "UltiCloud: no scan starts while UltiTools is disabling.");
+                    }
+                }
+                return () -> { };
+            };
             bindings.power = BukkitPowerExecutor::create;
             bindings.schedule = plugin::getScheduledTasks;
             bindings.actionLog = entry -> {

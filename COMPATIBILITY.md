@@ -1015,6 +1015,26 @@ Module authors need no change, and nothing new is sent about a module. External 
 `UltiToolsAPI.connect(this)` need no change either: the authors, website and dependencies in their `plugin.yml` or
 `paper-plugin.yml` now appear in the panel.
 
+#### Entities and block entities by chunk (7.12)
+
+As of 7.12.0, the panel can ask a linked server which loaded chunks hold the most entities and block entities, and of
+which types (`server.scan`). Earlier versions do not say where the entities are or which types they are.
+
+- The `hello` declares the new capability `server:scan`, whatever the switches say. There is no new configuration key:
+  with `ultipanel.capabilities.monitoring` (default `true`) off, a request is answered `disabled_by_config`, with the
+  key in `details.setting`. A scan that is running when the switch goes off ends with the same answer.
+- Nothing runs until a request arrives. The scan then uses about 2 ms of each tick, and answers after 20 seconds at
+  the latest. If it is not finished by then, the answer holds what was counted so far and has `complete: false`.
+  Requests that arrive during a scan get its result.
+- One tick of a scan is longer: the server lists a world's loaded chunks in a single call. With 10,000 loaded chunks
+  that takes about 7 ms, at most some 15 ms, in the first scan after a server start, and about 1 to 2 ms in later ones.
+- Only loaded chunks are counted. The scan never loads a chunk.
+- The world keeps changing during a scan. An entity that moves to another chunk can be counted twice or not at all,
+  and a chunk that unloads before its turn counts as scanned and empty.
+- `entities` includes online players, dropped items and other entities that are not animals or monsters.
+
+Neither modules nor external plugins using `UltiToolsAPI.connect(this)` need a change.
+
 #### Command output with colours (7.12)
 
 As of 7.12.0, the result of a panel command keeps the colours, the text decorations, the hover text and the click
@@ -1078,8 +1098,8 @@ Rename the action, and have the panel side send the new `action`. Other actions 
   against an earlier version, a `switch` expression over `Capability` without a `default` throws `MatchException` when it
   meets it. Add a `default` branch and recompile; other code needs no change.
 - Known limitation: a connection declares at most 64 capability names, the framework's own first. As of 7.12.0 there
-  are four more of those, which leaves 43 names for modules and external plugins that answer panel requests with the
-  default switches, and 36 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
+  are five more of those, which leaves 42 names for modules and external plugins that answer panel requests with the
+  default switches, and 35 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
   alphabetical order of their identifiers, have no panel functions, and the log does not say which they are.
 
 ### Module loading and components (7.12)
@@ -2599,6 +2619,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.10.0 | `71000` |
 | 7.10.1 | `71001` |
 | 7.11.0 | `71100` |
+| 7.12.0 | `71200` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
@@ -6695,6 +6716,7 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 | Scheduled tasks (as of 7.12.0) | `schedule.list`, `schedule.save`, `schedule.delete`, `schedule.run` on [the tasks the server runs on a schedule](#managing-the-scheduled-tasks-from-the-panel-712) | `monitoring` (list), `schedule` (save, delete, run) |
 | Telemetry and snapshot requests | `status` (as of 7.11.0 with [tick times and counts](#events-and-panel-711)), `players.snapshot`, `plugins.snapshot` (as of 7.12.0 with [plugin details](#events-and-panel-712)), `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
 | Server information | `server.info` and its result, as of 7.12.0 ([what it contains](#events-and-panel-712)) | `monitoring` |
+| Chunk scan (7.12.0) | `server.scan`, answered by `op.progress` while it runs and by `server.scan.result`; see [Events and panel (7.12)](#events-and-panel-712) | `monitoring`; `server:scan` is always declared |
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
 | Files with versions | `files.list`, `files.read` (content, `version` = SHA-256 of the raw bytes), `files.write` (requires `baseVersion`, `file_changed` on mismatch), `files.delete` (files only) and, as of 7.11.0, `files.create`, `files.move`, `files.copy`, inside the editable roots | `file-read`, `file-write` (also create, move and copy), `file-delete` |
@@ -6765,7 +6787,7 @@ matches) is `DENIED` with the reply’s message as `reason`. `ALLOWED` means the
 request was carried out: the file read, the directory listed, the change made, at least one configuration key
 written. A request refused because its `ultipanel.capabilities.*` switch is off is one `DENIED` line from the switch
 gate. As of 7.11.0, the read-only requests `bans.list`, `players.search`, `players.get`, `world.settings.get` and
-`command.complete` and, as of 7.12.0, `schedule.list` and `server.info` are the exception: they write no line, also when their switch is
+`command.complete` and, as of 7.12.0, `schedule.list`, `server.info` and `server.scan` are the exception: they write no line, also when their switch is
 off. A served `snapshot.request`
 is one `ALLOWED` line with capability `MONITORING`, actor `panel` and the requested target names joined by commas in
 request order as its target. A malformed request,
@@ -6827,6 +6849,8 @@ working until the connection closes, except those that need the server thread, w
   before the disable began, because the first of these requests starts the player list on the server thread.
 - As of 7.11.0, `command.complete` gets no suggestions: it fails with `internal_error` after 2.5 seconds, or stays
   unanswered if the connection closes first.
+- As of 7.12.0, `server.scan` counts no further, also when it is already running. It gets no answer, unless the
+  connection is still open when its 20 seconds are over; that answer has `complete: false`.
 
 The disable waits, at most 5 seconds, for changes already under way,
 including work handed to a module responder or the player-link handler, so no change happens after the remote

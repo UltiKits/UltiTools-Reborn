@@ -213,7 +213,8 @@ class InboundWiringTest {
                 "properties:read", "properties:write", "power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
                 "commands:complete", "files:manage", "schedule", "commands:formatted",
-                "server:info", "telemetry:plugin-details", "modules:ultimail@1.2.0");
+                "server:info", "telemetry:plugin-details", "server:scan",
+                "modules:ultimail@1.2.0");
         assertThat(hello.getAsJsonObject("payload").getAsJsonObject("settings").get("powerActionsEnabled")
                 .getAsBoolean()).isFalse();
     }
