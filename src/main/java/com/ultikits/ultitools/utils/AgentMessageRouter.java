@@ -160,7 +160,7 @@ public final class AgentMessageRouter {
     private void dispatchAdmitted(Envelope envelope, CloudChannel channel) {
         AgentMessageTypes.Spec spec = AgentMessageTypes.spec(envelope.type);
         String capability = spec.capability();
-        if (spec.direction() == AgentMessageTypes.Direction.DOWN && capability != null
+        if (spec.direction() != AgentMessageTypes.Direction.UP && capability != null
                 && !capabilityEnabled.test(capability)) {
             String message = refusalForCapability.apply(capability);
             refuse(channel, envelope.id, capability, message);

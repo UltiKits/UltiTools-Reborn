@@ -4,6 +4,7 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -28,6 +29,9 @@ public final class RemoteRequestHandlers {
             Arrays.asList("files.list", "files.read", "files.write", "files.delete",
                     "files.create", "files.move", "files.copy"));
 
+    /** The request types the transfer handler answers. */
+    public static final List<String> TRANSFER_TYPES = RemoteFileTransfers.TYPES;
+
     /** The request types the {@code server.properties} handler answers. */
     public static final List<String> PROPERTY_TYPES = Collections.unmodifiableList(
             Arrays.asList("properties.get", "properties.update"));
@@ -44,6 +48,16 @@ public final class RemoteRequestHandlers {
     public static CloudRequestHandler files(FileOperationManager files, File serverRoot,
                                             Consumer<RemoteActionLog.Entry> actionLog) {
         return new RemoteFileOperations(files, serverRoot, actionLog);
+    }
+
+    /**
+     * @param files     the file manager whose guard resolves every remote path
+     * @param actionLog receives one entry per decided {@code files.upload.commit}
+     * @return the handler of {@link #TRANSFER_TYPES} for one connection
+     */
+    public static RemoteFileTransfers transfers(FileOperationManager files, Consumer<RemoteActionLog.Entry> actionLog) {
+        return new RemoteFileTransfers(new RemoteFileOperations(files, files.serverRoot(), actionLog).changes(),
+                () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
     }
 
     /**

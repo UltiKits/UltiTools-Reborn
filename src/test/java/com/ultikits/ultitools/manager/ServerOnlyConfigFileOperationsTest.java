@@ -5,10 +5,12 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -37,9 +39,9 @@ import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * The framework's own {@code config.yml} is changed on the server only: {@code files.write},
- * {@code files.delete}, {@code files.create}, {@code files.move} and {@code files.copy} refuse it wherever the data
- * folder is and however the request reaches it, while reading it, copying it elsewhere and changing any other plugin's
- * configuration work.
+ * {@code files.delete}, {@code files.create}, {@code files.move}, {@code files.copy} and an upload refuse it wherever the
+ * data folder is and however the request reaches it, while reading it, downloading it, copying it elsewhere and changing
+ * any other plugin's configuration work.
  */
 @DisplayName("the framework's own config.yml is changed on the server only")
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
@@ -91,6 +93,8 @@ class ServerOnlyConfigFileOperationsTest {
         router.register("files.create", handler);
         router.register("files.move", handler);
         router.register("files.copy", handler);
+        RemoteFileTransfers transfers = new RemoteFileTransfers(handler.changes(), () -> 0L);
+        RemoteFileTransfers.TYPES.forEach(type -> router.register(type, transfers));
     }
 
     @Test
@@ -293,6 +297,42 @@ class ServerOnlyConfigFileOperationsTest {
         assertThat(tmp.resolve(CONFIG)).hasContent(ORIGINAL);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"config.yml", "config.yml.bak"})
+    @DisplayName("an upload whose directory became a link to the data folder before its commit is refused and recorded")
+    void anUploadIsJudgedAgainAtItsCommit(String name) throws IOException {
+        Files.createDirectories(tmp.resolve("plugins/UltiTools"));
+        Path directory = Files.createDirectories(tmp.resolve("plugins/dir"));
+        String id = openTransfer(uploadRequest("plugins/dir/" + name));
+        assertThat(dispatch(transferRequest("files.upload.chunk/valid/last-chunk.json", id, 0)).get("status").getAsString())
+                .isEqualTo("ok");
+        Files.delete(directory);
+        symlink(directory, tmp.resolve("plugins/UltiTools"));
+
+        assertChangesNothing(transferRequest("files.upload.commit/valid/basic.json", id, null));
+    }
+
+    @Test
+    @DisplayName("it can still be downloaded, byte for byte")
+    void itCanBeDownloaded() throws IOException {
+        write(CONFIG);
+        String id = openTransfer(request("files.download.open/valid/basic.json", CONFIG));
+        JsonObject chunk = dispatch(transferRequest("files.download.chunk/valid/first.json", id, 0));
+        assertThat(Base64.getDecoder().decode(chunk.getAsJsonObject("data").get("data").getAsString()))
+                .isEqualTo(ORIGINAL.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    @DisplayName("another plugin's config.yml can be uploaded")
+    void otherConfigurationsCanBeUploaded() throws IOException {
+        Files.createDirectories(tmp.resolve("plugins/Example"));
+        String id = openTransfer(uploadRequest("plugins/Example/config.yml"));
+        dispatch(transferRequest("files.upload.chunk/valid/last-chunk.json", id, 0));
+        assertThat(dispatch(transferRequest("files.upload.commit/valid/basic.json", id, null)).get("status").getAsString())
+                .isEqualTo("ok");
+        assertThat(tmp.resolve("plugins/Example/config.yml")).hasContent(ORIGINAL);
+    }
+
     @Test
     @DisplayName("another plugin's config.yml can be created, moved and copied")
     void otherConfigurationsCanBeCreatedMovedAndCopied() throws IOException {
@@ -312,6 +352,11 @@ class ServerOnlyConfigFileOperationsTest {
         assertChangesNothing(createRequest(target, "dir"));
         assertChangesNothing(RemoteFileChangesTest.request("files.move", "plugins/own.txt", target));
         assertChangesNothing(RemoteFileChangesTest.request("files.copy", "plugins/own.txt", target));
+        Map<String, String> before = contents();
+        audit.clear();
+        assertRefused(uploadRequest(target));
+        assertThat(contents()).isEqualTo(before);
+        assertThat(audit).as("an upload that never opened is not recorded").isEmpty();
     }
 
     /** The request is refused with the rule, recorded once as denied, and every file keeps its name and bytes. */
@@ -344,6 +389,35 @@ class ServerOnlyConfigFileOperationsTest {
             }
         }
         return found;
+    }
+
+    /** Announces an upload of {@link #ORIGINAL}. */
+    private static JsonObject uploadRequest(String path) {
+        JsonObject frame = request("files.upload.open/valid/basic.json", path);
+        byte[] content = ORIGINAL.getBytes(StandardCharsets.UTF_8);
+        frame.getAsJsonObject("payload").addProperty("sizeBytes", content.length);
+        frame.getAsJsonObject("payload").addProperty("sha256", RemoteFileOperations.sha256Hex(content));
+        return frame;
+    }
+
+    private String openTransfer(JsonObject request) {
+        JsonObject payload = dispatch(request);
+        assertThat(payload.get("status").getAsString()).as(payload.toString()).isEqualTo("ok");
+        return payload.getAsJsonObject("data").get("transferId").getAsString();
+    }
+
+    /** A request within a transfer; an uploaded chunk is all of {@link #ORIGINAL}. */
+    private static JsonObject transferRequest(String fixture, String id, Integer index) {
+        JsonObject frame = ContractFixtures.object("fixtures/agent/" + fixture);
+        JsonObject payload = frame.getAsJsonObject("payload");
+        payload.addProperty("transferId", id);
+        if (index != null) {
+            payload.addProperty("index", index);
+        }
+        if (payload.has("data")) {
+            payload.addProperty("data", Base64.getEncoder().encodeToString(ORIGINAL.getBytes(StandardCharsets.UTF_8)));
+        }
+        return frame;
     }
 
     private static JsonObject createRequest(String path, String type) {

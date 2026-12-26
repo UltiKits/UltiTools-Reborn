@@ -45,9 +45,9 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
  *       after a restart is acknowledged and never run), then {@code command.result} / {@code server.power.result}
  *       {@code internal_error};</li>
  *   <li>{@code files.write}, {@code files.delete}, {@code files.create}, {@code files.move}, {@code files.copy},
- *       {@code properties.update}, {@code config.update}, {@code player.action}, {@code bans.add}, {@code bans.remove},
- *       {@code module.request}, {@code world.settings.update}, {@code world.save}, {@code schedule.save},
- *       {@code schedule.delete}, {@code schedule.run}: their result type with {@code internal_error};</li>
+ *       {@code files.upload.commit}, {@code properties.update}, {@code config.update}, {@code player.action},
+ *       {@code bans.add}, {@code bans.remove}, {@code module.request}, {@code world.settings.update},
+ *       {@code world.save}, {@code schedule.save}, {@code schedule.delete}, {@code schedule.run}: their result type with {@code internal_error};</li>
  *   <li>{@code credential.rotate}: its acknowledgement has no failure form, so the generic {@code error}
  *       {@code internal_error} with {@code replyTo}; the gateway sends the rotation again after the next welcome;</li>
  *   <li>{@code player.link.completed}: an at-least-once event, not a request. It is left unanswered, so the gateway
@@ -92,6 +92,7 @@ final class ShutdownGate {
         cover(refusals, results, "files.create", Refusal.RESULT, "files.create.result");
         cover(refusals, results, "files.move", Refusal.RESULT, "files.move.result");
         cover(refusals, results, "files.copy", Refusal.RESULT, "files.copy.result");
+        cover(refusals, results, "files.upload.commit", Refusal.RESULT, "files.upload.commit.result");
         cover(refusals, results, "properties.update", Refusal.RESULT, "properties.update.result");
         cover(refusals, results, "config.update", Refusal.RESULT, "config.update.result");
         cover(refusals, results, "player.action", Refusal.RESULT, "player.action.result");

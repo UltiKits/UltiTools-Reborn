@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
+import java.util.function.LongSupplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -36,6 +37,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.FileOperationManager;
 import com.ultikits.ultitools.manager.OutboundTestAccess;
 import com.ultikits.ultitools.manager.RemoteActionLog;
+import com.ultikits.ultitools.manager.RemoteFileTransfers;
 import com.ultikits.ultitools.manager.RemoteRequestHandlers;
 import com.ultikits.ultitools.manager.ServerPropertiesManager;
 import com.ultikits.ultitools.stub.UltiCloudStub;
@@ -89,6 +91,8 @@ public final class V2StubSession implements AutoCloseable {
     private Set<String> refused = Set.of();
     private volatile DoubleConsumer tickEnds;
     private final AtomicInteger tickBindings = new AtomicInteger();
+    private LongSupplier transferClock = System::currentTimeMillis;
+    private volatile RemoteFileTransfers transfers;
     private long lastTimerRun;
     private UltiCloudStub.Handle stub;
     private CloudFeatures features;
@@ -121,6 +125,23 @@ public final class V2StubSession implements AutoCloseable {
     public V2StubSession onDemand() {
         onDemand = true;
         return this;
+    }
+
+    /** Replaces the clock that decides when a file transfer is idle. */
+    public V2StubSession transferClock(LongSupplier clock) {
+        transferClock = clock;
+        return this;
+    }
+
+    /** Takes the file transfers from the production binding, with the production clock. */
+    public V2StubSession productionTransfers() {
+        transferClock = null;
+        return this;
+    }
+
+    /** @return the file transfers of the newest connection */
+    public RemoteFileTransfers transfers() {
+        return transfers;
     }
 
     /**
@@ -246,6 +267,12 @@ public final class V2StubSession implements AutoCloseable {
         bindings.monitor = OutboundTestAccess::newMonitor;
         bindings.files = () -> RemoteRequestHandlers.files(new FileOperationManager(), serverRoot.toFile(),
                 bindings.actionLog);
+        var productionTransfers = bindings.transfers;
+        bindings.transfers = () -> {
+            transfers = transferClock == null ? productionTransfers.get()
+                    : OutboundTestAccess.transfers(serverRoot.toFile(), bindings.actionLog, transferClock);
+            return transfers;
+        };
         bindings.properties = () -> RemoteRequestHandlers.properties(
                 new ServerPropertiesManager(serverRoot.toFile()), bindings.actionLog);
         bindings.modules = Collections::emptyList;

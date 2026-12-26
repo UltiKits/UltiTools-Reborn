@@ -35,8 +35,8 @@ public enum Capability {
             "面板是否可以接收玩家上线、下线与命令等实时事件（没有聊天事件）。"
     )),
     FILE_READ("file-read", true, Arrays.asList(
-            "Whether the panel may read and list files within the editable roots.",
-            "面板是否可以在可编辑根目录内读取与列出文件。"
+            "Whether the panel may read, list and download files within the editable roots.",
+            "面板是否可以在可编辑根目录内读取、列出与下载文件。"
     )),
     FILE_WRITE("file-write", false, Arrays.asList(
             "Whether the panel may write or upload files within the editable roots.",

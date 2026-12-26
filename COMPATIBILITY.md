@@ -1092,14 +1092,48 @@ name or identifier is. If a module lets the exception escape from `registerSelf(
 load that module. If an external plugin lets it escape from `onEnable()`, Paper logs it and disables that plugin.
 Rename the action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
 
+#### Transferring files with the panel (7.12)
+
+- As of 7.12.0, the panel can download any unprotected file of up to 10 MiB (10,485,760 bytes) inside the editable roots
+  and upload one there as a new file (`files.download.*`, `files.upload.*`, `files.transfer.abort`; capability `files:transfer`).
+  Downloads use the existing switch `ultipanel.capabilities.file-read`, which is `true` by default, and uploads
+  `ultipanel.capabilities.file-write`, which is `false` by default. A server that already has a switch on allows its
+  direction after the upgrade; to keep the panel from it, set the switch to `false` and run `/ul reload`.
+  - Because `file-read` is on by default, the panel can download files after the upgrade that it could not open before:
+    `files.read` takes only text of up to 384 KiB, a download takes any content. Examples are databases under `plugins/`
+    and compressed old logs under `logs/`. A download leaves no entry in the remote action log. If you do not want this,
+    set `file-read` to `false`. The panel then can no longer list directories, open files or show the configuration of
+    modules either. It therefore cannot edit an existing file or a module setting, even with `file-write` on, because
+    such a change names the version that was read.
+  - The `hello` declares `files:transfer` whatever the switches say. With one off, a request of its direction is
+    answered `disabled_by_config`, with the key in `details.setting`. A transfer can be aborted with both off.
+  - An upload never replaces a file: when the target name exists, when the upload starts or when it ends, the answer is
+    `already_exists` and nothing changes. The rules of `files.copy` for its target apply, so a `.jar`, any other
+    protected file, UltiTools' own `config.yml` and a name the framework cleans up are refused (`path_not_allowed`).
+  - An uploaded file appears complete or not at all, with the exception for file systems without hard links below. It is
+    kept in memory until the panel ends the upload, and its length and SHA-256 are checked first. A download is the file as it was when the download started.
+  - At most two transfers run at a time for one server; a third is answered `rate_limited`. A transfer ends when it is
+    aborted, after 60 seconds without a request, and when the connection or the framework stops; nothing is left then,
+    and it cannot be continued. The two together hold up to 20 MiB of memory.
+  - Known limitations: a crash while a finished upload is being written leaves its temporary file,
+    `.ultitools-copy-<number>.tmp` beside the target, which is never deleted by itself; delete it once no upload or copy
+    is running. On a file system without hard links, a crash at the moment a file gets its new name can leave an empty
+    file of that name, and what another program writes into that file at that moment is lost, as for a copy. When 64
+    file requests of the panel are already waiting, the request that ends an upload is refused (`rate_limited`) and the
+    upload stays open; it can be ended again within 60 seconds.
+  - Each upload the panel ends is one entry `files.upload.commit` in the remote action log, refused or not. Downloads,
+    and uploads that never get that far, are not recorded.
+  - Modules and external plugins need no change. They are not told about an uploaded file and see it when they next look,
+    as after a change made on disk.
+
 #### New `Capability` constant and the limit on capability names (7.12)
 
 - As of 7.12.0, the public enum `Capability` has one more constant, `SCHEDULE`. In a module or external plugin compiled
   against an earlier version, a `switch` expression over `Capability` without a `default` throws `MatchException` when it
   meets it. Add a `default` branch and recompile; other code needs no change.
 - Known limitation: a connection declares at most 64 capability names, the framework's own first. As of 7.12.0 there
-  are five more of those, which leaves 42 names for modules and external plugins that answer panel requests with the
-  default switches, and 35 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
+  are six more of those, which leaves 41 names for modules and external plugins that answer panel requests with the
+  default switches, and 34 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
   alphabetical order of their identifiers, have no panel functions, and the log does not say which they are.
 
 ### Module loading and components (7.12)
@@ -6720,6 +6754,7 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
 | Files with versions | `files.list`, `files.read` (content, `version` = SHA-256 of the raw bytes), `files.write` (requires `baseVersion`, `file_changed` on mismatch), `files.delete` (files only) and, as of 7.11.0, `files.create`, `files.move`, `files.copy`, inside the editable roots | `file-read`, `file-write` (also create, move and copy), `file-delete` |
+| File transfers (as of 7.12.0) | `files.download.open`, `files.download.chunk`; `files.upload.open`, `files.upload.chunk`, `files.upload.commit`; `files.transfer.abort`; see [Transferring files with the panel](#transferring-files-with-the-panel-712) | `file-read` (download), `file-write` (upload) |
 | `server.properties` | `properties.get` (the 14 common keys, typed, with `version`) and `properties.update` (12 writable keys); `online-mode` and `white-list` are read-only | `server-properties` |
 | Module requests | `module.request` and `module.response`, as above | `modules:<id>@<X.Y.Z>` |
 | Player links | `player.link.create`, `.created`, `.completed`, `.completed.result`, `.expired` | always declared |
@@ -6776,9 +6811,9 @@ the changelogs across pages. JAR size and hash verification are unchanged.
 `action` of a file, configuration or `server.properties` request is the protocol 2.1.0 request type
 (`files.read`, `files.list`, `files.write`, `files.delete`, `config.update`, `properties.get`, `properties.update`);
 as of 7.11.0 the same holds for `files.create`, `files.move`, `files.copy`, `bans.add`, `bans.remove`,
-`world.settings.update` and `world.save`; as of 7.12.0, it holds for `schedule.delete` and `schedule.run`, while
-`schedule.save` is written as `schedule.save.create` or `schedule.save.update`, and as `schedule.save` when its switch
-is off;
+`world.settings.update` and `world.save`; as of 7.12.0, it holds for `files.upload.commit`, `schedule.delete` and
+`schedule.run`, while `schedule.save` is written as `schedule.save.create` or `schedule.save.update`, and as
+`schedule.save` when its switch is off;
 power and player actions are `server.power.<action>`
 and `player.action.<action>`, and a run or blocked command keeps `execute_command` (a switch refusal is written with
 the request type, `command.execute`). A permitted file request that
@@ -6787,10 +6822,10 @@ matches) is `DENIED` with the reply’s message as `reason`. `ALLOWED` means the
 request was carried out: the file read, the directory listed, the change made, at least one configuration key
 written. A request refused because its `ultipanel.capabilities.*` switch is off is one `DENIED` line from the switch
 gate. As of 7.11.0, the read-only requests `bans.list`, `players.search`, `players.get`, `world.settings.get` and
-`command.complete` and, as of 7.12.0, `schedule.list`, `server.info` and `server.scan` are the exception: they write no line, also when their switch is
-off. A served `snapshot.request`
-is one `ALLOWED` line with capability `MONITORING`, actor `panel` and the requested target names joined by commas in
-request order as its target. A malformed request,
+`command.complete` and, as of 7.12.0, `schedule.list`, `server.info`, `server.scan` and the other
+requests of a file transfer are the exception: they write no line, also when their switch is off. A served
+`snapshot.request` is one `ALLOWED` line with capability `MONITORING`, actor `panel` and the requested target names
+joined by commas in request order as its target. A malformed request,
 `config.tree`, `config.entries`, unsolicited telemetry and module requests write no line, and from the first step
 of the disable a read (`files.read`, `files.list`, `properties.get`) is still answered but writes no line either;
 a `snapshot.request` needs the server thread and is dropped unanswered, writing no line (see the shutdown window
@@ -6837,7 +6872,8 @@ explicit failure saying the server is shutting down: `command.execute` and `serv
 then fail, so a redelivery after the restart is acknowledged and never run; `files.write`, `files.delete`,
 `properties.update`, `config.update`, `player.action` and `module.request` fail with `internal_error`, as do, as of
 7.11.0, `files.create`, `files.move`, `files.copy`, `bans.add`, `bans.remove`, `world.settings.update` and `world.save`,
-and, as of 7.12.0, `schedule.save`, `schedule.delete` and `schedule.run`;
+and, as of 7.12.0, `files.upload.commit`, `schedule.save`, `schedule.delete` and `schedule.run` (an upload can still be
+opened and sent, but not ended, so it creates no file);
 `credential.rotate` gets a generic error, and the gateway sends it again after the next `welcome`. A
 `player.link.completed` is left unanswered and delivered again after the restart. Read-only requests keep
 working until the connection closes, except those that need the server thread, which takes no more work then:

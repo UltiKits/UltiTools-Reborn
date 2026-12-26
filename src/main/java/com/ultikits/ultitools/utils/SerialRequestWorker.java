@@ -30,15 +30,17 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
  * <p>
  * <b>Close.</b> {@link #close()} drops the requests that had not started (their connection is gone, so a reply could
  * not reach the gateway, and an unanswered request is one the gateway reports as timed out -- never run twice) and
- * lets the running one finish. Never waits for the thread.
+ * lets the running one finish. Never waits for the thread. What a handler keeps for this connection between requests
+ * is let go of in the same step ({@link #onClose}).
  * <p>
  * <b>Shutdown.</b> A request the {@link ShutdownGate} covers ({@code files.write}, {@code files.delete},
- * {@code files.create}, {@code files.move}, {@code files.copy}, {@code properties.update}, {@code schedule.save},
- * {@code schedule.delete}, {@code schedule.run}) asks the gate again when it starts here, because it may have been
- * queued before {@code UltiTools#onDisable} began: refused, it is answered with its shutting-down failure and never
- * runs; let in, it keeps the gate's permit until its handler returns. The file and property handlers have answered by
- * then, so {@code onDisable} waits for them before the action log closes. The {@code schedule.*} handler only hands the
- * change to the thread of {@link ScheduledTasks}, which has its own end: see {@link ShutdownGate}.
+ * {@code files.create}, {@code files.move}, {@code files.copy}, {@code files.upload.commit}, {@code properties.update},
+ * {@code schedule.save}, {@code schedule.delete}, {@code schedule.run}) asks the gate again when it starts here,
+ * because it may have been queued before {@code UltiTools#onDisable} began: refused, it is answered with its
+ * shutting-down failure and never runs; let in, it keeps the gate's permit until its handler returns. The file and
+ * property handlers have answered by then, so {@code onDisable} waits for them before the action log closes. The
+ * {@code schedule.*} handler only hands the change to the thread of {@link ScheduledTasks}, which has its own end: see
+ * {@link ShutdownGate}.
  * {@code upm.pending.revoke} takes its permit inside {@link PendingChangesHandler}; {@code upm.pending.list} is
  * read-only and does not take one.
  */
@@ -55,6 +57,7 @@ final class SerialRequestWorker {
     private final BlockingQueue<Runnable> queue;
     private final ThreadPoolExecutor executor;
     private final ShutdownGate shutdown;
+    private volatile Runnable closing = () -> { };
 
     /**
      * A worker whose requests are never refused for a shutdown.
@@ -97,6 +100,15 @@ final class SerialRequestWorker {
     void close() {
         executor.shutdown();
         queue.clear();
+        closing.run();
+    }
+
+    /**
+     * @param action runs in every {@link #close()}, on the closing thread, perhaps while the last request still runs;
+     *               must not block
+     */
+    void onClose(Runnable action) {
+        closing = Objects.requireNonNull(action, "action");
     }
 
     private void submit(final CloudRequestHandler handler, final CloudRequest request, final CloudChannel channel) {

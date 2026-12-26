@@ -51,7 +51,7 @@ class AgentCapabilitiesTest {
                 "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
                 "commands:complete", "files:manage", "schedule", "commands:formatted",
-                "server:info", "telemetry:plugin-details", "server:scan");
+                "server:info", "telemetry:plugin-details", "server:scan", "files:transfer");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
     }
@@ -100,7 +100,7 @@ class AgentCapabilitiesTest {
         assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
                 "commands:complete", "files:manage", "schedule", "commands:formatted",
-                "server:info", "telemetry:plugin-details", "server:scan");
+                "server:info", "telemetry:plugin-details", "server:scan", "files:transfer");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
         after.removeAll(before);
@@ -141,6 +141,7 @@ class AgentCapabilitiesTest {
         assertThat(capabilities.enabled("commands:formatted")).isTrue();
         assertThat(capabilities.enabled("telemetry:plugin-details")).isTrue();
         assertThat(capabilities.enabled("server:info")).isTrue();
+        assertThat(capabilities.enabled("files:transfer")).as("the handler names the switch that is off").isTrue();
         assertThat(capabilities.enabled(AgentProtocol.MODULE_CAPABILITY_SENTINEL)).isTrue();
         assertThat(capabilities.enabled("modules:ultimail@1.2.0")).isTrue();
         assertThat(capabilities.enabled("backups")).isFalse();
@@ -165,7 +166,8 @@ class AgentCapabilitiesTest {
         assertThat(names).hasSize(64);
         assertThat(names).contains("power", "link", "upm:pending", "on-demand", "players:bans", "worlds:settings",
                 "files:manage", "schedule", "commands:formatted", "server:info", "telemetry:plugin-details",
-                "server:scan", "modules:m00@1.0.0", "modules:m41@1.0.0").doesNotContain("modules:m42@1.0.0", "modules:m79@1.0.0");
+                "server:scan", "files:transfer",
+                "modules:m00@1.0.0", "modules:m40@1.0.0").doesNotContain("modules:m41@1.0.0", "modules:m79@1.0.0");
     }
 
     @Test
