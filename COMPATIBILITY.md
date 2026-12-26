@@ -971,9 +971,10 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   so that a restart loses every ban in it. Free disk space or make the file writable, then ban or lift any one player
   before restarting: that write saves the whole list, earlier changes included.
 - Known limitation: Paper builds no profile for an offline player whose name is longer than 16 characters or has
-  characters outside printable ASCII, which offline-mode servers let join. Such a player is banned under the name the
-  server still remembers in `usercache.json`, or by UUID alone when it remembers none. The panel lists every such ban
-  and can lift it, but without a name unless the UUID is the offline-mode one of the name.
+  characters outside printable ASCII. Paper 26.3 lets nobody join under a name outside printable ASCII, but older
+  records can still hold one. Such a player is banned under the name the server still remembers in `usercache.json`,
+  or by UUID alone when it remembers none. The panel lists every such ban and can lift it, but without a name unless
+  the UUID is the offline-mode one of the name.
 - Module authors and external plugin developers need no change: bans made through Bukkit's ban list appear in the
   panel with the source they were given.
 
