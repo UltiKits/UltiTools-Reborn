@@ -921,6 +921,13 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Start-up (7.12.1)
 
+As of 7.12.1, UltiTools logs a warning when `plugins/UltiTools/config.yml` does not exist and cannot be created, for
+example in a read-only folder (#2020). Previously the only trace was the server's own line `Could not save config.yml
+to ...`, and nothing said that UltiTools was running on its built-in default settings. The warning names the file, the
+reason and the data store type in use. UltiTools still starts, as before. Server owners: let the server's user write to the
+folder, or put the file back from a backup, then restart. Module authors and external plugin developers need no
+change.
+
 #### Events and panel (7.12.1)
 
 #### Services and helpers (7.12.1)

@@ -60,6 +60,7 @@ startup:
   server_uuid_failed: "Could not obtain the server UUID!<error>"
   legacy_lang_folders: "UltiTools 7.0 no longer reads lang/ folders: <folders>. Write any translations you changed to messages/\\<locale>.yml in the new format."
   legacy_lang_folders_more: "and <count:'0'> more"
+  config_defaults: "UltiTools is running on its built-in default settings, because <file> does not exist and could not be created (<error>). The data store type is now '<store>'; if this server used another one, that data is not in use. Let the server's user write to that folder, or put config.yml back from a backup, then restart the server."
   config_refused: "UltiTools did not start, because it cannot read its settings from <file>. Reason: <reason>."
   config_refused_fix: "Fix the file or restore it from a backup, then restart the server. UltiTools did not change it and did not fall back to its default settings, because they can select a different data store. If you want the default settings, delete the file and restart."
   config_problem:
