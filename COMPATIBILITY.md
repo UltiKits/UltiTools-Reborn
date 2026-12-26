@@ -933,6 +933,17 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   queued. If a running module has no JAR that can be identified, the reply says so. Module authors: declare an
   `identify-string` of your own.
 - The `/upm` changes above concern module JARs only, so connected external plugins are not affected.
+- As of 7.12.1, when an executor's `executeCommand` override throws before it calls `super.executeCommand`, each
+  validator that passed receives `onRefused` (#2042). A `@UsageLimit` lock is released, no cooldown is recorded, and the
+  exception is still thrown on. Before, neither `onRefused` nor `onComplete` ran, and the lock stayed held until the
+  player quit, the module or plugin unloaded, or your code cleared it. With `ALL`, no other player could use the command.
+  Modules and connected external plugins need no change.
+  - An exception after the call to `super.executeCommand` changes nothing: the lock is released when the body is done.
+  - An override that returns normally without calling `super.executeCommand` still keeps the lock, because the framework
+    cannot tell whether the call will follow later. To give up a call, throw an exception.
+  - If an override leaves the call to `super.executeCommand` to another thread or a later task and throws before that call
+    is made, the body still runs, without the lock. The validators then receive `onRefused` first and `onComplete` when
+    the body is done, and a cooldown is recorded. A validator that keeps its own count must allow for both.
 
 #### Module loading (7.12.1)
 
