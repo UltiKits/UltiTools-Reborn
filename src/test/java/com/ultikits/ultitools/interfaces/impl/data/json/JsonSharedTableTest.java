@@ -13,6 +13,7 @@ import com.google.gson.JsonSerializationContext;
 import com.google.gson.JsonSerializer;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -20,13 +21,16 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.manager.DataScope;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.io.IOException;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -116,6 +120,18 @@ class JsonSharedTableTest {
         private int amount;
     }
 
+    /** Its JSON names differ from its Java names, which column updates use. */
+    @Table("wallet")
+    public static class Balance extends BaseDataEntity<String> {
+        private static final long serialVersionUID = 1L;
+        @Column("gold")
+        @SerializedName(value = "balance", alternate = "gold")
+        private BigDecimal gold;
+        @Column("colors")
+        @SerializedName(value = "palette", alternate = "colors")
+        private Map<String, String> colors;
+    }
+
     /** Runs what a test asks for when a row is created. */
     @Table("watched")
     public static class Watched extends BaseDataEntity<String> {
@@ -152,7 +168,7 @@ class JsonSharedTableTest {
             JsonElement nick = tree.getAsJsonObject().get("nick");
             Sparse row = new Sparse();
             row.setId(tree.getAsJsonObject().get("id").getAsString());
-            row.nick = nick == null ? null : nick.getAsString();
+            row.nick = nick == null || nick.isJsonNull() ? null : nick.getAsString();
             return row;
         }
     }
@@ -172,7 +188,7 @@ class JsonSharedTableTest {
     private void openStore(Path plugin) throws Exception {
         store = new JsonStore(folder.resolve("unused").toString());
         scope = JsonCheckpointTest.newDataScope("shared-table", plugin.toFile(), Wallet.class, SameWallet.class, Purse.class,
-                Renamed.class, Watched.class, Sparse.class);
+                Renamed.class, Balance.class, Watched.class, Sparse.class);
         wallets = open(Wallet.class);
     }
 
@@ -371,6 +387,30 @@ class JsonSharedTableTest {
         assertThat(Files.readString(file("k"))).isEqualTo(before);
     }
 
+    /** The other class can read the row, so nobody must repair or move its file. */
+    @ParameterizedTest
+    @CsvSource({"en,The file is not damaged. Do not change or move it.", "zh,文件没有损坏，请不要修改或移走。"})
+    void aRowThatAClassCannotReadIsNotReportedAsDamaged(String language, String advice) throws Exception {
+        wallets.insert(Wallet.of("k", 1, "text"));
+        store.flushAllCaches();
+        DataOperator<Purse> purses = open(Purse.class);
+        List<String> log = new ArrayList<>();
+        Bukkit.getLogger().setFilter(entry -> log.add(entry.getMessage()));
+        try (var support = new CommandMessageTestSupport(language);
+                var messages = FrameworkMessages.overrideForTests(support.messages(), Locale.forLanguageTag(language))) {
+            wallets.update("gold", 2, "k");
+            assertThat(purses.getById("k")).isNull();
+            assertThat(purses.getAll()).isEmpty();
+        } finally {
+            Bukkit.getLogger().setFilter(null);
+        }
+
+        assertThat(log).singleElement().asString().contains(file("k").toString(), advice);
+        assertThatThrownBy(() -> purses.insert(Purse.of("k", 2))).isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("The file is not damaged. Do not change or move it.")
+                .hasMessageNotContaining("Repair or move");
+    }
+
     @Test
     void rowsThatAClassCannotReadDoNotCountInItsResults() {
         for (int i = 0; i < 20; i++) {
@@ -452,6 +492,57 @@ class JsonSharedTableTest {
         assertThat(open(Sparse.class).getById("k").nick).isNull();
         assertThat(wallets.getById("k").gold).isEqualTo(2);
         assertThat(wallets.getById("k").label).isEqualTo("text");
+    }
+
+    @Test
+    void aColumnUpdateClearsAFieldThatItsClassLeavesOutWhenEmpty() throws Exception {
+        startWith("k", "{\"id\": \"k\", \"gold\": 1, \"nick\": \"x\"}");
+        open(Sparse.class).update("nick", null, "k");
+
+        restart();
+        assertThat(open(Sparse.class).getById("k").nick).isNull();
+        assertThat(wallets.getById("k").gold).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aColumnUpdateReachesTheFileUnderTheJsonNameOfItsField(boolean transaction) throws Exception {
+        startWith("k", "{\"id\": \"k\", \"gold\": 1, \"coins\": 5, \"label\": \"12\"}");
+        DataOperator<Balance> balances = open(Balance.class);
+        BigDecimal value = new BigDecimal("0.1000000000000000002");
+        Runnable change = () -> {
+            balances.update("gold", new BigDecimal("0.1000000000000000001"), "k");
+            balances.update("gold", value, "k");
+            balances.update("colors.sky", "blue", "k");
+        };
+
+        if (transaction) {
+            balances.transaction(change);
+        } else {
+            change.run();
+        }
+        store.flushAllCaches();
+        openAfterACrash();
+
+        Balance stored = open(Balance.class).getById("k");
+        assertThat(stored.gold).isEqualTo(value);
+        assertThat(stored.colors).isEqualTo(Map.of("sky", "blue"));
+        assertThat(open(Purse.class).getById("k").coins).isEqualTo(5);
+        assertThat(wallets.getById("k").gold).isEqualTo(1);
+    }
+
+    @Test
+    void theOtherClassCanStoreAFieldAgainUnderItsOldName() throws Exception {
+        startWith("k", "{\"id\": \"k\", \"gold\": 1}");
+        DataOperator<Balance> balances = open(Balance.class);
+        balances.update("gold", 9, "k");
+        wallets.update("gold", 3, "k");
+        balances.update("gold", 3, "k");
+
+        assertThat(balances.getById("k").gold).isEqualTo(BigDecimal.valueOf(3));
+        restart();
+        assertThat(open(Balance.class).getById("k").gold).isEqualTo(BigDecimal.valueOf(3));
+        assertThat(wallets.getById("k").gold).isEqualTo(3);
     }
 
     /** Only the later class knows both names of the field. */
