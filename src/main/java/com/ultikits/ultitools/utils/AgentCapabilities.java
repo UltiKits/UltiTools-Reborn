@@ -25,7 +25,9 @@ import com.ultikits.ultitools.entities.Capability;
  * off by the operator" from {@code settings.powerActionsEnabled} while the handler refuses with
  * {@code power_disabled}; {@code link} is always declared, because a player link carries no action that is dangerous
  * to the server. {@code upm:pending} is always declared for listing and revoking pending module changes, with no
- * operator switch. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
+ * operator switch. {@code players:directory} is always declared too: it says only that this version supports it, and its
+ * handler answers {@code disabled_by_config} while {@code MONITORING} is off (contract 2.4.0). {@code backups} is
+ * never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
  * the whole list never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
@@ -50,6 +52,8 @@ final class AgentCapabilities {
     static final String UPM_PENDING = "upm:pending";
     /** Upload only while someone is watching. No switch: what may be uploaded follows the kinds' own switches. */
     static final String ON_DEMAND = "on-demand";
+    /** Declared whatever its switch says: the handler itself answers {@code disabled_by_config}. */
+    static final String PLAYER_DIRECTORY = "players:directory";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -117,6 +121,7 @@ final class AgentCapabilities {
         names.add(LINK);
         names.add(UPM_PENDING);
         names.add(ON_DEMAND);
+        names.add(PLAYER_DIRECTORY);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -140,8 +145,8 @@ final class AgentCapabilities {
 
     /**
      * @param contractCapability a contract capability name, or the module sentinel
-     * @return whether the operator allows it now: its switch for a mapped name; always for {@code power} (its handler
-     *         applies the switch), {@code link}, module names and the module sentinel; never for {@code backups} or an
+     * @return whether the operator allows it now: its switch for a mapped name; always for {@code power} and
+     *         {@code players:directory} (their handlers apply the switch), {@code link}, module names and the module sentinel; never for {@code backups} or an
      *         unknown name
      */
     boolean enabled(String contractCapability) {
@@ -149,7 +154,7 @@ final class AgentCapabilities {
             return false;
         }
         if (POWER.equals(contractCapability) || LINK.equals(contractCapability) || UPM_PENDING.equals(contractCapability)
-                || ON_DEMAND.equals(contractCapability)
+                || ON_DEMAND.equals(contractCapability) || PLAYER_DIRECTORY.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;
