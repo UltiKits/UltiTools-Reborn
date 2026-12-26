@@ -49,6 +49,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.manager.RemoteRequestHandlers;
+import com.ultikits.ultitools.manager.ServerInfoHandler;
 import com.ultikits.ultitools.manager.ServerMonitorManager;
 import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
@@ -84,8 +85,8 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
  * {@code history.request} (contract 2.3.0), {@code players.search}, {@code players.get}, {@code bans.*},
- * {@code world.settings.get}, {@code world.settings.update}, {@code world.save} and {@code command.complete} (contract
- * 2.4.0), and {@code schedule.*} (contract 2.5.0).
+ * {@code world.settings.get}, {@code world.settings.update}, {@code world.save}, {@code command.complete} and
+ * {@code server.info} (contract 2.4.0), and {@code schedule.*} (contract 2.5.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -150,6 +151,8 @@ public final class CloudFeatures {
 
     /** Shared by every connection, so at most one completion is on the server thread; {@code null} when not bound. */
     private final CommandCompletionHandler commandCompletion;
+    /** One for every connection, because its answer does not change while the server runs. */
+    private final ServerInfoHandler serverInfo;
 
     /** Cancels the main-thread sampling task, or {@code null} before the server is linked. Guarded by {@code this}. */
     private Runnable mainTimerCancel;
@@ -176,6 +179,8 @@ public final class CloudFeatures {
         this.commandCompletion = bindings.commands == null || bindings.mainThread == null ? null
                 : new CommandCompletionHandler(bindings.commands, () -> bindings.switches.test(Capability.COMMANDS),
                         bindings.mainThread, timers);
+        this.serverInfo = new ServerInfoHandler(() -> bindings.switches.test(Capability.MONITORING));
+        outbound.pluginDetailsAccepted(live -> gatewayAccepted(live, AgentCapabilities.TELEMETRY_PLUGIN_DETAILS));
     }
 
     /**
@@ -355,6 +360,7 @@ public final class CloudFeatures {
             router.register(PlayerDirectory.SEARCH, playerDirectory);
             router.register(PlayerDirectory.GET, playerDirectory);
         }
+        router.register(ServerInfoHandler.TYPE, serverInfo);
         // The protocol layer consumes inbound error frames itself; the link channel hears them as reply listener.
         protocol.addReplyListener(playerLinkChannel::onErrorReply);
         protocol.addLifecycleListener(new AgentProtocol.Listener() {
@@ -836,7 +842,7 @@ public final class CloudFeatures {
     }
 
     /** @return whether {@code channel} belongs to the current connection and its gateway accepted {@code capability} */
-    private boolean gatewayAccepted(CloudChannel channel, String capability) {
+    boolean gatewayAccepted(CloudChannel channel, String capability) {
         AgentProtocol current = protocol;
         return current != null && current.channel() == channel && current.acceptedCapabilities().contains(capability);
     }

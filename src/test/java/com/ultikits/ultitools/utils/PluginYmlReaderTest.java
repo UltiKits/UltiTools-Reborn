@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -34,6 +35,7 @@ import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -186,7 +188,7 @@ class PluginYmlReaderTest {
                 .isInstanceOf(InvalidConfigurationException.class).hasMessage("an anchor refers to itself");
     }
 
-    /** The walk skips merge keys, so only the parser notices this one. A small stack runs out at once. */
+    /** Found by the walk, before the parser could run out of this small stack. */
     @Test
     void anchorThatReachesItselfThroughAMergeKeyIsRefused() throws Exception {
         String yaml = "name: Broken\nextra: &self\n  <<: {again: *self}\n";
@@ -197,7 +199,37 @@ class PluginYmlReaderTest {
         smallStack.join();
 
         assertThat(failure.get()).isInstanceOf(InvalidConfigurationException.class)
-                .hasMessage("an anchor refers to itself, or values are nested too deeply");
+                .hasMessage("an anchor refers to itself");
+    }
+
+    /** Each level names the one below twice: 26 levels stand for 2^26 values. The merge key and long texts count too. */
+    @ParameterizedTest
+    @ValueSource(strings = {"{a: *l%d, b: *l%d}", "[*l%d, *l%d]", "{<<: {a: *l%d, b: *l%d}}"})
+    @Timeout(value = 5, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void descriptorThatMultipliesItselfNamesTheModuleAndTheReason(String level) throws Exception {
+        StringBuilder yaml = new StringBuilder("name: Bomb\nl0: &l0 x\n");
+        for (int i = 1; i <= 26; i++) {
+            yaml.append("l%d: &l%d ".formatted(i, i)).append(level.formatted(i - 1, i - 1)).append('\n');
+        }
+        File jar = writePluginYmlJar(yaml.toString());
+
+        LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
+
+        assertThat(warning.getMessage()).contains(jar.getName())
+                .contains("its anchors repeat too much: written out, it holds more than 100000 values");
+    }
+
+    @Test
+    void descriptorIsRefusedOnlyBeyondTheLimit() throws Exception {
+        // 1000 for the list, 98 repetitions of it, 996 single values and four more for the structure.
+        String yaml = "a: &a [" + "x, ".repeat(998) + "x]\nb: [" + "*a, ".repeat(98) + "x, ".repeat(996) + "]\n";
+
+        assertThat(PluginYmlReader.load(new StringReader(yaml)).getList("b")).hasSize(98 + 996);
+        assertThatThrownBy(() -> PluginYmlReader.load(new StringReader(yaml + "c: x\n")))
+                .isInstanceOf(InvalidConfigurationException.class);
+        assertThatThrownBy(() -> PluginYmlReader.load(new StringReader(
+                "a: &a " + "x".repeat(64_000) + "\nb: [" + "*a, ".repeat(100) + "]\n")))
+                .as("a long text repeated").isInstanceOf(InvalidConfigurationException.class);
     }
 
     @ParameterizedTest

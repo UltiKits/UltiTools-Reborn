@@ -216,7 +216,8 @@ class BuildConfigurationTests(unittest.TestCase):
     def test_paper_baseline_is_pinned_and_jsr305_is_explicit(self):
         dependencies = required(POM, "m:dependencies", NS)
         paper = required(dependencies, "m:dependency[m:artifactId='paper-api']", NS)
-        self.assertEqual(paper.findtext("m:version", namespaces=NS), "26.3.build.258-stable")
+        self.assertEqual(paper.findtext("m:version", namespaces=NS), "${paper.version}")
+        self.assertEqual(POM.findtext("m:properties/m:paper.version", namespaces=NS), "26.3.build.258-stable")
         self.assertEqual(paper.findtext("m:scope", namespaces=NS), "provided")
         annotations = required(dependencies, "m:dependency[m:artifactId='jsr305']", NS)
         self.assertEqual(annotations.findtext("m:version", namespaces=NS), "3.0.2")

@@ -34,8 +34,9 @@ import com.ultikits.ultitools.entities.Capability;
  * answers {@code disabled_by_config} while {@code FILE_WRITE} is off. {@code schedule} (contract 2.5.0)
  * is always declared as well, and {@link ScheduleRequestHandler} answers {@code disabled_by_config} while a switch is
  * off. {@code commands:formatted} is always declared; it adds a field to the result of a command that ran.
- * {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list never
- * exceeds {@link #MAX_NAMES}.
+ * {@code server:info} and {@code telemetry:plugin-details} are always declared, because they say what this version can
+ * do; {@code MONITORING} decides what is sent. {@code backups} is never declared. Module names
+ * {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
  * switch again for every request; a switch turned off after the handshake refuses the request with
@@ -73,8 +74,18 @@ final class AgentCapabilities {
     static final String SCHEDULE = "schedule";
     /** The {@code formatted} field of {@code command.result}. No switch: it says what this version can send. */
     static final String COMMANDS_FORMATTED = "commands:formatted";
+    /** The details of {@code plugins.snapshot}. Declared whatever the switch: it says what this version can send. */
+    static final String TELEMETRY_PLUGIN_DETAILS = "telemetry:plugin-details";
+    /** {@code server.info}. Declared whatever the switch; while it is off the request is answered so. */
+    static final String SERVER_INFO = "server:info";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
+
+    /** The names every hello declares and no switch takes away here, in hello order. */
+    private static final List<String> ALWAYS_DECLARED = List.of(
+            POWER, LINK, UPM_PENDING, ON_DEMAND, PLAYER_DIRECTORY, BansHandler.CAPABILITY, WORLD_SETTINGS,
+            TELEMETRY_PERFORMANCE, COMMAND_COMPLETION, FILES_MANAGE, SCHEDULE, COMMANDS_FORMATTED, SERVER_INFO,
+            TELEMETRY_PLUGIN_DETAILS);
 
     /** Contract name to the switch that decides it, in hello order; {@code null} is the error-report key. */
     private static final Map<String, Capability> SWITCHES = new LinkedHashMap<>();
@@ -136,18 +147,7 @@ final class AgentCapabilities {
                 names.add(name);
             }
         }
-        names.add(POWER);
-        names.add(LINK);
-        names.add(UPM_PENDING);
-        names.add(ON_DEMAND);
-        names.add(PLAYER_DIRECTORY);
-        names.add(BansHandler.CAPABILITY);
-        names.add(WORLD_SETTINGS);
-        names.add(TELEMETRY_PERFORMANCE);
-        names.add(COMMAND_COMPLETION);
-        names.add(FILES_MANAGE);
-        names.add(SCHEDULE);
-        names.add(COMMANDS_FORMATTED);
+        names.addAll(ALWAYS_DECLARED);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -180,15 +180,7 @@ final class AgentCapabilities {
         if (contractCapability == null) {
             return false;
         }
-        if (POWER.equals(contractCapability) || LINK.equals(contractCapability) || UPM_PENDING.equals(contractCapability)
-                || ON_DEMAND.equals(contractCapability) || PLAYER_DIRECTORY.equals(contractCapability)
-                || BansHandler.CAPABILITY.equals(contractCapability)
-                || WORLD_SETTINGS.equals(contractCapability)
-                || TELEMETRY_PERFORMANCE.equals(contractCapability)
-                || COMMAND_COMPLETION.equals(contractCapability)
-                || FILES_MANAGE.equals(contractCapability)
-                || SCHEDULE.equals(contractCapability)
-                || COMMANDS_FORMATTED.equals(contractCapability)
+        if (ALWAYS_DECLARED.contains(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;

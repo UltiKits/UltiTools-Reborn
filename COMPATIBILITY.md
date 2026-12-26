@@ -993,6 +993,28 @@ Existing modules and external plugins need no change.
 
 ### Events and panel (7.12)
 
+As of 7.12.0, the panel can show what a linked server runs on, what its plugins depend on, and which files in the
+plugin folder did not load and why. Earlier versions sent each plugin's name, version, description and state only.
+
+- `server.info` answers with the Java version, vendor and garbage collectors, the operating system, the number of
+  processors, the server software with its Minecraft version, build and channel, and the Paper build this UltiTools
+  version was compiled and tested against. The start parameters of the server may contain passwords, so the
+  framework neither reads nor sends them.
+- `plugins.snapshot` may carry `details` for each plugin (authors, website, required and optional dependencies, and
+  the required ones that are not loaded) and `notLoaded`: the JARs directly in the server's `plugins/` folder that
+  no loaded plugin came from. The reason is `missing_dependency` with the missing names, `invalid_descriptor` or
+  `api_version` when it can be told, and `unknown` otherwise. A file added or changed after the start is always
+  `unknown`. Only file names and public descriptor fields are sent, never a path.
+- The `hello` always declares the new capabilities `server:info` and `telemetry:plugin-details`. There is no new
+  configuration key: while `ultipanel.capabilities.monitoring` (default `true`) is off, `server.info` is answered
+  `disabled_by_config` and no snapshot is sent. A gateway that does not accept `telemetry:plugin-details` gets
+  `plugins.snapshot` as before.
+- UltiTools modules (`plugins/UltiTools/plugins/`) are not Paper plugins and appear in neither list.
+
+Module authors need no change, and nothing new is sent about a module. External plugin developers using
+`UltiToolsAPI.connect(this)` need no change either: the authors, website and dependencies in their `plugin.yml` or
+`paper-plugin.yml` now appear in the panel.
+
 #### Command output with colours (7.12)
 
 As of 7.12.0, the result of a panel command keeps the colours, the text decorations, the hover text and the click
@@ -1056,11 +1078,25 @@ Rename the action, and have the panel side send the new `action`. Other actions 
   against an earlier version, a `switch` expression over `Capability` without a `default` throws `MatchException` when it
   meets it. Add a `default` branch and recompile; other code needs no change.
 - Known limitation: a connection declares at most 64 capability names, the framework's own first. As of 7.12.0 there
-  are two more of those, which leaves 45 names for modules and external plugins that answer panel requests with the
-  default switches, and 38 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
+  are four more of those, which leaves 43 names for modules and external plugins that answer panel requests with the
+  default switches, and 36 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
   alphabetical order of their identifiers, have no panel functions, and the log does not say which they are.
 
 ### Module loading and components (7.12)
+
+As of 7.12.0, UltiTools no longer reads a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than
+100,000 values once every use is written out. Before, a file of a few hundred bytes could use up the server's memory.
+The log says `its anchors repeat too much`. For comparison, EssentialsX 2.22.0, with 67 KB of commands and permissions,
+holds 3,718 values.
+
+- A module with such a `plugin.yml` is not loaded, as with any other unreadable descriptor.
+- An external plugin still loads if Paper accepts the file. UltiTools then does not know the `softdepend` list of its
+  `plugin.yml`, so the log may report entity classes that need an absent optional plugin as classes that failed to load.
+  If the plugin ships messages, their source language is `en`, whatever the `source-language` in its `paper-plugin.yml`
+  or `plugin.yml` says.
+
+Module authors and external plugin developers: nothing to change, unless a descriptor repeats large anchors; then write
+the values once and rebuild.
 
 ### Services and helpers (7.12)
 
@@ -6657,7 +6693,8 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 | Player bans (as of 7.11.0) | `bans.list`, `bans.add`, `bans.remove` on the server's own player ban list | `monitoring` (list), `player-bans` (add, remove) |
 | World settings (as of 7.11.0) | `world.settings.get`, `world.settings.update`, `world.save` | `monitoring` (get), `world-settings` (update, save) |
 | Scheduled tasks (as of 7.12.0) | `schedule.list`, `schedule.save`, `schedule.delete`, `schedule.run` on [the tasks the server runs on a schedule](#managing-the-scheduled-tasks-from-the-panel-712) | `monitoring` (list), `schedule` (save, delete, run) |
-| Telemetry and snapshot requests | `status` (as of 7.11.0 with [tick times and counts](#events-and-panel-711)), `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
+| Telemetry and snapshot requests | `status` (as of 7.11.0 with [tick times and counts](#events-and-panel-711)), `players.snapshot`, `plugins.snapshot` (as of 7.12.0 with [plugin details](#events-and-panel-712)), `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
+| Server information | `server.info` and its result, as of 7.12.0 ([what it contains](#events-and-panel-712)) | `monitoring` |
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
 | Files with versions | `files.list`, `files.read` (content, `version` = SHA-256 of the raw bytes), `files.write` (requires `baseVersion`, `file_changed` on mismatch), `files.delete` (files only) and, as of 7.11.0, `files.create`, `files.move`, `files.copy`, inside the editable roots | `file-read`, `file-write` (also create, move and copy), `file-delete` |
@@ -6728,7 +6765,7 @@ matches) is `DENIED` with the reply’s message as `reason`. `ALLOWED` means the
 request was carried out: the file read, the directory listed, the change made, at least one configuration key
 written. A request refused because its `ultipanel.capabilities.*` switch is off is one `DENIED` line from the switch
 gate. As of 7.11.0, the read-only requests `bans.list`, `players.search`, `players.get`, `world.settings.get` and
-`command.complete` and, as of 7.12.0, `schedule.list` are the exception: they write no line, also when their switch is
+`command.complete` and, as of 7.12.0, `schedule.list` and `server.info` are the exception: they write no line, also when their switch is
 off. A served `snapshot.request`
 is one `ALLOWED` line with capability `MONITORING`, actor `panel` and the requested target names joined by commas in
 request order as its target. A malformed request,

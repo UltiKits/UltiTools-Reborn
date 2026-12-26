@@ -36,6 +36,8 @@
     <properties>
         <log4j.version>2.26.0</log4j.version>
         <java.version>25</java.version>
+        <!-- Also recorded in the JAR (tested-paper.properties) and reported to the panel. -->
+        <paper.version>26.3.build.258-stable</paper.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Default excluded test groups - override with -DexcludedGroups= to run isolated tests -->
         <excludedGroups>isolated</excludedGroups>
@@ -745,7 +747,7 @@
         <dependency>
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
-            <version>26.3.build.258-stable</version>
+            <version>${paper.version}</version>
             <scope>provided</scope>
         </dependency>
         <!-- Paper exposes the resolver API to plugin library loaders. -->

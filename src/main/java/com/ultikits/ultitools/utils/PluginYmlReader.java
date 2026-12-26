@@ -40,6 +40,8 @@ import org.yaml.snakeyaml.error.YAMLException;
 import org.yaml.snakeyaml.nodes.CollectionNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
+import org.yaml.snakeyaml.nodes.ScalarNode;
+import org.yaml.snakeyaml.nodes.SequenceNode;
 import org.yaml.snakeyaml.nodes.Tag;
 
 /**
@@ -62,6 +64,15 @@ public final class PluginYmlReader {
     private static final Logger LOGGER = Logger.getLogger(PluginYmlReader.class.getName());
     private static final String PLUGIN_YML_ENTRY = "plugin.yml";
     private static final String SELF_REFERENCE = "an anchor refers to itself";
+    /**
+     * The most values a descriptor may hold with its anchors written out. The largest one found among 615 published
+     * plugin and module JARs, EssentialsX 2.22.0 with 67 KB of commands and permissions, holds 3,718.
+     */
+    static final int MAX_VALUES = 100_000;
+    private static final String TOO_MANY_VALUES =
+            "its anchors repeat too much: written out, it holds more than " + MAX_VALUES + " values";
+    private static final int TEXT_PER_VALUE = 64;
+    private static final long WALKING = -1L;
 
     private PluginYmlReader() {
         // Utility class - not instantiable.
@@ -293,8 +304,8 @@ public final class PluginYmlReader {
         YamlConfiguration config = new YamlConfiguration();
         config.options().pathSeparator(pathSeparator);
         try {
-            // First, because YamlConfiguration only notices by running out of stack, which can take seconds.
-            refuseSelfReference(compose(text.toString()), new IdentityHashMap<>());
+            // First, because YamlConfiguration only notices by running out of stack or memory.
+            writtenOutSize(compose(text.toString()), new IdentityHashMap<>());
             // Deliberately the instance method, not the static YamlConfiguration.loadConfiguration
             // factory - that swallows IOException/InvalidConfigurationException internally via
             // Bukkit.getLogger(), which requires a live Bukkit server. load(Reader) throws them
@@ -322,31 +333,44 @@ public final class PluginYmlReader {
     }
 
     /**
-     * Refuses a mapping or list that contains itself through an anchor. {@link YamlConfiguration} overflows the
-     * stack on such a mapping, and on such a list as soon as it is rendered as text. A merge key is skipped: it
-     * copies entries, so naming its own mapping there is harmless.
+     * Measures the descriptor as {@link YamlConfiguration} builds it, which writes every use of an anchor out again:
+     * a few hundred bytes of anchors that repeat each other can stand for more values than fit in memory. Refuses one
+     * beyond {@link #MAX_VALUES}, and a mapping or list that contains itself, which would overflow the stack.
      *
-     * @param visited every node seen so far, mapped to whether it is still being walked
+     * @param sizes the size of every mapping and list seen so far, or {@link #WALKING} while it is being walked
+     * @return how many values the node stands for; a long text counts as several, as it can be repeated too
      */
-    private static void refuseSelfReference(@Nullable Node node, Map<Node, Boolean> visited)
+    private static long writtenOutSize(@Nullable Node node, Map<Node, Long> sizes)
             throws InvalidConfigurationException {
         if (!(node instanceof CollectionNode<?> collection)) {
-            return;
+            return node instanceof ScalarNode text ? 1 + text.getValue().length() / TEXT_PER_VALUE : 1;
         }
-        Boolean walking = visited.putIfAbsent(node, true);
-        if (walking == null) {
-            for (Object child : collection.getValue()) {
-                if (child instanceof Node item) {
-                    refuseSelfReference(item, visited);
-                } else if (child instanceof NodeTuple entry && !Tag.MERGE.equals(entry.getKeyNode().getTag())) {
-                    refuseSelfReference(entry.getKeyNode(), visited);
-                    refuseSelfReference(entry.getValueNode(), visited);
-                }
+        Long known = sizes.putIfAbsent(node, WALKING);
+        if (known != null) {
+            if (known == WALKING) {
+                throw new InvalidConfigurationException(SELF_REFERENCE);
             }
-            visited.put(node, false);
-        } else if (walking) {
-            throw new InvalidConfigurationException(SELF_REFERENCE);
+            return known;
         }
+        long size = 1;
+        for (Object child : collection.getValue()) {
+            if (child instanceof Node item) {
+                size += writtenOutSize(item, sizes);
+            } else if (child instanceof NodeTuple entry && Tag.MERGE.equals(entry.getKeyNode().getTag())) {
+                Node merged = entry.getValueNode();
+                for (Node source : merged instanceof SequenceNode list ? list.getValue() : List.of(merged)) {
+                    // A merge key copies entries, so naming its own mapping there is harmless.
+                    size += Objects.equals(sizes.get(source), WALKING) ? 0 : writtenOutSize(source, sizes);
+                }
+            } else if (child instanceof NodeTuple entry) {
+                size += writtenOutSize(entry.getKeyNode(), sizes) + writtenOutSize(entry.getValueNode(), sizes);
+            }
+            if (size > MAX_VALUES) {
+                throw new InvalidConfigurationException(TOO_MANY_VALUES);
+            }
+        }
+        sizes.put(node, size);
+        return size;
     }
 
     private static PluginYmlInfo parse(InputStream inputStream) throws IOException, InvalidConfigurationException {
