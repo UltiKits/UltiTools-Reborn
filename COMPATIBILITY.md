@@ -923,6 +923,18 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Events and panel (7.12.1)
 
+As of 7.12.1, panel requests that need the server thread are carried out and answered while Paper has paused an empty
+server (`pause-when-empty-seconds` in `server.properties`). Before, they waited until the server ran again, for example
+until a player joined, although the console already showed `[Remote command] > ...`. This covers commands and their
+suggestions, player actions, bans, world settings and saves, module configuration, requested snapshots, and stop and
+restart. Module authors and external plugin developers: the commands, configuration changes and `PanelMessageEvent`
+handlers that the panel triggers now also run during the pause. Work they give to `Scheduler#global()` still waits until
+the server runs again, as it does for a command typed at the console. Nothing needs to change in your code.
+
+As of 7.12.1, a panel request to create, write, move, copy or upload a file whose name is longer than 255 bytes in UTF-8,
+where the file system cannot hold it, is refused because of the length. Before, the refusal could name UltiTools' own
+`config.yml` instead. The code is still `path_not_allowed`, and the same requests are refused as before.
+
 #### Services and helpers (7.12.1)
 
 ### Commands (7.12)
