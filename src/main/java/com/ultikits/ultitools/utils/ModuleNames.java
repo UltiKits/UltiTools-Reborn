@@ -19,10 +19,23 @@ public final class ModuleNames {
 
     /** The loaded modules the argument names; case is ignored only if nothing matches exactly. */
     public static List<UltiToolsPlugin> find(String requested, List<UltiToolsPlugin> modules) {
-        Function<UltiToolsPlugin, String> declaredName = module -> PluginYmlReader.read(module.getClass()).getName();
-        List<UltiToolsPlugin> found = exact(requested, modules, declaredName);
-        return !found.isEmpty() ? found : spellings(requested, modules, declaredName).stream()
-                .flatMap(name -> exact(name, modules, declaredName).stream()).distinct().toList();
+        List<UltiToolsPlugin> found = exact(requested, modules);
+        return !found.isEmpty() ? found : spellings(requested, modules, ModuleNames::declaredName).stream()
+                .flatMap(name -> exact(name, modules).stream()).distinct().toList();
+    }
+
+    /** The name and the identifier of each of these modules, as a reply lists them. */
+    public static List<String> labels(List<UltiToolsPlugin> modules) {
+        return modules.stream().map(module -> identifierOf(module) == null
+                ? module.getPluginName() : module.getPluginName() + " / " + module.getIdentifyString()).distinct().toList();
+    }
+
+    static List<UltiToolsPlugin> exact(String requested, List<UltiToolsPlugin> modules) {
+        return exact(requested, modules, ModuleNames::declaredName);
+    }
+
+    private static String declaredName(UltiToolsPlugin module) {
+        return PluginYmlReader.read(module.getClass()).getName();
     }
 
     /**

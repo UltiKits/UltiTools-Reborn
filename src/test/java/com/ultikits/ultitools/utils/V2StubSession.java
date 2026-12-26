@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.utils;
 
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
@@ -27,6 +29,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -46,6 +49,8 @@ import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
+
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 
 /**
  * Test scope (plan 22-23): one protocol v2 session of the framework on the in-process {@link UltiCloudStub}, for the
@@ -86,6 +91,7 @@ public final class V2StubSession implements AutoCloseable {
     private final AtomicInteger executions = new AtomicInteger();
     private final PanelResponderRegistry responders = new PanelResponderRegistry();
     private boolean productionMainThread;
+    private boolean paused;
     private boolean realCommands;
     private boolean onDemand;
     private Set<String> refused = Set.of();
@@ -119,6 +125,22 @@ public final class V2StubSession implements AutoCloseable {
     public V2StubSession productionMainThread() {
         productionMainThread = true;
         return this;
+    }
+
+    /**
+     * Like {@link #productionMainThread()} on an empty server that Paper has paused: Bukkit's scheduler still runs,
+     * the global region scheduler, which the framework's {@code global()} uses, does not.
+     */
+    public V2StubSession pausedServer() {
+        paused = true;
+        return productionMainThread();
+    }
+
+    /** @return the live backend, except that no global task it accepts ever runs */
+    static PaperBackend pausedBackend(Plugin plugin) {
+        PaperBackend backend = mock(PaperBackend.class, delegatesTo(PaperBackend.live(plugin)));
+        doAnswer(invocation -> mock(ScheduledTask.class)).when(backend).global(any(), anyLong());
+        return backend;
     }
 
     /** Connects to a gateway that accepts {@code on-demand}. */
@@ -218,7 +240,8 @@ public final class V2StubSession implements AutoCloseable {
                 extraStubbing.accept(mocked);
             }
         });
-        schedulerEngine = new PaperSchedulerEngine(plugin, logger, PaperBackend.live(plugin));
+        schedulerEngine = new PaperSchedulerEngine(plugin, logger,
+                paused ? pausedBackend(plugin) : PaperBackend.live(plugin));
         schedulerOwner = schedulerEngine.newOwner("UltiTools");
         scheduler = schedulerOwner;
         if (server instanceof ShutdownPanelMessageTracerTest.ValidatingServer) {
