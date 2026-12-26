@@ -39,6 +39,12 @@ import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class ModuleUpdateStagingTest {
 
+    /**
+     * Ends a wait of the staging thread that may hold the transaction lock. The timeout of the class cannot: it
+     * interrupts the test thread, and a thread blocked on a monitor does not react to that.
+     */
+    private static final long HANG_LIMIT_SECONDS = 20;
+
     @TempDir
     File serverRoot;
 
@@ -267,23 +273,25 @@ class ModuleUpdateStagingTest {
         // /upm update used to take its snapshot of the loaded modules before staging took its lock:
         // an uninstall completing in that gap found no download marker and no record to cancel,
         // and the stale snapshot then staged the update of a module that had just been removed.
+        // The first staging creates the records folder outside the lock. An uninstall that lists the folder at that
+        // moment answers NOT_FOUND, which is not what this test is about (#2045), so the folder exists from the start.
+        Files.createDirectories(transactions.toPath());
+        Thread uninstall = Thread.currentThread();
         java.util.concurrent.CountDownLatch reading = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch cancelled = new java.util.concurrent.CountDownLatch(1);
         java.util.function.Supplier<List<UltiToolsPlugin>> loaded = () -> {
             reading.countDown();
-            try {
-                // Long enough for the uninstall below to reach the lock while this read is running.
-                Thread.sleep(300);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            awaitBlockedByThisThread(uninstall);
             return Collections.singletonList(loadedOld);
         };
         ModuleFileTransactions.Downloader waitsForTheUninstall = (link, name, folder) -> {
             try {
-                cancelled.await(10, TimeUnit.SECONDS);
+                if (!cancelled.await(HANG_LIMIT_SECONDS, TimeUnit.SECONDS)) {
+                    throw new IOException("the uninstall did not finish during the download");
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                throw new IOException(e);
             }
             moduleJar(new File(folder, name), "Demo", "1.1", "demo");
         };
@@ -293,17 +301,40 @@ class ModuleUpdateStagingTest {
                     new ModuleFileTransactions(dataFolder).stageUpdate("demo", loaded,
                             new ModuleUpdateFixtures.CodeSources().with(loadedOld, oldJar), catalogue("demo", "1.1"),
                             waitsForTheUninstall, null));
-            assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
+            reading.await();
 
             assertThat(pending().revokeByModule("demo").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
             cancelled.countDown();
 
-            ModuleFileTransactions.StageResult result = staging.get(20, TimeUnit.SECONDS);
+            ModuleFileTransactions.StageResult result = staging.get();
             assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_CANCELLED_WHILE_DOWNLOADING);
             assertThat(treeOf(transactions)).as("no record is written for the uninstalled module").isEmpty();
         } finally {
             command.shutdownNow();
         }
+    }
+
+    /**
+     * Returns once {@code thread} waits for a lock that the calling thread holds, and fails after
+     * {@link #HANG_LIMIT_SECONDS}.
+     */
+    private static void awaitBlockedByThisThread(Thread thread) {
+        var threads = java.lang.management.ManagementFactory.getThreadMXBean();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(HANG_LIMIT_SECONDS);
+        while (System.nanoTime() - deadline < 0) {
+            var info = threads.getThreadInfo(thread.threadId());
+            if (info != null && Thread.State.BLOCKED.equals(info.getThreadState())
+                    && info.getLockOwnerId() == Thread.currentThread().threadId()) {
+                return;
+            }
+            try {
+                Thread.sleep(1L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("the uninstall never waited for the lock", e);
+            }
+        }
+        throw new IllegalStateException("the uninstall never waited for the lock");
     }
 
     @Test

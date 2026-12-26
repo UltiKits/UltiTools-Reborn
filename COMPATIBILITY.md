@@ -909,6 +909,22 @@ If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
+### Additional changes in 7.12.1
+
+This patch only fixes defects and adds no API for modules or plugins to call.
+
+#### Data and storage (7.12.1)
+
+#### Commands (7.12.1)
+
+#### Module loading (7.12.1)
+
+#### Start-up (7.12.1)
+
+#### Events and panel (7.12.1)
+
+#### Services and helpers (7.12.1)
+
 ### Commands (7.12)
 
 #### `/ul schedule` (7.12)
