@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -487,7 +488,7 @@ class JsonSharedTableTest {
         assertThat(file("gone")).doesNotExist();
     }
 
-    /** The text is what 7.12.0 writes. */
+    /** The text is what 7.12.0 writes. The table keeps no text and no second instance of a row. */
     @Test
     void aTableWithOneClassIsWrittenAsBefore() throws Exception {
         startWith("k", "{\"id\": \"k\", \"gold\": 1, \"unknown\": true}");
@@ -509,5 +510,7 @@ class JsonSharedTableTest {
                   "rate": 0.0,
                   "id": "m"
                 }""");
+        assertThat(wallets.getAll()).hasSize(2);
+        assertThat(wallets).extracting("table.texts", "views").allSatisfy(kept -> assertThat((Map<?, ?>) kept).isEmpty());
     }
 }

@@ -333,8 +333,15 @@ class LiveReplacementDataTest extends LiveReplacementTestBase {
         CountDownLatch refused = new CountDownLatch(1);
         CompletableFuture<Void> commit = openTransaction(older, 5, refused);
 
+        List<String> log = new CopyOnWriteArrayList<>();
+        framework.getLogger().setFilter(entry -> log.add(entry.getMessage()));
         assertThat(plugins.register(copy(CURRENT, "2.0.0", copy -> true, NOTHING, NOTHING))).isFalse();
         refused.countDown();
+        assertThat(log).filteredOn(line -> line.contains("JSON table 'ledger_account' could not be opened"))
+                .singleElement().asString()
+                .contains("another copy of this module, usually the running version", "The running version keeps working",
+                        "Try the update again later or restart the server")
+                .doesNotContain("JSON write failed");
         commit.get(30, TimeUnit.SECONDS);
 
         assertThat(plugins.getPluginList()).containsExactly((UltiToolsPlugin) older);
