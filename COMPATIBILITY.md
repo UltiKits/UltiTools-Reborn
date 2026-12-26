@@ -39,6 +39,7 @@ As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Mave
 As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
 As of `7.11.0`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
+As of `7.12.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.11.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -6697,7 +6698,10 @@ below). No line ever holds file content or a configuration value.
 
 As of 7.12.0, a [scheduled task](#scheduling-712) that starts by itself writes lines too, without a panel request:
 `schedule.run` with the actor `schedule`, and `execute_command` with the actor `schedule:<task name>` for each of its
-commands.
+commands. Every run is recorded, a skipped one too, in the same files as the panel requests. With tasks that run often,
+the log therefore rotates sooner, and older entries of panel actions are deleted earlier than before. To keep them
+longer, raise `ultipanel.logging.action-log.max-size-bytes` (default `1048576`) or
+`ultipanel.logging.action-log.max-files` (default `5`).
 
 ### Sensitive commands in the remote console's local records (as of 6.4.0)
 
