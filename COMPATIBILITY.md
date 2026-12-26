@@ -909,6 +909,35 @@ If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
+### Additional changes in 7.12.1
+
+This patch only fixes defects and adds no API for modules or plugins to call.
+
+#### Data and storage (7.12.1)
+
+- As of 7.12.1, `PlayerData#change` on SQLite no longer fails when other code or another program holds the write lock
+  of the database file for more than about 3 seconds (#2046). The change is repeated from its read on, for about 30
+  seconds, and fails only after that, with nothing stored. The changes of one module or external plugin also take turns
+  to write, so they do not compete for the lock, and those that wait hold no database connection. Previously a change
+  failed with `[SQLITE_BUSY]` after about 3 seconds, also when the other writers held the lock only briefly but took it
+  again at once. Module authors and external plugin developers need no change.
+  - The function passed to `change` can run again in this case, as its contract has always allowed.
+  - A future can take longer to complete, and later changes of the same player wait for it. Do not wait for it on the
+    server thread.
+  - The limit of an unload or a server stop is still 10 seconds for each module or plugin. Within that limit it now
+    waits for such a change. Previously the change failed after about 3 seconds and was lost.
+  - The busy timeout is unchanged, and so are direct `DataOperator` calls, JSON and MySQL.
+
+#### Commands (7.12.1)
+
+#### Module loading (7.12.1)
+
+#### Start-up (7.12.1)
+
+#### Events and panel (7.12.1)
+
+#### Services and helpers (7.12.1)
+
 ### Commands (7.12)
 
 #### `/ul schedule` (7.12)
