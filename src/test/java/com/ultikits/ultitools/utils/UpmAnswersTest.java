@@ -323,10 +323,14 @@ class UpmAnswersTest {
             }
 
             @Override
-            public void flush() { }
+            public void flush() {
+                // The lines are only kept in memory.
+            }
 
             @Override
-            public void close() { }
+            public void close() {
+                // The lines are only kept in memory.
+            }
         });
         transactions.flushReports(logger, CommandRuntime.messages());
         return lines;
