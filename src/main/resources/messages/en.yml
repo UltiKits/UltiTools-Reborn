@@ -476,9 +476,12 @@ upm:
     removal:
       cleanup_deferred: "Could not clear the pending uninstall of module <module> from <file>. The next start may delete an identical JAR again. Restore write access to the transaction directory and clear the pending uninstall before restoring the JAR."
       failed: "Could not delete <file> while uninstalling module <module> (<error>); it may load at this start and the next start will retry."
+      missing: "The JAR <file>, recorded for the uninstall of module <module>, was not found, so nothing was deleted for it."
       removed: "Uninstalled module <module>: deleted <files>."
+      renamed: "The JAR <file>, recorded for the uninstall of module <module>, was not found, but the modules folder holds the same file under another name (<copies>). That file was kept and this uninstall was dropped for it, so the module can still load. Run /upm uninstall again if you still want to remove it."
       skipped: "Did not delete <file> while uninstalling module <module>: it differs from the recorded file. This uninstall was dropped for that file, so the module can still load. Run /upm uninstall again if you still want to remove it."
       unreadable: "Could not read <file> while uninstalling module <module> (<error>) to confirm its identity; it was not deleted, and the next start will retry."
+      unreadable_copy: "The JAR <file>, recorded for the uninstall of module <module>, was not found, and <copies> has the same size but could not be read, so it may be the same file under another name. That file was kept and this uninstall was dropped for it, so the module can load once the file can be read. Then run /upm uninstall again if you still want to remove it."
     update:
       committed: "Module <module> updated from <old_version> to <new_version>: this start confirmed the new version loaded, and the old JAR has been deleted."
       rolled_back: "Module <module> did not load at version <new_version>, so version <old_version> has been restored; <loaded> loads at the next start."
@@ -512,6 +515,7 @@ upm:
     no_jar: "<red><module> is running, but no JAR in <folder> could be identified as its file, so it cannot be added to the pending changes. Nothing changed."
     not_found: "<red>Uninstall Failed! Please check if the spelling is correct!"
     not_recorded: "<red>Could not add the uninstall of <module> to the pending changes: <error>. Nothing changed."
+    other_queued: "<yellow>Not added to the pending changes: <files> of <module>. The uninstall that is already waiting is the one of <pending>, which has the same identifier or name, and it deletes only the recorded version of <pending_files>. To uninstall <module> as well, run <uninstall_command> after the next restart. Or undo the waiting uninstall first with /upm revoke <revoke_module>, then run <uninstall_command>."
     queued: "<green>Added to the pending changes: <module> will be uninstalled at the next restart, deleting <files>. It keeps running until then. Undo with /upm revoke <revoke_module>. If the catalogue offers the exact running version as compatible, /upm install [identify-string] [version] with that version also cancels the uninstall."
     queued_not_loaded: "<green>Added to the pending changes: <module>, which is not loaded, will be uninstalled at the next restart, deleting <files>. Undo with /upm revoke <revoke_module>."
     refused:
@@ -528,6 +532,7 @@ upm:
   update:
     all_done: "<green>Done: <staged:'0'> added to the pending changes, <not_staged:'0'> not. They take effect at the next restart."
     ambiguous: "<red>Cannot update <module>: it matches more than one loaded module (<modules>). Use a name or identifier that only one of them has. Nothing changed."
+    ambiguous_pending: "<red>Cannot update <module>: it matches more than one module, loaded or in /upm pending (<modules>). Use a name, identifier or JAR file name that only one of them has. Nothing changed."
     no_identifier: "<yellow>Cannot check <module> for updates: it declares no identify-string. Nothing changed."
     unknown_module: "<red>Cannot update <module>: no loaded module matches that name. Run /ul list to see the loaded modules. Nothing changed."
     not_newer: "<yellow>Skipped <module>. Catalogue version <to> is no newer than the running version <from>."

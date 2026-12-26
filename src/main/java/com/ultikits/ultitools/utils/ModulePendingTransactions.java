@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.logging.Level;
 
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Dependencies;
@@ -169,16 +170,20 @@ final class ModulePendingTransactions {
         }
 
         private static String choice(Stored match) {
-            Record record = match.record;
-            var aliases = new java.util.LinkedHashSet<String>();
-            aliases.add(displayName(record));
-            aliases.add(record.key);
-            aliases.add(record.oldName);
-            aliases.add(record.targetName);
-            record.removals.forEach(removal -> aliases.add(removal.name));
-            aliases.remove(null);
-            return String.join(" / ", aliases);
+            return String.join(" / ", aliases(match.record));
         }
+    }
+
+    /** The module name, the identifier and the JAR names of a pending change. */
+    private static Set<String> aliases(Record record) {
+        var aliases = new java.util.LinkedHashSet<String>();
+        aliases.add(displayName(record));
+        aliases.add(record.key);
+        aliases.add(record.oldName);
+        aliases.add(record.targetName);
+        record.removals.forEach(removal -> aliases.add(removal.name));
+        aliases.remove(null);
+        return aliases;
     }
 
     private static boolean isNamed(Record record, String name) {
@@ -186,20 +191,32 @@ final class ModulePendingTransactions {
         return normalize(name).equals(record.identifier()) || new RemovedModule(name).matches(record);
     }
 
-    /** Resolve both sources together before a command mutates either one. */
-    Stored resolve(String name) throws IOException {
+    /** The downloads and stored changes that a name fits, one for each module. */
+    private List<Stored> named(String name, boolean ignoreCase) throws IOException {
         var matches = new java.util.LinkedHashMap<String, Stored>();
         for (Stored candidate : downloadsAndRecords()) {
             Record record = candidate.record;
-            if (isNamed(record, name)) {
+            if (ignoreCase ? aliases(record).stream().anyMatch(name::equalsIgnoreCase) : isNamed(record, name)) {
                 // A download and its predecessor represent one choice.
                 matches.putIfAbsent(record.identifier() == null ? idOf(record) : record.identifier(), candidate);
             }
         }
-        if (matches.size() > 1) {
-            throw new AmbiguousModule(matches.values());
+        return List.copyOf(matches.values());
+    }
+
+    /**
+     * Resolve both sources together before a command mutates either one. Case is ignored only if nothing matches
+     * exactly.
+     */
+    Stored resolve(String name) throws IOException {
+        List<Stored> matches = named(name, false);
+        if (matches.isEmpty()) {
+            matches = named(name, true);
         }
-        return matches.isEmpty() ? null : matches.values().iterator().next();
+        if (matches.size() > 1) {
+            throw new AmbiguousModule(matches);
+        }
+        return matches.isEmpty() ? null : matches.getFirst();
     }
 
     List<Record> removalMatches(RemovedModule identity, Record direct) throws IOException {
@@ -342,20 +359,41 @@ final class ModulePendingTransactions {
         }
     }
 
-    /**
-     * Finds the catalogue identity of a queued change without consulting update scan results.
-     *
-     * @param name a module name, catalogue identifier or JAR name
-     * @return the queued catalogue identifier, or null if the change cannot be identified
-     */
-    String pendingIdentifyString(String name) {
+    ModuleFileTransactions.UpdateTarget updateTarget(String name, List<UltiToolsPlugin> loaded) {
         if (name == null || name.isBlank()) {
-            return null;
+            return ModuleFileTransactions.UpdateTarget.NONE;
         }
         synchronized (lock) {
-            Stored selected = findUnique(name);
-            return selected == null ? null : normalize(selected.record.key);
+            try {
+                List<UltiToolsPlugin> running = ModuleNames.exact(name, loaded);
+                List<Stored> changes = named(name, false);
+                if (running.isEmpty() && changes.isEmpty()) {
+                    running = ModuleNames.find(name, loaded);
+                    changes = named(name, true);
+                }
+                if (changes.isEmpty()) {
+                    return ModuleFileTransactions.UpdateTarget.NONE;
+                }
+                var modules = new ArrayList<>(ModuleNames.labels(running));
+                for (Stored change : changes) {
+                    if (running.stream().noneMatch(module -> isChangeOf(change.record, module))) {
+                        modules.add(choices(List.of(change.record)));
+                    }
+                }
+                return modules.size() > 1 ? new ModuleFileTransactions.UpdateTarget(null, modules)
+                        : new ModuleFileTransactions.UpdateTarget(normalize(changes.getFirst().record.key), List.of());
+            } catch (IOException | SecurityException failure) {
+                dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
+                return ModuleFileTransactions.UpdateTarget.NONE;
+            }
         }
+    }
+
+    /** The identifier decides; only a removal can lack one, and then its module name does. */
+    private static boolean isChangeOf(Record record, UltiToolsPlugin module) {
+        String identifier = record.identifier();
+        return identifier == null ? displayName(record).equals(module.getPluginName())
+                : identifier.equals(ModuleNames.identifierOf(module));
     }
 
     PendingChanges.PendingChange findPending(String name) {
