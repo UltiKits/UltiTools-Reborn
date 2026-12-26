@@ -50,7 +50,7 @@ class AgentCapabilitiesTest {
         assertThat(capabilities.helloCapabilities()).containsExactly("telemetry", "logs", "events:players",
                 "events:commands", "errors", "files:read", "config:read", "power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
-                "commands:complete", "files:manage", "schedule");
+                "commands:complete", "files:manage", "schedule", "commands:formatted");
         assertThat(capabilities.helloCapabilities()).doesNotContain("commands", "players:actions", "files:write",
                 "files:delete", "config:write", "properties:read", "properties:write", "backups");
     }
@@ -98,7 +98,7 @@ class AgentCapabilitiesTest {
         List<String> before = capabilities.helloCapabilities();
         assertThat(before).containsExactly("power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
-                "commands:complete", "files:manage", "schedule");
+                "commands:complete", "files:manage", "schedule", "commands:formatted");
         on.add(capability);
         List<String> after = new ArrayList<>(capabilities.helloCapabilities());
         after.removeAll(before);
@@ -136,6 +136,7 @@ class AgentCapabilitiesTest {
         assertThat(capabilities.enabled("telemetry:performance")).isTrue();
         assertThat(capabilities.enabled("files:manage")).as("the handler names the switch that is off").isTrue();
         assertThat(capabilities.enabled("schedule")).as("the handler names the switch that is off").isTrue();
+        assertThat(capabilities.enabled("commands:formatted")).isTrue();
         assertThat(capabilities.enabled(AgentProtocol.MODULE_CAPABILITY_SENTINEL)).isTrue();
         assertThat(capabilities.enabled("modules:ultimail@1.2.0")).isTrue();
         assertThat(capabilities.enabled("backups")).isFalse();
@@ -159,7 +160,8 @@ class AgentCapabilitiesTest {
         names = capabilities.helloCapabilities();
         assertThat(names).hasSize(64);
         assertThat(names).contains("power", "link", "upm:pending", "on-demand", "players:bans", "worlds:settings",
-                "files:manage", "schedule", "modules:m00@1.0.0", "modules:m45@1.0.0").doesNotContain("modules:m46@1.0.0", "modules:m79@1.0.0");
+                "files:manage", "schedule", "commands:formatted",
+                "modules:m00@1.0.0", "modules:m44@1.0.0").doesNotContain("modules:m45@1.0.0", "modules:m79@1.0.0");
     }
 
     @Test

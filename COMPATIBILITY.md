@@ -993,6 +993,47 @@ Existing modules and external plugins need no change.
 
 ### Events and panel (7.12)
 
+#### Command output with colours (7.12)
+
+As of 7.12.0, the result of a panel command keeps the colours, the text decorations, the hover text and the click
+actions of what the command printed, next to the plain lines. Earlier versions sent plain lines only, so the panel
+showed no colours and a "next page" button could not be clicked. Neither module authors nor external plugin developers
+need to change anything: whatever a command sends to its sender, as a component or as a string with `§` codes, is
+carried over.
+
+- The `hello` always declares the new capability `commands:formatted`. There is no new configuration key;
+  `ultipanel.capabilities.commands` still decides whether commands run. A gateway that does not accept the capability
+  gets the plain lines alone, as before, and the console does not report the capability as not accepted.
+- The plain lines are always complete first. If both versions together exceed the connection's output limit
+  (65,536 bytes), or one line has more than 200 pieces of different style, the result has no colours at all.
+- Click actions that open an `http://` or `https://` address, run or suggest a command, or copy text are kept. Others
+  (change a page, open a file, show a dialog, custom payloads) are dropped, and so is a value over 1,000 characters or
+  an address that is not written in lower-case `http`/`https`. The text itself always stays.
+- Hover text is sent as plain text, cut to 1,000 characters. For an item it is the item's ID and count, for an entity
+  its name, type and UUID: the box a player sees is drawn by the game client.
+- Obfuscated text, fonts and shadow colours are not carried over.
+
+#### Sensitive commands: the output is redacted too (7.12)
+
+As of 7.12.0, when the panel runs a command registered with `UltiTools#getSensitiveCommandRegistry()`, every argument
+of that command is replaced with `***` in the output lines, in the reply of a refused command, and in hover text and
+click values. Earlier versions sent the output as printed. Output of any other command is sent byte for byte as before.
+
+- Every word after the registered name counts, including a subcommand or a player name: after `logadmin reset Steve pw`
+  the panel shows `*** password of ***`. The framework registers its own `ulticloud`, so `ulticloud help` shows
+  `***` wherever its output says `help`.
+- An argument of one or two characters is hidden together with the whole word it is in. For `pin 7`, `PIN7 is 7, not 17`
+  becomes `*** is ***, not ***`. Hiding only the characters would let a reader guess them from the rest of the word.
+- Arguments are recognized as they were typed, with or without quotes around them. If the command prints an argument in
+  another form (upper case, only a part, encoded), it is not recognized. That includes escaped quotes: for
+  `"hun\"ter2"` a command that prints the parsed value `hun"ter2` shows it. The end of an argument that the server quotes
+  in front of `<--[HERE]` is.
+- Lines the command prints after it returned still go to the server console and the log stream, where only text after a
+  registered `/command` is redacted.
+
+Module authors and external plugin developers get this for every command they already register. A command should still
+not print a secret.
+
 #### New reserved panel message names (7.12)
 
 As of 7.12.0, the 20 message names that panel protocol 2.5.0 adds belong to the framework:
@@ -1015,8 +1056,8 @@ Rename the action, and have the panel side send the new `action`. Other actions 
   against an earlier version, a `switch` expression over `Capability` without a `default` throws `MatchException` when it
   meets it. Add a `default` branch and recompile; other code needs no change.
 - Known limitation: a connection declares at most 64 capability names, the framework's own first. As of 7.12.0 there
-  is one more of those, which leaves 46 names for modules and external plugins that answer panel requests with the
-  default switches, and 39 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
+  are two more of those, which leaves 45 names for modules and external plugins that answer panel requests with the
+  default switches, and 38 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
   alphabetical order of their identifiers, have no panel functions, and the log does not say which they are.
 
 ### Module loading and components (7.12)
@@ -6608,7 +6649,7 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 
 | Class | Messages | Switch |
 |---|---|---|
-| Commands | `command.execute` answered by `command.ack` before it runs and `command.result` with the output lines the command printed before its dispatch returned (capped, with `truncated`). Lines it prints later, for example from an asynchronous body, are written to the server console and reach the panel through the log stream, not the result. The blocklist applies | `commands` |
+| Commands | `command.execute` answered by `command.ack` before it runs and `command.result` with the output lines the command printed before its dispatch returned (capped, with `truncated`). Lines it prints later, for example from an asynchronous body, are written to the server console and reach the panel through the log stream, not the result. As of 7.12.0 the result can also carry [the colours, hover text and click actions](#command-output-with-colours-712). The blocklist applies | `commands` |
 | Command completion (as of 7.11.0) | `command.complete`: suggestions for an unfinished command line. The blocklist applies | `commands` |
 | Power | `server.power` (stop, restart) answered by `command.ack` and `server.power.result`, sent before the stop begins; `power_disabled` when the switch is off | `power-actions` |
 | Structured player actions | `player.action` (kick, game mode, teleport to a player or to coordinates) and its result; `player_not_online`, `world_not_found` | `player-actions` |
@@ -6720,9 +6761,11 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
   whitespace, no-break spaces included, removed; a `namespace:` prefix and letter case ignored), so `/ logadmin ...`
   or a no-break space after the name does not hide it. The command keeps the spelling it was sent with
   (`/UltiLogin:LogAdmin reset ...` is logged as `UltiLogin:LogAdmin ***`).
-- The command itself is still dispatched with its arguments, and its reply (`command.result`) is unchanged, except when
-  it throws (see [Security and logging (7.9)](#security-and-logging-79)): what the
-  command prints is the module's own output, and redacting it is the module's decision.
+- The command itself is still dispatched with its arguments, and as of 7.12.0, its reply
+  (`command.result`) shows `***` for each argument it repeats
+  (see [Sensitive commands: the output is redacted too](#sensitive-commands-the-output-is-redacted-too-712)). Before
+  7.12.0 the reply was sent as printed, except when the command throws
+  (see [Security and logging (7.9)](#security-and-logging-79)).
 - A command that is not registered is logged and recorded exactly as received.
 - Out of scope: lines other plugins write. A player's own `issued server command` line, written by Paper, is
   redacted on the way to UltiCloud and, as of 7.10.0, locally too
@@ -6995,7 +7038,9 @@ creating links. The router intentionally has one handler per protocol message ty
 Large player/world snapshots are capped at 1000/200 entries,
 though their counts can be higher; custom framework version strings must fit the protocol's 64-character bound.
 A command's synchronous output is returned to its requesting sender, not redacted as a log stream; do not print
-another user's secrets in a command reply. Outbound values outside the module bridge are assembled by the
+another user's secrets in a command reply. As of 7.12.0 the arguments of a registered sensitive command are the
+exception (see [Sensitive commands: the output is redacted too](#sensitive-commands-the-output-is-redacted-too-712)).
+Outbound values outside the module bridge are assembled by the
 framework and are not subjected to an additional global strict-JSON pass.
 
 ## Support matrix

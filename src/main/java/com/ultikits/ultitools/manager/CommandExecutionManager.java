@@ -13,10 +13,10 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.function.LongSupplier;
 
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -28,6 +28,7 @@ import org.bukkit.configuration.ConfigurationSection;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.commands.CloudLoginCommand;
@@ -345,6 +346,20 @@ public class CommandExecutionManager {
         void completed(List<String> lines, boolean truncated, long executionMs);
 
         /**
+         * Reports the same as {@link #completed(List, boolean, long)}, with a way to get the lines with their
+         * colours, hover text and click actions. The default ignores it.
+         *
+         * @param formatted takes the most bytes the JSON may use and returns the {@code formatted} value of
+         *                  {@code command.result} for exactly these lines, or {@code null} when it does not fit;
+         *                  only valid during this call
+         * @since 7.12.0
+         */
+        default void completed(List<String> lines, IntFunction<JsonArray> formatted, boolean truncated,
+                               long executionMs) {
+            completed(lines, truncated, executionMs);
+        }
+
+        /**
          * Reports an empty command, a disabled capability, a refused command's captured reply or a
          * dispatch exception's message — never a stack trace.
          */
@@ -367,7 +382,9 @@ public class CommandExecutionManager {
      * <p>
      * As of 6.4.0 the echo line, the refusal line and the remote-action log entry show a command
      * registered in the {@link SensitiveCommandRegistry} without its arguments (see
-     * {@link #loggedCommandLine(String, String)}); the command itself is dispatched unchanged.
+     * {@link #loggedCommandLine(String, String)}); the command itself is dispatched unchanged. As of 7.12.0 the
+     * captured output and a refusal's reply show {@code ***} for the arguments they repeat
+     * ({@link SensitiveArguments}).
      *
      * @param commandLine command text, optionally prefixed with a slash
      * @param actor audit actor, or null for the panel
@@ -652,14 +669,23 @@ public class CommandExecutionManager {
             commandFailed(commandLine, feedback, sink, fatal);
             throw fatal;
         }
-        List<String> lines = feedback.take();
+        CommandOutput output = new CommandOutput(feedback.take(), sensitiveArguments(commandLine));
         long elapsed = Math.min(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), MAX_EXECUTION_MS);
+        List<String> lines = output.lines();
         if (!accepted) {
             sink.failed(rejectionMessage(lines));
             return;
         }
         BoundedLines bounded = boundLines(lines);
-        sink.completed(bounded.lines, bounded.truncated, elapsed);
+        sink.completed(bounded.lines, maxBytes -> output.formatted(bounded.lines, maxBytes), bounded.truncated,
+                elapsed);
+    }
+
+    /** What the output of a canonical command line must not repeat: the text its own records replace. */
+    private static SensitiveArguments sensitiveArguments(String commandLine) {
+        String shown = loggedCommandLine(commandLine, commandLine);
+        return shown.equals(commandLine) ? SensitiveArguments.NONE
+                : new SensitiveArguments(commandLine, shown.length() - " ***".length());
     }
 
     /**
@@ -863,7 +889,7 @@ public class CommandExecutionManager {
         private final Consumer<String> console;
         private final Object lock = new Object();
         /** The lines kept for the result, or {@code null} once taken. Guarded by {@link #lock}. */
-        private List<String> captured = new ArrayList<>();
+        private List<CommandOutput.Line> captured = new ArrayList<>();
         /** The {@link #clock} reading when the result was taken. Guarded by {@link #lock}. */
         private long takenAt;
         /** Whether the dropped-output warning was logged. Guarded by {@link #lock}. */
@@ -878,15 +904,14 @@ public class CommandExecutionManager {
 
         @Override
         public void accept(Component component) {
-            String text = PlainTextComponentSerializer.plainText().serialize(component);
-            if (text.isEmpty()) {
+            List<CommandOutput.Line> lines = CommandOutput.split(component);
+            if (lines.isEmpty()) {
                 return;
             }
-            String[] lines = text.split("\\r\\n|\\r|\\n");
             boolean reportExpiry = false;
             synchronized (lock) {
                 if (captured != null) {
-                    Collections.addAll(captured, lines);
+                    captured.addAll(lines);
                     return;
                 }
                 if (clock.getAsLong() - takenAt > windowNanos) {
@@ -907,8 +932,8 @@ public class CommandExecutionManager {
                 }
                 return;
             }
-            for (String line : lines) {
-                console.accept(line);
+            for (CommandOutput.Line line : lines) {
+                console.accept(line.text());
             }
         }
 
@@ -917,9 +942,9 @@ public class CommandExecutionManager {
          *
          * @return the captured lines; empty when they were already taken
          */
-        List<String> take() {
+        List<CommandOutput.Line> take() {
             synchronized (lock) {
-                List<String> taken = captured;
+                List<CommandOutput.Line> taken = captured;
                 if (taken == null) {
                     return new ArrayList<>();
                 }

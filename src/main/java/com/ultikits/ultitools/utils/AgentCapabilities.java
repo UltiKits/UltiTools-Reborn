@@ -33,8 +33,9 @@ import com.ultikits.ultitools.entities.Capability;
  * {@code files:manage} (contract 2.4.0) is always declared: it means that this version has the feature, and its handler
  * answers {@code disabled_by_config} while {@code FILE_WRITE} is off. {@code schedule} (contract 2.5.0)
  * is always declared as well, and {@link ScheduleRequestHandler} answers {@code disabled_by_config} while a switch is
- * off. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list
- * never exceeds {@link #MAX_NAMES}.
+ * off. {@code commands:formatted} is always declared; it adds a field to the result of a command that ran.
+ * {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list never
+ * exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
  * switch again for every request; a switch turned off after the handshake refuses the request with
@@ -70,6 +71,8 @@ final class AgentCapabilities {
     static final String FILES_MANAGE = "files:manage";
     /** Always declared; {@link ScheduleRequestHandler} checks its switches and names the one that is off. */
     static final String SCHEDULE = "schedule";
+    /** The {@code formatted} field of {@code command.result}. No switch: it says what this version can send. */
+    static final String COMMANDS_FORMATTED = "commands:formatted";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -144,6 +147,7 @@ final class AgentCapabilities {
         names.add(COMMAND_COMPLETION);
         names.add(FILES_MANAGE);
         names.add(SCHEDULE);
+        names.add(COMMANDS_FORMATTED);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -184,6 +188,7 @@ final class AgentCapabilities {
                 || COMMAND_COMPLETION.equals(contractCapability)
                 || FILES_MANAGE.equals(contractCapability)
                 || SCHEDULE.equals(contractCapability)
+                || COMMANDS_FORMATTED.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;

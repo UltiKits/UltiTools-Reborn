@@ -608,7 +608,8 @@ public final class CloudFeatures {
         if (manager != null) {
             router.register("command.execute",
                     new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling,
-                            outbound::recordCommand));
+                            outbound::recordCommand,
+                            live -> gatewayAccepted(live, AgentCapabilities.COMMANDS_FORMATTED)));
             router.register(CommandCompletionHandler.TYPE, commandCompletion);
         }
     }
