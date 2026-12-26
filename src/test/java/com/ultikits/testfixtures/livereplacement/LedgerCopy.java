@@ -49,6 +49,10 @@ public interface LedgerCopy {
 
     void delete(String id);
 
+    default void deleteInTransaction(String id) {
+        throw new UnsupportedOperationException();
+    }
+
     /** Ids of the accounts that this copy knows but cannot read. */
     List<String> unreadable();
 

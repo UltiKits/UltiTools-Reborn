@@ -118,6 +118,11 @@ public class LedgerModule extends UltiToolsPlugin implements LedgerCopy {
     }
 
     @Override
+    public void deleteInTransaction(String id) {
+        accounts.transaction(() -> accounts.delById(id));
+    }
+
+    @Override
     public void saveNote(String id, String note) {
         Account row = accounts.getById(id);
         row.setNote(note);

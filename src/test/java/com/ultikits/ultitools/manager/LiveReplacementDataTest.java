@@ -68,19 +68,36 @@ class LiveReplacementDataTest extends LiveReplacementTestBase {
     @ValueSource(strings = {"json", "sqlite"})
     void theNewCopyStartsFromWhatTheOldOneHasNotFlushed(String type) throws Exception {
         use(type);
-        LedgerCopy older = running(NOTHING);
-        older.save("gone", 1);
-        flush();
-        older.delete("gone");
-        older.save("gold", 2);
+        running(NOTHING).save("gold", 2);
 
-        LedgerCopy newer = replace(copy -> {
-            assertThat(copy.trades("gone")).isNull();
-            copy.save("gold", copy.trades("gold") + 1);
-        });
+        LedgerCopy newer = replace(copy -> copy.save("gold", copy.trades("gold") + 1));
 
         for (LedgerCopy copy : both(newer, CURRENT)) {
             assertThat(copy.trades("gold")).isEqualTo(3);
+        }
+    }
+
+    /** The row's file still exists when the new copy opens the table. */
+    @ParameterizedTest
+    @CsvSource({"json,false", "json,true", "sqlite,false", "sqlite,true"})
+    void aRowTheOldCopyDeletedBeforeTheLastFlushStaysDeleted(String type, boolean transaction) throws Exception {
+        use(type);
+        LedgerCopy older = running(NOTHING);
+        older.save("gone", 1);
+        flush();
+        if (transaction) {
+            older.deleteInTransaction("gone");
+        } else {
+            older.delete("gone");
+        }
+
+        LedgerCopy newer = replace(copy -> {
+            assertThat(copy.trades("gone")).isNull();
+            assertThat(older.trades("gone")).isNull();
+        });
+        flush();
+
+        for (LedgerCopy copy : both(newer, CURRENT)) {
             assertThat(copy.trades("gone")).isNull();
         }
     }

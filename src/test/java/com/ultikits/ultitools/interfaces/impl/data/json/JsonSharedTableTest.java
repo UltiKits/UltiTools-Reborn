@@ -12,6 +12,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonSerializationContext;
 import com.google.gson.JsonSerializer;
 import com.google.gson.annotations.JsonAdapter;
+import com.google.gson.annotations.SerializedName;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -27,7 +28,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
@@ -38,6 +41,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Several entity classes mapped to one JSON table work on the same rows, each with its own fields (#1981). */
@@ -87,6 +91,26 @@ class JsonSharedTableTest {
         }
     }
 
+    /** Has the gold of the other classes under another name. */
+    @Table("wallet")
+    public static class Renamed extends BaseDataEntity<String> {
+        private static final long serialVersionUID = 1L;
+        @Column("amount")
+        @SerializedName(value = "amount", alternate = "gold")
+        private int amount;
+    }
+
+    /** Runs what a test asks for when a row is created. */
+    @Table("watched")
+    public static class Watched extends BaseDataEntity<String> {
+        private static final long serialVersionUID = 1L;
+        private static volatile Runnable created = () -> { /* Nothing by default. */ };
+
+        public Watched() {
+            created.run();
+        }
+    }
+
     /** Its JSON form leaves out a missing nickname. */
     @Table("wallet")
     @JsonAdapter(SparseForm.class)
@@ -131,7 +155,8 @@ class JsonSharedTableTest {
 
     private void openStore(Path plugin) throws Exception {
         store = new JsonStore(folder.resolve("unused").toString());
-        scope = JsonCheckpointTest.newDataScope("shared-table", plugin.toFile(), Wallet.class, Purse.class, Sparse.class);
+        scope = JsonCheckpointTest.newDataScope("shared-table", plugin.toFile(), Wallet.class, Purse.class,
+                Renamed.class, Watched.class, Sparse.class);
         wallets = open(Wallet.class);
     }
 
@@ -256,6 +281,56 @@ class JsonSharedTableTest {
         }
     }
 
+    /**
+     * The second thread asks for the table while the first one still loads it. The first thread keeps the monitor of
+     * the lock table from then on, so it always locks the table again before the second one can.
+     */
+    @Test
+    void aThreadGetsTheOperatorWhileTheOneThatLoadedItIsInATransaction() throws Exception {
+        Path row = folder.resolve("plugin/data/watched/k.json");
+        Files.createDirectories(row.getParent());
+        Files.writeString(row, "{\"id\": \"k\"}");
+        CountDownLatch loading = new CountDownLatch(1);
+        CountDownLatch waiting = new CountDownLatch(1);
+        ReentrantLock monitor = JsonTransactionLockingTest.monitorOf(((SimpleJsonDataOperator<Wallet>) wallets).lockTable());
+        JsonLockTable.installStepHook(step -> waiting.countDown());
+        Watched.created = () -> {
+            loading.countDown();
+            try {
+                waiting.await(1, TimeUnit.SECONDS);
+                monitor.lock();
+            } catch (InterruptedException interrupted) {
+                throw new IllegalStateException(interrupted);
+            }
+        };
+        CompletableFuture<Object> second = new CompletableFuture<>();
+        Thread asking = Thread.ofPlatform().daemon().start(() -> {
+            try {
+                loading.await();
+                second.complete(open(Watched.class));
+            } catch (Exception failure) {
+                second.completeExceptionally(failure);
+            }
+        });
+        try {
+            DataOperator<Watched> first = open(Watched.class);
+            Watched.created = () -> { /* Nothing any more. */ };
+            Object found = first.transaction(() -> {
+                first.deleteById("k");
+                monitor.unlock();
+                return second.get(10, TimeUnit.SECONDS);
+            });
+            assertThat(found).isSameAs(first);
+        } finally {
+            Watched.created = () -> { /* Nothing any more. */ };
+            JsonLockTable.resetStepHook();
+            if (monitor.isHeldByCurrentThread()) {
+                monitor.unlock();
+            }
+            asking.join(10_000);
+        }
+    }
+
     // ===== Rows that one class cannot read =====
 
     @Test
@@ -307,16 +382,25 @@ class JsonSharedTableTest {
 
         Purse row = purses.getById("k");
         row.coins = 5;
-        purses.updateCounted(row);
+        assertThat(purses.updateCounted(row)).isOne();
+        assertThat(purses.unreadableIds()).isEmpty();
 
         assertThat(wallets.unreadableIds()).containsExactly("k");
         assertThat(wallets.getById("k")).isNull();
         assertThatThrownBy(() -> wallets.insert(Wallet.of("k", 2, null))).isInstanceOf(DataAccessException.class);
         assertThat(wallets.deleteById("k")).isFalse();
         restart();
-        assertThat(open(Purse.class).getById("k").coins).isEqualTo(5);
+        purses = open(Purse.class);
+        assertThat(purses.getById("k").coins).isEqualTo(5);
         assertThat(Files.readString(file("k"))).contains("\"none\"");
         assertThat(wallets.unreadableIds()).containsExactly("k");
+
+        assertThat(purses.deleteById("k")).isTrue();
+        purses.insert(Purse.of("k", 6));
+        assertThat(wallets.getById("k").gold).isEqualTo(6);
+        assertThat(wallets.unreadableIds()).isEmpty();
+        restart();
+        assertThat(wallets.getById("k").gold).isEqualTo(6);
     }
 
     /** The first class reads the number as infinity, which no class can write. */
@@ -352,6 +436,41 @@ class JsonSharedTableTest {
         assertThat(open(Sparse.class).getById("k").nick).isNull();
         assertThat(wallets.getById("k").gold).isEqualTo(2);
         assertThat(wallets.getById("k").label).isEqualTo("text");
+    }
+
+    /** Only the later class knows both names of the field. */
+    @ParameterizedTest
+    @CsvSource({"false,false,false", "false,false,true", "false,true,false", "false,true,true",
+            "true,false,false", "true,false,true", "true,true,false", "true,true,true"})
+    void aRenamedFieldHoldsTheValueStoredLast(boolean renamedLast, boolean oneColumn, boolean renamedOneColumn)
+            throws Exception {
+        startWith("k", "{\"id\": \"k\", \"gold\": 1, \"label\": \"text\"}");
+        DataOperator<Renamed> renamed = open(Renamed.class);
+        Runnable older = () -> {
+            if (oneColumn) {
+                wallets.update("gold", 7, "k");
+            } else {
+                wallets.updateCounted(Wallet.of("k", 7, "text"));
+            }
+        };
+        Runnable later = () -> {
+            Renamed row = renamed.getById("k");
+            row.amount = 10;
+            if (renamedOneColumn) {
+                renamed.update("amount", 10, "k");
+            } else {
+                renamed.updateCounted(row);
+            }
+        };
+
+        (renamedLast ? older : later).run();
+        (renamedLast ? later : older).run();
+
+        assertThat(renamed.getById("k").amount).isEqualTo(renamedLast ? 10 : 7);
+        assertThat(wallets.getById("k").gold).isEqualTo(7);
+        restart();
+        assertThat(open(Renamed.class).getById("k").amount).isEqualTo(renamedLast ? 10 : 7);
+        assertThat(wallets.getById("k").gold).isEqualTo(7);
     }
 
     @Test
