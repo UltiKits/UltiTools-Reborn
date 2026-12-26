@@ -39,6 +39,12 @@ import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class ModuleUpdateStagingTest {
 
+    /**
+     * Ends a wait of the staging thread that may hold the transaction lock. The timeout of the class cannot: it
+     * interrupts the test thread, and a thread blocked on a monitor does not react to that.
+     */
+    private static final long HANG_LIMIT_SECONDS = 20;
+
     @TempDir
     File serverRoot;
 
@@ -280,7 +286,9 @@ class ModuleUpdateStagingTest {
         };
         ModuleFileTransactions.Downloader waitsForTheUninstall = (link, name, folder) -> {
             try {
-                cancelled.await();
+                if (!cancelled.await(HANG_LIMIT_SECONDS, TimeUnit.SECONDS)) {
+                    throw new IOException("the uninstall did not finish during the download");
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IOException(e);
@@ -307,12 +315,13 @@ class ModuleUpdateStagingTest {
     }
 
     /**
-     * Returns once {@code thread} waits for a lock that the calling thread holds. It has no limit of its own: the
-     * timeout of the class ends the test, which interrupts the caller.
+     * Returns once {@code thread} waits for a lock that the calling thread holds, and fails after
+     * {@link #HANG_LIMIT_SECONDS}.
      */
     private static void awaitBlockedByThisThread(Thread thread) {
         var threads = java.lang.management.ManagementFactory.getThreadMXBean();
-        while (true) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(HANG_LIMIT_SECONDS);
+        while (System.nanoTime() - deadline < 0) {
             var info = threads.getThreadInfo(thread.threadId());
             if (info != null && Thread.State.BLOCKED.equals(info.getThreadState())
                     && info.getLockOwnerId() == Thread.currentThread().threadId()) {
@@ -325,6 +334,7 @@ class ModuleUpdateStagingTest {
                 throw new IllegalStateException("the uninstall never waited for the lock", e);
             }
         }
+        throw new IllegalStateException("the uninstall never waited for the lock");
     }
 
     @Test
