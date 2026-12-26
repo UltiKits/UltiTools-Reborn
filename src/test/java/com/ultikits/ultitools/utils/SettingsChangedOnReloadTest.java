@@ -21,6 +21,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Handler;
@@ -66,7 +69,8 @@ class SettingsChangedOnReloadTest {
 
     static final String SERVER_ID = "01JTESTSERVER0000000000000";
     private static final String CREDENTIAL = "ucs_TESTSECRET";
-    private static final long CAPABILITY_CHECK_MILLIS = 250L;
+    /** Never due while a test runs: the tests start the check themselves with {@link #runCapabilityChecks()}. */
+    private static final long CAPABILITY_CHECK_MILLIS = TimeUnit.DAYS.toMillis(1);
 
     @TempDir
     Path temp;
@@ -75,6 +79,7 @@ class SettingsChangedOnReloadTest {
     private CloudFeatures features;
     private UltiTools plugin;
     private final List<AgentConnection.Handle> openedSockets = new CopyOnWriteArrayList<>();
+    private final List<CapabilityCheck> capabilityChecks = new CopyOnWriteArrayList<>();
     private final YamlConfiguration config = new YamlConfiguration();
     private RemoteActionLog actionLog;
 
@@ -118,8 +123,7 @@ class SettingsChangedOnReloadTest {
         stub.gateway().refuseCapabilities(Set.of("link"));
         recordSockets();
         CloudTestAccess.storeLinkedCredential("Survival", SERVER_ID);
-        CloudFeatures.Bindings bindings = CloudFeatures.Bindings.forTesting();
-        bindings.capabilityCheckMillis = CAPABILITY_CHECK_MILLIS;
+        CloudFeatures.Bindings bindings = bindings();
         features = CloudFeatures.start(bindings);
         setField(plugin, "cloudFeatures", features);
     }
@@ -136,6 +140,12 @@ class SettingsChangedOnReloadTest {
         CloudTestAccess.reset();
         MockBukkitHelper.safeUnmock();
         setField(null, "ultiTools", null);
+    }
+
+    private static CloudFeatures.Bindings bindings() {
+        CloudFeatures.Bindings bindings = CloudFeatures.Bindings.forTesting();
+        bindings.capabilityCheckMillis = CAPABILITY_CHECK_MILLIS;
+        return bindings;
     }
 
     private static void setField(Object target, String name, Object value) throws Exception {
@@ -212,7 +222,7 @@ class SettingsChangedOnReloadTest {
 
     private void recordSockets() {
         var sockets = AgentConnection.realSockets(AgentConnection.CONNECT_TIMEOUT_MS, PanelConnectionLog::log);
-        CloudSession.setAgentRuntimeForTesting(null, (uri, headers, events) -> {
+        CloudSession.setAgentRuntimeForTesting(this::agentExecutor, (uri, headers, events) -> {
             var socket = sockets.open(uri, headers, events);
             // Record the framework's request, not which peer won the closing handshake.
             var recorded = mock(AgentConnection.Handle.class, delegatesTo(socket));
@@ -221,10 +231,49 @@ class SettingsChangedOnReloadTest {
         }, null);
     }
 
+    /** The periodic capability check of one connection; the framework cancels it when the connection closes. */
+    private record CapabilityCheck(ScheduledExecutorService agent, Runnable task, ScheduledFuture<?> schedule) { }
+
+    /** The agent executor of the framework, which also records the capability check of every connection. */
+    private ScheduledExecutorService agentExecutor() {
+        return new ScheduledThreadPoolExecutor(1, runnable -> {
+            Thread thread = new Thread(runnable, "UltiTools-Cloud-Agent");
+            thread.setDaemon(true);
+            return thread;
+        }) {
+            @Override
+            public ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long initialDelay, long delay, TimeUnit unit) {
+                ScheduledFuture<?> schedule = super.scheduleWithFixedDelay(task, initialDelay, delay, unit);
+                if (unit.toMillis(delay) == CAPABILITY_CHECK_MILLIS) {
+                    capabilityChecks.add(new CapabilityCheck(this, task, schedule));
+                }
+                return schedule;
+            }
+        };
+    }
+
+    /**
+     * Waits until the framework has handled the welcome of the open connection. {@code isConnected()} is true a little
+     * earlier: a setting changed in between is reported by the welcome handling, before any reload (#2044).
+     */
+    private CapabilityCheck awaitWelcomeHandled() throws InterruptedException {
+        await(() -> capabilityChecks.stream().anyMatch(check -> !check.schedule().isCancelled()), "the welcome handling");
+        return capabilityChecks.stream().filter(check -> !check.schedule().isCancelled()).findFirst().orElseThrow();
+    }
+
+    /** Runs the capability check of the open connection; a change must be seen twice before it reconnects. */
+    private void runCapabilityChecks() throws Exception {
+        CapabilityCheck check = awaitWelcomeHandled();
+        for (int run = 0; run < 3; run++) {
+            check.agent().submit(check.task()).get();
+        }
+    }
+
     private void connect() throws Exception {
         assertThat(PluginInitiationUtils.resumeSavedCredentialOnStartup()).isTrue();
         PluginInitiationUtils.initWebsocket();
         await(() -> CloudAuthManager.status().isConnected(), "connected");
+        awaitWelcomeHandled();
         assertThat(openedSockets).as("the first opened socket completed the first handshake").hasSize(1);
     }
 
@@ -248,6 +297,7 @@ class SettingsChangedOnReloadTest {
         verify(openedSockets.getFirst(), never()).closeAttempt(anyInt(), anyString());
 
         plugin.reloadPluginsAndReport();
+        runCapabilityChecks();
         Thread.sleep(1000L);
         assertThat(stub.gateway().received("settings.changed")).as("unchanged: nothing repeated").hasSize(1);
         assertThat(hellos()).as("unchanged: no new handshake").isEqualTo(1);
@@ -260,6 +310,7 @@ class SettingsChangedOnReloadTest {
     void unchangedReloadSendsNothing() throws Exception {
         connect();
         plugin.reloadPluginsAndReport();
+        runCapabilityChecks();
         Thread.sleep(1000L);
         assertThat(stub.gateway().received("settings.changed")).isEmpty();
         assertThat(hellos()).as("unchanged capabilities: the connection stays").isEqualTo(1);
@@ -320,6 +371,7 @@ class SettingsChangedOnReloadTest {
 
         connect();
         assertThat(helloCapabilities(0)).doesNotContain("logs");
+        runCapabilityChecks();
         Thread.sleep(1000L);
         assertThat(hellos()).isEqualTo(1);
         assertThat(stub.gateway().received("settings.changed")).isEmpty();
@@ -349,8 +401,8 @@ class SettingsChangedOnReloadTest {
                 .filter(name -> !"link".equals(name) && !"on-demand".equals(name)).toList());
     }
 
-    private void assertSecondSocketStayedOpen() throws InterruptedException {
-        Thread.sleep(3 * CAPABILITY_CHECK_MILLIS);
+    private void assertSecondSocketStayedOpen() throws Exception {
+        runCapabilityChecks();
         assertThat(openedSockets).hasSize(2);
         verify(openedSockets.get(1), never()).closeAttempt(anyInt(), anyString());
     }
@@ -372,7 +424,7 @@ class SettingsChangedOnReloadTest {
     @DisplayName("power actions changed after the hello was built and before the welcome: one settings.changed")
     void changeBetweenHelloAndWelcomeIsReportedAtTheWelcome() throws Exception {
         features.shutdown();
-        CloudFeatures.Bindings bindings = CloudFeatures.Bindings.forTesting();
+        CloudFeatures.Bindings bindings = bindings();
         final java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
         // The hello reads the switch first (off); the operator turns it on before the welcome arrives.
         bindings.powerEnabled = () -> reads.getAndIncrement() > 0;
@@ -393,7 +445,7 @@ class SettingsChangedOnReloadTest {
             + "declares it")
     void capabilityChangedBetweenHelloAndWelcomeReconnectsOnce() throws Exception {
         features.shutdown();
-        CloudFeatures.Bindings bindings = CloudFeatures.Bindings.forTesting();
+        CloudFeatures.Bindings bindings = bindings();
         final java.util.concurrent.atomic.AtomicInteger logsReads = new java.util.concurrent.atomic.AtomicInteger();
         // The first hello reads the logs switch first (off); the operator turns it on before the welcome arrives.
         bindings.switches = capability -> capability == Capability.LOGS ? logsReads.getAndIncrement() > 0
