@@ -543,10 +543,17 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         }
         // A queued change can be refreshed without relying on the unfinished startup scan.
         var journal = instance.getModuleFileTransactions();
-        String identify = journal == null ? null : journal.pendingIdentifyString(pluginName);
+        List<UltiToolsPlugin> loaded = instance.getPluginManager().getPluginList();
+        var pending = journal == null ? null : journal.updateTarget(pluginName, loaded);
+        if (pending != null && !pending.modules().isEmpty()) {
+            send(sender, UpmKeys.UPDATE_AMBIGUOUS_PENDING, string("module", pluginName),
+                    string("modules", String.join(", ", pending.modules())));
+            return;
+        }
+        String identify = pending == null ? null : pending.identifyString();
         String module = pluginName;
         if (identify == null) {
-            UpdateInfo update = checkedUpdate(sender, updateManager, pluginName, instance.getPluginManager().getPluginList());
+            UpdateInfo update = checkedUpdate(sender, updateManager, pluginName, loaded);
             if (update == null) {
                 return;
             }
@@ -564,8 +571,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             return null;
         }
         List<UltiToolsPlugin> found = ModuleNames.find(requested, loaded);
-        List<String> modules = found.stream().map(module -> ModuleNames.normalize(module.getIdentifyString()) == null
-                ? module.getPluginName() : module.getPluginName() + " / " + module.getIdentifyString()).distinct().toList();
+        List<String> modules = ModuleNames.labels(found);
         if (modules.size() != 1) {
             send(sender, modules.isEmpty() ? UpmKeys.UPDATE_UNKNOWN_MODULE : UpmKeys.UPDATE_AMBIGUOUS,
                     string("module", requested), string("modules", String.join(", ", modules)));

@@ -20,10 +20,11 @@ import com.google.gson.JsonObject;
  * {@code Cancellable} event outright, for the same underlying reasoning that cancellation requires
  * synchronous dispatch before the result is settled.
  * <p>
- * Handlers run on the main server thread — the publish site wraps {@link EventBus#publish} in
- * the framework's global scheduler context — so a handler may use Bukkit API freely. That same
- * hop means a slow handler occupies a server tick; the publish site logs one warning per slow
- * publish naming the elapsed time.
+ * Handlers run on the main server thread — the publish site hands {@link EventBus#publish} to
+ * it — so a handler may use Bukkit API freely. As of 7.12.1 they also run while an empty server
+ * is paused; work a handler gives to {@code Scheduler#global()} then waits until the server
+ * resumes. That same hop means a slow handler occupies a server tick; the publish site logs one
+ * warning per slow publish naming the elapsed time.
  * <p>
  * The {@code data} and raw envelope this event carries are defensive copies, taken both when the
  * event is constructed and again on every accessor call: this event crosses a thread hop and is
