@@ -919,8 +919,7 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   however many entity classes use that table (#1981). The rows, the table lock and the staged writes of a
   transaction are shared, as they are in a SQLite or MySQL table. Before, each entity class had its own rows. When a
   copy of a module from another class loader replaced the running copy through `PluginManager#register`, the last
-  changes of the old copy could be lost, or the old copy could overwrite those of the new one. It is now
-  safe to replace a module this way with `json`.
+  changes of the old copy could be lost, or the old copy could overwrite those of the new one.
   - Both copies see each other's changes at once. If both store the same field of a row, the value stored last counts.
   - A save of a whole row writes the fields of the saving class. Fields that only the other class has stay as they
     are. `update(column, value, id)` changes only that field. A row that is deleted and inserted again starts
@@ -933,9 +932,9 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - What the new copy changes during its start can be overwritten. If the old copy saves a row during its unload, the
     values it still holds replace what the new copy stored in the same fields.
   - What the new copy stored stays, even if the new copy then fails to start. The old copy sees it at once.
-  - If a transaction of the old copy holds a table, the new copy waits up to 5 seconds to open that table or to write
-    to it. After that the call throws `DataAccessException`, and the new copy may fail to start. The old copy keeps
-    running. Try the update again later, or restart the server.
+  - While the old copy has a transaction open on a table, opening that table or writing to it from the new copy waits
+    for that transaction, for up to 5 seconds. After that the call throws `DataAccessException`, and the new copy may
+    fail to start. The old copy keeps running. Try the update again later, or restart the server.
 - **Do not convert the values of an existing field in place.** For example, a new version turns an amount in coins into
   cents and marks the row as converted. The old copy then saves the old amount during its unload, the mark stays,
   and the amount is never converted again. Store the new format in a field with a new name, or stop the server for the
@@ -1550,8 +1549,8 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     returns the old copy for a label of the old copy.
   - A command whose labels, arguments or permission differ from the old version becomes available at the next Paper
     command lifecycle, as before for scanned commands, and logs a warning.
-  - With the storage type `json`, replace a running module this way only as of 7.12.1. Before, the last changes of the
-    old copy can be lost ([Data and storage (7.12.1)](#data-and-storage-7121), #1981).
+  - As of 7.12.1, you can replace a running module this way with the storage type `json` too. Before, the last changes
+    of the old copy could be lost ([Data and storage (7.12.1)](#data-and-storage-7121), #1981).
   - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
 
 As of 7.10.1, a `@UsageLimit` lock (`SENDER` or `ALL`) belongs to one command call and stays held
@@ -1919,11 +1918,11 @@ code and cause are unchanged. Code that compares the whole message must accept t
   - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
   - The copy does not see writes by another server until the row is loaded again. `change` starts from the
     stored row, so it does not write such an old copy back.
-  - With the storage type `json`, replace a running module through `PluginManager#register` with a copy from another
-    class loader only as of 7.12.1 ([Data and storage (7.12.1)](#data-and-storage-7121)). In earlier versions the new
-    copy can miss the last changes of the old one and overwrite them (#1981). This also applies to
-    `getDataOperator`. Restart the server instead. Updates installed through `/upm` take effect at a restart and are
-    not affected.
+  - As of 7.12.1, you can replace a running module through `PluginManager#register` with a copy from another class
+    loader with the storage type `json` too ([Data and storage (7.12.1)](#data-and-storage-7121)). In earlier versions
+    the new copy could miss the last changes of the old one and overwrite them (#1981), also with `getDataOperator`;
+    restart the server instead on those versions. Updates installed through `/upm` take effect at a restart and were
+    never affected.
 
 ### Commands (7.10)
 
