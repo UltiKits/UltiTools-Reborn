@@ -97,6 +97,16 @@ public final class RelationalTestEngines {
      *         {@value #MYSQL_DATABASE_PREFIX}
      */
     public static HikariDataSource realMysql() {
+        return realMysql(null);
+    }
+
+    /**
+     * The same database, with a statement that each new connection runs first.
+     *
+     * @param initSql the statement, or {@code null} for none
+     * @return a new pool
+     */
+    public static HikariDataSource realMysql(String initSql) {
         String url = System.getProperty(MYSQL_URL_PROPERTY);
         requireThrowawayDatabase(url);
         HikariConfig config = new HikariConfig();
@@ -107,6 +117,7 @@ public final class RelationalTestEngines {
         config.addDataSourceProperty("prepStmtCacheSize", 250);
         config.addDataSourceProperty("prepStmtCacheSqlLimit", 2048);
         config.setConnectionTestQuery("select 1");
+        config.setConnectionInitSql(initSql);
         config.setMaximumPoolSize(8);
         return new HikariDataSource(config);
     }

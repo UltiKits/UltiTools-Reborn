@@ -150,6 +150,30 @@ class LocalHistoryTest {
     }
 
     @Test
+    void theLoadOfAMinuteSurvivesARestartInsideItsBoundsAndAnOlderMinuteHasNone() {
+        LocalHistory first = open();
+        first.point(point(START - 120_000L, 1));
+        first.point(loaded(START - 60_000L, "{\"msptAvg\":40.0,\"msptMax\":null,\"entities\":0,\"loadedChunks\":7}"));
+        first.point(loaded(START, "{\"msptAvg\":1e9,\"msptMax\":1e9,\"entities\":99999999999,"
+                + "\"loadedChunks\":10000001}"));
+        first.shutdown();
+
+        LocalHistory second = open();
+        assertThat(second.points()).hasSize(3);
+        assertThat(json(second.points().get(0)).has("performance")).isFalse();
+        assertThat(json(second.points().get(1)).get("performance").toString())
+                .isEqualTo("{\"msptAvg\":40.0,\"msptMax\":null,\"entities\":0,\"loadedChunks\":7}");
+        assertThat(json(second.points().get(2)).get("performance").toString()).isEqualTo(
+                "{\"msptAvg\":600000.0,\"msptMax\":600000.0,\"entities\":10000000,\"loadedChunks\":10000000}");
+    }
+
+    private static JsonObject loaded(long at, String performance) {
+        JsonObject point = point(at, 1);
+        point.add("performance", JsonParser.parseString(performance));
+        return point;
+    }
+
+    @Test
     void theSameMinuteIsStoredOnceWithItsLastSample() {
         LocalHistory history = open();
         history.point(point(START, 1));

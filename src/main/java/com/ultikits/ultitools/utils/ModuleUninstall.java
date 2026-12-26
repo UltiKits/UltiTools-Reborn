@@ -20,11 +20,13 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.ModuleJarIndex;
@@ -186,25 +188,27 @@ final class ModuleUninstall {
      * What one archive says about which module it holds -- the single reader both identity
      * resolution and entry classification use, so the two cannot drift apart.
      */
-    private static final class ArchiveIdentity {
-        private final EntryState state;
-        private final String declaredName;
-        /** The {@code main:} its {@code plugin.yml} declares: the one entry the module loader reads (#516). */
-        private final String declaredMain;
-
-        private ArchiveIdentity(EntryState state, String declaredName) {
-            this(state, declaredName, null);
+    private record ArchiveIdentity(EntryState state, String declaredName, String declaredMain, String identifier) {
+        /**
+         * @param declaredMain the {@code main:} its {@code plugin.yml} declares: the one entry the module loader reads (#516)
+         * @param identifier   the normalised {@code identify-string:} it declares, or {@code null}
+         */
+        private ArchiveIdentity {
         }
 
-        private ArchiveIdentity(EntryState state, String declaredName, String declaredMain) {
-            this.state = state;
-            this.declaredName = declaredName;
-            this.declaredMain = declaredMain;
+        private ArchiveIdentity(EntryState state, String declaredName) {
+            this(state, declaredName, null, null);
         }
 
         /** Whether the archive was read and declares a module name. */
         private boolean declaresAName() {
             return declaredName != null;
+        }
+
+        /** Whether the argument is the name or the identifier this archive declares. */
+        private boolean answersTo(String requested) {
+            return declaresAName() && (requested.equals(declaredName)
+                    || identifier != null && identifier.equals(normalizeIdentifyString(requested)));
         }
     }
 
@@ -283,9 +287,10 @@ final class ModuleUninstall {
                 // (gate 1, WR-01, and its completion). A blank name must never become a key either:
                 // every other blank-named archive would then match it. Its main:, if any, still
                 // counts (#516).
-                return new ArchiveIdentity(EntryState.UNDETERMINED, null, declaredMain);
+                return new ArchiveIdentity(EntryState.UNDETERMINED, null, declaredMain, null);
             }
-            return new ArchiveIdentity(EntryState.NOT_THIS_MODULES, declared, declaredMain);
+            return new ArchiveIdentity(EntryState.NOT_THIS_MODULES, declared, declaredMain,
+                    normalizeIdentifyString(config.getString("identify-string")));
         } catch (InvalidConfigurationException malformed) {
             logger.log(Level.FINE, "Malformed plugin.yml in " + file, malformed);
             return new ArchiveIdentity(EntryState.UNDETERMINED, null);
@@ -337,8 +342,6 @@ final class ModuleUninstall {
                     string("error", frameworkNotRunning.get()));
         }
         File folder = ModuleFileTransactions.modulesFolder(frame.getDataFolder());
-        ModuleIdentity identity = resolveIdentity(name, pluginManager, folder, codeSource);
-        refuseIfAnotherModuleSharesTheJar(identity);
         File[] entries;
         try {
             entries = ModuleFileTransactions.sortedByName(folder.listFiles());
@@ -348,7 +351,13 @@ final class ModuleUninstall {
         if (entries == null && probe(folder) != Presence.ABSENT) {
             return PendingResult.reply(UpmKeys.UNINSTALL_FOLDER_UNREADABLE, string("folder", folder.getAbsolutePath()));
         }
-        var candidates = matchRemovalCandidates(entries, identity);
+        var archives = new java.util.LinkedHashMap<File, ArchiveIdentity>();
+        for (File entry : entries == null ? new File[0] : entries) {
+            archives.put(entry, readArchive(entry));
+        }
+        ModuleIdentity identity = resolveIdentity(name, pluginManager, folder, codeSource, archives);
+        refuseIfAnotherModuleSharesTheJar(identity);
+        var candidates = matchRemovalCandidates(archives, identity);
         List<File> files = candidates.files();
         refuseToTouchAnotherModulesJar(identity, files);
         identity.noteCandidates(files);
@@ -357,16 +366,14 @@ final class ModuleUninstall {
 
     private record RemovalCandidates(List<File> files, List<String> undetermined) { }
 
-    private RemovalCandidates matchRemovalCandidates(File[] entries, ModuleIdentity identity) {
+    private RemovalCandidates matchRemovalCandidates(Map<File, ArchiveIdentity> archives, ModuleIdentity identity) {
         var files = new ArrayList<File>();
         var undetermined = new ArrayList<String>();
-        if (entries != null) {
-            for (File entry : entries) {
-                switch (classify(entry, identity)) {
-                    case THIS_MODULES -> files.add(entry);
-                    case UNDETERMINED -> undetermined.add(entry.getAbsolutePath());
-                    default -> { /* Leave unrelated entries alone. */ }
-                }
+        for (File entry : archives.keySet()) {
+            switch (classify(entry, identity, archives)) {
+                case THIS_MODULES -> files.add(entry);
+                case UNDETERMINED -> undetermined.add(entry.getAbsolutePath());
+                default -> { /* Leave unrelated entries alone. */ }
             }
         }
         return new RemovalCandidates(files, undetermined);
@@ -385,28 +392,34 @@ final class ModuleUninstall {
         var removed = identity.removedModule(key);
         // Without a loaded module or a JAR the argument can only name a pending change, which queueRemoval resolves.
         if (running != null || !files.isEmpty()) {
-            PendingResult refusal = journal.refuseSharedWithInstall(name, module, normalizeIdentifyString(key), removed,
-                    identity.ownNames, running == null ? files : List.of());
-            if (refusal != null) {
-                return refusal;
+            // The argument as typed can be another pending module's name, even if only its case differs from this one's.
+            for (String requested : new java.util.LinkedHashSet<>(List.of(identity.requested, name))) {
+                PendingResult refusal = journal.refuseSharedWithInstall(requested, module, normalizeIdentifyString(key),
+                        removed, identity.ownNames, running == null ? files : List.of());
+                if (refusal != null) {
+                    return refusal;
+                }
             }
         }
         return journal.queueRemoval(module == null || module.isBlank() ? name : module, key,
-                running == null ? null : running.getVersion(), removed, files, candidates.undetermined(),
+                target.version(), removed, files, candidates.undetermined(),
                 sender, running != null);
     }
 
-    private record RemovalTarget(String module, String key) { }
+    private record RemovalTarget(String module, String key, String version) { }
 
     private RemovalTarget removalTarget(UltiToolsPlugin running, List<File> files) {
         if (running != null) {
-            return new RemovalTarget(running.getPluginName(), running.getIdentifyString());
+            return new RemovalTarget(running.getPluginName(), running.getIdentifyString(), running.getVersion());
         }
         if (files.isEmpty()) {
-            return new RemovalTarget(null, null);
+            return new RemovalTarget(null, null, null);
         }
-        var descriptor = PluginYmlReader.readFromJarFile(files.getFirst());
-        return new RemovalTarget(descriptor.getName(), descriptor.getIdentifyString());
+        // A copy without an identifier may sort first; the record must carry the identifier if any copy has it.
+        var descriptors = files.stream().map(PluginYmlReader::readFromJarFile).toList();
+        var descriptor = descriptors.stream().filter(one -> normalizeIdentifyString(one.getIdentifyString()) != null)
+                .findFirst().orElse(descriptors.getFirst());
+        return new RemovalTarget(descriptor.getName(), descriptor.getIdentifyString(), descriptor.getVersion());
     }
 
     /**
@@ -419,7 +432,7 @@ final class ModuleUninstall {
      *
      * <p>Only when nothing answers by runtime name is the other namespace consulted, because
      * naming a module by what its JAR declares must still work (gate 1, BL-01). If more than one
-     * module answers that way, the uninstall refuses and names the candidates rather than choosing:
+     * module answers that way, {@link NamedModules#refuseIfSeveral} refuses and names the candidates:
      * this deletes files, and a destructive command with two possible targets must stop.
      *
      * <p>This decides only between loaded modules. A match here is not final: if the argument also
@@ -433,24 +446,7 @@ final class ModuleUninstall {
      */
     private static void chooseTargets(String requested, List<UltiToolsPlugin> loaded,
                                       List<UltiToolsPlugin> others, Map<UltiToolsPlugin, String> declared) {
-        List<UltiToolsPlugin> byRuntimeName = new ArrayList<>();
-        List<UltiToolsPlugin> byDeclaredName = new ArrayList<>();
-        for (UltiToolsPlugin plugin : others) {
-            if (requested.equals(plugin.getPluginName())) {
-                byRuntimeName.add(plugin);
-            } else if (requested.equals(declared.get(plugin))) {
-                byDeclaredName.add(plugin);
-            }
-        }
-        List<UltiToolsPlugin> chosen = byRuntimeName.isEmpty() ? byDeclaredName : byRuntimeName;
-        if (byRuntimeName.isEmpty()) {
-            refuseIfAmbiguous(requested, byDeclaredName);
-        }
-        if (chosen.isEmpty()) {
-            String key = normalizeIdentifyString(requested);
-            chosen = others.stream().filter(module -> key.equals(normalizeIdentifyString(module.getIdentifyString()))).toList();
-            refuseIfAmbiguous(requested, chosen);
-        }
+        List<UltiToolsPlugin> chosen = ModuleNames.exact(requested, others, declared::get);
         loaded.addAll(chosen);
         others.removeAll(chosen);
     }
@@ -472,37 +468,128 @@ final class ModuleUninstall {
         candidates.removeIf(name -> name == null || name.isBlank());
         var names = new ArrayList<String>();
         for (String name : candidates) {
-            var chosen = new ArrayList<UltiToolsPlugin>();
-            var remaining = new ArrayList<>(loaded);
-            remaining.addAll(others);
-            try {
-                chooseTargets(name, chosen, remaining, declared);
-            } catch (UninstallRefusedException shared) {
-                continue;
-            }
-            if (chosen.size() == loaded.size() && chosen.containsAll(loaded)) {
+            var all = new ArrayList<>(loaded);
+            all.addAll(others);
+            if (Set.copyOf(ModuleNames.exact(name, all, declared::get)).equals(Set.copyOf(loaded))) {
                 names.add(name);
             }
         }
         return names;
     }
 
-    /**
-     * Refuses when more than one module answers to a declared name.
-     *
-     * @param requested the operator's argument
-     * @param candidates the loaded modules whose JARs declare it
-     */
-    private static void refuseIfAmbiguous(String requested, List<UltiToolsPlugin> candidates) {
-        Set<String> names = new java.util.LinkedHashSet<>();
-        for (UltiToolsPlugin candidate : candidates) {
-            names.add(candidate.getPluginName());
+    /** One loaded module or one JAR that is not loaded; the identifier is empty if it declares none. */
+    private record Named(String identifier, List<String> names, String main, boolean loaded, File jar) {
+        /**
+         * One main class is one module (#516); otherwise the identifier and a name must both agree.
+         * Two loaded modules with different names always run as two.
+         */
+        private boolean isSameModule(Named other) {
+            boolean sameIdentifier = identifier.equals(other.identifier);
+            if (loaded && other.loaded) {
+                return sameIdentifier && names.equals(other.names);
+            }
+            return main != null && main.equals(other.main)
+                    || sameIdentifier && names.stream().anyMatch(other.names::contains);
         }
-        if (names.size() > 1) {
-            String matching = String.join(", ", names);
-            throw new UninstallRefusedException("Refusing to uninstall " + requested
-                    + ": it was declared by more than one module (" + matching + "); nothing was changed.",
-                    UpmKeys.UNINSTALL_REFUSED_AMBIGUOUS, string("module", requested), string("modules", matching));
+    }
+
+    /**
+     * What an argument can name: the loaded modules, and the entries of the modules folder that are none of their JARs.
+     * {@link Named#isSameModule} tells one module from another.
+     */
+    private record NamedModules(List<UltiToolsPlugin> loaded, Map<UltiToolsPlugin, File> jars,
+                                Map<UltiToolsPlugin, String> declared, Map<File, ArchiveIdentity> unloaded,
+                                Function<UltiToolsPlugin, String> mainClassOf) {
+
+        private List<Named> matches(String requested) {
+            var found = new ArrayList<Named>();
+            for (UltiToolsPlugin module : ModuleNames.exact(requested, loaded, declared::get)) {
+                found.add(new Named(java.util.Objects.requireNonNullElse(ModuleNames.identifierOf(module), ""),
+                        java.util.stream.Stream.of(module.getPluginName(), declared.get(module))
+                                .filter(java.util.Objects::nonNull).distinct().toList(),
+                        mainClassOf.apply(module), true, jars.get(module)));
+            }
+            unloaded.forEach((file, archive) -> {
+                if (archive.answersTo(requested)) {
+                    found.add(new Named(java.util.Objects.requireNonNullElse(archive.identifier, ""),
+                            List.of(archive.declaredName), archive.declaredMain, false, file));
+                }
+            });
+            return found;
+        }
+
+        /** What the argument names, one list for each module. */
+        private List<List<Named>> modules(String requested) {
+            var modules = new ArrayList<List<Named>>();
+            for (Named one : matches(requested)) {
+                modules.stream().filter(module -> module.stream().anyMatch(one::isSameModule)).findFirst().orElseGet(() -> {
+                    modules.add(new ArrayList<>());
+                    return modules.getLast();
+                }).add(one);
+            }
+            // JARs without an identifier are copies of the one other module that has their name.
+            for (int index = 0; index < 2 && modules.size() == 2; index++) {
+                List<Named> copies = modules.get(index);
+                List<Named> module = modules.get(1 - index);
+                if (copies.stream().allMatch(one -> !one.loaded && one.identifier.isEmpty())
+                        && module.stream().anyMatch(one -> one.names.contains(copies.getFirst().names.getFirst()))) {
+                    module.addAll(copies);
+                    return List.of(module);
+                }
+            }
+            return modules;
+        }
+
+        /** The argument, or the one installed name that differs from it only in case if nothing matches it exactly. */
+        private String spelled(String argument) {
+            if (!matches(argument).isEmpty()) {
+                return argument;
+            }
+            Set<String> names = ModuleNames.spellings(argument, loaded, declared::get);
+            unloaded.values().stream().map(ArchiveIdentity::declaredName).filter(argument::equalsIgnoreCase).forEach(names::add);
+            if (names.size() > 1) {
+                throw several(argument, names, names, List.of());
+            }
+            return names.isEmpty() ? argument : names.iterator().next();
+        }
+
+        /** Refuses an argument that names several modules, whether they are loaded or not (#1958). */
+        private void refuseIfSeveral(String requested) {
+            List<List<Named>> modules = modules(requested);
+            if (modules.size() < 2) {
+                return;
+            }
+            var labels = new java.util.TreeSet<String>();
+            var arguments = new java.util.TreeSet<String>();
+            var withoutCommand = new java.util.TreeSet<String>();
+            for (List<Named> module : modules) {
+                Set<String> names = new java.util.LinkedHashSet<>();
+                module.forEach(one -> names.addAll(one.names));
+                module.forEach(one -> names.add(one.identifier));
+                names.remove("");
+                String files = module.stream().filter(one -> one.jar != null).map(one -> one.jar.getName())
+                        .collect(Collectors.joining(", "));
+                String label = String.join(" / ", names) + (files.isEmpty() ? "" : " (" + files + ")");
+                labels.add(label);
+                // A name that selects this module alone, if possible not one that differs from the argument in case only.
+                names.stream().filter(name -> modules(name).size() == 1 && module.contains(modules(name).getFirst().getFirst()))
+                        .min(java.util.Comparator.comparing(requested::equalsIgnoreCase))
+                        .ifPresentOrElse(arguments::add, () -> withoutCommand.add(label));
+            }
+            throw several(requested, labels, arguments, withoutCommand);
+        }
+
+        private static UninstallRefusedException several(String requested, java.util.Collection<String> modules,
+                                                         java.util.Collection<String> arguments,
+                                                         java.util.Collection<String> withoutCommand) {
+            String matching = String.join(", ", modules);
+            String commands = arguments.stream().map(name -> "/upm uninstall " + StringArgumentType.escapeIfRequired(name))
+                    .collect(Collectors.joining(", "));
+            return new UninstallRefusedException("Refusing to uninstall " + requested + ": it matches several modules ("
+                    + matching + "); nothing was changed.", commands.isEmpty() ? UpmKeys.UNINSTALL_REFUSED_SEVERAL_NO_COMMAND
+                    : withoutCommand.isEmpty() ? UpmKeys.UNINSTALL_REFUSED_SEVERAL : UpmKeys.UNINSTALL_REFUSED_SEVERAL_PARTIAL,
+                    string("module", requested), string("modules", matching), string("uninstall_commands", commands),
+                    string("without_command", String.join(", ", withoutCommand)));
         }
     }
 
@@ -523,6 +610,9 @@ final class ModuleUninstall {
         private final List<String> ownNames;
         private final Set<String> ownJars;
         private final Set<String> keys;
+        /** Every name a copy of the module can declare, and the names of the other loaded modules. */
+        private final Set<String> names;
+        private final Set<String> otherNames;
         private final Set<String> bystanderJars;
         private final Map<String, String> bystanderOf;
         private final boolean someCodeSourceUnknown;
@@ -536,7 +626,7 @@ final class ModuleUninstall {
 
         @SuppressWarnings("PMD.ExcessiveParameterList") // one resolution's result, built in one place
         private ModuleIdentity(String requested, List<UltiToolsPlugin> loaded, List<String> ownNames, Set<String> ownJars,
-                               Set<String> keys, Recorded recorded, Set<String> bystanderJars,
+                               Set<String> keys, Set<String> names, Set<String> otherNames, Recorded recorded, Set<String> bystanderJars,
                                Map<String, String> bystanderOf, boolean someCodeSourceUnknown) {
             this.requested = requested;
             this.recorded = recorded;
@@ -544,9 +634,16 @@ final class ModuleUninstall {
             this.ownNames = ownNames;
             this.ownJars = ownJars;
             this.keys = keys;
+            this.names = names;
+            this.otherNames = otherNames;
             this.bystanderJars = bystanderJars;
             this.bystanderOf = bystanderOf;
             this.someCodeSourceUnknown = someCodeSourceUnknown;
+        }
+
+        /** Whether an entry has one of the module's names and is no JAR that another loaded module came from. */
+        private boolean mayBeACopy(String declaredName, String path) {
+            return names.contains(declaredName) && !bystanderJars.contains(path);
         }
 
         /**
@@ -630,21 +727,30 @@ final class ModuleUninstall {
      *
      * <p>With nothing loaded, the argument is the only key there is, and that is recorded.
      *
-     * @param requested     the operator's argument
+     * @param argument      the operator's argument
      * @param pluginManager the manager that owns the plugin list
      * @param modulesFolder the modules folder used for the same removal request
      * @param codeSource    how to ask a loaded module which JAR it came from
+     * @param archives      what each entry of the modules folder declares
      * @return the resolved identity
      */
-    private ModuleIdentity resolveIdentity(String requested, PluginManager pluginManager, File modulesFolder,
-                                           Function<UltiToolsPlugin, File> codeSource) {
+    private ModuleIdentity resolveIdentity(String argument, PluginManager pluginManager, File modulesFolder,
+                                           Function<UltiToolsPlugin, File> codeSource,
+                                           Map<File, ArchiveIdentity> archives) {
         List<UltiToolsPlugin> loaded = new ArrayList<>();
         List<UltiToolsPlugin> others = new ArrayList<>();
         Map<UltiToolsPlugin, File> jars = new java.util.LinkedHashMap<>();
         Map<UltiToolsPlugin, String> declared = new java.util.LinkedHashMap<>();
         java.util.concurrent.atomic.AtomicBoolean unknown = new java.util.concurrent.atomic.AtomicBoolean();
         readLoadedModules(pluginManager, codeSource, others, jars, declared, unknown);
+        var named = new NamedModules(List.copyOf(others), jars, declared, new java.util.LinkedHashMap<>(archives),
+                plugin -> pluginManager.getModuleJarIndex() == null ? null : pluginManager.getModuleJarIndex().mainClassOf(plugin));
+        Set<String> loadedJars = new java.util.HashSet<>();
+        jars.values().stream().filter(java.util.Objects::nonNull).map(this::canonicalPathOf).forEach(loadedJars::add);
+        named.unloaded.keySet().removeIf(file -> loadedJars.contains(canonicalPathOf(file)));
+        String requested = named.spelled(argument);
         chooseTargets(requested, loaded, others, declared);
+        named.refuseIfSeveral(requested);
         Set<String> ownJars = new java.util.HashSet<>();
         Set<String> keys = new java.util.LinkedHashSet<>();
         keys.add(requested);
@@ -653,10 +759,15 @@ final class ModuleUninstall {
             if (jar != null) {
                 ownJars.add(canonicalPathOf(jar));
             }
+            keys.add(plugin.getPluginName());
             if (declared.get(plugin) != null) {
                 keys.add(declared.get(plugin));
             }
         }
+        Set<String> names = new java.util.HashSet<>(keys);
+        archives.values().stream().filter(archive -> loaded.isEmpty() && archive.answersTo(requested))
+                .forEach(archive -> names.add(archive.declaredName));
+        Set<String> otherNames = new java.util.HashSet<>();
         Set<String> bystanderJars = new java.util.HashSet<>();
         Map<String, String> bystanderOf = new java.util.HashMap<>();
         for (UltiToolsPlugin plugin : others) {
@@ -669,12 +780,14 @@ final class ModuleUninstall {
             // A key another loaded module owns is not this module's to match on (gate 1, BL-02).
             keys.remove(plugin.getPluginName());
             keys.remove(declared.get(plugin));
+            otherNames.add(plugin.getPluginName());
+            otherNames.add(declared.get(plugin));
         }
         // No re-adding what the loop above dropped: a key another loaded module owns stays dropped
         // even when it was the argument itself. The target's own JAR is still found through its
         // code source, and matching other entries on a name a running module answers to would take
         // that module's JAR (gate 1, BL-02).
-        return new ModuleIdentity(requested, loaded, ownNames(loaded, others, declared), ownJars, keys,
+        return new ModuleIdentity(requested, loaded, ownNames(loaded, others, declared), ownJars, keys, names, otherNames,
                 recordedOf(pluginManager, loaded, others, ownJars, modulesFolder),
                 bystanderJars, bystanderOf, unknown.get());
     }
@@ -850,32 +963,34 @@ final class ModuleUninstall {
      *
      * @param file     the entry
      * @param identity the resolved identity, whose keys and own JARs decide this
+     * @param archives what each entry of the folder declares
      * @return the state it is in
      */
-    private EntryState classify(File file, ModuleIdentity identity) {
+    private EntryState classify(File file, ModuleIdentity identity, Map<File, ArchiveIdentity> archives) {
         try {
             if (identity.ownJars.contains(canonicalPathOf(file))) {
                 // The module itself said this is where it came from. Nothing a file declares, or
                 // fails to declare, outranks that.
                 return EntryState.THIS_MODULES;
             }
-            ArchiveIdentity archive = readArchive(file);
+            ArchiveIdentity archive = archives.get(file);
             if (archive.declaredMain != null && identity.recorded.mainClasses.contains(archive.declaredMain)) {
                 return byDeclaredMainClass(identity);
             }
             if (!archive.declaresAName()) {
                 return archive.state;
             }
-            if (!identity.keys.contains(archive.declaredName)) {
+            if (!identity.mayBeACopy(archive.declaredName, canonicalPathOf(file))) {
                 return EntryState.NOT_THIS_MODULES;
             }
-            if (identity.someCodeSourceUnknown) {
+            EntryState byIdentifier = byIdentifier(archive, identity, archives);
+            if (byIdentifier == EntryState.THIS_MODULES && identity.someCodeSourceUnknown) {
                 // A loaded module's own JAR could not be determined, so this entry may be that
                 // module's rather than the target's. Deleting it on a name alone would take a
                 // running module's JAR; it is reported as what it is instead.
                 return EntryState.UNDETERMINED;
             }
-            return EntryState.THIS_MODULES;
+            return byIdentifier;
         } catch (SecurityException denied) {
             // Even a type probe can be refused by a policy. A refusal answers nothing about what
             // the entry is, which is state C.
@@ -883,6 +998,39 @@ final class ModuleUninstall {
                     + identity.requested, denied);
             return EntryState.UNDETERMINED;
         }
+    }
+
+    /**
+     * The state of an entry that shares a name with the module: another identifier makes it another module (#1958).
+     * Without one, it is a copy of this module unless another module shares the name too.
+     */
+    private EntryState byIdentifier(ArchiveIdentity archive, ModuleIdentity identity, Map<File, ArchiveIdentity> archives) {
+        if (identity.loaded.isEmpty() && archive.answersTo(identity.requested)) {
+            return EntryState.THIS_MODULES; // The argument was checked to name one module only.
+        }
+        boolean shared = identity.otherNames.contains(archive.declaredName);
+        Set<String> own = identifiersOf(identity, archives);
+        if (shared) {
+            own.removeAll(identity.recorded.bystanderIds);
+        }
+        if (archive.identifier != null && !own.isEmpty()) {
+            return own.contains(archive.identifier) ? EntryState.THIS_MODULES : EntryState.NOT_THIS_MODULES;
+        }
+        return shared || archives.values().stream().filter(other -> archive.declaredName.equals(other.declaredName))
+                .anyMatch(other -> other.identifier != null && !own.contains(other.identifier))
+                ? EntryState.UNDETERMINED : EntryState.THIS_MODULES;
+    }
+
+    /** The identifiers that the module reports or its JARs declare. */
+    private Set<String> identifiersOf(ModuleIdentity identity, Map<File, ArchiveIdentity> archives) {
+        Set<String> own = new java.util.HashSet<>();
+        identity.loaded.forEach(module -> addNormalized(own, module.getIdentifyString()));
+        archives.forEach((file, archive) -> {
+            if (identity.loaded.isEmpty() ? archive.answersTo(identity.requested) : identity.ownJars.contains(canonicalPathOf(file))) {
+                addNormalized(own, archive.identifier);
+            }
+        });
+        return own;
     }
 
     /**

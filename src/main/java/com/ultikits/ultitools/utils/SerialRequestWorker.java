@@ -33,12 +33,12 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
  * lets the running one finish. Never waits for the thread.
  * <p>
  * <b>Shutdown.</b> A request the {@link ShutdownGate} covers ({@code files.write}, {@code files.delete},
- * {@code properties.update}, {@code schedule.save}, {@code schedule.delete}, {@code schedule.run}) asks the gate again
- * when it starts here, because it may have been queued before {@code UltiTools#onDisable} began: refused, it is
- * answered with its shutting-down failure and never runs; let in, it keeps the gate's permit until its handler
- * returns. The file and property handlers have answered by then, so {@code onDisable} waits for them before the action
- * log closes. The {@code schedule.*} handler only hands the change to the thread of {@link ScheduledTasks}, which has
- * its own end: see {@link ShutdownGate}.
+ * {@code files.create}, {@code files.move}, {@code files.copy}, {@code properties.update}, {@code schedule.save},
+ * {@code schedule.delete}, {@code schedule.run}) asks the gate again when it starts here, because it may have been
+ * queued before {@code UltiTools#onDisable} began: refused, it is answered with its shutting-down failure and never
+ * runs; let in, it keeps the gate's permit until its handler returns. The file and property handlers have answered by
+ * then, so {@code onDisable} waits for them before the action log closes. The {@code schedule.*} handler only hands the
+ * change to the thread of {@link ScheduledTasks}, which has its own end: see {@link ShutdownGate}.
  * {@code upm.pending.revoke} takes its permit inside {@link PendingChangesHandler}; {@code upm.pending.list} is
  * read-only and does not take one.
  */

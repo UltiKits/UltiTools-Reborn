@@ -6,6 +6,8 @@ import static org.mockito.Mockito.lenient;
 
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.scheduling.TaskHandle;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -14,6 +16,13 @@ import org.mockito.Answers;
 /** Supplies the new root services to older tests that stand up only a command executor. */
 public final class CommandTestExtension implements BeforeEachCallback, AfterEachCallback {
     private static final ExtensionContext.Namespace STORE = ExtensionContext.Namespace.create(CommandTestExtension.class);
+
+    /** A handle for a body that a test captured or runs by itself; its scheduler never reports an end. */
+    public static TaskHandle acceptedTask() {
+        TaskHandle handle = mock(TaskHandle.class);
+        lenient().when(handle.completion()).thenReturn(new CompletableFuture<>());
+        return handle;
+    }
 
     @Override
     public void beforeEach(ExtensionContext context) {

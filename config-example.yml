@@ -89,6 +89,12 @@ ultipanel:
     power-actions: false
     # Whether the panel may kick players, change their game mode or teleport them.
     player-actions: false
+    # Whether the panel may ban players and lift bans in the server's own ban list. Reading the list
+    # follows monitoring.
+    player-bans: false
+    # Whether the panel may change a world's game rules, difficulty, PvP, time and weather, and save a world.
+    # Reading these settings follows `monitoring`.
+    world-settings: false
     # Whether the panel may create, change, delete and start scheduled tasks. Reading them follows
     # `monitoring`. Existing tasks keep running while this is off; `/ul schedule disable all` stops them.
     schedule: false
@@ -125,6 +131,8 @@ ultipanel:
     # other — roots answer "where", capabilities answer "which verb". A credential-bearing file
     # inside one of these roots (data.json and similar patterns) is still refused unconditionally
     # and cannot be reopened by adding a root — that exclusion is not configurable here.
+    # Edit this file (UltiTools' own config.yml) on the server: the panel can read it but never
+    # write or delete it, whatever the roots and capabilities say.
     editable-roots:
       - "plugins"
       - "logs"

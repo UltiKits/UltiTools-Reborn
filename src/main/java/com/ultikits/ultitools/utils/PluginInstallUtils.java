@@ -16,7 +16,6 @@ import static com.ultikits.ultitools.text.Arg.string;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.text;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -150,11 +149,7 @@ public class PluginInstallUtils {
     }
 
     static String normalizeIdentifyString(String idString) {
-        if (idString == null) {
-            return null;
-        }
-        String normalized = idString.trim().toLowerCase(Locale.ROOT);
-        return normalized.isEmpty() ? null : normalized;
+        return ModuleNames.normalize(idString);
     }
 
     static String installedJarName(String idString, String version) {

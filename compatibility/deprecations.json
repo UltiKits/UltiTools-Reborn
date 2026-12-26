@@ -47,5 +47,15 @@
     "forRemoval": false,
     "replacement": "No public replacement. The framework discovers configuration from the module's own JAR automatically.",
     "status": "DEPRECATED"
+  },
+  {
+    "key": "com.ultikits.ultitools.utils.UpmKeys#UNINSTALL_REFUSED_AMBIGUOUS",
+    "className": "com.ultikits.ultitools.utils.UpmKeys",
+    "memberName": "UNINSTALL_REFUSED_AMBIGUOUS",
+    "kind": "FIELD",
+    "since": "7.10.1",
+    "forRemoval": false,
+    "replacement": "As of 7.10.1, replaced by UNINSTALL_REFUSED_SEVERAL; retained for binary compatibility.",
+    "status": "DEPRECATED"
   }
 ]

@@ -68,7 +68,8 @@ class TelemetryEndToEndTest {
     @DisplayName("a welcome sends status, players, plugins and worlds from the live server state")
     void welcomeSendsTheFourContractSnapshots() {
         RecordingChannel channel = new RecordingChannel();
-        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, () -> 1000L, Runnable::run, targets -> { });
+        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, () -> 1000L, Runnable::run, targets -> { },
+                live -> null);
 
         telemetry.onWelcome(channel);
 
@@ -119,7 +120,8 @@ class TelemetryEndToEndTest {
     void welcomeFromTheSocketThreadSamplesOnTheMainThread() throws Exception {
         TestMainThread mainThread = new TestMainThread();
         RecordingChannel channel = new RecordingChannel();
-        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, () -> 1000L, mainThread, targets -> { });
+        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, () -> 1000L, mainThread, targets -> { },
+                live -> null);
 
         TestMainThread.runOffTheMainThread(() -> telemetry.onWelcome(channel));
 
@@ -136,7 +138,8 @@ class TelemetryEndToEndTest {
     @DisplayName("a disabled telemetry capability records nothing on welcome or tick")
     void disabledTelemetryRecordsNothing() {
         RecordingChannel channel = new RecordingChannel();
-        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> false, () -> 0L, Runnable::run, targets -> { });
+        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> false, () -> 0L, Runnable::run, targets -> { },
+                live -> null);
 
         telemetry.onWelcome(channel);
         telemetry.tick(channel);
