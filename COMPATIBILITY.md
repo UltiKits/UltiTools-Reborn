@@ -919,7 +919,8 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   however many entity classes use that table (#1981). The rows, the table lock and the staged writes of a
   transaction are shared, as they are in a SQLite or MySQL table. Before, each entity class had its own rows. When a
   copy of a module from another class loader replaced the running copy through `PluginManager#register`, the last
-  changes of the old copy could be lost, or the old copy could overwrite those of the new one.
+  changes of the old copy could be lost, or the old copy could overwrite those of the new one. The
+  earlier advice not to replace a running module with `json` storage no longer applies.
   - Both copies see each other's changes at once. If both store the same field of a row, the value stored last counts.
   - A save of a whole row writes the fields of the saving class. Fields that only the other class has stay as they
     are. `update(column, value, id)` changes only that field. A row that is deleted and inserted again starts
