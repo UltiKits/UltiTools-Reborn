@@ -14,11 +14,15 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import java.time.Duration;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Reader;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -270,6 +274,9 @@ public class UltiTools extends JavaPlugin {
     /** Set by {@link #onLoad()} when {@code config.yml} exists but cannot be read; the framework then does not start. */
     @SuppressWarnings("PMD.FieldDeclarationsShouldBeAtStartOfClass") // Same rationale as remoteActionLog above.
     private @Nullable Text configProblem;
+    /** Set by {@link #onLoad()} when {@code config.yml} is missing and cannot be created; the defaults then apply. */
+    @SuppressWarnings("PMD.FieldDeclarationsShouldBeAtStartOfClass") // Same rationale as remoteActionLog above.
+    private @Nullable IOException configNotCreated;
 
     /**
      * Receives the one module-set decision made by the Paper bootstrapper.
@@ -404,6 +411,7 @@ public class UltiTools extends JavaPlugin {
     @Override
     public void onLoad() {
         saveDefaultConfig();
+        configNotCreated = createMissingConfig();
         // Before the first getConfig(), which gives every setting of an unreadable file its default and logs its content.
         configProblem = FrameworkConfigFile.read(configFile()).problem();
         if (configProblem != null) {
@@ -438,6 +446,36 @@ public class UltiTools extends JavaPlugin {
         } catch (RuntimeException | Error failure) {
             releaseStartUpLogging(failure);
             throw failure;
+        }
+    }
+
+    /**
+     * Tries once more to create a {@code config.yml} that {@link #saveDefaultConfig()} left missing, because that method
+     * only logs its failure and does not pass on the reason.
+     */
+    private @Nullable IOException createMissingConfig() {
+        Path file = configFile().toPath();
+        if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        try (InputStream defaults = getResource("config.yml")) {
+            if (defaults != null) {
+                Files.createDirectories(getDataFolder().toPath());
+                Files.copy(defaults, file);
+            }
+            return null;
+        } catch (IOException failure) {
+            // Another program may have created the file meanwhile; its settings are then the ones in use.
+            return Files.notExists(file, LinkOption.NOFOLLOW_LINKS) ? failure : null;
+        }
+    }
+
+    /** Warns that the settings are not the owner's, once the language is known (#2020). */
+    private void reportMissingConfig() {
+        if (configNotCreated != null) {
+            getLogger().warning(FrameworkMessages.plain(STARTUP_CONFIG_DEFAULTS, Arg.string("file", configFile().getPath()),
+                    Arg.string("error", configNotCreated.toString()),
+                    Arg.string("store", String.valueOf(getConfig().getString("datasource.type")))));
         }
     }
 
@@ -527,6 +565,7 @@ public class UltiTools extends JavaPlugin {
             return;
         }
         initializeTextFallback();
+        reportMissingConfig();
         LegacyLangFolderNotice.report(getDataFolder(), getLogger());
         bootstrap.reportContent(getLogger());
         moduleFileTransactions.flushReports(getLogger(), CommandRuntime.messages());

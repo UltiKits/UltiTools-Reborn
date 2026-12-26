@@ -50,69 +50,52 @@ public class DefaultEmailService implements EmailService {
             Pattern.compile("(?<![^\\s<>()\\[\\]\",;:@])([^\\s<>()\\[\\]\",;:@])[^\\s<>()\\[\\]\",;:@]*?(@|%40)");
 
     private static final String HOST_MISMATCH = "the server's certificate is not valid for the name in "
-            + "email.smtp.host. Set email.smtp.host to a DNS name that the certificate covers, then restart the server.";
+            + "email.smtp.host. Set email.smtp.host to a DNS name that the certificate covers, then run /ul reload.";
 
-    private volatile Session mailSession;
     private volatile String lastError;
-    private volatile boolean initialized = false;
 
     /**
-     * Initialize the mail session with configuration from config.yml
+     * Creates a session with the settings in {@code config}. Every email and every connection test gets its own, so
+     * each uses the settings of the last {@code /ul reload}. A session holds settings only, no connection or thread.
      */
-    private synchronized void initializeSession(FileConfiguration config) {
-        if (initialized) {
-            return;
+    private static Session createSession(FileConfiguration config) {
+        Properties props = new Properties();
+        String host = config.getString("email.smtp.host", "");
+        int port = config.getInt("email.smtp.port", 587);
+        boolean ssl = config.getBoolean("email.smtp.ssl", false);
+        boolean starttls = config.getBoolean("email.smtp.starttls", true);
+        int connectionTimeout = config.getInt("email.smtp.connectionTimeout", 10000);
+        int readTimeout = config.getInt("email.smtp.readTimeout", 10000);
+        boolean debug = config.getBoolean("email.debug", false);
+
+        props.put("mail.smtp.host", host);
+        props.put("mail.smtp.port", String.valueOf(port));
+        props.put("mail.smtp.auth", "true");
+        props.put("mail.smtp.ssl.checkserveridentity", "true");
+        props.put("mail.smtp.connectiontimeout", String.valueOf(connectionTimeout));
+        props.put("mail.smtp.timeout", String.valueOf(readTimeout));
+
+        if (ssl) {
+            props.put("mail.smtp.ssl.enable", "true");
         }
 
-        try {
-            if (!isConfigured(config)) {
-                lastError = "Email service is not configured in config.yml";
-                return;
-            }
-
-            Properties props = new Properties();
-            String host = config.getString("email.smtp.host", "");
-            int port = config.getInt("email.smtp.port", 587);
-            boolean ssl = config.getBoolean("email.smtp.ssl", false);
-            boolean starttls = config.getBoolean("email.smtp.starttls", true);
-            int connectionTimeout = config.getInt("email.smtp.connectionTimeout", 10000);
-            int readTimeout = config.getInt("email.smtp.readTimeout", 10000);
-            boolean debug = config.getBoolean("email.debug", false);
-
-            props.put("mail.smtp.host", host);
-            props.put("mail.smtp.port", String.valueOf(port));
-            props.put("mail.smtp.auth", "true");
-            props.put("mail.smtp.ssl.checkserveridentity", "true");
-            props.put("mail.smtp.connectiontimeout", String.valueOf(connectionTimeout));
-            props.put("mail.smtp.timeout", String.valueOf(readTimeout));
-
-            if (ssl) {
-                props.put("mail.smtp.ssl.enable", "true");
-            }
-
-            if (starttls) {
-                props.put("mail.smtp.starttls.enable", "true");
-                props.put("mail.smtp.starttls.required", "true");
-            }
-
-            final String username = config.getString("email.smtp.username", "");
-            final String password = config.getString("email.smtp.password", "");
-
-            mailSession = Session.getInstance(props, new Authenticator() {
-                @Override
-                protected PasswordAuthentication getPasswordAuthentication() {
-                    return new PasswordAuthentication(username, password);
-                }
-            });
-
-            mailSession.setDebug(debug);
-            initialized = true;
-            lastError = null;
-
-            LOGGER.info("[UltiTools] Email service initialized successfully");
-        } catch (Exception e) {
-            recordFailure("Failed to initialize email service: ", e);
+        if (starttls) {
+            props.put("mail.smtp.starttls.enable", "true");
+            props.put("mail.smtp.starttls.required", "true");
         }
+
+        final String username = config.getString("email.smtp.username", "");
+        final String password = config.getString("email.smtp.password", "");
+
+        Session session = Session.getInstance(props, new Authenticator() {
+            @Override
+            protected PasswordAuthentication getPasswordAuthentication() {
+                return new PasswordAuthentication(username, password);
+            }
+        });
+
+        session.setDebug(debug);
+        return session;
     }
 
     private static FileConfiguration currentConfig() {
@@ -235,18 +218,13 @@ public class DefaultEmailService implements EmailService {
     @Override
     public boolean testConnection() {
         FileConfiguration config = currentConfig();
-        if (config == null || !isEnabled()) {
+        if (!isConfigured(config)) {
             lastError = "Email service is not enabled";
             return false;
         }
 
-        initializeSession(config);
-        if (mailSession == null) {
-            return false;
-        }
-
         try {
-            Transport transport = mailSession.getTransport("smtp");
+            Transport transport = createSession(config).getTransport("smtp");
             String host = config.getString("email.smtp.host", "");
             int port = config.getInt("email.smtp.port", 587);
             String username = config.getString("email.smtp.username", "");
@@ -304,11 +282,6 @@ public class DefaultEmailService implements EmailService {
             return false;
         }
 
-        initializeSession(config);
-        if (mailSession == null) {
-            return false;
-        }
-
         try {
             Transport.send(createMessage(config, to, subject, content, isHtml));
             lastError = null;
@@ -323,7 +296,7 @@ public class DefaultEmailService implements EmailService {
 
     private MimeMessage createMessage(FileConfiguration config, String to, String subject, String content,
                                       boolean isHtml) throws MessagingException, UnsupportedEncodingException {
-        MimeMessage message = new MimeMessage(mailSession);
+        MimeMessage message = new MimeMessage(createSession(config));
         String fromAddress = config.getString("email.from.address", "");
         String fromName = config.getString("email.from.name", "");
         if (fromAddress == null || fromAddress.isEmpty()) {

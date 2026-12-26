@@ -947,7 +947,20 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Module loading (7.12.1)
 
+As of 7.12.1, a warning UltiTools logs before the server starts is also in `logs/latest.log` (#2043). An example is the
+reason why a module's `plugin.yml` cannot be read. Previously such a line was on the console only, and the log file had
+just the later message that the module has no readable `plugin.yml`. On the console the line now has the server's
+format, with time, level and `[UltiTools]`, instead of the two-line Java format; update log filters that match the old one.
+Loggers of modules and other plugins are not changed. Module authors and external plugin developers need no change.
+
 #### Start-up (7.12.1)
+
+As of 7.12.1, UltiTools logs a warning when `plugins/UltiTools/config.yml` does not exist and cannot be created, for
+example in a read-only folder (#2020). Previously the only trace was the server's own line `Could not save config.yml
+to ...`, and nothing said that UltiTools was running on its built-in default settings. The warning names the file, the
+reason and the data store type in use. UltiTools still starts, as before. Server owners: let the server's user write to the
+folder, or put the file back from a backup, then restart. Module authors and external plugin developers need no
+change.
 
 - As of 7.12.1, the start warns when it does not find a JAR recorded by `/upm uninstall`
   ([#2024](https://github.com/UltiKits/UltiTools-Reborn/issues/2024)). Before, the JAR was silently counted as
@@ -971,6 +984,14 @@ where the file system cannot hold it, is refused because of the length. Before, 
 `config.yml` instead. The code is still `path_not_allowed`, and the same requests are refused as before.
 
 #### Services and helpers (7.12.1)
+
+As of 7.12.1, `/ul reload` applies changed `email.*` settings to sending as well (#2026). Previously the default
+`EmailService` kept the server, account and password of its first use until the next restart, while
+`testConnection()` already used the new ones, so the test could succeed although every email still went through the old
+server. An email that is being sent when the settings change is finished with the settings it started with. The log line
+`Email service initialized successfully` no longer appears; the hint about a certificate for another name now says to
+run `/ul reload`. Module authors and connected external plugins that use `EmailService` need no code change. A
+replacement `EmailService` implementation is not affected.
 
 ### Commands (7.12)
 
@@ -1772,7 +1793,8 @@ As of 7.10.1, the framework's email service sends over SSL or STARTTLS only when
 trusted issuer and is valid for the name in `email.smtp.host`. Otherwise sending and `testConnection()` return
 `false`. If only the name does not match, `getLastError()` and the log name the setting. This affects server owners
 who configured an IP address, or an alias that the certificate does not cover. Set `email.smtp.host` to a DNS name
-that the certificate covers, then restart the server: `/ul reload` does not rebuild the mail session. An IP address
+that the certificate covers, then restart the server; [as of 7.12.1](#services-and-helpers-7121) `/ul reload` is
+enough. An IP address
 listed in the certificate's alternative names is not accepted. Module authors and connected external plugins that use
 `EmailService` need no code change. A replacement `EmailService` implementation is not affected.
 

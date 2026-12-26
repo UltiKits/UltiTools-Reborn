@@ -25,6 +25,7 @@ import java.util.logging.Logger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -42,6 +43,7 @@ import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.bootstrap.PluginProviderContext;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 
+@ExtendWith(FrameworkLoggersExtension.class)
 class UltiToolsBootstrapTest {
     @TempDir Path server;
 

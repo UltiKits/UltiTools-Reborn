@@ -9,8 +9,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 
+import java.io.ByteArrayInputStream;
 import java.lang.reflect.Field;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -140,6 +143,43 @@ class UltiToolsOnLoadFailureTest {
         assertThat(captureAttached()).isTrue();
         assertThat(ServerLogRedaction.isInstalled()).isTrue();
         mirrorMock.verify(ConsoleMirror::uninstall, org.mockito.Mockito.never());
+    }
+
+    /** Another program can create the file between the check and the copy; its settings are then the ones in use. */
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void aConfigCreatedByAnotherProgramMeanwhileIsNotReportedAsMissing(boolean createdMeanwhile) throws Exception {
+        Path folder = state.resolve("UltiTools");
+        Path file = folder.resolve("config.yml");
+        if (!createdMeanwhile) {
+            // Also a FileAlreadyExistsException, from the folder: here nothing was created.
+            Files.createSymbolicLink(folder, state.resolve("unmounted"));
+        }
+        UltiTools plugin = mock(UltiTools.class);
+        lenient().when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("UltiToolsOnLoadFailureTest"));
+        lenient().when(plugin.getDataFolder()).thenReturn(folder.toFile());
+        doAnswer(call -> {
+            if (createdMeanwhile) {
+                Files.createDirectories(folder);
+                Files.writeString(file, "language: en\n");
+            }
+            return new ByteArrayInputStream("language: auto\n".getBytes(StandardCharsets.UTF_8));
+        }).when(plugin).getResource("config.yml");
+        doCallRealMethod().when(plugin).onLoad();
+        mirrorMock = mockStatic(ConsoleMirror.class);
+
+        plugin.onLoad();
+
+        Field reason = UltiTools.class.getDeclaredField("configNotCreated");
+        reason.setAccessible(true);
+        if (createdMeanwhile) {
+            assertThat(reason.get(plugin)).isNull();
+            assertThat(file).hasContent("language: en");
+        } else {
+            assertThat(reason.get(plugin)).isInstanceOf(FileAlreadyExistsException.class);
+        }
     }
 
     @ParameterizedTest

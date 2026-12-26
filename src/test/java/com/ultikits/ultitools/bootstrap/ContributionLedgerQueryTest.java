@@ -23,6 +23,7 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.ultikits.ultitools.utils.ModuleContent;
@@ -34,6 +35,7 @@ import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 
+@ExtendWith(FrameworkLoggersExtension.class)
 class ContributionLedgerQueryTest {
     @TempDir Path folder;
 

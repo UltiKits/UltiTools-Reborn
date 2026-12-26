@@ -47,6 +47,8 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
         Logger logger = null;
         try {
             logger = BootstrapLogger.paper(context.getLogger());
+            // Not undone at the end of this method: Paper runs the content handlers after it, before the server starts.
+            BootstrapLogger.redirectFrameworkLoggers(context.getLogger());
             result = prepare(context, context.getDataDirectory().toFile(), logger, List.of(), null);
         } catch (VirtualMachineError failure) {
             throw failure;
@@ -301,6 +303,7 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
 
     @Override
     public JavaPlugin createPlugin(PluginProviderContext context) {
+        BootstrapLogger.restoreFrameworkLoggers();
         return new UltiTools(result());
     }
 
