@@ -1453,7 +1453,7 @@ class JsonTransactionLockingTest {
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-    private static ReentrantLock monitorOf(JsonLockTable lockTable) throws ReflectiveOperationException {
+    static ReentrantLock monitorOf(JsonLockTable lockTable) throws ReflectiveOperationException {
         Field field = JsonLockTable.class.getDeclaredField("monitor");
         field.setAccessible(true);
         return (ReentrantLock) field.get(lockTable);

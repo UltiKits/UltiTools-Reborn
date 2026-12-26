@@ -82,8 +82,10 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * <p>
      * The JSON backend reports each {@code <id>.json} file it could not read as the entity. It
      * loads a table once, when its operator is first obtained, so an id stays listed until the
-     * file is repaired or moved away and the server restarts. Inserts under a listed id are
-     * refused with a {@link DataAccessException}, and deletes leave its file in place.
+     * file is repaired or moved away and the server restarts, or until another entity class of the
+     * same table, such as the one of a module copy that replaces this one, repairs or deletes the
+     * row. Inserts under a listed id are refused with a {@link DataAccessException}, and deletes
+     * leave its file in place.
      * <p>
      * SQLite, MySQL and third-party operators that do not override this method always return an
      * empty set. An empty set from them does not mean that every row was readable.

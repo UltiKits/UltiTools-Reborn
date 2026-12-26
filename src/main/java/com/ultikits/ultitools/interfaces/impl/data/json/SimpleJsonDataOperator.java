@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data.json;
 
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
 import com.ultikits.ultitools.interfaces.impl.data.ModifyAttempts;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -96,7 +98,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@code AbstractRelationalDataOperator}'s identical adapter (02-08), serializing to/from
      * {@link LocalDateTime#toString()}'s ISO-8601 form.
      */
-    private static final Gson GSON = new GsonBuilder()
+    static final Gson GSON = new GsonBuilder()
             .serializeNulls()
             .setPrettyPrinting()
             .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, context) ->
@@ -107,7 +109,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     // Keeps a non-finite number in the tree, so that the field can be named and a bad row does not
     // break a query or an update that does not read it.
-    private static final Gson TREES = GSON.newBuilder().serializeSpecialFloatingPointValues().create();
+    static final Gson TREES = GSON.newBuilder().serializeSpecialFloatingPointValues().create();
 
     // Match the old Map<String, Object> reader, including numbers inside objects and arrays.
     // A tree reader's nextDouble() would widen 0.1f instead of parsing the JSON token "0.1".
@@ -123,12 +125,13 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private final EntityJsonReader<T> entityReader;
     private final String storeLocation;
     private final Class<T> type;
-    private final Map<Object, T> cache = new ConcurrentHashMap<>();
-    /** Populated by the parallel load before any plain or transactional write can run. */
-    private final Set<File> unreadableFiles = ConcurrentHashMap.newKeySet();
-    // Binding can supply defaults or convert an old representation. Until an explicit write
-    // publishes the key, the cached entity cannot stand in for the file we read at open.
-    private final Set<Object> loadedFromDisk = ConcurrentHashMap.newKeySet();
+    /** The rows, which operators of other classes can share. */
+    private final JsonTable table;
+    /**
+     * The rows of other classes as this one reads them, empty for a row that it cannot read. A row is never changed,
+     * so an entry stays right for as long as the row lives.
+     */
+    private final Map<Object, Optional<T>> views = new MapMaker().weakKeys().makeMap();
     /**
      * SQL column name (lowercase) -&gt; Java field name.
      * <p>
@@ -155,18 +158,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * or, for an operator constructed directly, a lock table of its own.
      */
     private final JsonLockTable lockTable;
-
-    /** This table's name in journal records: its directory's path relative to the identity root. */
-    private final String journalTable;
-
-    /**
-     * Keys whose committed value (or absence) has changed since the last checkpoint that captured
-     * them, each with the generation of its latest change. Written under the commit gate's read
-     * side and the visibility write side; a checkpoint captures it under the gate's write side.
-     */
-    private final Map<Object, Long> dirty = new ConcurrentHashMap<>();
-    /** Last publication to this table, guarded by the visibility lock. */
-    private long revision;
 
     private final List<UniqueKey> uniqueKeys;
     /** The mapped fields that {@link #uniqueKeys} name, by column. */
@@ -217,8 +208,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         this.transactionManager = transactionManager;
         this.lockTable = lockTable;
         JsonIdentity identity = transactionManager.journalIdentity();
-        this.journalTable = identity.tableName(tableDirectory);
-        this.storeLocation = identity.journal().identityRoot().resolve(journalTable).toString();
+        this.table = identity.table(identity.tableName(tableDirectory));
+        this.storeLocation = identity.journal().identityRoot().resolve(table.name).toString();
         identity.recoverOnce();
         File file = new File(storeLocation);
         File[] files = file.listFiles(SimpleJsonDataOperator::isEntityFile);
@@ -226,17 +217,20 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
                     "Cannot list JSON table directory " + file.getAbsolutePath());
         }
+        boolean first = !table.opened;
+        Map<Object, T> loaded = new ConcurrentHashMap<>();
+        Set<File> unreadable = ConcurrentHashMap.newKeySet();
         if (files != null) {
-            Arrays.stream(files).parallel().forEach(dataFile -> {
+            Stream<File> unknown = Arrays.stream(files).filter(dataFile -> !table.holds(FileUtils.mainName(dataFile)));
+            // JsonStore holds the checkpoint mutex for a later class. Entity code can open another
+            // table, which would wait for that mutex on any other thread.
+            (first ? unknown.parallel() : unknown).forEach(dataFile -> {
                 T entity;
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
                     entity = Objects.requireNonNull(entityReader.read(GSON, GSON.fromJson(reader, JsonObject.class)));
                 } catch (Exception e) {
-                    unreadableFiles.add(dataFile);
-                    String path = dataFile.getAbsolutePath();
-                    String message = FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", path));
-                    // Without a message catalogue the fallback is just the key.
-                    Bukkit.getLogger().log(Level.SEVERE, message.contains(path) ? message : message + " " + path);
+                    unreadable.add(dataFile);
+                    logUnreadable(dataFile, DataKeys.DATA_JSON_CORRUPTED);
                     return;
                 }
                 String id;
@@ -251,18 +245,98 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                             "JSON id '" + id + "' does not match " + dataFile.getAbsolutePath());
                 }
-                cache.put(key, entity);
-                loadedFromDisk.add(key);
+                loaded.put(key, entity);
             });
         }
         this.uniqueKeys = UniqueKey.declaredOn(type, tableName());
-        refuseRepeatedValues();
-        identity.register(this);
+        List<Map.Entry<Object, T>> visible = new ArrayList<>(loaded.entrySet());
+        if (!first) {
+            table.shared = true;
+            table.keepTexts(table.rows, file);
+            table.keepTexts(loaded, file);
+            visible.addAll(seen(List.copyOf(table.rows.entrySet())));
+        }
+        refuseRepeatedValues(visible);
+        transactionManager.publishUnderVisibilityLock(() -> {
+            table.rows.putAll(loaded);
+            table.revision = identity.nextGeneration();
+            return null;
+        });
+        table.loadedFromDisk.addAll(loaded.keySet());
+        table.unreadableFiles.addAll(unreadable);
+        table.unreadableFiles.removeIf(dataFile -> table.holds(FileUtils.mainName(dataFile)));
+        table.opened = true;
+        if (first) {
+            // One operator stands for the table in checkpoints.
+            identity.register(this);
+        }
+    }
+
+    private static void logUnreadable(File dataFile, MessageKey reason) {
+        String path = dataFile.getAbsolutePath();
+        String message = FrameworkMessages.plain(reason, Arg.string("path", path));
+        // Without a message catalogue the fallback is just the key.
+        Bukkit.getLogger().log(Level.SEVERE, message.contains(path) ? message : message + " " + path);
+    }
+
+    /**
+     * {@code row} as this operator's class reads it, or {@code null} if there is none or the class cannot read it.
+     * Runs entity code of the module, so never call it while holding the visibility lock.
+     */
+    @SuppressWarnings("unchecked") // While the table is not shared, this class wrote every row.
+    private T view(Object key, BaseDataEntity<String> row) {
+        if (row == null || !table.shared || row.getClass() == type) {
+            return (T) row;
+        }
+        Optional<T> view = views.get(row);
+        if (view == null) {
+            view = Optional.ofNullable(read(key, row));
+            views.put(row, view);
+        }
+        return view.orElse(null);
+    }
+
+    private T read(Object key, BaseDataEntity<String> row) {
+        try {
+            T entity = entityReader.read(GSON, GSON.fromJson(table.text(row), JsonObject.class));
+            if (entity.getId() != null) {
+                requireMatchingId(key, entity.getId());
+            }
+            return entity;
+        } catch (Exception | LinkageError e) {
+            logUnreadable(fileOf(key), DataKeys.DATA_JSON_OTHER_CLASS);
+            return null;
+        }
+    }
+
+    /** The {@link #view} of each row, without the rows that this class cannot read. */
+    @SuppressWarnings({"unchecked", "rawtypes"}) // As in view.
+    private List<Map.Entry<Object, T>> seen(List<Map.Entry<Object, BaseDataEntity<String>>> rows) {
+        if (!table.shared) {
+            return (List) rows;
+        }
+        List<Map.Entry<Object, T>> seen = new ArrayList<>(rows.size());
+        for (Map.Entry<Object, BaseDataEntity<String>> each : rows) {
+            T row = view(each.getKey(), each.getValue());
+            if (row != null) {
+                seen.add(Map.entry(each.getKey(), row));
+            }
+        }
+        return seen;
+    }
+
+    /** The row that the calling thread sees under {@code key}, as its last writer stored it. */
+    private BaseDataEntity<String> current(Object key) {
+        return readVisible(transaction -> mergedGet(transaction, key));
+    }
+
+    private File fileOf(Object key) {
+        return new File(storeLocation, key + JsonFileNames.EXTENSION);
     }
 
     /** Refuses a table whose rows already break a unique key. Changes neither the rows nor their files. */
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Mapped @Column fields are usually private.
-    private void refuseRepeatedValues() {
+    private void refuseRepeatedValues(List<Map.Entry<Object, T>> visible) {
         if (uniqueKeys.isEmpty()) {
             return;
         }
@@ -276,10 +350,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         for (int i = 0; i < uniqueKeys.size(); i++) {
             int index = i;
             Map<List<String>, List<String>> rows = new HashMap<>();
-            cache.forEach((key, row) -> {
-                List<String> values = uniqueValuesOf(key, row).get(index);
+            visible.forEach(row -> {
+                List<String> values = uniqueValuesOf(row.getKey(), row.getValue()).get(index);
                 if (!values.isEmpty()) {
-                    rows.computeIfAbsent(values, ignored -> new ArrayList<>()).add(key.toString());
+                    rows.computeIfAbsent(values, ignored -> new ArrayList<>()).add(row.getKey().toString());
                 }
             });
             rows.values().removeIf(ids -> ids.size() < 2);
@@ -347,13 +421,12 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     private void requireUnique(Object id, T row) {
         if (!uniqueKeys.isEmpty()) {
-            requireUnique(id, row, readVisible(transaction -> mergedEntries(transaction).toList()));
+            requireUnique(id, row, seen(readVisible(transaction -> mergedEntries(transaction).toList())));
         }
     }
 
-    /** The {@link #markDirty} generation of the last publication. The caller holds this table's write lock. */
-    long revision() {
-        return revision;
+    JsonTable table() {
+        return table;
     }
 
     private static boolean isEntityFile(File entry) {
@@ -446,20 +519,20 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * ({@code null} for a staged delete), otherwise the committed entry. Outside a transaction,
      * the committed entry. Called under the visibility read side.
      */
-    private T mergedGet(JsonTransaction transaction, Object key) {
-        JsonTransaction.Overlay<T> overlay = transaction == null ? null : transaction.overlay(this);
+    private BaseDataEntity<String> mergedGet(JsonTransaction transaction, Object key) {
+        JsonTransaction.Overlay<BaseDataEntity<String>> overlay = transaction == null ? null : transaction.overlay(this);
         if (overlay != null) {
-            JsonTransaction.Staged<T> staged = overlay.get(key);
+            JsonTransaction.Staged<BaseDataEntity<String>> staged = overlay.get(key);
             if (staged != null) {
                 return staged.value;
             }
         }
-        return cache.get(key);
+        return table.rows.get(key);
     }
 
     /** {@link #mergedGet} by an entity id, trying its string form when the key type differs. */
-    private T mergedFind(JsonTransaction transaction, Object id) {
-        T stored = mergedGet(transaction, id);
+    private BaseDataEntity<String> mergedFind(JsonTransaction transaction, Object id) {
+        BaseDataEntity<String> stored = mergedGet(transaction, id);
         return stored != null ? stored : mergedGet(transaction, id.toString());
     }
 
@@ -469,12 +542,13 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * visibility read side; collects references only. Committed values are never changed in
      * place, so the references stay valid after the lock is released.
      */
-    private Stream<Map.Entry<Object, T>> mergedEntries(JsonTransaction transaction) {
+    private Stream<Map.Entry<Object, BaseDataEntity<String>>> mergedEntries(JsonTransaction transaction) {
         return mergedEntries(transaction == null ? null : transaction.overlay(this));
     }
 
-    private Stream<Map.Entry<Object, T>> mergedEntries(JsonTransaction.Overlay<T> overlay) {
-        Stream<Map.Entry<Object, T>> committed = cache.entrySet().stream();
+    private Stream<Map.Entry<Object, BaseDataEntity<String>>> mergedEntries(
+            JsonTransaction.Overlay<BaseDataEntity<String>> overlay) {
+        Stream<Map.Entry<Object, BaseDataEntity<String>>> committed = table.rows.entrySet().stream();
         if (overlay == null) {
             return committed;
         }
@@ -489,10 +563,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     private final class Scan {
         private final JsonTransaction transaction;
-        private final long committedRevision = revision;
-        private final JsonTransaction.Overlay<T> overlay;
+        private final long committedRevision = table.revision;
+        private final JsonTransaction.Overlay<BaseDataEntity<String>> overlay;
         private final long stagedRevision;
-        private final Iterator<Map.Entry<Object, T>> entries;
+        private final Iterator<Map.Entry<Object, BaseDataEntity<String>>> entries;
 
         Scan(JsonTransaction transaction) {
             this.transaction = transaction;
@@ -501,8 +575,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             entries = mergedEntries(transaction).iterator();
         }
 
-        private boolean readBatch(List<Map.Entry<Object, T>> batch, int count) {
-            if (revision != committedRevision
+        private boolean readBatch(List<Map.Entry<Object, BaseDataEntity<String>>> batch, int count) {
+            if (table.revision != committedRevision
                     || (transaction != null && transaction.overlay(SimpleJsonDataOperator.this) != overlay)
                     || (overlay != null && overlay.revision() != stagedRevision)) {
                 return false;
@@ -515,15 +589,15 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
         List<Map.Entry<Object, T>> collect(int limit, Predicate<Map.Entry<Object, T>> matches) {
             List<Map.Entry<Object, T>> result = new ArrayList<>();
-            List<Map.Entry<Object, T>> batch = new ArrayList<>();
+            List<Map.Entry<Object, BaseDataEntity<String>>> batch = new ArrayList<>();
             while (result.size() < limit) {
                 batch.clear();
                 int count = Math.min(64, limit - result.size());
                 if (!transactionManager.readUnderVisibilityLock(() -> readBatch(batch, count))) {
                     var snapshot = transactionManager.readUnderVisibilityLock(() -> mergedEntries(transaction).toList());
-                    return snapshot.stream().filter(matches).limit(limit).toList();
+                    return seen(snapshot).stream().filter(matches).limit(limit).toList();
                 }
-                for (var entry : batch) {
+                for (var entry : seen(batch)) {
                     if (matches.test(entry)) {
                         result.add(entry);
                     }
@@ -540,11 +614,16 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * Stores {@code detachedValue} under {@code key}: staged in the calling thread's transaction,
      * or, outside one, put into the committed entries in one step (see
      * {@link #publishPlainWrite(Supplier)}).
+     *
+     * @param previous the row that it replaces
+     * @param before   {@code previous} as this class reads it
+     * @param column   the only JSON member that changes, or {@code null} for the whole entity
      */
-    private void store(Object key, T detachedValue) {
+    private void store(Object key, T detachedValue, BaseDataEntity<String> previous, T before, String column) {
         requireWritableFile(key);
         requireMatchingId(key, detachedValue.getId());
         requireUnique(key, detachedValue);
+        table.keepText(detachedValue, previous, before, column);
         JsonTransaction transaction = transactionManager().currentTransaction();
         if (transaction != null) {
             transaction.overlayForWrite(this).put(key, detachedValue);
@@ -552,25 +631,25 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
         // The table lock excludes other writers. Compare outside the visibility lock: adapters
         // are user code. Preserve an existing dirty generation, even during a checkpoint.
-        T previous = comparableValue(key);
-        if (previous != null && sameContent(previous, GSON.toJson(detachedValue)) && cache.get(key) == previous) {
+        BaseDataEntity<String> committed = comparableValue(key);
+        if (committed != null && sameContent(committed, table.text(detachedValue)) && table.rows.get(key) == committed) {
             return;
         }
         publishPlainWrite(() -> {
-            cache.put(key, detachedValue);
+            table.rows.put(key, detachedValue);
             markDirty(key);
             return null;
         });
     }
 
-    private T comparableValue(Object key) {
-        return loadedFromDisk.contains(key) ? null : cache.get(key);
+    private BaseDataEntity<String> comparableValue(Object key) {
+        return table.loadedFromDisk.contains(key) ? null : table.rows.get(key);
     }
 
-    private boolean sameContent(T previous, String afterImage) {
+    private boolean sameContent(BaseDataEntity<String> previous, String afterImage) {
         // Entity equality may only compare ids. Tree equality also loses precision on some
         // numbers. Use exactly the representation the journal and checkpoint would write.
-        return previous != null && GSON.toJson(previous).equals(afterImage);
+        return previous != null && table.text(previous).equals(afterImage);
     }
 
     /**
@@ -592,11 +671,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     /** Marks {@code key} changed since the last checkpoint, with a fresh generation. */
     private void markDirty(Object key) {
-        revision = transactionManager.journalIdentity().nextGeneration();
-        dirty.put(key, revision);
+        table.revision = transactionManager.journalIdentity().nextGeneration();
+        table.dirty.put(key, table.revision);
         // All published puts and deletes come here. A failed checkpoint keeps the dirty
         // generation, and only a successful checkpoint can make this value clean again.
-        loadedFromDisk.remove(key);
+        table.loadedFromDisk.remove(key);
     }
 
     /**
@@ -608,19 +687,19 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      *
      * @param overlay the staged writes; a {@code null} value is a staged delete
      */
-    void applyStaged(JsonTransaction.Overlay<T> overlay) {
+    void applyStaged(JsonTransaction.Overlay<BaseDataEntity<String>> overlay) {
         overlay.forEach((key, value) -> {
             if (value == null) {
-                cache.remove(key);
+                table.rows.remove(key);
             } else {
-                cache.put(key, value);
+                table.rows.put(key, value);
             }
             markDirty(key);
         });
     }
 
     /**
-     * Adds the journal entries of one transaction's staged writes for this operator to
+     * Adds the journal entries of one transaction's staged writes for this table to
      * {@code record}, in staging order: the entity's JSON for a put (the form a checkpoint writes to
      * its file), a delete for a staged delete.
      *
@@ -628,19 +707,19 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * @throws com.ultikits.ultitools.exceptions.UniqueConstraintException if a write that ran while
      *         this transaction was suspended took a unique value that it staged
      */
-    void journalEntries(JsonTransaction.Overlay<T> overlay, List<JsonJournal.Entry> record) {
+    void journalEntries(JsonTransaction.Overlay<BaseDataEntity<String>> overlay, List<JsonJournal.Entry> record) {
         // Table locks keep other threads out, but the same thread can write past a suspended transaction.
-        if (!uniqueKeys.isEmpty() && overlay.base() != revision) {
+        if (!uniqueKeys.isEmpty() && overlay.base() != table.revision) {
             List<Map.Entry<Object, T>> rows =
-                    transactionManager.readUnderVisibilityLock(() -> mergedEntries(overlay).toList());
-            overlay.puts().forEach(put -> requireUnique(put.getKey(), put.getValue(), rows));
+                    seen(transactionManager.readUnderVisibilityLock(() -> mergedEntries(overlay).toList()));
+            seen(overlay.puts().toList()).forEach(put -> requireUnique(put.getKey(), put.getValue(), rows));
         }
         // Compare at commit, not staging: a suspended transaction can be overtaken by another
         // write on the same thread. A dirty prior value might only be in memory, so even its
         // identical transactional replacement needs a durable record and a new generation.
         overlay.removeIf((key, value) -> {
             JsonJournal.Entry entry = checkpointEntry(key, value);
-            if (value != null && !dirty.containsKey(key) && sameContent(comparableValue(key), entry.afterImage())) {
+            if (value != null && !table.dirty.containsKey(key) && sameContent(comparableValue(key), entry.afterImage())) {
                 return true;
             }
             record.add(entry);
@@ -656,8 +735,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     JsonJournal.Entry checkpointEntry(Object key, Object value) {
         return value == null
-                ? JsonJournal.Entry.delete(journalTable, key)
-                : JsonJournal.Entry.put(journalTable, key, GSON.toJson(value));
+                ? JsonJournal.Entry.delete(table.name, key)
+                : JsonJournal.Entry.put(table.name, key, table.text(value));
     }
 
     /**
@@ -668,9 +747,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * place.
      */
     void captureDirty(List<JsonIdentity.Captured> captured) {
-        for (Map.Entry<Object, Long> mark : dirty.entrySet()) {
+        for (Map.Entry<Object, Long> mark : table.dirty.entrySet()) {
             Object key = mark.getKey();
-            captured.add(new JsonIdentity.Captured(this, key, mark.getValue(), cache.get(key)));
+            captured.add(new JsonIdentity.Captured(this, key, mark.getValue(), table.rows.get(key)));
         }
     }
 
@@ -679,26 +758,33 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * after a checkpoint's capture keeps its newer mark for the next checkpoint.
      */
     void clearDirty(Object key, long generation) {
-        dirty.remove(key, generation);
+        table.dirty.remove(key, generation);
     }
 
     /** {@inheritDoc} */
     @Override
     public Set<String> unreadableIds() {
-        // Fixed after the load: puts to these files are refused and deletes find no entry.
-        return unreadableFiles.stream().map(FileUtils::mainName).collect(Collectors.toUnmodifiableSet());
+        Set<String> ids = table.unreadableFiles.stream().map(FileUtils::mainName).collect(Collectors.toSet());
+        if (table.shared) {
+            table.rows.forEach((key, row) -> {
+                if (view(key, row) == null) {
+                    ids.add(key.toString());
+                }
+            });
+        }
+        return Set.copyOf(ids);
     }
 
     /** Reject before staging a put, since crash recovery replays committed records before loading files. */
     private void requireWritableFile(Object key) {
-        if (!unreadableFiles.isEmpty()) {
-            File target = new File(storeLocation, key + JsonFileNames.EXTENSION);
-            if (unreadableFiles.contains(target)) {
-                throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
-                        "Refusing to overwrite unreadable JSON file " + target.getAbsolutePath()
-                                + ". Repair or move the file while the server is stopped, then restart.");
-            }
+        if (table.unreadableFiles.contains(fileOf(key))) {
+            throw unreadable(key, ". Repair or move the file while the server is stopped, then restart.");
         }
+    }
+
+    private DataAccessException unreadable(Object key, String reason) {
+        return new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
+                "Refusing to overwrite unreadable JSON file " + fileOf(key).getAbsolutePath() + reason);
     }
 
     /**
@@ -708,7 +794,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     private void requireStorableKey(Object key) {
         try {
-            JsonJournal.Entry.delete(journalTable, key);
+            JsonJournal.Entry.delete(table.name, key);
         } catch (IllegalArgumentException invalid) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                     "Refusing to insert into JSON table '" + tableName() + "' an entity whose id cannot name"
@@ -784,7 +870,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * Returns a detached copy of {@code entity}, produced by the same Gson form this operator
      * persists to disk (#522).
      * <p>
-     * Every read path hands out one of these rather than the instance held in {@link #cache},
+     * Every read path hands out one of these rather than the instance that the table holds,
      * and {@link #insert} stores one rather than the caller's instance. Before 6.3.0 the cached
      * instances themselves were returned, so changing a loaded entity without calling
      * {@code update(...)} changed the store and was written at the next flush -- on
@@ -863,7 +949,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     @Override
     public boolean exist(T object) {
         Object id = object == null ? null : object.getId();
-        return id != null && readVisible(transaction -> mergedFind(transaction, id)) != null;
+        return id != null && view(id.toString(), readVisible(transaction -> mergedFind(transaction, id))) != null;
     }
 
     @Override
@@ -876,7 +962,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     @Override
     public T getById(Object id) {
         String key = id.toString();
-        T visible = readVisible(transaction -> mergedGet(transaction, key));
+        T visible = view(key, current(key));
         if (visible == null) {
             return null;
         }
@@ -955,8 +1041,12 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // Conditions were passed but all are empty (including the single empty condition
             // getAll() itself passes): return the full set. Nothing passed at all: keep the
             // historical behavior of returning an empty set -- page() and exist() both rely on it.
-            return whereConditions.length > 0
-                    ? readVisible(tx -> mergedEntries(tx).limit(limit).toList()) : List.of();
+            if (whereConditions.length == 0) {
+                return List.of();
+            }
+            // A row that this class cannot read does not count.
+            var rows = seen(readVisible(tx -> mergedEntries(tx).limit(table.shared ? Integer.MAX_VALUE : limit).toList()));
+            return rows.size() > limit ? rows.subList(0, limit) : rows;
         }
         return matchingEntries(effective, limit);
     }
@@ -983,7 +1073,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         };
         if (id != null) {
             String key = id;
-            T row = readVisible(tx -> mergedGet(tx, key));
+            T row = view(key, current(key));
             if (row == null || limit == 0) {
                 return List.of();
             }
@@ -996,7 +1086,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     @Override
     public List<T> getLike(String column, String value, LikeType likeType) {
         List<Map.Entry<Object, T>> res = new ArrayList<>();
-        for (Map.Entry<Object, T> entry : readVisible(tx -> mergedEntries(tx).toList())) {
+        for (Map.Entry<Object, T> entry : seen(readVisible(tx -> mergedEntries(tx).toList()))) {
             T each = entry.getValue();
             JsonObject fields = queryFields(entry.getKey(), each);
             String byPath = Objects.toString(queryValue(fields, column), null);
@@ -1059,20 +1149,23 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         Objects.requireNonNull(action, "action");
         Iterator<Object> keys = readVisible(tx -> mergedEntries(tx).<Object>map(Map.Entry::getKey).toList())
                 .stream().sorted(Comparator.comparing(Object::toString)).iterator();
-        List<Map.Entry<Object, T>> batch;
+        List<Map.Entry<Object, BaseDataEntity<String>>> batch;
+        List<Map.Entry<Object, T>> seen;
         do {
             batch = readVisible(tx -> {
-                List<Map.Entry<Object, T>> rows = new ArrayList<>();
+                List<Map.Entry<Object, BaseDataEntity<String>>> rows = new ArrayList<>();
                 while (rows.size() < size && keys.hasNext()) {
                     Object key = keys.next();
-                    T row = mergedGet(tx, key);
+                    BaseDataEntity<String> row = mergedGet(tx, key);
                     if (row != null) {
                         rows.add(Map.entry(key, row));
                     }
                 }
                 return rows;
             });
-        } while (!batch.isEmpty() && action.test(loadAll(batch)));
+            seen = seen(batch);
+            // A batch of rows that this class cannot read is not the end of the table.
+        } while (!batch.isEmpty() && (seen.isEmpty() || action.test(loadAll(seen))));
     }
 
     /**
@@ -1139,18 +1232,24 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         // new entry). This table's write lock is held, so no other writer can create or remove
         // the key between this check and the put below. Only a key this insert creates must meet
         // the file name rules; an existing one keeps its file.
-        T existing = readVisible(current -> mergedGet(current, key));
+        BaseDataEntity<String> row = current(key);
+        T existing = view(key, row);
         if (existing != null) {
             return existing;
         }
+        if (row != null) {
+            throw unreadable(key, ": another version of this module, or another entity class of the same table, stored"
+                    + " it. The file is not damaged. Do not change or move it.");
+        }
         requireCreatableKey(key);
         requireUnique(key, stored);
+        table.keepText(stored);
         if (transaction != null) {
             transaction.overlayForWrite(this).put(key, stored);
             return null;
         }
         return publishPlainWrite(() -> {
-            cache.put(key, stored);
+            table.rows.put(key, stored);
             markDirty(key);
             return null;
         });
@@ -1212,7 +1311,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             return;
         }
         if (transaction != null) {
-            JsonTransaction.Overlay<T> overlay = transaction.overlayForWrite(this);
+            JsonTransaction.Overlay<BaseDataEntity<String>> overlay = transaction.overlayForWrite(this);
             for (Map.Entry<Object, T> each : results) {
                 overlay.delete(each.getKey());
             }
@@ -1220,7 +1319,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
         publishPlainWrite(() -> {
             for (Map.Entry<Object, T> each : results) {
-                if (cache.remove(each.getKey(), each.getValue())) {
+                // By key: the row can be an instance of another class. The table lock keeps other writers out.
+                if (table.rows.remove(each.getKey()) != null) {
                     markDirty(each.getKey());
                 }
             }
@@ -1263,21 +1363,19 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         requireId(key, "delete");
         String id = key.toString();
         return write(transaction -> {
-            T entity = readVisible(current -> mergedGet(current, id));
-            if (entity != null) {
-                detach(entity).onDelete();
+            T entity = view(id, current(id));
+            if (entity == null) {
+                return 0;
             }
+            detach(entity).onDelete();
             if (transaction == null) {
                 return publishPlainWrite(() -> {
-                    if (cache.remove(id) == null) {
+                    if (table.rows.remove(id) == null) {
                         return 0;
                     }
                     markDirty(id);
                     return 1;
                 });
-            }
-            if (entity == null) {
-                return 0;
             }
             transaction.overlayForWrite(this).delete(id);
             return 1;
@@ -1309,7 +1407,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED, "Query value is not serializable");
         }
         return write(transaction -> {
-            T obj = readVisible(current -> mergedGet(current, id));
+            BaseDataEntity<String> stored = current(id);
+            T obj = view(id, stored);
             if (obj == null) {
                 warnNoEntry(id);
                 return 0;
@@ -1328,7 +1427,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             }
             // Reading the new value into its field can still overflow, for example at a nested path.
             finiteTree(updated);
-            store(id, updated);
+            store(id, updated, stored, obj, path == null ? "" : path.split("\\.", 2)[0]);
             return 1;
         });
     }
@@ -1392,7 +1491,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         // for a row lock there.
         obj.onUpdate();
         return write(transaction -> {
-            T old = readVisible(current -> mergedFind(current, id));
+            BaseDataEntity<String> stored = readVisible(current -> mergedFind(current, id));
+            T old = view(id.toString(), stored);
             // Copied onto a detached copy of the visible entry, which then replaces it in one
             // step: committed values are never changed in place, because readers collect
             // references under the visibility read side and detach them after releasing it.
@@ -1403,7 +1503,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 warnNoEntry(id);
                 return 0;
             }
-            replaceEntry(id, old, obj);
+            replaceEntry(id, stored, old, obj);
             return 1;
         });
     }
@@ -1429,12 +1529,12 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * object reachable from the caller's entity is reachable from a committed or staged value
      * (C11). A change the caller makes to its entity afterwards changes nothing stored.
      */
-    private void replaceEntry(Object id, T stored, T source) {
+    private void replaceEntry(Object id, BaseDataEntity<String> previous, T stored, T source) {
         requireMatchingId(id, stored.getId());
         T merged = entityReader.read(GSON, TREES.toJsonTree(stored).getAsJsonObject());
         BeanCopyUtil.copyProperties(source, merged, "id");
         T updated = storableCopy(merged);
-        store(id, updated);
+        store(id, updated, previous, stored, null);
     }
 
     /**
@@ -1472,7 +1572,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private boolean updateIfLocked(T entity, Object id, List<WhereCondition> conditions) {
         // The hook can write this same row, invalidating the expected values.
         entity.onUpdate();
-        T stored = readVisible(current -> mergedFind(current, id));
+        BaseDataEntity<String> row = readVisible(current -> mergedFind(current, id));
+        T stored = view(id.toString(), row);
         if (stored == null) {
             return false;
         }
@@ -1487,7 +1588,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 return false;
             }
         }
-        replaceEntry(id, stored, entity);
+        replaceEntry(id, row, stored, entity);
         return true;
     }
 
@@ -1504,7 +1605,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         requireId(id, "modify");
         String key = id.toString();
         return ModifyAttempts.run(transactionManager().currentTransaction() != null, () -> {
-            T read = readVisible(transaction -> mergedGet(transaction, key));
+            BaseDataEntity<String> row = current(key);
+            T read = view(key, row);
             if (read == null) {
                 return ModifyResult.MISSING;
             }
@@ -1514,18 +1616,18 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 return ModifyResult.UNCHANGED;
             }
             entity.onUpdate();
-            return write(transaction -> replaceIfSame(key, read, entity))
+            return write(transaction -> replaceIfSame(key, row, read, entity))
                     ? ModifyResult.WRITTEN : ModifyResult.CONTENDED;
         });
     }
 
     /** {@link #modify}'s check and write, run holding this table's write lock. */
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity: any other write replaces the instance.
-    private boolean replaceIfSame(String key, T read, T entity) {
-        if (readVisible(transaction -> mergedGet(transaction, key)) != read) {
+    private boolean replaceIfSame(String key, BaseDataEntity<String> row, T read, T entity) {
+        if (current(key) != row) {
             return false;
         }
-        replaceEntry(key, read, entity);
+        replaceEntry(key, row, read, entity);
         return true;
     }
 

@@ -147,6 +147,7 @@ teleport:
 data:
   json:
     corrupted: "<red>Found corrupted data! Location: <path>"
+    other_class: "<red>Cannot read this row: <path>. Another version of the module, or another entity class of the same table, stored it. The file is not damaged. Do not change or move it."
   mysql:
     connection_failed: "MySQL connection failed: <error>"
 cloud:

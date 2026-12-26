@@ -14,7 +14,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 /**
  * The table write locks of the JSON backend: one per {@link JsonStore}, shared by every operator
  * the store hands out (an operator constructed directly keeps its own). A table is one
- * {@link SimpleJsonDataOperator}, so one entity type of one plugin.
+ * {@link JsonTable}, which every entity class that maps it shares.
  * <p>
  * <b>Ownership.</b> A lock is owned by a thread, with a hold count. A thread that already owns a
  * table takes it again at once (the count goes up), so a {@code REQUIRES_NEW} or
@@ -74,10 +74,10 @@ final class JsonLockTable {
     private final Condition released = monitor.newCondition();
 
     /** The owner and hold count of every table currently held. Guarded by {@link #monitor}. */
-    private final Map<SimpleJsonDataOperator<?>, Hold> holds = new HashMap<>();
+    private final Map<JsonTable, Hold> holds = new HashMap<>();
 
     /** The table each waiting thread is waiting for. Guarded by {@link #monitor}. */
-    private final Map<Thread, SimpleJsonDataOperator<?>> waitsFor = new HashMap<>();
+    private final Map<Thread, JsonTable> waitsFor = new HashMap<>();
 
     private volatile long defaultWaitNanos = TimeUnit.MILLISECONDS.toNanos(DEFAULT_LOCK_WAIT_MILLIS);
 
@@ -91,6 +91,10 @@ final class JsonLockTable {
         return System.nanoTime() + defaultWaitNanos;
     }
 
+    void acquire(SimpleJsonDataOperator<?> operator, long deadlineNanos) {
+        acquire(operator.table(), deadlineNanos);
+    }
+
     /**
      * Takes {@code table} for the calling thread: at once if it is free or the caller already owns
      * it, otherwise after waiting until it is free.
@@ -101,7 +105,7 @@ final class JsonLockTable {
      *                             deadline passes first (lock-wait timeout), or if the thread is
      *                             interrupted while waiting
      */
-    void acquire(SimpleJsonDataOperator<?> table, long deadlineNanos) {
+    void acquire(JsonTable table, long deadlineNanos) {
         Thread caller = Thread.currentThread();
         long start = System.nanoTime();
         monitor.lock();
@@ -128,7 +132,7 @@ final class JsonLockTable {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new DataAccessException(ErrorCode.TRANSACTION_FAILED,
-                        "Interrupted while waiting for the write lock of JSON table '" + table.tableName() + "'.", e);
+                        "Interrupted while waiting for the write lock of JSON table '" + table.name + "'.", e);
             } finally {
                 waitsFor.remove(caller);
             }
@@ -143,12 +147,16 @@ final class JsonLockTable {
      *
      * @throws IllegalStateException if the calling thread does not own {@code table}
      */
-    void release(SimpleJsonDataOperator<?> table) {
+    void release(SimpleJsonDataOperator<?> operator) {
+        release(operator.table());
+    }
+
+    void release(JsonTable table) {
         monitor.lock();
         try {
             Hold hold = holds.get(table);
             if (hold == null || hold.owner != Thread.currentThread()) {
-                throw new IllegalStateException("The write lock of JSON table '" + table.tableName()
+                throw new IllegalStateException("The write lock of JSON table '" + table.name
                         + "' is not held by thread '" + Thread.currentThread().getName() + "'.");
             }
             hold.count--;
@@ -170,7 +178,7 @@ final class JsonLockTable {
     }
 
     /** Takes {@code table} if it is free or owned by {@code caller}. Called holding the monitor. */
-    private boolean tryTake(SimpleJsonDataOperator<?> table, Thread caller) {
+    private boolean tryTake(JsonTable table, Thread caller) {
         Hold hold = holds.get(table);
         if (hold == null) {
             holds.put(table, new Hold(caller));
@@ -187,9 +195,9 @@ final class JsonLockTable {
      * Follows the wait-for chain from {@code table}'s owner; reaching {@code caller} means its wait
      * would close a cycle. Called holding the monitor, right before {@code caller} registers.
      */
-    private void failIfWaitingClosesACycle(SimpleJsonDataOperator<?> table, Thread caller) {
+    private void failIfWaitingClosesACycle(JsonTable table, Thread caller) {
         Set<Thread> visited = new HashSet<>();
-        SimpleJsonDataOperator<?> next = table;
+        JsonTable next = table;
         while (next != null) {
             Hold hold = holds.get(next);
             if (hold == null || !visited.add(hold.owner)) {
@@ -197,7 +205,7 @@ final class JsonLockTable {
             }
             if (hold.owner == caller) {
                 throw new DataAccessException(ErrorCode.TRANSACTION_FAILED,
-                        "JSON write failed with a deadlock: waiting for table '" + table.tableName()
+                        "JSON write failed with a deadlock: waiting for table '" + table.name
                                 + "', locked by thread '" + holds.get(table).owner.getName()
                                 + "', would close a cycle of transactions waiting for each other. This request"
                                 + " fails at once; roll its transaction back and retry it.");
@@ -207,13 +215,13 @@ final class JsonLockTable {
     }
 
     /** Called holding the monitor. */
-    private DataAccessException lockWaitTimeout(SimpleJsonDataOperator<?> table, long start) {
+    private DataAccessException lockWaitTimeout(JsonTable table, long start) {
         Hold hold = holds.get(table);
         String owner = hold == null ? "another transaction" : "thread '" + hold.owner.getName() + "'";
         return new DataAccessException(ErrorCode.TRANSACTION_FAILED,
                 "JSON write failed with a lock-wait timeout after "
                         + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
-                        + " ms: table '" + table.tableName() + "' is locked by " + owner
+                        + " ms: table '" + table.name + "' is locked by " + owner
                         + " until its transaction commits or rolls back. The write was not applied.");
     }
 

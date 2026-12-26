@@ -915,6 +915,59 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Data and storage (7.12.1)
 
+- As of 7.12.1, the storage type `json` keeps one set of rows for each table of a module or connected external plugin,
+  however many entity classes use that table (#1981). The rows, the table lock and the staged writes of a
+  transaction are shared, as they are in a SQLite or MySQL table. Before, each entity class had its own rows. When a
+  copy of a module from another class loader replaced the running copy through `PluginManager#register`, the last
+  changes of the old copy could be lost, or the old copy could overwrite those of the new one. The
+  earlier advice not to replace a running module with `json` storage no longer applies.
+  - Both copies see each other's changes at once. If both store the same field of a row, the value stored last counts.
+  - A save of a whole row writes the fields of the saving class. Fields that only the other class has stay as they
+    are. `update(column, value, id)` changes only that field. A row that is deleted and inserted again starts
+    without the fields of the other class.
+  - Fields are kept or replaced as a whole. An update of `settings.color` stores all of `settings` as the updating
+    class has it, without what only the other class has inside it.
+  - A row that one class cannot read stays hidden from that class and protected from its writes. The log says that the
+    file is not damaged and must not be changed or moved. The id is in the `DataOperator#unreadableIds()` of that class
+    until the other class repairs or deletes the row.
+  - Module authors and external plugin developers need no code change. A table that only one entity class uses is
+    stored as before.
+- As of 7.12.1, three things are different on `json` while a module is replaced. SQLite and MySQL do not change.
+  - What the new copy changes during its start can be overwritten. If the old copy saves a row during its unload, the
+    values it still holds replace what the new copy stored in the same fields.
+  - What the new copy stored stays, even if the new copy then fails to start. The old copy sees it at once.
+  - While the old copy has a transaction open on a table, opening that table or writing to it from the new copy waits
+    for that transaction, for up to 5 seconds. After that the call throws `DataAccessException`, and the new copy may
+    fail to start. The old copy keeps running. Try the update again later, or restart the server.
+    The old copy waits in the same way. If a transaction of the new copy stays open on the table for longer than 5
+    seconds, a save that the old copy makes during its unload throws `DataAccessException` and is not stored.
+- **Do not convert stored values while a running module is replaced.** For example, a new version turns an amount in
+  coins into cents during its start, and the old copy then saves its last amount during its unload. If the new version
+  converted the field in place and marked the row, the field holds coins again, the mark stays, and the amount is
+  never converted. If it wrote the result to a field with a new name, the result lacks what the old copy saved last.
+  Stop the server for an update that converts stored values. This applies to every storage type. External plugins are
+  not affected, because a plugin of the same name can connect only after the old connection has ended.
+- Known limitations of a `json` table that two entity classes use, for example during a replacement:
+  - A `@Unique` that only the new class declares does not check what the old copy still writes. If a duplicate value
+    was stored, the table refuses to open at the next start. This was the same before.
+  - To open a table that the old copy uses, the new copy waits for a running flush and then reads the files one by one.
+    Until it has finished, writes of the old copy to this table wait, and so do flushes of the module. A write that
+    waits longer than 5 seconds throws `DataAccessException` and is not applied.
+  - `json` stores a field under its Java name, not under its column name. If the new class renames the Java field and
+    keeps the column, the two classes do not share the value. With `@SerializedName(value = "newName", alternate =
+    "oldName")` the new class reads the value stored last by either class. The old class reads the last value stored
+    under its own field name. If the new class keeps the Java name and changes the column, both still share one value.
+  - After a restart only one class uses the table. Its first save of a row drops the fields it does not have,
+    as before.
+  - If transactions of both copies overlap, the second one waits for the first. SQLite reports the second one as busy.
+  - After a replacement, the server keeps the JSON text of each row of the table in memory until the next restart, and
+    each write also merges that text. Each copy that has read the table, unloaded ones included, also keeps its own
+    instance of the rows it read. In earlier versions each copy kept all rows as well.
+  - Mapping two entity classes of one module to one table is still not recommended. If you do it, get both operators
+    before a transaction starts. If a transaction writes the table first and only then gets the second operator for the
+    first time, its commit loses the fields that only the second class has. If one transaction writes the table through
+    both classes, and a second transaction on the same thread stores the same `@Unique` value while the first is
+    suspended, a duplicate can be stored. The table then refuses to open at the next start.
 - As of 7.12.1, `PlayerData#change` on SQLite no longer fails when other code or another program holds the write lock
   of the database file for more than about 3 seconds (#2046). The change is repeated from its read on, for about 30
   seconds, and fails only after that, with nothing stored. The changes of one module or external plugin also take turns
@@ -1599,8 +1652,8 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     returns the old copy for a label of the old copy.
   - A command whose labels, arguments or permission differ from the old version becomes available at the next Paper
     command lifecycle, as before for scanned commands, and logs a warning.
-  - With the storage type `json`, still do not replace a running module this way: the last changes of the old copy can
-    be lost ([Data and storage (7.10)](#data-and-storage-710), #1981).
+  - As of 7.12.1, you can replace a running module this way with the storage type `json` too. Before, the last changes
+    of the old copy could be lost ([Data and storage (7.12.1)](#data-and-storage-7121), #1981).
   - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
 
 As of 7.10.1, a `@UsageLimit` lock (`SENDER` or `ALL`) belongs to one command call and stays held
@@ -1969,10 +2022,11 @@ code and cause are unchanged. Code that compares the whole message must accept t
   - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
   - The copy does not see writes by another server until the row is loaded again. `change` starts from the
     stored row, so it does not write such an old copy back.
-  - With the storage type `json`, do not replace a running module through `PluginManager#register` with a copy
-    from another class loader. The new copy can miss the last changes of the old one and overwrite them (#1981).
-    This also applies to `getDataOperator` and to earlier versions. Restart the server instead. Updates
-    installed through `/upm` take effect at a restart and are not affected.
+  - As of 7.12.1, you can replace a running module through `PluginManager#register` with a copy from another class
+    loader with the storage type `json` too ([Data and storage (7.12.1)](#data-and-storage-7121)). In earlier versions
+    the new copy could miss the last changes of the old one and overwrite them (#1981), also with `getDataOperator`;
+    restart the server instead on those versions. Updates installed through `/upm` take effect at a restart and were
+    never affected.
 
 ### Commands (7.10)
 
@@ -2640,8 +2694,9 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   such as a `UUID`. If you look rows up by a column other than the id, do not create a row while
   the set is not empty, because any listed row may be the one you need.
   The set changes only when the table is loaded again: repair or move the file while the server is stopped, then
-  restart. SQLite, MySQL and third-party operators that do not override the method always return an empty set,
-  which does not mean that every row was readable.
+  restart. As of 7.12.1, an id also leaves the set when another entity class of the same table repairs or deletes the
+  row ([Data and storage (7.12.1)](#data-and-storage-7121)). SQLite, MySQL and third-party operators that do not override
+  the method always return an empty set, which does not mean that every row was readable.
 
 As of 7.9.0, SQLite and MySQL bind a `Character` as text for modules and connected
 external plugins. This covers mapped `char` and `Character` fields in inserts, batches
@@ -6330,8 +6385,9 @@ The default teleport service's display name, `InMemeryTeleportService#getName()`
 ### JSON transactions (6.3.0) — staged, atomic and durable
 
 With `datasource.type: json`, `@Transactional` works on the JSON backend as it does on SQLite and MySQL,
-subject to the JSON-specific behavior below. In this section a *table* is one entity type of one plugin:
-one `@Table`, one folder of `<id>.json` files.
+subject to the JSON-specific behavior below. In this section a *table* is one `@Table` value of one plugin: one
+folder of `<id>.json` files. As of 7.12.1 all entity classes that declare this value share it; before, each class had
+a table of its own over the same folder.
 
 For a transaction opened by `DataOperator#transaction(...)` or by `@Transactional`:
 
@@ -6406,7 +6462,9 @@ For a transaction opened by `DataOperator#transaction(...)` or by `@Transactiona
   An `insert` or update that would write to an unreadable file throws `DataAccessException`
   (`DATA_PERSISTENCE_FAILED`) before staging the write, inside or outside a transaction. An update that finds
   no entry still writes nothing. Stop the server, repair or move the named file out of the table directory,
-  then restart before retrying the write.
+  then restart before retrying the write. As of 7.12.1, if another entity class of the same table can read the file,
+  that class can store or delete the row, and no restart is needed
+  ([Data and storage (7.12.1)](#data-and-storage-7121)).
 - **Entity ids name files.** Each entity is stored as `<id>.json`. An `insert` that creates a new id refuses it,
   inside and outside transactions, with a `DataAccessException` (`DATA_ENTITY_INVALID`) that names the id, if the id:
   - is empty, or contains `/`, `\`, NUL or another control character (U+0000 to U+001F, U+007F);
@@ -6470,9 +6528,11 @@ the failure is thrown out of the scheduled flush task and appears in the server 
   inserting it again is refused; replace such an entry with `update`. Two ids that differ only in letter case
   name the same file on a case-insensitive file system (Windows, and macOS by default) and overwrite each other
   there.
-- Map each `@Table` value to one entity class. Two entity classes of one plugin that declare the same `@Table`
-  value get two separate caches and two table locks that do not exclude each other so their writes
-  are not ordered against each other and the guarantees above do not hold between them.
+- Map each `@Table` value to one entity class. As of 7.12.1, two entity classes of one plugin that declare the same
+  `@Table` value share the rows and the table lock, with the limits listed in
+  [Data and storage (7.12.1)](#data-and-storage-7121). Before, they had two separate caches and two table locks that
+  did not exclude each other, so their writes were not ordered against each other and the guarantees above did not
+  hold between them.
 - A hidden `.ultitools-journal` folder sits beside each plugin's JSON tables. In a server it is
   `plugins/UltiTools/data/<plugin name>/.ultitools-journal`; for a plain Bukkit plugin that uses the External
   Plugin API it is `<that plugin's data folder>/data/.ultitools-journal`; for an operator built directly over a

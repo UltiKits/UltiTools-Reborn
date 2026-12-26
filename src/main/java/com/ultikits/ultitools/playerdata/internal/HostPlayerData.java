@@ -73,9 +73,7 @@ public final class HostPlayerData implements PlayerDataService {
             throw new RejectedExecutionException("Owner unloaded: " + scheduler.owner());
         }
         StoredPlayerData<T> data = new StoredPlayerData<>(entity, operators, scheduler, phase);
-        // On the next tick a module copy that this one replaces has stored its last changes. That is
-        // not enough on JSON if the copy comes from another class loader: its operator has read the
-        // table already (#1981).
+        // On the next tick a module copy that this one replaces has stored its last changes.
         scheduler.global().run(() -> Bukkit.getOnlinePlayers().forEach(player -> data.joined(player.getUniqueId())));
         opened.put(entity, data);
         return data;
