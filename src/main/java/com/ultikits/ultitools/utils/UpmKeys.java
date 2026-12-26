@@ -343,6 +343,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.skipped");
     public static final MessageKey START_REMOVAL_UNREADABLE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.unreadable");
+    static final MessageKey START_REMOVAL_UNREADABLE_COPY =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.unreadable_copy");
     public static final MessageKey START_UPDATE_ABANDONED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.update.abandoned");
     public static final MessageKey START_UPDATE_APPLY_CROSS_FILE_SYSTEM =

@@ -22,6 +22,7 @@ import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -127,7 +128,7 @@ class UpmAnswersTest {
         update(argument);
 
         assertThat(messages).singleElement().asString().startsWith("无法更新 " + argument)
-                .contains("Twin / amber", "Twin / blue", "没有做任何改动");
+                .contains("Twin / amber", "Twin / blue / blue-1.jar", "JAR 文件名", "没有做任何改动");
         assertThat(pending.list()).isEqualTo(before);
     }
 
@@ -227,6 +228,72 @@ class UpmAnswersTest {
         uninstall("Amber");
 
         assertThat(messages).singleElement().asString().contains("amber-2.0.jar").doesNotContain("已在等待下次重启时卸载");
+    }
+
+    @Test
+    @DisplayName("#2023: a JAR replaced under its own name after the uninstall was queued is not said to be queued")
+    void aJarReplacedLaterIsNamed() throws IOException {
+        File jar = jar("amber-1.0.jar", "Amber", "amber");
+        uninstall("Amber");
+        moduleJar(jar, "Amber", "2.0", "amber");
+        messages.clear();
+
+        uninstall("Amber");
+
+        assertThat(messages).singleElement().asString().startsWith("Amber 的 amber-1.0.jar 没有加入待生效清单")
+                .contains("加入清单时的那份 amber-1.0.jar", "/upm revoke amber");
+        transactions.applyBeforeLoad();
+        assertThat(jar).exists();
+    }
+
+    @Test
+    @DisplayName("#2023: a running module without a JAR does not borrow the waiting removal of another module")
+    void aRunningModuleWithoutAJarIsNotSaidToBeQueued() throws IOException {
+        jar("amber-1.0.jar", "Amber", "twin");
+        uninstall("Amber");
+        load("Blue", "twin");
+        messages.clear();
+
+        uninstall("Blue");
+
+        assertThat(messages).first().asString().contains("Blue 正在运行", "没有识别出它的 JAR");
+        assertThat(messages).noneMatch(line -> line.contains("已在等待下次重启时卸载"));
+        assertThat(pending.list()).singleElement().extracting(PendingChanges.PendingChange::module).isEqualTo("Amber");
+    }
+
+    @Test
+    @DisplayName("control: a running module whose recorded JAR was deleted since is still waiting to be uninstalled")
+    void aRunningModuleWhoseJarIsGoneIsStillQueued() throws IOException {
+        load("Amber", "amber");
+        File jar = jar("amber-1.0.jar", "Amber", "amber");
+        uninstall("Amber");
+        Files.delete(jar.toPath());
+        messages.clear();
+
+        uninstall("Amber");
+
+        assertThat(messages).containsExactly("Amber 已在等待下次重启时卸载。");
+    }
+
+    @Test
+    @DisplayName("#2024: a JAR of the recorded size that cannot be read is named, and the uninstall is not counted as done")
+    void anUnreadableRenamedJarIsNamed() throws IOException {
+        File jar = jar("demo-1.0.0.jar", "Demo", "demo");
+        uninstall("Demo");
+        File renamed = new File(modules, "demo-old.jar");
+        Files.move(jar.toPath(), renamed.toPath());
+        Assumptions.assumeTrue(renamed.setReadable(false) && !Files.isReadable(renamed.toPath()),
+                "file permissions are not enforced here");
+
+        transactions.applyBeforeLoad();
+
+        assertThat(renamed).exists();
+        assertThat(startLog()).singleElement().satisfies(line -> {
+            assertThat(line.getLevel()).isEqualTo(Level.WARNING);
+            assertThat(line.getMessage()).contains("demo-1.0.0.jar", "demo-old.jar", "无法读取");
+        });
+        assertThat(transactions.startOutcomes()).singleElement().extracting(StartOutcome::result)
+                .isEqualTo(StartOutcome.Result.NOT_APPLIED);
     }
 
     @Test

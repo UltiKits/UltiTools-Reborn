@@ -804,10 +804,13 @@ public final class ModuleFileTransactions {
                         return result.add(UpmKeys.UNINSTALL_CANCELLED_INSTALL, string("module", displayName(previous)),
                                 string("version", previous.newVersion)).build();
                     }
-                    if (Record.REMOVE.equals(previous.type)) {
-                        // The identifier finds the removal, but another module or a later copy can share it.
-                        List<String> queued = previous.removals.stream().map(removal -> removal.name).toList();
-                        List<String> left = files.stream().map(File::getName).filter(file -> !queued.contains(file)).toList();
+                    boolean withoutJar = running && files.isEmpty() && !displayName(record).equals(displayName(previous));
+                    if (Record.REMOVE.equals(previous.type) && !withoutJar) {
+                        // The identifier finds the removal, but another module or a later JAR can share it.
+                        List<Removal> removals = previous.removals;
+                        List<String> queued = removals.stream().map(removal -> removal.name).toList();
+                        List<String> left = files.stream().filter(file -> !isQueued(removals, file))
+                                .map(File::getName).toList();
                         if (!left.isEmpty()) {
                             return result.add(UpmKeys.UNINSTALL_OTHER_QUEUED, module, string("files", String.join(", ", left)),
                                     string("pending", displayName(previous)), string("pending_files", String.join(", ", queued)),
@@ -847,6 +850,12 @@ public final class ModuleFileTransactions {
             result.add(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE, module, string("version", previous.newVersion));
         }
         return result.warning(removalWarningName(record), pending.removalContent(record)).undetermined(undetermined).build();
+    }
+
+    /** Whether the next start deletes this file. One that cannot be read now stays queued then too. */
+    private static boolean isQueued(List<Removal> removals, File file) {
+        return removals.stream().filter(removal -> file.getName().equals(removal.name))
+                .map(removal -> recordedIdentity(removal, file)).anyMatch(found -> found.same || found.readError != null);
     }
 
     // The content warning also uses this name as the argument to /upm revoke.
@@ -1010,13 +1019,24 @@ public final class ModuleFileTransactions {
         }
     }
 
-    /** Reports a recorded JAR that is gone; returns whether another JAR in the modules folder has its content. */
+    /**
+     * Reports a recorded JAR that was not found; returns whether another JAR in the modules folder has its content,
+     * or has its size and cannot be read.
+     */
     private boolean reportMissing(Record record, Removal removal) {
         File[] jars = moduleJars(modulesFolder);
-        List<String> copies = Arrays.stream(jars == null ? new File[0] : jars)
-                .filter(jar -> record.removals.stream().noneMatch(other -> jar.getName().equals(other.name)))
-                .filter(jar -> recordedIdentity(removal, jar).same).map(File::getName).toList();
-        report(Level.WARNING, copies.isEmpty() ? UpmKeys.START_REMOVAL_MISSING : UpmKeys.START_REMOVAL_RENAMED,
+        List<File> candidates = Arrays.stream(jars == null ? new File[0] : jars)
+                .filter(jar -> jar.isFile() && jar.length() == removal.size)
+                .filter(jar -> record.removals.stream().noneMatch(other -> jar.getName().equals(other.name))).toList();
+        List<String> copies = candidates.stream().filter(jar -> recordedIdentity(removal, jar).same)
+                .map(File::getName).toList();
+        MessageKey key = copies.isEmpty() ? UpmKeys.START_REMOVAL_MISSING : UpmKeys.START_REMOVAL_RENAMED;
+        if (copies.isEmpty()) {
+            copies = candidates.stream().filter(jar -> recordedIdentity(removal, jar).readError != null)
+                    .map(File::getName).toList();
+            key = copies.isEmpty() ? key : UpmKeys.START_REMOVAL_UNREADABLE_COPY;
+        }
+        report(Level.WARNING, key,
                 string("module", displayName(record)), string("file", new File(modulesFolder, removal.name).getAbsolutePath()),
                 string("copies", String.join(", ", copies)));
         return !copies.isEmpty();
