@@ -45,6 +45,8 @@ final class LocalHistory {
     static final String EVENT_LEAVE = "leave";
     /** The tag of an hour the gateway has acknowledged; other hours are tagged {@code open}. */
     static final String HOUR_SENT = "sent";
+    /** The load of a stored minute; a minute stored before 7.11 has none. */
+    static final String PERFORMANCE = "performance";
 
     private static final Set<String> LEVELS = Set.of("DEBUG", "INFO", "WARN", "ERROR", LEVEL_COMMAND);
     private static final int MAX_POINTS = (int) (KEEP_MS / MINUTE_MS);
@@ -404,6 +406,9 @@ final class LocalHistory {
         point.addProperty("tps", stored.get("tps").getAsDouble());
         point.addProperty("cpuPercent", stored.get("cpuPercent").getAsDouble());
         point.addProperty("memUsedMb", whole(stored, "memUsedMb"));
+        if (stored.has(PERFORMANCE)) {
+            point.add(PERFORMANCE, PerformanceSampler.restored(stored.getAsJsonObject(PERFORMANCE)));
+        }
         String json = point.toString();
         return new HistoryJournal.Entry(at, at, "point", () -> json);
     }

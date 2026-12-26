@@ -10,7 +10,10 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
@@ -21,19 +24,22 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
+import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.utils.AgentMessageRouter;
 import com.ultikits.ultitools.utils.ServerRoot;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
- * The framework's own {@code config.yml} is changed on the server only: {@code files.write} and
- * {@code files.delete} refuse it wherever the data folder is and however the request reaches it, while
- * reading it and changing any other plugin's configuration work as before.
+ * The framework's own {@code config.yml} is changed on the server only: {@code files.write},
+ * {@code files.delete}, {@code files.create}, {@code files.move} and {@code files.copy} refuse it wherever the data
+ * folder is and however the request reaches it, while reading it, copying it elsewhere and changing any other plugin's
+ * configuration work.
  */
 @DisplayName("the framework's own config.yml is changed on the server only")
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
@@ -68,9 +74,11 @@ class ServerOnlyConfigFileOperationsTest {
     }
 
     private void startWithDataFolder(Path dataFolder) throws Exception {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set(Capability.FILE_WRITE.getConfigPath(), true);
         TestHelper.mockUltiToolsInstance(ultiTools -> {
             lenient().when(ultiTools.getLogger()).thenReturn(mock(Logger.class));
-            lenient().when(ultiTools.getConfig()).thenReturn(new YamlConfiguration());
+            lenient().when(ultiTools.getConfig()).thenReturn(config);
             lenient().when(ultiTools.getDataFolder()).thenReturn(dataFolder.toFile());
         });
         files = new FileOperationManager();
@@ -80,6 +88,9 @@ class ServerOnlyConfigFileOperationsTest {
         router.register("files.read", handler);
         router.register("files.write", handler);
         router.register("files.delete", handler);
+        router.register("files.create", handler);
+        router.register("files.move", handler);
+        router.register("files.copy", handler);
     }
 
     @Test
@@ -218,6 +229,127 @@ class ServerOnlyConfigFileOperationsTest {
         write(CONFIG);
         write(path);
         assertChangeable(path);
+    }
+
+    @ParameterizedTest(name = "{0}, config.yml exists: {1}")
+    @CsvSource({"config.yml, true", "config.yml, false", "CONFIG.YML, true", "CONFIG.YML, false",
+        "config.yml.bak, true", "config.yml.bak, false",
+        "config.yml.ultitools-backup-0123456789abcdef, true", "config.yml.ultitools-backup-0123456789abcdef, false"})
+    @DisplayName("nothing can be created, moved or copied to its name or beside it as a copy")
+    void nothingNewTakesItsName(String name, boolean exists) throws IOException {
+        Files.createDirectories(tmp.resolve("plugins/UltiTools"));
+        if (exists) {
+            write(CONFIG);
+        }
+        Files.writeString(tmp.resolve("plugins/own.txt"), "enabled: panel\n");
+        assertNothingLandsOn("plugins/UltiTools/" + name);
+    }
+
+    @Test
+    @DisplayName("a target reached through a linked directory is refused too")
+    void aTargetThroughALinkedDirectoryIsRefused() throws IOException {
+        Path config = write(CONFIG);
+        symlink(tmp.resolve("plugins/alias"), config.getParent());
+        Files.writeString(tmp.resolve("plugins/own.txt"), "enabled: panel\n");
+        assertNothingLandsOn("plugins/alias/config.yml.bak");
+        assertNothingLandsOn("plugins/alias/config.yml");
+    }
+
+    @Test
+    @DisplayName("neither it, a copy beside it, a linked path to it nor a hard link to it can be moved away")
+    void itCannotBeMovedAway() throws IOException {
+        Path config = write(CONFIG);
+        write("plugins/UltiTools/config.yml.ultitools-backup-0123456789abcdef");
+        symlink(tmp.resolve("plugins/alias"), config.getParent());
+        try {
+            Files.createLink(tmp.resolve("plugins/notes.yml"), config);
+        } catch (UnsupportedOperationException | IOException cannotLink) {
+            Assumptions.abort("This filesystem cannot create hard links: " + cannotLink);
+        }
+        for (String source : List.of(CONFIG, "plugins/UltiTools/config.yml.ultitools-backup-0123456789abcdef",
+                "plugins/alias/config.yml", "plugins/notes.yml")) {
+            assertChangesNothing(RemoteFileChangesTest.request("files.move", source, "plugins/x.yml"));
+        }
+    }
+
+    @Test
+    @DisplayName("an entry is judged by its name on disk as well; reading it and copying it elsewhere still work")
+    void theNameOnDiskCounts() throws IOException {
+        write(CONFIG);
+        Path named = write("plugins/UltiTools/named.txt");
+        files.useEntryNamesForTesting(entry -> entry.endsWith("named.txt")
+                ? entry.resolveSibling("config.yml.bak") : entry);
+
+        assertServerOnly("plugins/UltiTools/named.txt", named);
+        assertChangesNothing(RemoteFileChangesTest.request("files.move", "plugins/UltiTools/named.txt", "plugins/x.yml"));
+        assertReadableAndCopyable("plugins/UltiTools/named.txt");
+    }
+
+    @Test
+    @DisplayName("it can still be copied to another place")
+    void itCanBeCopiedElsewhere() throws IOException {
+        write(CONFIG);
+        assertReadableAndCopyable(CONFIG);
+        assertThat(tmp.resolve(CONFIG)).hasContent(ORIGINAL);
+    }
+
+    @Test
+    @DisplayName("another plugin's config.yml can be created, moved and copied")
+    void otherConfigurationsCanBeCreatedMovedAndCopied() throws IOException {
+        write(CONFIG);
+        Files.createDirectories(tmp.resolve("plugins/Example"));
+        assertThat(dispatch(createRequest("plugins/Example/config.yml", "file")).get("status").getAsString())
+                .isEqualTo("ok");
+        assertThat(dispatch(RemoteFileChangesTest.request("files.move", "plugins/Example/config.yml",
+                "plugins/Example/config.yml.bak")).get("status").getAsString()).isEqualTo("ok");
+        assertThat(dispatch(RemoteFileChangesTest.request("files.copy", "plugins/Example/config.yml.bak",
+                "plugins/Example/config.yml")).get("status").getAsString()).isEqualTo("ok");
+        assertThat(tmp.resolve("plugins/Example/config.yml")).isEmptyFile();
+    }
+
+    private void assertNothingLandsOn(String target) throws IOException {
+        assertChangesNothing(createRequest(target, "file"));
+        assertChangesNothing(createRequest(target, "dir"));
+        assertChangesNothing(RemoteFileChangesTest.request("files.move", "plugins/own.txt", target));
+        assertChangesNothing(RemoteFileChangesTest.request("files.copy", "plugins/own.txt", target));
+    }
+
+    /** The request is refused with the rule, recorded once as denied, and every file keeps its name and bytes. */
+    private void assertChangesNothing(JsonObject request) throws IOException {
+        Map<String, String> before = contents();
+        audit.clear();
+        assertRefused(request);
+        assertThat(contents()).as(request.toString()).isEqualTo(before);
+        assertThat(audit).extracting(RemoteActionLog.Entry::getVerdict)
+                .containsExactly(RemoteActionLog.Verdict.DENIED);
+        assertThat(audit.get(0).getReason()).isEqualTo(REFUSAL);
+    }
+
+    private void assertReadableAndCopyable(String path) throws IOException {
+        JsonObject read = dispatch(request("files.read/valid/config.json", path));
+        assertThat(read.get("status").getAsString()).isEqualTo("ok");
+        assertThat(read.getAsJsonObject("data").get("content").getAsString()).isEqualTo(ORIGINAL);
+        assertThat(dispatch(RemoteFileChangesTest.request("files.copy", path, "plugins/x.yml"))
+                .get("status").getAsString()).isEqualTo("ok");
+        assertThat(tmp.resolve("plugins/x.yml")).hasContent(ORIGINAL);
+    }
+
+    /** Every entry under the server root with a file's content; a directory and a link have none. */
+    private Map<String, String> contents() throws IOException {
+        Map<String, String> found = new TreeMap<>();
+        try (Stream<Path> walk = Files.walk(tmp)) {
+            for (Path entry : walk.toList()) {
+                found.put(tmp.relativize(entry).toString(),
+                        Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS) ? Files.readString(entry) : "");
+            }
+        }
+        return found;
+    }
+
+    private static JsonObject createRequest(String path, String type) {
+        JsonObject frame = request("files.create/valid/file.json", path);
+        frame.getAsJsonObject("payload").addProperty("type", type);
+        return frame;
     }
 
     private void assertServerOnly(String path, Path file) throws IOException {

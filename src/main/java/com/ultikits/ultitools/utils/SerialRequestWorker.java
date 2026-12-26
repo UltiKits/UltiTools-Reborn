@@ -33,7 +33,7 @@ import com.ultikits.ultitools.websocket.CloudRequestHandler;
  * lets the running one finish. Never waits for the thread.
  * <p>
  * <b>Shutdown.</b> A request the {@link ShutdownGate} covers ({@code files.write}, {@code files.delete},
- * {@code properties.update}) asks the gate again when it starts here, because it may have been queued before
+ * {@code files.create}, {@code files.move}, {@code files.copy}, {@code properties.update}) asks the gate again when it starts here, because it may have been queued before
  * {@code UltiTools#onDisable} began: refused, it is answered with its shutting-down failure and never runs; let in, it
  * keeps the gate's permit until it is answered, so {@code onDisable} waits for it before the action log closes.
  * {@code upm.pending.revoke} takes its permit inside {@link PendingChangesHandler}; {@code upm.pending.list} is

@@ -2,13 +2,17 @@ package com.ultikits.ultitools.manager;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.AccessDecision;
@@ -129,6 +134,23 @@ public class FileOperationManager {
      */
     private static final Path STATE_DIR_RELATIVE = Paths.get(".ultikits");
 
+    /**
+     * New names the framework would delete without asking: an unfinished configuration write
+     * ({@code AtomicConfigWriter}) and an unfinished module download ({@code ModuleDownload}). Add a pattern here, or a
+     * directory below, with every new clean-up that goes by name in a place an editable root can reach.
+     */
+    private static final Pattern CLEANED_NAMES = Pattern.compile("(?s).*(\\.tmp-[0-9a-f]{16}|\\.jar\\.part)");
+
+    /**
+     * Directories whose files the framework deletes by name: message references ({@code CatalogueLoader}) and JSON
+     * journals ({@code JsonJournal}); matched against a parent directory with {@code /} between and after its names.
+     */
+    private static final Pattern CLEANED_DIRECTORIES =
+            Pattern.compile("/messages/reference/|\\.ultitools-journal/");
+
+    /** The start-up record and the data packs derived from modules, cleaned up at every start ({@code bootstrap}). */
+    private static final Path BOOTSTRAP_DIR_RELATIVE = Paths.get("plugins", "UltiTools", "bootstrap");
+
     /** The refusal for a path inside the remote action log's own directory (D-23/D-31). */
     private static final String ACTION_LOG_DIR_REFUSAL =
             "path is inside the remote action log's own directory";
@@ -150,6 +172,9 @@ public class FileOperationManager {
      * without reconstructing the manager.
      */
     private List<File> editableRoots;
+
+    /** Finds the name an existing entry has on disk. */
+    private EntryNames entryNames = FileOperationManager::entryOnDisk;
 
     // All field declarations precede all methods below this point (PMD
     // FieldDeclarationsShouldBeAtStartOfClass) — buildDenyGlobMatchers() used to sit between
@@ -327,9 +352,7 @@ public class FileOperationManager {
      * @return a denied, non-configurable decision, or {@code null} if no name rule matches
      */
     private static AccessDecision deniedByName(String fileName) {
-        // Trailing dots and spaces are dropped before matching, as the panel's list does: on
-        // Windows "server.properties." opens server.properties, so the suffix must not hide a name.
-        String fileNameLower = stripTrailingDotsAndSpaces(fileName).toLowerCase(Locale.ROOT);
+        String fileNameLower = comparable(fileName);
 
         if (BLOCKED_FILES.contains(fileNameLower)) {
             return AccessDecision.deniedNonConfigurable("'" + fileName + "' is a protected server file");
@@ -346,6 +369,33 @@ public class FileOperationManager {
             return AccessDecision.deniedNonConfigurable("'" + fileName + "' matches a protected credential pattern");
         }
         return null;
+    }
+
+    /**
+     * The form in which names are compared: without regard to case, and without trailing dots and spaces, as the
+     * panel's list does; on Windows "server.properties." opens server.properties, so the suffix must not hide a name.
+     */
+    static String comparable(String name) {
+        return stripTrailingDotsAndSpaces(name).toLowerCase(Locale.ROOT).toUpperCase(Locale.ROOT)
+                .toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Refuses a place for a new entry where the framework's own clean-up would delete it, so that a file the panel puts
+     * there is not lost.
+     *
+     * @param entry the new entry: its directory's real path and its own name
+     * @return the refusal, or {@code null}
+     */
+    AccessDecision deniedAsCleanedUp(Path entry) {
+        List<ProtectedLocation> bootstrap = new ArrayList<>();
+        addProtectedDirectory(bootstrap, BOOTSTRAP_DIR_RELATIVE, "");
+        String directory = comparable(entry.getParent().toString()).replace(File.separatorChar, '/') + '/';
+        boolean cleaned = CLEANED_NAMES.matcher(comparable(entry.getFileName().toString())).matches()
+                || CLEANED_DIRECTORIES.matcher(directory).find()
+                || bootstrap.stream().anyMatch(location -> entry.startsWith(location.location));
+        return cleaned ? AccessDecision.deniedNonConfigurable("'" + entry.getFileName()
+                + "' has a name, or is in a directory, whose files the framework deletes by itself") : null;
     }
 
     private static AccessDecision deniedAsActionLogDirectory() {
@@ -572,8 +622,9 @@ public class FileOperationManager {
      * </ol>
      * In {@link ResolveMode#FOLLOW} and {@link ResolveMode#WRITE} the operand is the resolved real object, or the real existing
      * prefix plus the ordinary missing names of a new write target. In {@link ResolveMode#ENTRY}
-     * (delete) the parent is resolved as in follow mode, the terminal name must be an ordinary
-     * name, and the operand is the parent's real path plus that name, not followed.
+     * (delete, the source of a move, every new entry) the parent is resolved as in follow mode, the
+     * terminal name must be an ordinary name, and the operand is the parent's real path plus that
+     * name, not followed. An existing entry is judged by the name it has on disk as well.
      *
      * @param path the requested path, forward- or back-slash separated, with or without a
      *             leading slash
@@ -581,6 +632,29 @@ public class FileOperationManager {
      * @return the final decision, and when allowed the operand and its mapped path
      */
     ResolvedTarget resolveTarget(String path, ResolveMode mode) {
+        try {
+            return resolveValidPath(path, mode);
+        } catch (InvalidPathException impossibleName) {
+            return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable("the path is not a valid file name here"));
+        }
+    }
+
+    /**
+     * {@link #resolveTarget} for a request that opens this one file: an existing file is judged by the name it has on
+     * disk as well. A listing does not use it, because it looks through the file's directory.
+     *
+     * @param mode {@link ResolveMode#FOLLOW} to read the file, {@link ResolveMode#WRITE} to change it
+     */
+    ResolvedTarget resolveFile(String path, ResolveMode mode) {
+        ResolvedTarget target = resolveTarget(path, mode);
+        if (!target.getDecision().isAllowed() || !target.getOperand().isFile()) {
+            return target;
+        }
+        AccessDecision deny = deniedByNameOnDisk(normalize(path), target.getOperand().toPath(), mode);
+        return deny != null ? ResolvedTarget.denied(deny) : target;
+    }
+
+    private ResolvedTarget resolveValidPath(String path, ResolveMode mode) {
         AccessDecision lexical = isPathAllowed(path);
         if (!lexical.isAllowed()) {
             return ResolvedTarget.denied(lexical);
@@ -595,11 +669,78 @@ public class FileOperationManager {
                     "'" + normalized + "' " + e.getMessage()));
         }
         ResolvedTarget target = containedTarget(normalized, operand);
-        if (mode != ResolveMode.FOLLOW && target.getDecision().isAllowed()
-                && ServerOnlyConfigFile.locate(serverRoot).covers(operand)) {
+        if (mode == ResolveMode.FOLLOW || !target.getDecision().isAllowed()) {
+            return target;
+        }
+        if (ServerOnlyConfigFile.locate(serverRoot).covers(operand)) {
             return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL));
         }
+        if (mode == ResolveMode.ENTRY && !Files.notExists(operand, LinkOption.NOFOLLOW_LINKS)) {
+            AccessDecision deny = deniedByNameOnDisk(normalized, operand, mode);
+            return deny != null ? ResolvedTarget.denied(deny) : target;
+        }
         return target;
+    }
+
+    /**
+     * The unconditional deny layer once more, on the name the directory holds for an existing entry, and for a change
+     * the rule for the framework's own configuration too.
+     */
+    private AccessDecision deniedByNameOnDisk(String normalized, Path entry, ResolveMode mode) {
+        try {
+            Path onDisk = entryNames.onDisk(entry);
+            if (mode != ResolveMode.FOLLOW && ServerOnlyConfigFile.locate(serverRoot).covers(onDisk)) {
+                return AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL);
+            }
+            return deniedAtRealPath(onDisk, protectedRealLocations());
+        } catch (IOException | DirectoryIteratorException unknown) {
+            return AccessDecision.deniedNonConfigurable("the name of '" + normalized + "' on disk could not be determined");
+        }
+    }
+
+    /** The entry under the name its directory lists; a link is not followed. */
+    private static Path entryOnDisk(Path entry) throws IOException {
+        Path real = entry.toRealPath(LinkOption.NOFOLLOW_LINKS);
+        Object key = fileKey(real);
+        return key == null ? real : listedEntry(real, key);
+    }
+
+    /**
+     * @param entry an entry as it was named
+     * @param key   that entry's file key
+     * @return {@code entry} when its directory lists that name, otherwise the listed entry with the same key
+     * @throws IOException if there is neither, or the directory cannot be read
+     */
+    static Path listedEntry(Path entry, Object key) throws IOException {
+        List<Path> others = new ArrayList<>();
+        try (DirectoryStream<Path> siblings = Files.newDirectoryStream(entry.getParent())) {
+            for (Path sibling : siblings) {
+                if (sibling.getFileName().equals(entry.getFileName())) {
+                    return entry;
+                }
+                others.add(sibling);
+            }
+        }
+        for (Path sibling : others) {
+            if (key.equals(fileKey(sibling))) {
+                return sibling;
+            }
+        }
+        throw new NoSuchFileException(entry.toString());
+    }
+
+    private static Object fileKey(Path entry) throws IOException {
+        return Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
+    }
+
+    /** Replaces how the name on disk is found, for tests. */
+    void useEntryNamesForTesting(EntryNames names) {
+        this.entryNames = names;
+    }
+
+    /** Finds the name an existing entry has on disk. */
+    interface EntryNames {
+        Path onDisk(Path entry) throws IOException;
     }
 
     /**
@@ -652,7 +793,7 @@ public class FileOperationManager {
      */
     private Path resolveEntry(List<String> names) throws UnsafePathException {
         if (names.isEmpty()) {
-            throw new UnsafePathException("names no entry that can be deleted");
+            throw new UnsafePathException("names no entry in a directory");
         }
         String terminal = names.get(names.size() - 1);
         requireOrdinaryName(terminal);
@@ -755,7 +896,7 @@ public class FileOperationManager {
         FOLLOW,
         /** Write: followed like {@link #FOLLOW}, and the framework's own configuration is refused. */
         WRITE,
-        /** Delete: the parent is followed; the terminal entry itself is never followed (D-02). */
+        /** Delete, move and new entries: the parent is followed; the terminal entry itself never is (D-02). */
         ENTRY
     }
 

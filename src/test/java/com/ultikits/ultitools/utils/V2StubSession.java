@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
@@ -18,6 +19,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -58,7 +60,8 @@ public final class V2StubSession implements AutoCloseable {
 
     /** The server id the stub's welcome carries. */
     public static final String SERVER_ID = "01JTESTSERVER0000000000000";
-    private static final String CREDENTIAL = "ucs_TESTSECRET";
+    /** The linked credential, for closing its connections from the gateway. */
+    static final String CREDENTIAL = "ucs_TESTSECRET";
     private static final long WAIT_MS = 30_000L;
     /**
      * The start of {@code handler.ConsoleMirror}'s WARNING that Paper's log forwarder is missing. MockBukkit has no
@@ -82,6 +85,9 @@ public final class V2StubSession implements AutoCloseable {
     private boolean productionMainThread;
     private boolean realCommands;
     private boolean onDemand;
+    private Set<String> refused = Set.of();
+    private volatile DoubleConsumer tickEnds;
+    private final AtomicInteger tickBindings = new AtomicInteger();
     private long lastTimerRun;
     private UltiCloudStub.Handle stub;
     private CloudFeatures features;
@@ -114,6 +120,28 @@ public final class V2StubSession implements AutoCloseable {
     public V2StubSession onDemand() {
         onDemand = true;
         return this;
+    }
+
+    /**
+     * Makes the next welcomes leave these capabilities out, as a gateway that does not know them does; replaces the
+     * earlier set. Before or during the session.
+     */
+    public V2StubSession refuse(String... capabilities) {
+        refused = Set.of(capabilities);
+        if (stub != null) {
+            stub.gateway().refuseCapabilities(refused);
+        }
+        return this;
+    }
+
+    /** Ends one server tick of this length on the calling (server) thread. */
+    public void tick(double millis) {
+        tickEnds.accept(millis);
+    }
+
+    /** @return how many times the feature asked to be told about server ticks */
+    public int tickBindings() {
+        return tickBindings.get();
     }
 
     /** Binds a real {@link CommandExecutionManager} instead of the counting one. */
@@ -193,6 +221,7 @@ public final class V2StubSession implements AutoCloseable {
         stub = UltiCloudStub.start(UltiCloudStub.Options.defaults().accessLog(temp.resolve("access.log"))
                 .acceptCredential(CREDENTIAL, SERVER_ID));
         stub.gateway().acceptOnDemand(onDemand);
+        stub.gateway().refuseCapabilities(refused);
         CloudTestAccess.setBaseUrl(stub.baseUrl());
         CloudTestAccess.storeLinkedCredential("Survival", SERVER_ID);
 
@@ -204,12 +233,18 @@ public final class V2StubSession implements AutoCloseable {
                 return () -> mainTimers.remove(task);
             };
         }
+        bindings.banFile = serverRoot.resolve("banned-players.json");
+        bindings.tickEnds = consumer -> {
+            tickBindings.incrementAndGet();
+            tickEnds = consumer;
+        };
         bindings.monitor = OutboundTestAccess::newMonitor;
         bindings.files = () -> RemoteRequestHandlers.files(new FileOperationManager(), serverRoot.toFile(),
                 bindings.actionLog);
         bindings.properties = () -> RemoteRequestHandlers.properties(
                 new ServerPropertiesManager(serverRoot.toFile()), bindings.actionLog);
         bindings.modules = Collections::emptyList;
+        bindings.levelDirectory = () -> serverRoot.resolve("world");
         bindings.configs = () -> mock(ConfigManager.class);
         bindings.moduleVersion = name -> "1.2.0";
         PluginInitiationUtils.startAcceptingPanelMessages();
