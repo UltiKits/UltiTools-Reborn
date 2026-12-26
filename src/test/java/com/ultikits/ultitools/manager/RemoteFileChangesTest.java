@@ -25,6 +25,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -464,6 +466,36 @@ class RemoteFileChangesTest {
         assertThat(audit).hasSize(9).allSatisfy(entry ->
                 assertThat(entry.getVerdict()).isEqualTo(RemoteActionLog.Verdict.DENIED));
         assertThat(tree()).containsExactly("plugins/a.txt");
+    }
+
+    @Test
+    @DisplayName("a name longer than the file system allows is refused for its length, not as the framework's config.yml")
+    void tooLongNamesAreRefusedForTheirLength() throws IOException {
+        write("plugins/a.txt", "source\n");
+        write("plugins/UltiTools/config.yml", "language: en\n");
+        List<String> before = tree();
+        JsonObject write = ContractFixtures.object("fixtures/agent/files.write/valid/with-base-version.json");
+        for (String name : List.of("plugins/" + "a".repeat(252) + ".yml", "plugins/" + "a".repeat(256) + "/new.yml",
+                "plugins/UltiTools/config.yml." + "a".repeat(250))) {
+            write.getAsJsonObject("payload").addProperty("path", name);
+            for (JsonObject reply : List.of(create(name, "file"), create(name, "dir"), move("plugins/a.txt", name),
+                    copy("plugins/a.txt", name), send(write))) {
+                assertThat(assertError(reply, "path_not_allowed")).as(name).contains("longer than 255 bytes")
+                        .doesNotContain("config.yml");
+            }
+        }
+        assertThat(tree()).isEqualTo(before);
+        ok(create("plugins/" + "a".repeat(251) + ".yml", "file"));
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    @DisplayName("the length of a name counts in UTF-8 bytes")
+    void nameLengthCountsInBytes() throws IOException {
+        write("plugins/UltiTools/config.yml", "language: en\n");
+        assertThat(assertError(create("plugins/" + "\u4E2D".repeat(84) + ".yml", "file"), "path_not_allowed"))
+                .contains("longer than 255 bytes");
+        ok(create("plugins/" + "\u4E2D".repeat(83) + ".yml", "file"));
     }
 
     @Test

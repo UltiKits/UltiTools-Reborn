@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
@@ -133,6 +134,9 @@ public class FileOperationManager {
      * directory named {@code .ultikits-backup} is not caught by it.
      */
     private static final Path STATE_DIR_RELATIVE = Paths.get(".ultikits");
+
+    /** The longest file name common file systems hold. */
+    private static final int MAX_NAME_BYTES = 255;
 
     /**
      * New names the framework would delete without asking: an unfinished configuration write
@@ -635,7 +639,8 @@ public class FileOperationManager {
         try {
             return resolveValidPath(path, mode);
         } catch (InvalidPathException impossibleName) {
-            return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable("the path is not a valid file name here"));
+            return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable("the path is not a valid file name here ("
+                    + impossibleName.getReason() + ")"));
         }
     }
 
@@ -777,6 +782,7 @@ public class FileOperationManager {
             if (!Files.isDirectory(current) || Files.notExists(next, LinkOption.NOFOLLOW_LINKS)) {
                 return appendMissingSuffix(current, names.subList(i, names.size()));
             }
+            requirePossibleName(next);
             if (!Files.exists(next)) {
                 throw new UnsafePathException("contains a dangling or looping symbolic link, or a component "
                         + "whose existence cannot be determined");
@@ -797,7 +803,22 @@ public class FileOperationManager {
         }
         String terminal = names.get(names.size() - 1);
         requireOrdinaryName(terminal);
-        return resolveFollowing(names.subList(0, names.size() - 1)).resolve(terminal);
+        Path entry = resolveFollowing(names.subList(0, names.size() - 1)).resolve(terminal);
+        requirePossibleName(entry);
+        return entry;
+    }
+
+    /**
+     * Refuses a name that is too long to exist, for that reason. Only an entry of which the file system can tell
+     * neither that it exists nor that it does not is meant: some file systems do hold longer names, and every such
+     * entry is refused in any case.
+     */
+    private static void requirePossibleName(Path entry) {
+        String name = entry.getFileName().toString();
+        if (name.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES
+                && !Files.exists(entry, LinkOption.NOFOLLOW_LINKS) && !Files.notExists(entry, LinkOption.NOFOLLOW_LINKS)) {
+            throw new InvalidPathException(name, "a name in it is longer than " + MAX_NAME_BYTES + " bytes");
+        }
     }
 
     private static Path appendMissingSuffix(Path existing, List<String> missing) throws UnsafePathException {
