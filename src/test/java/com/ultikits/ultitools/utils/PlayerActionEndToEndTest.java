@@ -7,6 +7,7 @@ import com.ultikits.ultitools.contract.ContractSchemas;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -397,6 +398,10 @@ class PlayerActionEndToEndTest {
 
         KickablePlayer(ServerMock server, String name) {
             super(server, name);
+        }
+
+        KickablePlayer(ServerMock server, String name, UUID uuid) {
+            super(server, name, uuid);
         }
 
         @Override

@@ -408,6 +408,21 @@ class AgentProtocolTest {
     }
 
     @Test
+    @DisplayName("a gateway without commands:formatted is not reported: command output stays as it was before 7.12.0")
+    void missingFormattedOutputIsNotReported() {
+        capabilities = Arrays.asList("telemetry", "logs", "commands", "commands:formatted");
+        HandshakeEndToEndTest.FakeAttempt attempt = open();
+        JsonObject welcome = welcome(attempt, SERVER_ID);
+        welcome.getAsJsonObject("payload").add("accepted", JsonParser.parseString("[\"telemetry\",\"logs\"]"));
+        attempt.text(welcome.toString());
+
+        assertThat(hello(attempt)).contains("commands:formatted");
+        assertThat(logs).as("control: a capability that is missing is still named")
+                .contains("INFO UltiCloud: the cloud did not accept these offered capabilities: commands.");
+        assertThat(logs).noneMatch(line -> line.contains("commands:formatted"));
+    }
+
+    @Test
     @DisplayName("when the overflow report cannot be handed to the socket the count stays for the next session")
     void overflowCountSurvivesASocketFailure() {
         outbox.setCapacity(1);

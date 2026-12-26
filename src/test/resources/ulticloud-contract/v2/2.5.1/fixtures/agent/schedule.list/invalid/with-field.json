@@ -1,0 +1,13 @@
+{
+  "expect": "invalid_message",
+  "why": "请求没有任何字段",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "schedule.list",
+    "ts": 1766649600000,
+    "payload": {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}

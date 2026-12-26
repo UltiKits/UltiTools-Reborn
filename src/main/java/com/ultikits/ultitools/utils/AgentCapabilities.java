@@ -25,9 +25,20 @@ import com.ultikits.ultitools.entities.Capability;
  * off by the operator" from {@code settings.powerActionsEnabled} while the handler refuses with
  * {@code power_disabled}; {@code link} is always declared, because a player link carries no action that is dangerous
  * to the server. {@code upm:pending} is always declared for listing and revoking pending module changes, with no
- * operator switch. {@code server:scan} (contract 2.4.0) is always declared: it says only that this version supports it,
- * and its handler answers {@code disabled_by_config} while {@code MONITORING} is off. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and
- * the whole list never exceeds {@link #MAX_NAMES}.
+ * operator switch. {@code players:directory}, {@code players:bans} and {@code worlds:settings} are always declared too:
+ * they say only that this version supports them, and their handlers answer {@code disabled_by_config} while the switch
+ * is off (contract 2.4.0). {@code telemetry:performance} is always declared; its values are sent only with the
+ * telemetry they are part of. {@code commands:complete} is always declared too: it says only that this version supports
+ * it, and its handler answers {@code disabled_by_config} while {@code COMMANDS} is off (contract 2.4.0).
+ * {@code files:manage} (contract 2.4.0) is always declared: it means that this version has the feature, and its handler
+ * answers {@code disabled_by_config} while {@code FILE_WRITE} is off. {@code schedule} (contract 2.5.0)
+ * is always declared as well, and {@link ScheduleRequestHandler} answers {@code disabled_by_config} while a switch is
+ * off. {@code commands:formatted} is always declared; it adds a field to the result of a command that ran.
+ * {@code server:info} and {@code telemetry:plugin-details} are always declared, because they say what this version can
+ * do; {@code MONITORING} decides what is sent. {@code server:scan} (contract 2.4.0) is always declared: it says only
+ * that this version supports it, and its handler answers {@code disabled_by_config} while {@code MONITORING} is off.
+ * {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list
+ * never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
  * switch again for every request; a switch turned off after the handshake refuses the request with
@@ -51,10 +62,34 @@ final class AgentCapabilities {
     static final String UPM_PENDING = "upm:pending";
     /** Upload only while someone is watching. No switch: what may be uploaded follows the kinds' own switches. */
     static final String ON_DEMAND = "on-demand";
+    /** Declared whatever its switch says: the handler itself answers {@code disabled_by_config}. */
+    static final String PLAYER_DIRECTORY = "players:directory";
+    /** Always declared; {@link WorldSettingsHandler} checks its switches and names the one that is off. */
+    static final String WORLD_SETTINGS = "worlds:settings";
+    /** The {@code performance} fields. Declared whatever the switch: it says what this version can send. */
+    static final String TELEMETRY_PERFORMANCE = "telemetry:performance";
+    /** Declared whatever its switch says: the handler itself answers {@code disabled_by_config}. */
+    static final String COMMAND_COMPLETION = "commands:complete";
+    /** Always declared; the file handler checks {@link Capability#FILE_WRITE} and names it when it is off. */
+    static final String FILES_MANAGE = "files:manage";
+    /** Always declared; {@link ScheduleRequestHandler} checks its switches and names the one that is off. */
+    static final String SCHEDULE = "schedule";
+    /** The {@code formatted} field of {@code command.result}. No switch: it says what this version can send. */
+    static final String COMMANDS_FORMATTED = "commands:formatted";
+    /** The details of {@code plugins.snapshot}. Declared whatever the switch: it says what this version can send. */
+    static final String TELEMETRY_PLUGIN_DETAILS = "telemetry:plugin-details";
+    /** {@code server.info}. Declared whatever the switch; while it is off the request is answered so. */
+    static final String SERVER_INFO = "server:info";
     /** Declared whatever its switch says: {@link ServerScanHandler} itself answers {@code disabled_by_config}. */
     static final String SERVER_SCAN = "server:scan";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
+
+    /** The names every hello declares and no switch takes away here, in hello order. */
+    private static final List<String> ALWAYS_DECLARED = List.of(
+            POWER, LINK, UPM_PENDING, ON_DEMAND, PLAYER_DIRECTORY, BansHandler.CAPABILITY, WORLD_SETTINGS,
+            TELEMETRY_PERFORMANCE, COMMAND_COMPLETION, FILES_MANAGE, SCHEDULE, COMMANDS_FORMATTED, SERVER_INFO,
+            TELEMETRY_PLUGIN_DETAILS, SERVER_SCAN);
 
     /** Contract name to the switch that decides it, in hello order; {@code null} is the error-report key. */
     private static final Map<String, Capability> SWITCHES = new LinkedHashMap<>();
@@ -116,11 +151,7 @@ final class AgentCapabilities {
                 names.add(name);
             }
         }
-        names.add(POWER);
-        names.add(LINK);
-        names.add(UPM_PENDING);
-        names.add(ON_DEMAND);
-        names.add(SERVER_SCAN);
+        names.addAll(ALWAYS_DECLARED);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -145,16 +176,15 @@ final class AgentCapabilities {
     /**
      * @param contractCapability a contract capability name, or the module sentinel
      * @return whether the operator allows it now: its switch for a mapped name; always for {@code power} and
-     *         {@code server:scan} (their handlers apply the switch), {@code link}, module names and the module sentinel; never for {@code backups} or an
-     *         unknown name
+     *         {@code players:directory}, {@code players:bans}, {@code worlds:settings}, {@code commands:complete},
+     *         {@code files:manage}, {@code schedule} and {@code server:scan} (their handlers apply the switches),
+     *         {@code link}, module names and the module sentinel; never for {@code backups} or an unknown name
      */
     boolean enabled(String contractCapability) {
         if (contractCapability == null) {
             return false;
         }
-        if (POWER.equals(contractCapability) || LINK.equals(contractCapability) || UPM_PENDING.equals(contractCapability)
-                || ON_DEMAND.equals(contractCapability)
-                || SERVER_SCAN.equals(contractCapability)
+        if (ALWAYS_DECLARED.contains(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;

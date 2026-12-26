@@ -112,6 +112,14 @@ final class BukkitPowerExecutor implements PowerActionHandler.PowerExecutor {
         schedule("power restart", restartAction);
     }
 
+    /**
+     * Restarts at once, on the calling server thread, for a scheduled task: no panel waits for an answer, and the
+     * delayed form never runs while an empty server is paused, because the framework scheduler stands still then.
+     */
+    void restartNow() {
+        restartAction.run();
+    }
+
     private void schedule(String what, Runnable action) {
         PluginInitiationUtils.scheduleUnlessDisabling(what,
                 () -> FrameworkScheduling.scheduler().global().runLater(Ticks.of(DELAY_TICKS), action));

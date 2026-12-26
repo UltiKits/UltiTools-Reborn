@@ -21,6 +21,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -35,6 +36,7 @@ import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.jetbrains.annotations.ApiStatus;
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
@@ -42,11 +44,13 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.AgentOutboundFeeds;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.entities.Capability;
+import com.ultikits.ultitools.manager.CommandCompletionHandler;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.manager.RemoteRequestHandlers;
+import com.ultikits.ultitools.manager.ServerInfoHandler;
 import com.ultikits.ultitools.manager.ServerMonitorManager;
 import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
@@ -81,7 +85,9 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * {@code command.execute} (22-09), {@code server.power} (22-10), {@code player.action} (22-11), {@code files.*} and
  * {@code properties.*} (22-14), {@code config.*} (22-15), {@code module.request} (22-16), and
  * {@code player.link.created/completed/expired} and {@code credential.rotate} (22-17), {@code watch.set} and
- * {@code history.request} (contract 2.3.0), {@code server.scan} (contract 2.4.0).
+ * {@code history.request} (contract 2.3.0), {@code players.search}, {@code players.get}, {@code bans.*},
+ * {@code world.settings.get}, {@code world.settings.update}, {@code world.save}, {@code command.complete},
+ * {@code server.info} and {@code server.scan} (contract 2.4.0), and {@code schedule.*} (contract 2.5.0).
  * <p>
  * <b>Capabilities.</b> {@link AgentCapabilities} decides the hello list and the router's per-request switch check
  * (S-65, S-66). A {@code module.request} is also filtered by the module capabilities the gateway accepted: a request
@@ -141,6 +147,13 @@ public final class CloudFeatures {
 
     private final AgentOutboundFeeds outbound;
 
+    /** Lives as long as the plugin is enabled, so a reconnect keeps its index; {@code null} when not bound. */
+    private final PlayerDirectory playerDirectory;
+
+    /** Shared by every connection, so at most one completion is on the server thread; {@code null} when not bound. */
+    private final CommandCompletionHandler commandCompletion;
+    /** One for every connection, because its answer does not change while the server runs. */
+    private final ServerInfoHandler serverInfo;
     /** One for every connection, so requests share a running scan; {@code null} when not bound. */
     private final ServerScanHandler serverScan;
 
@@ -162,7 +175,15 @@ public final class CloudFeatures {
         this.outbound = new AgentOutboundFeeds(bindings.monitor, () -> capabilities.enabled(TELEMETRY),
                 () -> capabilities.enabled("logs"), () -> capabilities.enabled("errors"),
                 bindings.errors == null ? () -> null : bindings.errors, bindings.clock, bindings.mainThread,
-                this::recordSnapshotRead);
+                this::recordSnapshotRead, live -> gatewayAccepted(live, AgentCapabilities.TELEMETRY_PERFORMANCE));
+        this.playerDirectory = bindings.levelDirectory == null || bindings.mainThread == null ? null
+                : new PlayerDirectory(new PlayerFiles(bindings.levelDirectory), bindings.mainThread,
+                        bindings.listeners, () -> bindings.switches.test(Capability.MONITORING));
+        this.commandCompletion = bindings.commands == null || bindings.mainThread == null ? null
+                : new CommandCompletionHandler(bindings.commands, () -> bindings.switches.test(Capability.COMMANDS),
+                        bindings.mainThread, timers);
+        this.serverInfo = new ServerInfoHandler(() -> bindings.switches.test(Capability.MONITORING));
+        outbound.pluginDetailsAccepted(live -> gatewayAccepted(live, AgentCapabilities.TELEMETRY_PLUGIN_DETAILS));
         this.serverScan = bindings.everyTick == null ? null : new ServerScanHandler(bindings.everyTick,
                 () -> bindings.switches.test(Capability.MONITORING), timers, Bukkit::getWorlds, bindings.clock,
                 System::nanoTime);
@@ -286,6 +307,12 @@ public final class CloudFeatures {
             cancel.run();
         }
         outbound.shutdown();
+        if (playerDirectory != null) {
+            playerDirectory.shutdown();
+        }
+        if (commandCompletion != null) {
+            commandCompletion.shutdown();
+        }
     }
 
     /**
@@ -324,10 +351,13 @@ public final class CloudFeatures {
         registerCommands(router);
         registerPower(router);
         registerPlayerActions(router);
+        registerBans(router);
+        registerWorldSettings(router);
         registerAll(router, RemoteRequestHandlers.FILE_TYPES, bindings.files, worker);
         registerAll(router, RemoteRequestHandlers.PROPERTY_TYPES, bindings.properties, worker);
         registerAll(router, PendingChangesHandler.TYPES,
                 () -> bindings.pendingChanges == null ? null : bindings.pendingChanges.apply(shutdown), worker);
+        registerAll(router, ScheduleRequestHandler.TYPES, this::scheduleRequests, worker);
         registerConfig(router);
         registerModules(router, protocol, agent);
         router.register("credential.rotate", new CredentialRotationHandler(rotation));
@@ -335,6 +365,11 @@ public final class CloudFeatures {
         registerSnapshots(router);
         router.register("watch.set", outbound.watchRequests());
         registerHistory(router, protocol);
+        if (playerDirectory != null) {
+            router.register(PlayerDirectory.SEARCH, playerDirectory);
+            router.register(PlayerDirectory.GET, playerDirectory);
+        }
+        router.register(ServerInfoHandler.TYPE, serverInfo);
         if (serverScan != null) {
             router.register(ServerScanHandler.TYPE, serverScan);
         }
@@ -485,6 +520,9 @@ public final class CloudFeatures {
                 return;
             }
             mainTimerCancel = bindings.mainTimer.apply(outbound::mainThreadSecond);
+            if (bindings.tickEnds != null) {
+                bindings.tickEnds.accept(outbound::tickEnded);
+            }
         }
     }
 
@@ -588,7 +626,9 @@ public final class CloudFeatures {
         if (manager != null) {
             router.register("command.execute",
                     new RemoteCommandHandler(manager, ledger, bindings.mainThread, bindings.disabling,
-                            outbound::recordCommand));
+                            outbound::recordCommand,
+                            live -> gatewayAccepted(live, AgentCapabilities.COMMANDS_FORMATTED)));
+            router.register(CommandCompletionHandler.TYPE, commandCompletion);
         }
     }
 
@@ -626,6 +666,28 @@ public final class CloudFeatures {
                 }, timers));
     }
 
+    private void registerBans(AgentMessageRouter router) {
+        if (bindings.mainThread == null) {
+            return;
+        }
+        BansHandler bans = new BansHandler(bindings.mainThread, bindings.banFile, bindings.switches,
+                this::recordAction, bindings.clock);
+        for (String type : List.of(BansHandler.LIST, BansHandler.ADD, BansHandler.REMOVE)) {
+            router.register(type, bans);
+        }
+    }
+
+    private void registerWorldSettings(AgentMessageRouter router) {
+        if (bindings.mainThread == null) {
+            return;
+        }
+        WorldSettingsHandler worlds = new WorldSettingsHandler(bindings.mainThread, bindings.switches,
+                this::recordAction, timers);
+        router.register(WorldSettingsHandler.GET, worlds);
+        router.register(WorldSettingsHandler.UPDATE, worlds);
+        router.register(WorldSettingsHandler.SAVE, worlds);
+    }
+
     private static void registerAll(AgentMessageRouter router, List<String> types,
                                     Supplier<CloudRequestHandler> factory, SerialRequestWorker worker) {
         if (factory == null) {
@@ -639,6 +701,12 @@ public final class CloudFeatures {
         for (String type : types) {
             router.register(type, offThread);
         }
+    }
+
+    private CloudRequestHandler scheduleRequests() {
+        ScheduledTasks tasks = bindings.schedule == null ? null : bindings.schedule.get();
+        return tasks == null || bindings.power == null ? null : new ScheduleRequestHandler(tasks, bindings.switches,
+                bindings.power.get()::restartSupported, this::recordAction);
     }
 
     private void registerConfig(AgentMessageRouter router) {
@@ -772,9 +840,23 @@ public final class CloudFeatures {
         return ledger;
     }
 
+    /** Reads the length of each tick, which Paper measures from its start to the end of its work, without the sleep. */
+    private record TickListener(DoubleConsumer ticks) implements Listener {
+        @EventHandler(priority = EventPriority.MONITOR)
+        public void onTickEnd(ServerTickEndEvent event) {
+            ticks.accept(event.getTickDuration());
+        }
+    }
+
     /** @return the bindings these features were built from */
     Bindings bindings() {
         return bindings;
+    }
+
+    /** @return whether {@code channel} belongs to the current connection and its gateway accepted {@code capability} */
+    boolean gatewayAccepted(CloudChannel channel, String capability) {
+        AgentProtocol current = protocol;
+        return current != null && current.channel() == channel && current.acceptedCapabilities().contains(capability);
     }
 
     private CloudChannel liveChannel() {
@@ -812,6 +894,12 @@ public final class CloudFeatures {
         Supplier<CommandExecutionManager> commands;
         /** Runs Bukkit work on the server thread, in submission order. */
         Executor mainThread;
+        /** Where the server saves its player ban list: a fixed name in its working directory. */
+        Path banFile = Path.of("banned-players.json");
+        /** The main world's folder, which holds the player files; {@code null} serves no player directory. */
+        Supplier<Path> levelDirectory;
+        /** Registers a listener with the server. */
+        Consumer<Listener> listeners = listener -> { };
         /** Whether the plugin is being disabled. */
         BooleanSupplier disabling;
         /**
@@ -821,6 +909,8 @@ public final class CloudFeatures {
         ShutdownGate.Signal shutdown = ShutdownGate.Signal.OPEN;
         /** The stop and restart of {@code server.power}. */
         Supplier<PowerActionHandler.PowerExecutor> power;
+        /** The scheduled tasks of {@code schedule.*}. */
+        Supplier<ScheduledTasks> schedule;
         /** Receives every action-log entry the remote surface records (commands excepted: their manager records them). */
         Consumer<RemoteActionLog.Entry> actionLog;
         /** How many requests the serial worker may queue behind the running one (then {@code rate_limited}). */
@@ -856,6 +946,11 @@ public final class CloudFeatures {
          */
         Function<Runnable, Runnable> mainTimer;
         /**
+         * Hands the length of every later server tick, in milliseconds, to a consumer on the server thread until the
+         * plugin is disabled; {@code null} measures no ticks.
+         */
+        Consumer<DoubleConsumer> tickEnds;
+        /**
          * Runs a task on the server thread once a tick, also while an empty server is paused, and returns what stops
          * it; called from any thread. {@code null} serves no {@code server.scan}.
          */
@@ -881,6 +976,8 @@ public final class CloudFeatures {
             bindings.commands = plugin::getCommandExecutionManager;
             bindings.mainThread = runnable -> PluginInitiationUtils.scheduleUnlessDisabling("UltiCloud request",
                     () -> FrameworkScheduling.scheduler().global().run(runnable));
+            bindings.levelDirectory = () -> Bukkit.getServer().getLevelDirectory();
+            bindings.listeners = listener -> Bukkit.getPluginManager().registerEvents(listener, plugin);
             bindings.disabling = () -> !PluginInitiationUtils.isAcceptingPanelMessages();
             bindings.shutdown = PluginInitiationUtils.PANEL_CHANGE_SIGNAL;
             bindings.monitor = plugin::getServerMonitorManager;
@@ -895,6 +992,11 @@ public final class CloudFeatures {
                     }
                 };
             };
+            bindings.tickEnds = ticks -> bindings.mainThread.execute(() -> {
+                if (plugin.isEnabled()) {
+                    Bukkit.getPluginManager().registerEvents(new TickListener(ticks), plugin);
+                }
+            });
             bindings.everyTick = task -> {
                 if (PluginInitiationUtils.isAcceptingPanelMessages()) {
                     try {
@@ -907,6 +1009,7 @@ public final class CloudFeatures {
                 return () -> { };
             };
             bindings.power = BukkitPowerExecutor::create;
+            bindings.schedule = plugin::getScheduledTasks;
             bindings.actionLog = entry -> {
                 try {
                     RemoteActionLog log = plugin.getRemoteActionLog();

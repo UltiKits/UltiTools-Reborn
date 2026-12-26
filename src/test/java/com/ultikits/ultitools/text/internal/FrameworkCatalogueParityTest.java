@@ -372,8 +372,8 @@ class FrameworkCatalogueParityTest {
         }
         if (key.equals(CoreCommandKeys.UL_HELP)) {
             return chinese
-                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload <名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n/ul owed list 查看结果不明的欠物品发放\n================"
-                    : "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload <name> Reload a module or connected external plugin\n/ul list Check loaded module list\n/ul owed list List deliveries of owed items with an unknown result\n================";
+                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload <名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n/ul owed list 查看结果不明的欠物品发放\n/ul schedule list 查看本服务器的定时任务\n/ul schedule disable all 停用全部定时任务并取消倒计时中的重启\n================"
+                    : "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload <name> Reload a module or connected external plugin\n/ul list Check loaded module list\n/ul owed list List deliveries of owed items with an unknown result\n/ul schedule list List the scheduled tasks of this server\n/ul schedule disable all Disable every scheduled task and cancel a pending restart\n================";
         }
         if (key.equals(ManagerKeys.MODULE_DUPLICATE_MAIN_CLASS)) {
             return chinese ? template.substring(0, template.indexOf("；请只保留")) + "。"

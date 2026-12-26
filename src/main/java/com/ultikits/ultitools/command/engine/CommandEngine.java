@@ -104,6 +104,13 @@ public final class CommandEngine {
      */
     public void unregister(Object owner) { bindings.unbind(owner); }
 
+    /**
+     * Frees the labels of a module copy that is being replaced. Its commands answer until it is unregistered.
+     * @param owner the copy that is being replaced
+     * @return the action that gives the copy its labels back when the replacement does not start
+     */
+    public Runnable releaseForSupersede(Object owner) { return bindings.releaseForSupersede(owner); }
+
     /** Releases module, external and framework bindings together. */
     public void close() { bindings.clear(); }
 

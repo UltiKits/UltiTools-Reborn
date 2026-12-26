@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
 
+import com.ultikits.ultitools.FrameworkConfigFile;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -11,11 +12,9 @@ import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import java.io.File;
-import java.io.IOException;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.Nullable;
 
@@ -114,17 +113,8 @@ final class HostReload {
         if (dataFolder == null) {
             return null;
         }
-        File configFile = new File(dataFolder, "config.yml");
-        if (!configFile.isFile()) {
-            return null;
-        }
-        YamlConfiguration onDisk = new YamlConfiguration();
-        try {
-            onDisk.load(configFile);
-        } catch (IOException | InvalidConfigurationException ignored) {
-            return null;
-        }
-        String diskLanguage = onDisk.getString("language");
+        YamlConfiguration onDisk = FrameworkConfigFile.read(new File(dataFolder, "config.yml")).settings();
+        String diskLanguage = onDisk == null ? null : onDisk.getString("language");
         if (diskLanguage == null) {
             return null;
         }

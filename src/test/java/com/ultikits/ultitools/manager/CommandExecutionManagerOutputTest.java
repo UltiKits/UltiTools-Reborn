@@ -404,7 +404,7 @@ class CommandExecutionManagerOutputTest {
                 "login", TimeUnit.SECONDS.toNanos(60), now::get, forwarded::add);
         feedback.accept(Component.text("before"));
 
-        assertThat(feedback.take()).containsExactly("before");
+        assertThat(feedback.take()).extracting(CommandOutput.Line::text).containsExactly("before");
         now.set(TimeUnit.SECONDS.toNanos(60));
         feedback.accept(Component.text("inside\nthe window"));
         now.set(TimeUnit.SECONDS.toNanos(61));

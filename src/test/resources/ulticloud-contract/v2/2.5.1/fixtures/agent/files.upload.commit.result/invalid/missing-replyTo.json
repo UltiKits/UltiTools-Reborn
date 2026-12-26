@@ -1,0 +1,18 @@
+{
+  "expect": "invalid_message",
+  "why": "结果必须带 replyTo",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "files.upload.commit.result",
+    "ts": 1766649600000,
+    "payload": {
+      "status": "ok",
+      "data": {
+        "path": "plugins/Shop/icons.zip",
+        "sizeBytes": 400000,
+        "version": null
+      }
+    }
+  }
+}

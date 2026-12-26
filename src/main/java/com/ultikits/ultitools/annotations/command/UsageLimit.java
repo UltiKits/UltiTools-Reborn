@@ -19,8 +19,11 @@ import java.lang.annotation.Target;
  * validation itself, so a failed acquisition is an ordinary validation rejection -- the mapped
  * method is never invoked. A lock is released only by the invocation that acquired it (as of
  * 7.9.0, #1795); no other sender's completion can free it, nor can an earlier invocation by the
- * same sender. A player's locks are also cleared when the player quits. A body still running then
- * is not interrupted, so after reconnecting the player can run the command alongside it.
+ * same sender. As of 7.10.1 it stays held until the body returns or throws, is refused or cancelled
+ * before it starts, or its module or external plugin unloads. The player quitting does not release
+ * it, and neither does the notice sent by {@link AsyncCommand#timeout()}, which leaves the body
+ * running. A body that never returns therefore keeps its lock, with {@link LimitType#ALL} for every
+ * player: give each external call in the body its own time limit.
  * <p>
  * {@link #ContainConsole()} defaults to {@code true} as of 6.3.0 -- a console sender is subject
  * to this limit unless a mapping opts out explicitly.
