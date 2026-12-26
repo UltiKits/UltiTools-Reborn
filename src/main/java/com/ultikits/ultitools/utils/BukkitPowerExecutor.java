@@ -2,8 +2,6 @@ package com.ultikits.ultitools.utils;
 
 import java.io.File;
 import java.util.function.Supplier;
-import com.ultikits.ultitools.scheduling.Ticks;
-import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import org.bukkit.Bukkit;
 
 /**
@@ -12,9 +10,9 @@ import org.bukkit.Bukkit;
  * <p>
  * The action is scheduled {@value #DELAY_TICKS} ticks after the result frame was handed to the
  * socket, so the panel always receives its answer first. Scheduling goes through
- * {@link PluginInitiationUtils#scheduleUnlessDisabling(String, java.util.function.Supplier)}, the
- * single hand-off check every scheduler call reachable from the socket thread uses: while the
- * framework is disabling the work is dropped with one FINE line instead of throwing.
+ * {@link PluginInitiationUtils#runForPanel(String, long, Runnable)}, which also runs while an empty
+ * server is paused; while the framework is disabling the work is dropped with one FINE line instead
+ * of throwing.
  * <p>
  * Restart is supported only when the file the server would run — the part of
  * {@code settings.restart-script} in {@code spigot.yml} before its first space, or
@@ -61,8 +59,8 @@ final class BukkitPowerExecutor implements PowerActionHandler.PowerExecutor {
     }
 
     /**
-     * Builds the production executor: the framework scheduler, the process working directory, the
-     * live {@code spigot.yml} value, and the platform's own stop and restart calls.
+     * Builds the production executor: the process working directory, the live {@code spigot.yml}
+     * value, and the platform's own stop and restart calls.
      *
      * @return the executor the wiring uses
      */
@@ -113,15 +111,13 @@ final class BukkitPowerExecutor implements PowerActionHandler.PowerExecutor {
     }
 
     /**
-     * Restarts at once, on the calling server thread, for a scheduled task: no panel waits for an answer, and the
-     * delayed form never runs while an empty server is paused, because the framework scheduler stands still then.
+     * Restarts at once, on the calling server thread, for a scheduled task: no panel waits for an answer.
      */
     void restartNow() {
         restartAction.run();
     }
 
     private void schedule(String what, Runnable action) {
-        PluginInitiationUtils.scheduleUnlessDisabling(what,
-                () -> FrameworkScheduling.scheduler().global().runLater(Ticks.of(DELAY_TICKS), action));
+        PluginInitiationUtils.runForPanel(what, DELAY_TICKS, action);
     }
 }

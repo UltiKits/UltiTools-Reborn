@@ -190,7 +190,7 @@ class ShutdownPanelMessageTracerTest {
 
             assertThat(result.get("replyTo").getAsString()).isEqualTo(id);
             assertThat(session.executions()).isEqualTo(1);
-            assertThat(server.getScheduler().enabledCalls).contains("runTask");
+            assertThat(server.getScheduler().enabledCalls).contains("runTaskLater");
             assertQuiet("control");
         }
     }

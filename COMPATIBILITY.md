@@ -944,11 +944,58 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Commands (7.12.1)
 
+- As of 7.12.1, `/upm revoke <module>` ignores case when no pending change matches the name exactly
+  ([#2021](https://github.com/UltiKits/UltiTools-Reborn/issues/2021)). Before, a name in another case was
+  answered with `has no change waiting for a restart.` If the name then fits several changes, they are listed and
+  nothing is undone. No action is needed.
+- As of 7.12.1, `/upm update <name>` looks at the loaded modules and the pending changes together
+  ([#2022](https://github.com/UltiKits/UltiTools-Reborn/issues/2022)). If the name fits different modules, the
+  command lists their names and identifiers and changes nothing (`upm.update.ambiguous_pending`). Before, it refreshed
+  the pending change of the other module without saying so. Use the identifier to select one of them. A pending change
+  of the loaded module itself is refreshed as before.
+- As of 7.12.1, `/upm uninstall` says that a module is already waiting to be uninstalled only if the waiting removal
+  covers its JARs ([#2023](https://github.com/UltiKits/UltiTools-Reborn/issues/2023)). If that removal belongs to
+  another module with the same identifier, or a JAR was added or replaced since, the new reply
+  (`upm.uninstall.other_queued`) names the JARs that were not added and the next steps. As before, nothing more is
+  queued. If a running module has no JAR that can be identified, the reply says so. Module authors: declare an
+  `identify-string` of your own.
+- The `/upm` changes above concern module JARs only, so connected external plugins are not affected.
+- As of 7.12.1, when an executor's `executeCommand` override throws before it calls `super.executeCommand`, each
+  validator that passed receives `onRefused` (#2042). A `@UsageLimit` lock is released, no cooldown is recorded, and the
+  exception is still thrown on. Before, neither `onRefused` nor `onComplete` ran, and the lock stayed held until the
+  player quit, the module or plugin unloaded, or your code cleared it. With `ALL`, no other player could use the command.
+  Modules and connected external plugins need no change.
+  - An exception after the call to `super.executeCommand` changes nothing: the lock is released when the body is done.
+  - An override that returns normally without calling `super.executeCommand` still keeps the lock, because the framework
+    cannot tell whether the call will follow later. To give up a call, throw an exception.
+  - If an override leaves the call to `super.executeCommand` to another thread or a later task and throws before that call
+    is made, the body still runs, without the lock. The validators then receive `onRefused` first and `onComplete` when
+    the body is done, and a cooldown is recorded. A validator that keeps its own count must allow for both.
+
 #### Module loading (7.12.1)
 
 #### Start-up (7.12.1)
 
+- As of 7.12.1, the start warns when it does not find a JAR recorded by `/upm uninstall`
+  ([#2024](https://github.com/UltiKits/UltiTools-Reborn/issues/2024)). Before, the JAR was silently counted as
+  deleted. If another JAR in the modules folder has the same size and SHA-256, for example because the file was renamed,
+  the warning names it, the file is kept, and `/upm pending` says that the change could not be applied. The same holds
+  for a JAR of that size that cannot be read. Run `/upm uninstall` again to remove that file. If you deleted the JAR
+  yourself, no action is needed. This concerns module JARs only, not connected external plugins.
+
 #### Events and panel (7.12.1)
+
+As of 7.12.1, panel requests that need the server thread are carried out and answered while Paper has paused an empty
+server (`pause-when-empty-seconds` in `server.properties`). Before, they waited until the server ran again, for example
+until a player joined, although the console already showed `[Remote command] > ...`. This covers commands and their
+suggestions, the player directory, player actions, bans, world settings and saves, module configuration, requested
+snapshots, and stop and restart. Module authors and external plugin developers: the commands, configuration changes and `PanelMessageEvent`
+handlers that the panel triggers now also run during the pause. Work they give to `Scheduler#global()` still waits until
+the server runs again, as it does for a command typed at the console. Nothing needs to change in your code.
+
+As of 7.12.1, a panel request to create, write, move, copy or upload a file whose name is longer than 255 bytes in UTF-8,
+where the file system cannot hold it, is refused because of the length. Before, the refusal could name UltiTools' own
+`config.yml` instead. The code is still `path_not_allowed`, and the same requests are refused as before.
 
 #### Services and helpers (7.12.1)
 
