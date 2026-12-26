@@ -489,7 +489,7 @@ public class DataEntityTest {
             }) {
                 awaitCompletion(handler, HANDLER_WAIT_NANOS, "the command handler to finish");
             }
-            return mock(TaskHandle.class);
+            return CommandTestExtension.acceptedTask();
         }
 
         @FunctionalInterface
@@ -681,7 +681,7 @@ public class DataEntityTest {
                 Runnable r = inv.getArgument(0);
                 awaitCompletion(pool.submit(() -> runWithMockedPlugin(r)), HANDLER_WAIT_NANOS,
                         "the pooled command handler to finish");
-                return mock(TaskHandle.class);
+                return CommandTestExtension.acceptedTask();
             });
             dispatchWithThreadLocalMocks(executor, sender, args);
         }

@@ -1,12 +1,19 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.jetbrains.annotations.ApiStatus;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
@@ -111,6 +118,67 @@ public final class ConditionValues {
         if (condition.getValue() != null) {
             requireComparable(condition, store);
         }
+    }
+
+    /**
+     * Whether a float or double field would hold a non-finite number after {@code value} is written
+     * to it. This includes a finite number, or its text, that is too large for the field.
+     *
+     * @param value  the value to write
+     * @param target the type of the field, or {@code null} if it is not known
+     */
+    public static boolean isUnstorable(Object value, Class<?> target) {
+        if (value == null || isNonFinite(value)) {
+            return value != null;
+        }
+        boolean single = target == float.class || target == Float.class;
+        if (!single && target != double.class && target != Double.class) {
+            return value instanceof JsonElement tree && holdsNonFinite(tree);
+        }
+        double number;
+        try {
+            number = value instanceof Number given ? given.doubleValue() : Double.parseDouble(String.valueOf(value));
+        } catch (NumberFormatException notANumber) {
+            return isSqliteInfinity(value);
+        }
+        return !(single ? Float.isFinite((float) number) : Double.isFinite(number));
+    }
+
+    /**
+     * Whether a stored value cannot be read into its field because it is an infinity. A finite number
+     * that is too large for a float field still reads as an infinity, as it always did.
+     */
+    static boolean isUnreadable(Object stored, Class<?> target) {
+        return isNonFinite(stored) || (isSqliteInfinity(stored) && isUnstorable(stored, target));
+    }
+
+    /** SQLite writes an infinity to a text column in this form, which Java does not parse. */
+    private static boolean isSqliteInfinity(Object value) {
+        return "Inf".equals(value) || "-Inf".equals(value);
+    }
+
+    /** Whether a non-finite number is anywhere in {@code tree}. */
+    public static boolean holdsNonFinite(JsonElement tree) {
+        // Not recursive: a tree can be nested more deeply than the stack allows.
+        Deque<JsonElement> open = new ArrayDeque<>(List.of(tree));
+        while (!open.isEmpty()) {
+            JsonElement next = open.pop();
+            if (next instanceof JsonArray array) {
+                array.forEach(open::push);
+            } else if (next instanceof JsonObject object) {
+                object.asMap().values().forEach(open::push);
+            } else if (next instanceof JsonPrimitive primitive && primitive.isNumber() && isNonFinite(primitive.getAsNumber())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The refusal to write or read a field that {@link #isUnstorable} or {@link #isUnreadable} names. */
+    public static DataAccessException notFinite(String field, Object row, String table) {
+        return new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Field '" + field + "' of row '" + row
+                + "' in table '" + table + "' has no finite number: it is NaN, an infinity or too large for the field. "
+                + "No storage can keep it. Use a finite number.");
     }
 
     static boolean isNonFinite(Object value) {

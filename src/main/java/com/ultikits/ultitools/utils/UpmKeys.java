@@ -389,8 +389,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.not_recorded");
     public static final MessageKey UNINSTALL_QUEUED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.queued");
-    public static final MessageKey UNINSTALL_REFUSED_AMBIGUOUS =
-            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.ambiguous");
+    static final MessageKey UNINSTALL_QUEUED_NOT_LOADED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.queued_not_loaded");
     public static final MessageKey UNINSTALL_REFUSED_HELD_FOR_OPERATOR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.held_for_operator");
     static final MessageKey UNINSTALL_REFUSED_LOADED_AND_PENDING =
@@ -401,12 +401,31 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.on_disk_and_pending");
     static final MessageKey UNINSTALL_REFUSED_PENDING_AMBIGUOUS =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.pending_ambiguous");
+    static final MessageKey UNINSTALL_REFUSED_SEVERAL =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.several");
+    /**
+     * The message for a name that several loaded modules declare.
+     *
+     * @deprecated As of 7.10.1, replaced by {@link #UNINSTALL_REFUSED_SEVERAL}; retained for binary compatibility.
+     */
+    @Deprecated(since = "7.10.1")
+    public static final MessageKey UNINSTALL_REFUSED_AMBIGUOUS = UNINSTALL_REFUSED_SEVERAL;
+    static final MessageKey UNINSTALL_REFUSED_SEVERAL_NO_COMMAND =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.several_no_command");
+    static final MessageKey UNINSTALL_REFUSED_SEVERAL_PARTIAL =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.several_partial");
     public static final MessageKey UNINSTALL_REFUSED_SHARED_JAR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.shared_jar");
     public static final MessageKey UNINSTALL_UNDETERMINED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.undetermined");
     public static final MessageKey UPDATE_ALL_DONE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.all_done");
+    public static final MessageKey UPDATE_AMBIGUOUS =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.ambiguous");
+    public static final MessageKey UPDATE_NO_IDENTIFIER =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.no_identifier");
+    public static final MessageKey UPDATE_UNKNOWN_MODULE =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.unknown_module");
     public static final MessageKey UPDATE_NONE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.none");
     static final MessageKey UPDATE_NOT_NEWER =

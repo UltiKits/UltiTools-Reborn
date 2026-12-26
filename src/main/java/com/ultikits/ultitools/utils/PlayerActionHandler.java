@@ -225,7 +225,13 @@ final class PlayerActionHandler implements CloudRequestHandler {
         List<PlayerKickEvent> events;
         boolean performed;
         try {
-            events = kick(subject, action.reason);
+            events = kick(subject, () -> {
+                if (action.reason == null) {
+                    subject.kick();
+                } else {
+                    subject.kick(Component.text(action.reason));
+                }
+            });
             performed = events.stream().anyMatch(event -> !event.isCancelled());
         } catch (RuntimeException ex) {
             fail(channel, request, action, ex);
@@ -243,11 +249,11 @@ final class PlayerActionHandler implements CloudRequestHandler {
     }
 
     /**
-     * Kicks the player and returns every kick event fired for them meanwhile; a listener may cancel
+     * Runs {@code kick} and returns every kick event fired for them meanwhile; a listener may cancel
      * the first and kick again with its own message. The events are read after {@code kick()} has
      * returned, so every listener has had its say.
      */
-    private static List<PlayerKickEvent> kick(Player subject, String reason) {
+    static List<PlayerKickEvent> kick(Player subject, Runnable kick) {
         List<PlayerKickEvent> events = new ArrayList<>(1);
         Listener observer = new Listener() { };
         Bukkit.getPluginManager().registerEvent(PlayerKickEvent.class, observer, EventPriority.LOWEST,
@@ -258,11 +264,7 @@ final class PlayerActionHandler implements CloudRequestHandler {
                     }
                 }, UltiTools.getInstance());
         try {
-            if (reason == null) {
-                subject.kick();
-            } else {
-                subject.kick(Component.text(reason));
-            }
+            kick.run();
         } finally {
             PlayerKickEvent.getHandlerList().unregister(observer);
         }

@@ -2,6 +2,7 @@ package com.ultikits.ultitools.services.impl;
 
 import org.bukkit.configuration.file.FileConfiguration;
 
+import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.security.SecureRandom;
 import java.util.IdentityHashMap;
@@ -48,6 +49,9 @@ public class DefaultEmailService implements EmailService {
     private static final Pattern ADDRESS_LOCAL_PART =
             Pattern.compile("(?<![^\\s<>()\\[\\]\",;:@])([^\\s<>()\\[\\]\",;:@])[^\\s<>()\\[\\]\",;:@]*?(@|%40)");
 
+    private static final String HOST_MISMATCH = "the server's certificate is not valid for the name in "
+            + "email.smtp.host. Set email.smtp.host to a DNS name that the certificate covers, then restart the server.";
+
     private volatile Session mailSession;
     private volatile String lastError;
     private volatile boolean initialized = false;
@@ -78,13 +82,12 @@ public class DefaultEmailService implements EmailService {
             props.put("mail.smtp.host", host);
             props.put("mail.smtp.port", String.valueOf(port));
             props.put("mail.smtp.auth", "true");
+            props.put("mail.smtp.ssl.checkserveridentity", "true");
             props.put("mail.smtp.connectiontimeout", String.valueOf(connectionTimeout));
             props.put("mail.smtp.timeout", String.valueOf(readTimeout));
 
             if (ssl) {
                 props.put("mail.smtp.ssl.enable", "true");
-                props.put("mail.smtp.socketFactory.class", "javax.net.ssl.SSLSocketFactory");
-                props.put("mail.smtp.socketFactory.port", String.valueOf(port));
             }
 
             if (starttls) {
@@ -346,9 +349,15 @@ public class DefaultEmailService implements EmailService {
      * their reply, and log records are also forwarded to the panel.
      */
     private void recordFailure(String prefix, Exception failure) {
-        String error = prefix + maskAddresses(failure.getMessage());
+        String error = prefix + (isHostMismatch(failure) ? HOST_MISMATCH : maskAddresses(failure.getMessage()));
         lastError = error;
         LOGGER.log(Level.WARNING, "[UltiTools] " + error, maskAddresses(failure));
+    }
+
+    /** JavaMail has no exception type for this: it gives the reason only in the text of the direct cause. */
+    private static boolean isHostMismatch(Exception failure) {
+        return failure.getCause() instanceof IOException cause && cause.getMessage() != null
+                && cause.getMessage().startsWith("Can't verify identity of server");
     }
 
     private static String maskAddresses(String text) {

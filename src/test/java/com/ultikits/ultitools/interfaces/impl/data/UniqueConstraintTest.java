@@ -2,6 +2,7 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doAnswer;
@@ -13,8 +14,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -34,6 +38,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteException;
 
 import com.ultikits.testfixtures.unique.BlockList;
 import com.ultikits.testfixtures.unique.BlockList.Block;
@@ -61,6 +69,8 @@ class UniqueConstraintTest {
     private static final String TABLE = "unique_block";
     private static final List<String> PAIR = List.of("player_uuid", "blocked_uuid");
     private static final int CALLERS = 8;
+    /** Must not be in any error about a failed statement. */
+    private static final String VALUE = StatementFailuresTest.VALUE;
 
     /** The same table before the author added {@code @Unique}. */
     @Table(TABLE)
@@ -425,6 +435,121 @@ class UniqueConstraintTest {
 
         abstract List<String> uniqueIndexes(String table) throws SQLException;
 
+        /** Makes the database refuse {@link #VALUE} as a note, with an error that repeats it. */
+        abstract void refuseNotes();
+
+        /** The driver's own exception for {@code failure}, or its replacement. */
+        private static SQLException driverFailure(Throwable failure) {
+            Throwable last = failure;
+            while (last.getCause() != null || (last instanceof SQLException sql && sql.getNextException() != null)) {
+                last = last instanceof SQLException sql && sql.getNextException() != null ? sql.getNextException() : last.getCause();
+            }
+            return (SQLException) last;
+        }
+
+        /** Every way to write {@code row} over a stored row or as a new one. */
+        private List<ThrowingCallable> writes(Block row) {
+            Block fresh = new Block("fresh", row.getPlayer(), row.getTarget());
+            fresh.setNote(row.getNote());
+            return List.of(() -> blocks.insert(fresh), () -> blocks.insertIfAbsent(fresh), () -> blocks.insertAll(List.of(fresh)),
+                    () -> blocks.insertAll(List.of(new Block("first", "p8", "t8"), fresh)), () -> blocks.update(row),
+                    () -> blocks.updateCounted(row), () -> blocks.updateIf(row, WhereCondition.eq("player_uuid", "p2")),
+                    () -> blocks.updateAll(List.of(row)), () -> blocks.modify("b", read -> {
+                        read.setPlayer(row.getPlayer());
+                        read.setTarget(row.getTarget());
+                        read.setNote(row.getNote());
+                        return true;
+                    }));
+        }
+
+        /** Shows that the checks below find a value where the driver or the query runner puts one. */
+        @Test
+        void aPlainQueryRunnerRepeatsTheValue() {
+            blocks.insert(new Block("a", VALUE, "t1"));
+            assertThatThrownBy(() -> new QueryRunner(pool).update("INSERT INTO " + TABLE
+                    + " (id, player_uuid, blocked_uuid) VALUES (?, ?, ?)", "b", VALUE, "t1"))
+                    .satisfies(e -> assertThat(StatementFailuresTest.everythingIn(e)).contains(StatementFailuresTest.MARK));
+        }
+
+        @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The overload with the stored rows asserts every write.
+        void aRefusedRepeatedValueIsRecognizedButNotRepeated() {
+            aRefusedRepeatedValueIsRecognizedButNotRepeated(List.of(new Block("a", VALUE, "t1"), new Block("b", "p2", "t1")));
+        }
+
+        void aRefusedRepeatedValueIsRecognizedButNotRepeated(List<Block> stored) {
+            blocks.insertAll(stored);
+            List<ThrowingCallable> writes = new ArrayList<>(writes(new Block("b", VALUE, "t1")));
+            writes.add(() -> blocks.update("player_uuid", VALUE, "b"));
+            for (ThrowingCallable write : writes) {
+                assertThatThrownBy(write).isInstanceOfSatisfying(UniqueConstraintException.class, e -> {
+                    assertThat(e.columns()).isEqualTo(PAIR);
+                    assertThat(StatementFailuresTest.everythingIn(e)).doesNotContain(StatementFailuresTest.MARK).contains(TABLE);
+                    assertStillRecognizable(driverFailure(e));
+                });
+            }
+        }
+
+        abstract void assertStillRecognizable(SQLException repeated);
+
+        @Test
+        void aWriteRefusedForAnotherReasonDoesNotRepeatTheValue() {
+            blocks.insert(new Block("b", "p2", "t2"));
+            refuseNotes();
+            Block row = new Block("b", "p2", "t2");
+            row.setNote(VALUE);
+            List<ThrowingCallable> writes = new ArrayList<>(writes(row));
+            writes.add(() -> blocks.update("note", VALUE, "b"));
+            for (ThrowingCallable write : writes) {
+                assertThatThrownBy(write).isInstanceOf(DataAccessException.class).isNotInstanceOf(UniqueConstraintException.class)
+                        .satisfies(e -> assertThat(StatementFailuresTest.everythingIn(e)).doesNotContain(StatementFailuresTest.MARK));
+            }
+            assertThat(blocks.getAll()).singleElement().satisfies(stored -> assertThat(stored.getNote()).isNull());
+        }
+
+        /** Statements that the database refuses, each for another reason, and the first with {@code setup} run before. */
+        abstract List<String> setup();
+
+        /** A statement by a part of its expected text. {@code :v} is bound to the value. */
+        abstract Map<String, String> refusedStatements();
+
+        @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The assertions are in the loop over the refused statements.
+        void everyKindOfRefusalKeepsItsCodesAndNamesButNoValue() {
+            execute("DROP TABLE IF EXISTS refusal_probe");
+            setup().forEach(this::execute);
+            QueryRunner cleaned = new TimeoutAwareQueryRunner(pool, () -> null);
+            for (String value : StatementFailuresTest.MISLEADING) {
+                refusedStatements().forEach((kept, statement) -> {
+                    String sql = statement.replace(":v", "?");
+                    Object[] values = Collections.nCopies(statement.split(":v", -1).length - 1, value).toArray();
+                    SQLException before = catchThrowableOfType(SQLException.class, () -> new QueryRunner(pool).update(sql, values));
+                    SQLException after = catchThrowableOfType(SQLException.class, () -> cleaned.update(sql, values));
+
+                    assertThat(StatementFailuresTest.everythingIn(before)).as(kept).contains(StatementFailuresTest.MARK);
+                    assertThat(StatementFailuresTest.everythingIn(after)).as(kept).contains(kept, sql)
+                            .doesNotContain(StatementFailuresTest.MARK);
+                    assertThat(after.getSQLState()).as(kept).isEqualTo(before.getSQLState());
+                    assertThat(after.getErrorCode()).as(kept).isEqualTo(before.getErrorCode());
+                    assertThat((Throwable) before.getNextException()).as(kept).isInstanceOf(
+                            StatementFailuresTest.standardType(after.getNextException()));
+                });
+            }
+        }
+
+        @Test
+        void aFailedReadOrDeleteDoesNotRepeatTheId() {
+            execute("DROP TABLE " + TABLE);
+            WhereCondition condition = WhereCondition.eq("note", VALUE);
+            for (ThrowingCallable call : List.<ThrowingCallable>of(() -> blocks.getById(VALUE), () -> blocks.getAll(condition),
+                    () -> blocks.exist(condition), () -> blocks.page(1, 5, condition), () -> blocks.del(condition),
+                    () -> blocks.getLike("note", VALUE, DataOperator.LikeType.CONTAINS), () -> blocks.deleteById(VALUE),
+                    () -> blocks.modify(VALUE, row -> true), () -> blocks.update("note", VALUE, VALUE))) {
+                assertThatThrownBy(call).isInstanceOf(DataAccessException.class)
+                        .satisfies(e -> assertThat(StatementFailuresTest.everythingIn(e)).doesNotContain(StatementFailuresTest.MARK).contains(TABLE));
+            }
+        }
+
         @Test
         void aRepeatedPrimaryKeyIsRecognizedToo() {
             blocks.insert(new Block("a", "p1", "t1"));
@@ -483,7 +608,8 @@ class UniqueConstraintTest {
             resetToOldTable(new OldBlock("a", "p1", "t1"));
             DataSource late = beforeUniqueIndex(() -> open(OldBlock.class).insert(new OldBlock("b", "p1", "t1")));
             assertThatThrownBy(() -> operator(late, Block.class)).isInstanceOf(DataAccessException.class)
-                    .hasMessageContaining("[p1, t1] in rows [a, b]");
+                    .hasMessageContaining("[p1, t1] in rows [a, b]")
+                    .cause().satisfies(e -> assertThat(StatementFailuresTest.everythingIn(e)).doesNotContain("p1"));
         }
 
         @Test
@@ -580,6 +706,44 @@ class UniqueConstraintTest {
         List<String> uniqueIndexes(String table) throws SQLException {
             return new QueryRunner(pool).query("SELECT name FROM pragma_index_list('" + table
                     + "') WHERE \"unique\" = 1 ORDER BY name", new ColumnListHandler<>());
+        }
+
+        @Override
+        void refuseNotes() {
+            execute("CREATE TRIGGER refuse_insert BEFORE INSERT ON unique_block WHEN NEW.note IS NOT NULL "
+                    + "BEGIN SELECT RAISE(ABORT, 'refused ' || NEW.note); END");
+            execute("CREATE TRIGGER refuse_update BEFORE UPDATE ON unique_block WHEN NEW.note IS NOT NULL "
+                    + "BEGIN SELECT RAISE(ABORT, 'refused ' || NEW.note); END");
+        }
+
+        @Override
+        List<String> setup() {
+            return List.of("CREATE TABLE refusal_probe (id TEXT PRIMARY KEY, name TEXT UNIQUE, must TEXT NOT NULL DEFAULT '', "
+                            + "tiny TEXT CONSTRAINT tiny_text CHECK (length(tiny) < 3), raised TEXT)",
+                    "CREATE TRIGGER refusal_raise BEFORE UPDATE OF raised ON refusal_probe "
+                            + "BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: ' || NEW.raised); END",
+                    "INSERT INTO refusal_probe (id, name) VALUES ('a', 'n')");
+        }
+
+        @Override
+        Map<String, String> refusedStatements() {
+            return Map.of("(UNIQUE constraint failed: refusal_probe.id)", "INSERT INTO refusal_probe (id, raised) VALUES ('a', :v)",
+                    "(UNIQUE constraint failed: refusal_probe.name)", "INSERT INTO refusal_probe (id, name, raised) VALUES ('b', 'n', :v)",
+                    "(NOT NULL constraint failed: refusal_probe.must)", "UPDATE refusal_probe SET name = :v, must = NULL",
+                    "(CHECK constraint failed: tiny_text)", "UPDATE refusal_probe SET tiny = :v",
+                    "[SQLITE_CONSTRAINT_TRIGGER]", "UPDATE refusal_probe SET raised = :v",
+                    "[SQLITE_ERROR]", "UPDATE refusal_probe SET name = json_extract('{}', :v)",
+                    "(no such table: refusal_missing)", "UPDATE refusal_missing SET name = :v",
+                    "(near \"WHER\": syntax error)", "UPDATE refusal_probe SET name = :v WHER id = 'a'",
+                    "(table refusal_probe has no column named absent)", "INSERT INTO refusal_probe (id, absent) VALUES ('b', :v)");
+        }
+
+        @Override
+        void assertStillRecognizable(SQLException repeated) {
+            assertThat((Throwable) repeated).isInstanceOfSatisfying(SQLiteException.class,
+                    e -> assertThat(e.getResultCode()).isEqualTo(SQLiteErrorCode.SQLITE_CONSTRAINT_UNIQUE));
+            assertThat(repeated.getErrorCode()).isEqualTo(19);
+            assertThat(repeated.getSQLState()).isNull();
         }
 
         /** UltiTools-API 6.2.0 stored rows without an id. The error must still tell them apart. */
@@ -686,6 +850,59 @@ class UniqueConstraintTest {
             return new QueryRunner(pool).query("SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS "
                     + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND NON_UNIQUE = 0 ORDER BY INDEX_NAME",
                     new ColumnListHandler<>(), table);
+        }
+
+        @Override
+        void refuseNotes() {
+            execute("ALTER TABLE unique_block MODIFY note INT");
+        }
+
+        @Override
+        List<String> setup() {
+            return List.of("CREATE TABLE refusal_probe (id VARCHAR(255) PRIMARY KEY, name VARCHAR(255) UNIQUE, "
+                    + "must VARCHAR(255) NOT NULL, amount INT, short VARCHAR(5), at DATETIME, tiny VARCHAR(255), "
+                    + "CONSTRAINT tiny_text CHECK (CHAR_LENGTH(tiny) < 3))", "INSERT INTO refusal_probe (id, name, must) VALUES ('a', 'n', '')");
+        }
+
+        @Override
+        Map<String, String> refusedStatements() {
+            return Map.ofEntries(
+                    Map.entry("for key 'refusal_probe.PRIMARY'", "INSERT INTO refusal_probe (id, must) SELECT :v, '' UNION ALL SELECT :v, ''"),
+                    Map.entry("for key 'refusal_probe.name'", "INSERT INTO refusal_probe (id, name, must) VALUES ('b', :v, ''), ('c', :v, '')"),
+                    Map.entry("for column 'amount' at row 1", "UPDATE refusal_probe SET amount = :v"),
+                    Map.entry("Data too long for column 'short' at row 1", "UPDATE refusal_probe SET short = :v"),
+                    Map.entry("Out of range value for column 'amount' at row 1", "UPDATE refusal_probe SET amount = 99999999999, name = :v"),
+                    Map.entry("for column 'at' at row 1", "UPDATE refusal_probe SET at = :v"),
+                    Map.entry("error code 1292", "UPDATE refusal_probe SET name = 'm' WHERE amount + 1 = :v + 1 OR id + 1 = :v + 1 OR :v + 1 > 0"),
+                    Map.entry("Column 'must' cannot be null", "UPDATE refusal_probe SET name = :v, must = NULL"),
+                    Map.entry("Field 'must' doesn't have a default value", "INSERT INTO refusal_probe (id) VALUES (:v)"),
+                    Map.entry("Check constraint 'tiny_text' is violated.", "UPDATE refusal_probe SET tiny = :v"),
+                    Map.entry("refusal_missing' doesn't exist", "UPDATE refusal_missing SET name = :v"),
+                    Map.entry("Unknown column 'absent' in 'field list'", "UPDATE refusal_probe SET absent = :v"),
+                    Map.entry("error code 1064", "UPDATE refusal_probe SET name = 'm' WHER id = :v"));
+        }
+
+        @Override
+        void assertStillRecognizable(SQLException repeated) {
+            assertThat((Throwable) repeated).isInstanceOf(SQLIntegrityConstraintViolationException.class);
+            assertThat(repeated.getErrorCode()).isEqualTo(1062);
+            assertThat(repeated.getSQLState()).isEqualTo("23000");
+        }
+
+        /** The server's language changes the text of the error, but not the answer. */
+        @ParameterizedTest
+        @ValueSource(strings = {"fr_FR", "de_DE", "ru_RU", "es_ES"})
+        void theColumnsAreKnownInOtherLanguages(String language) {
+            blocks.insert(new Block("a", VALUE, "t1"));
+            blocks.insert(new Block("b", "p2", "t1"));
+            pool.close();
+            pool = RelationalTestEngines.realMysql("SET SESSION lc_messages = '" + language + "'");
+            blocks = open(Block.class);
+            assertThatThrownBy(() -> new QueryRunner(pool).update("UPDATE " + TABLE + " SET id = 'a'"))
+                    .hasMessageNotContaining("Duplicate entry");
+            aRefusedRepeatedValueIsRecognizedButNotRepeated(List.of());
+            assertThatThrownBy(() -> blocks.insert(new Block("a", "p3", "t3")))
+                    .isInstanceOfSatisfying(UniqueConstraintException.class, e -> assertThat(e.columns()).containsExactly("id"));
         }
 
         @Test

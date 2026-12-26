@@ -6,7 +6,7 @@
 <p align="center">UltiTools-API is a Paper plugin framework: write your feature as a module that UltiTools loads, or connect an existing Paper plugin to use its commands, dependency injection, data storage and messages.<br>
 <a href="#write-an-ultitools-module">Write a module</a> · <a href="#already-have-a-paper-plugin">Use it from your own plugin</a></p>
 <p align="center">
-  <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.10.0"><img src="https://img.shields.io/badge/Maven_Central-7.10.0-blue?style=flat-square" alt="Maven Central: 7.10.0"></a>
+  <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.10.1"><img src="https://img.shields.io/badge/Maven_Central-7.10.1-blue?style=flat-square" alt="Maven Central: 7.10.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Paper-26.3-blue?style=flat-square" alt="Paper 26.3">
   <img src="https://img.shields.io/badge/Java-25-orange?style=flat-square" alt="Java 25">
@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://dev.ultikits.com/guide/introduction">Docs</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="#quick-start">Quick start</a> ·
   <a href="https://doc.ultikits.com/en/module/">Modules</a> ·
-  <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.10.0">Download</a>
+  <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.10.1">Download</a>
 </p>
 <!-- markdownlint-enable MD033 -->
 
@@ -146,7 +146,7 @@ public class AccountService {
 
 ## Quick start
 
-Both paths target **UltiTools-API 7.10.0 on Paper 26.3 build 258 with Java 25**. Build with JDK 25, targeting Java 25.
+Both paths target **UltiTools-API 7.10.1 on Paper 26.3 build 258 with Java 25**. Build with JDK 25, targeting Java 25.
 
 ### Add the dependencies
 
@@ -162,7 +162,7 @@ Add these entries to your `pom.xml`. The server supplies both dependencies, so u
 <dependencies>
     <dependency>
         <groupId>com.ultikits</groupId><artifactId>UltiTools-API</artifactId>
-        <version>7.10.0</version><scope>provided</scope>
+        <version>7.10.1</version><scope>provided</scope>
     </dependency>
     <dependency>
         <groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId>
@@ -181,7 +181,7 @@ repositories {
     maven { url = uri('https://repo.papermc.io/repository/maven-public/') }
 }
 dependencies {
-    compileOnly 'com.ultikits:UltiTools-API:7.10.0'
+    compileOnly 'com.ultikits:UltiTools-API:7.10.1'
     compileOnly 'io.papermc.paper:paper-api:26.3.build.258-stable'
 }
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
@@ -246,11 +246,11 @@ in your plugin's own folder, `plugins/<plugin name>/`, never in UltiTools' modul
 
 ## Developer tooling
 
-UltiTools-API 7.10.0 offers these tools to both module authors and external plugin developers.
+UltiTools-API 7.10.1 offers these tools to both module authors and external plugin developers.
 Before running `docs` or `check-migration`, set your project's `UltiTools-API` dependency to 7.1.0 or later. Both goals read that JAR.
 Earlier JARs, including 7.0.0, contain neither the framework reference nor the migration rules: `docs` extracts no framework reference, and `check-migration` succeeds without checking any source files.
 
-- **[Test kit](https://dev.ultikits.com/guide/advanced/testing)** (experimental): use `com.ultikits:ultitools-testkit:7.10.0` with `@UltiToolsTest` for startup and command tests in-process.
+- **[Test kit](https://dev.ultikits.com/guide/advanced/testing)** (experimental): use `com.ultikits:ultitools-testkit:7.10.1` with `@UltiToolsTest` for startup and command tests in-process.
   Only module tests can replace beans, override startup configuration, or inject beans into test fields.
   To test your packaged JAR on Paper, run `@UltiToolsServerTest` as a Failsafe `*IT` with `mvn verify`; it is skipped unless you accept the Mojang EULA by setting `ULTITOOLS_ACCEPT_MOJANG_EULA=true`.
 - **[Offline documentation](src/main/agent-docs/README.md):** run `mvn com.ultikits:ultitools-maven-plugin:2.1.0:docs` in your project to extract the framework JAR’s reference to `target/ultitools-docs/`.
@@ -262,15 +262,16 @@ Earlier JARs, including 7.0.0, contain neither the framework reference nor the m
 ## For server operators
 
 1. Run **Paper 26.3 build 258 with Java 25**.
-2. Download `UltiTools-API-7.10.0.jar` from the [7.10.0 GitHub release](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.10.0), put it in the server's `plugins/` directory, and start the server.
+2. Download `UltiTools-API-7.10.1.jar` from the [7.10.1 GitHub release](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.10.1), put it in the server's `plugins/` directory, and start the server.
    The first start needs network access unless the runtime libraries are already cached.
-3. Check the module JAR’s `plugin.yml`: UltiTools 7.10.0 accepts an integer `api-version` from 700 through 71000. A 7.0 module declaring 700 does not need a new release just to meet this requirement.
+3. Check the module JAR’s `plugin.yml`: UltiTools 7.10.1 accepts an integer `api-version` from 700 through 71001. A 7.0 module declaring 700 does not need a new release just to meet this requirement.
    Stop the server, place the JAR under `plugins/UltiTools/plugins/`, remove any older copy, and start the server.
 
 Use a full restart after changing JARs. `/ul reload` reloads configuration and message overrides for the framework, modules, and connected external plugins.
 
 Use [`/upm` module management](https://dev.ultikits.com/guide/advanced/module-versioning#updating-and-uninstalling-on-a-server) to queue installs, updates, or removals for the next restart; if an install or
 update fails to load, UltiTools rolls it back. For optional remote operations, see [panel integration and its capability settings](https://dev.ultikits.com/guide/advanced/panel-integration).
+Edit UltiTools' own `plugins/UltiTools/config.yml` on the server: the panel can read this file but never write or delete it.
 
 Browse [modules built with UltiTools](https://doc.ultikits.com/en/module/) and check the author’s release notes for any additional requirements.
 
@@ -278,18 +279,18 @@ Browse [modules built with UltiTools](https://doc.ultikits.com/en/module/) and c
 
 - [Configuration](https://dev.ultikits.com/guide/essentials/config-file) · [Messages](https://dev.ultikits.com/guide/essentials/messages)
 - [Scheduling](https://dev.ultikits.com/guide/advanced/scheduled-tasks) · [Module EventBus](https://dev.ultikits.com/guide/advanced/module-eventbus)
-- [Declarative GUI](https://dev.ultikits.com/guide/advanced/declarative-gui) (experimental) · [7.10.0 Javadoc](https://dev.ultikits.com/api/7.10.0/index.html)
+- [Declarative GUI](https://dev.ultikits.com/guide/advanced/declarative-gui) (experimental) · [7.10.1 Javadoc](https://dev.ultikits.com/api/7.10.1/index.html)
 
 ## Compatibility and upgrades
 
-Use UltiTools 7.10.0 for **Paper 26.3 build 258 with Java 25**; this is an exact target, not a minimum version, and plain Spigot is not supported.
+Use UltiTools 7.10.1 for **Paper 26.3 build 258 with Java 25**; this is an exact target, not a minimum version, and plain Spigot is not supported.
 If you need to load new module JARs without restarting the server, this release is not a fit.
 
 The [public API policy](COMPATIBILITY.md#what-the-version-number-means) gives a named deprecation warning at least one minor version before removal.
 
 Migrating a module from 6.x? Follow [Upgrading from 6.x to 7.0](https://dev.ultikits.com/guide/advanced/upgrading-to-7) and rebuild against the new API. Changing the descriptor alone does not make a 6.x JAR compatible. For an external plugin, follow the [standalone Paper plugin migration steps](https://dev.ultikits.com/guide/advanced/upgrading-to-7#external-paper-plugins).
 
-See the [support matrix](COMPATIBILITY.md#support-matrix), [startup limitations](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700), and [7.10.0 release notes](https://dev.ultikits.com/guide/release-notes/7.10.0).
+See the [support matrix](COMPATIBILITY.md#support-matrix), [startup limitations](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700), and [7.10.1 release notes](https://dev.ultikits.com/guide/release-notes/7.10.1).
 
 ## Community
 
@@ -301,7 +302,7 @@ Read the [contribution guide](CONTRIBUTING.md). To report a security issue, foll
 
 Include the framework version, Paper build and Java version in bug reports.
 
-To build the released framework from source, check out the `v7.10.0` tag and run `mvn clean package` with JDK 25. The framework JAR is `target/UltiTools-API-7.10.0.jar`.
+To build the released framework from source, check out the `v7.10.1` tag and run `mvn clean package` with JDK 25. The framework JAR is `target/UltiTools-API-7.10.1.jar`.
 
 ## License
 
