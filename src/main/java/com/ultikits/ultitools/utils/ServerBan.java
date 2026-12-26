@@ -54,9 +54,10 @@ record ServerBan(UUID uuid, String name, String reason, String bannedBy, Long cr
     }
 
     /**
-     * Paper builds no profile for a name longer than 16 characters, with a space or outside printable ASCII, which an
-     * offline-mode server or a proxy lets join, so such an entry does not tell its player's id. Its record is read
-     * again by id instead, which leaves out the name; that is only known when the id is the offline-mode one.
+     * Paper builds no profile for a name longer than 16 characters, with a space or outside printable ASCII, so such
+     * an entry does not tell its player's id. Paper 26.3 lets nobody join under a name outside printable ASCII, but
+     * older records can hold one. The record is read again by id instead, which leaves out the name; that is only
+     * known when the id is the offline-mode one.
      *
      * @param bannedIds the ids of everyone on the list, read only when an entry does not give its own
      * @param byId      the record of one banned id, or {@code null} when it has gone meanwhile

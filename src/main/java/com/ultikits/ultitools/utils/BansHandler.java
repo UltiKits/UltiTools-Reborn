@@ -257,8 +257,9 @@ final class BansHandler implements CloudRequestHandler {
 
     /**
      * The name is only a label in the list. Paper builds no profile for an offline player's name of over 16
-     * characters or outside printable ASCII, which offline-mode servers let join; the name it remembers from the
-     * player's last visit is used then, and none when it remembers none. Looks only in memory.
+     * characters or outside printable ASCII. Paper 26.3 lets nobody join under a name outside printable ASCII, but
+     * older records can hold one; the name the server remembers for that player is used then, and none when it
+     * remembers none. Looks only in memory.
      */
     private static PlayerProfile profile(UUID uuid, String name) {
         if (name != null) {
