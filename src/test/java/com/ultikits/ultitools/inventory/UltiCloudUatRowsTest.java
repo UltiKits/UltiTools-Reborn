@@ -285,7 +285,7 @@ class UltiCloudUatRowsTest {
     private static final Pattern CREATED_SEND =
             Pattern.compile("\"type\":\"player\\.link\\.created\"(?:,\"fixture\":\"([a-z-]+)\")?");
     private static final Path CREATED_FIXTURES = ROOT.resolve(
-            "src/test/resources/ulticloud-contract/v2/2.4.1/fixtures/agent/player.link.created/valid");
+            "src/test/resources/ulticloud-contract/v2/2.5.1/fixtures/agent/player.link.created/valid");
 
     @Test
     void everyListedRowHasItsChecklistAndFeatureRow() throws IOException {

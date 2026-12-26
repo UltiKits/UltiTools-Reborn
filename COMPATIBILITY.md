@@ -920,6 +920,22 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Events and panel (7.12)
 
+#### New reserved panel message names (7.12)
+
+As of 7.12.0, the 20 message names that panel protocol 2.5.0 adds belong to the framework:
+
+- `files.download.open`, `files.download.chunk`;
+- `files.upload.open`, `files.upload.chunk`, `files.upload.commit`;
+- `files.transfer.abort`;
+- `schedule.list`, `schedule.save`, `schedule.delete`, `schedule.run`;
+- each of these names followed by `.result`.
+
+`PanelResponderRegistry#registerResponder` refuses a responder registered under one of these exact names with
+`ULTI-7003`. Earlier versions accepted it. The refusal applies to every module and external plugin, whatever its own
+name or identifier is. If a module lets the exception escape from `registerSelf()`, the framework logs it and does not
+load that module. If an external plugin lets it escape from `onEnable()`, Paper logs it and disables that plugin.
+Rename the action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
+
 ### Module loading and components (7.12)
 
 ### Services and helpers (7.12)

@@ -1,0 +1,33 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "hello",
+  "ts": 1766649600000,
+  "payload": {
+    "framework": "7.9.0",
+    "protocol": 2,
+    "capabilities": [
+      "telemetry",
+      "logs",
+      "events:players",
+      "errors",
+      "commands",
+      "on-demand",
+      "commands:complete",
+      "commands:formatted",
+      "telemetry:performance",
+      "telemetry:plugin-details",
+      "server:info",
+      "server:scan",
+      "players:directory",
+      "players:bans",
+      "worlds:settings",
+      "files:manage",
+      "files:transfer",
+      "schedule"
+    ],
+    "settings": {
+      "powerActionsEnabled": false
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "type": "op_result",
+  "stream": "commands",
+  "opId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "state": "failed",
+  "error": {
+    "code": "schedule_changed",
+    "message": "the tasks were changed"
+  },
+  "finishedAt": "2025-12-25T08:00:00.000Z",
+  "kind": "schedule.save",
+  "result": null
+}

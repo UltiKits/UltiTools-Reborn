@@ -1,0 +1,23 @@
+{
+  "expect": "invalid_message",
+  "why": "操作结果不带任务内容",
+  "frame": {
+    "type": "op_result",
+    "stream": "commands",
+    "opId": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "state": "succeeded",
+    "error": null,
+    "finishedAt": "2025-12-25T08:00:00.000Z",
+    "kind": "schedule.save",
+    "result": {
+      "revision": 13,
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "actions": [
+        {
+          "kind": "command",
+          "command": "say hello"
+        }
+      ]
+    }
+  }
+}
