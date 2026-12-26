@@ -78,7 +78,7 @@ class ScheduleAdminTest {
             boolean chinese = "zh".equals(language);
             assertLines(player, chinese
                     ? new String[] {"<red>Nightly - 下次运行：" + time(NEXT) + " - 上次运行：从未运行",
-                        "Clean up - 下次运行：" + time(NEXT) + " - 上次运行：失败（有命令在封锁表里），" + time(AT),
+                        "Clean up - 下次运行：" + time(NEXT) + " - 上次运行：失败（有命令在黑名单里），" + time(AT),
                         "    详情：Action 1: 'stop' is <blocked>.",
                         "Off - 下次运行：已停用 - 上次运行：成功，" + time(AT)}
                     : new String[] {"<red>Nightly - next run: " + time(NEXT) + " - last run: never",
