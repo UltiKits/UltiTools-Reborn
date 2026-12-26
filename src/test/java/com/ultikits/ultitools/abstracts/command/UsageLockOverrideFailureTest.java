@@ -229,7 +229,7 @@ class UsageLockOverrideFailureTest {
         assertThat(locked("async-all")).as("its body is still queued").isTrue();
     }
 
-    /** Documented: a call passed to super after it was refused runs without the lock. */
+    /** Documented: a call passed to super after it was refused runs without the lock, and is completed too. */
     @Test
     void aCallPassedOnAfterTheOverrideThrewDoesNotReleaseALaterCallsLock() {
         executor.postponed = true;
@@ -244,6 +244,7 @@ class UsageLockOverrideFailureTest {
         late.run();
         queued.get(1).run();
 
+        assertThat(recorder.events).containsExactly("refused", "completed");
         assertThat(executor.runs).isOne();
         assertThat(locked("async-sender")).as("the later call's body is still queued").isTrue();
     }

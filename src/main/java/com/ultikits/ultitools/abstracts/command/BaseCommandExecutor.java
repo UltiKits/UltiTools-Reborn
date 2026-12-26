@@ -697,7 +697,8 @@ public abstract class BaseCommandExecutor {
                 triggerCtx, reported, timeoutWatcher);
 
         boolean inline = !isAsync && CommandRuntime.scheduler().global().isCurrentThread();
-        // From here on every way out reaches the validators' hooks, whatever an override does next.
+        // The dispatch below reports to the validators that ran, so an override that throws from here on
+        // must not make invokeValidated refuse the call as well. Without a validation result none are known.
         CALLS_NOT_TAKEN_OVER.remove(call.callIdentity());
         if (isAsync) {
             dispatchAsyncCommand(call, method, asyncCommand, runnable, reported, timeoutWatcher, ranValidators);
