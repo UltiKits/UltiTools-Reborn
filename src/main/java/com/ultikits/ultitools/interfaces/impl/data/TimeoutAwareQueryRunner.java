@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -21,7 +22,8 @@ import org.apache.commons.dbutils.QueryRunner;
  * String)} -- the one override point {@code AbstractQueryRunner}'s own javadoc documents for
  * exactly this purpose ("Subclasses can override this method to provide special
  * PreparedStatement configuration if needed"), confirmed by reading
- * {@code commons-dbutils-1.8.1-sources.jar}. Every other {@code QueryRunner} behavior --
+ * {@code commons-dbutils-1.8.1-sources.jar}. It also overrides {@link #rethrow}, so that no
+ * bound value gets into an exception. Every other {@code QueryRunner} behavior --
  * parameter binding, result-set handling, resource cleanup -- is untouched.
  * <p>
  * {@link #deadlineSupplier} is read fresh on every statement, not captured once: the operator
@@ -63,6 +65,9 @@ class TimeoutAwareQueryRunner extends QueryRunner {
      */
     private final Supplier<Long> deadlineSupplier;
 
+    /** The names of the unique indexes that {@link UniqueIndexes} looks for in an error of this table. */
+    Set<String> uniqueIndexes = Set.of();
+
     /**
      * Creates a new timeout-aware query runner.
      *
@@ -83,6 +88,12 @@ class TimeoutAwareQueryRunner extends QueryRunner {
             statement.setQueryTimeout(remainingSecondsFloored(deadlineNanos));
         }
         return statement;
+    }
+
+    /** Reports the statement and the database's codes, but not the bound values. */
+    @Override
+    protected void rethrow(SQLException cause, String sql, Object... params) throws SQLException {
+        super.rethrow(StatementFailures.withoutValues(cause, null, uniqueIndexes), sql);
     }
 
     /**

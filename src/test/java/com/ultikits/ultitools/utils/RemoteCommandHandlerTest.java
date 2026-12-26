@@ -10,9 +10,11 @@ import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.RemoteActionLog;
+import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudLimits;
 import com.ultikits.ultitools.websocket.CloudRequest;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -42,6 +44,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -296,6 +299,67 @@ class RemoteCommandHandlerTest {
         JsonObject data = channel.frames().get(1).getAsJsonObject("payload").getAsJsonObject("data");
         assertThat(data.getAsJsonArray("output")).hasSize(1);
         assertThat(data.get("truncated").getAsBoolean()).isFalse();
+    }
+
+    @Test
+    void bothVersionsShareTheByteCapAndTheFormattedOneIsDroppedFirst() {
+        registerColoured("coloured", 40);
+        JsonObject whole = runWithCap("coloured", 65536, live -> true);
+        int both = utf8Bytes(whole.getAsJsonArray("output")) + utf8Bytes(whole.getAsJsonArray("formatted"));
+
+        JsonObject atTheCap = runWithCap("coloured", both, live -> true);
+        JsonObject aboveIt = runWithCap("coloured", both - 1, live -> true);
+
+        assertThat(atTheCap.get("formatted")).isEqualTo(whole.get("formatted"));
+        assertThat(aboveIt.has("formatted")).isFalse();
+        assertThat(aboveIt.get("output")).isEqualTo(whole.get("output"));
+        assertThat(aboveIt.get("truncated").getAsBoolean()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1024, 1025, 1500, 2400, 65536})
+    void thePlainLinesAreCutTheSameWithAndWithoutTheCapability(int cap) {
+        registerColoured("coloured", 100);
+        JsonObject without = runWithCap("coloured", cap, live -> false);
+        JsonObject with = runWithCap("coloured", cap, live -> true);
+
+        assertThat(with.get("output").toString()).isEqualTo(without.get("output").toString());
+        assertThat(with.get("truncated")).isEqualTo(without.get("truncated"));
+        assertThat(without.has("formatted")).isFalse();
+        assertThat(with.has("formatted")).isEqualTo(cap == 65536);
+    }
+
+    @Test
+    void theGatewayIsAskedWhenTheResultIsSent() {
+        registerColoured("coloured", 1);
+        AtomicBoolean accepted = new AtomicBoolean(true);
+        new RemoteCommandHandler(new CommandExecutionManager(), ledger, mainThread::add, () -> false,
+                (id, command) -> { }, live -> accepted.get()).handle(request("coloured"), channel);
+
+        accepted.set(false);
+        drainMainThread();
+
+        assertThat(channel.frames().get(1).getAsJsonObject("payload").getAsJsonObject("data").has("formatted"))
+                .isFalse();
+    }
+
+    private void registerColoured(String name, int lines) {
+        register(name, (sender, args) -> {
+            for (int i = 1; i <= lines; i++) {
+                sender.sendMessage(Component.text("line-" + i + " \u4e2d", NamedTextColor.RED));
+            }
+            return true;
+        });
+    }
+
+    /** Runs a command against a gateway with this output cap and returns the result's data. */
+    private JsonObject runWithCap(String command, int cap, Predicate<CloudChannel> accepted) {
+        RecordingChannel gateway = new RecordingChannel();
+        gateway.setLimits(limitsWithOutputCap(cap));
+        new RemoteCommandHandler(new CommandExecutionManager(), ledger, mainThread::add, () -> false,
+                (id, line) -> { }, accepted).handle(request(command), gateway);
+        drainMainThread();
+        return gateway.frames().get(1).getAsJsonObject("payload").getAsJsonObject("data");
     }
 
     /** 22-23 shutdown-window round: a command stopped by the disabling check gets a failed result, not a silent ack. */

@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710) and [7.11](#711).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711) and [7.12](#712).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -38,7 +38,7 @@ As of `7.8.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.4` from Mave
 As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Maven Central.
 As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
-As of `7.11.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
+As of `7.11.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -911,11 +911,84 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.12)
 
+#### `/ul schedule` (7.12)
+
+As of 7.12.0, two subcommands of `/ul` manage the [tasks the server runs on a schedule](#scheduling-712). Like the rest
+of `/ul` they need operator status, and they work in the console without a panel connection.
+
+- `/ul schedule list` shows each task with its next run and last result.
+- `/ul schedule disable all` disables every task and cancels every countdown to a restart. The stop takes effect at
+  once, even if the disk cannot be written; the reply then says that the tasks are enabled again after the next restart.
+  The reply comes after the write, so it is late when the disk is slow; the stop is not.
+
+The help text of `/ul` has two more lines for them. Module authors and external plugin developers who compare the
+message `ul.help` exactly should update the check, and add the lines to a message override to keep the help complete.
+
 ### User interfaces (7.12)
 
 ### Configuration (7.12)
 
 ### Scheduling (7.12)
+
+#### Tasks the server runs on a schedule (7.12)
+
+As of 7.12.0, the framework can run tasks for the operator at a time of day or at an interval: run commands, announce
+a line to the players, and restart the server. The tasks run without a panel connection. They belong to the server and
+have nothing to do with `@Scheduled`, `TaskManager` or the scheduler that module authors and external plugin developers
+use; there is no API for them.
+
+- **When.** Times are in the server's time zone. A time missed while the server was stopped, or by more than 60 seconds,
+  is not made up. A time that daylight saving skips runs at the first moment after the gap; a repeated one runs once. A
+  clock set back by up to one day does not repeat a run. After a larger step the schedule starts again from the new time.
+- **Checks.** Every run needs the switches of what it does (`ultipanel.capabilities.commands`,
+  `ultipanel.capabilities.power-actions`) and obeys `ultipanel.commands.blocklist`. All are checked at every run. A
+  switch counts as it is after the last `/ul reload`; a change of the blocklist needs a server restart, as it does for
+  commands from the panel. If one check fails, no action of the task is performed. The entries `stop` and `restart` of the blocklist do not affect the
+  restart action, which has its own switch and needs an existing `settings.restart-script` in `spigot.yml`.
+- **Restarts.** Players are warned during the countdown. The result is saved before the server restarts; if it cannot
+  be saved, the server does not restart, and the log says why.
+- **Disabling.** `/ul schedule disable all` cancels every countdown. Disabling a single task cancels its countdown
+  too, except when somebody started that task by hand while it was already disabled: that restart continues.
+- **Creating tasks.** Tasks are created in the panel, as [described below](#managing-the-scheduled-tasks-from-the-panel-712).
+  `/ul schedule list` and `/ul schedule disable all` also work without the panel.
+- **The file.** The tasks are kept in `.ultikits/schedule.json` in the server root. The file belongs to the framework;
+  do not edit it. If it cannot be read at startup, no task runs, one warning names the file, and the framework leaves
+  it unchanged. Repair or remove it and restart. If the server process dies during a countdown, that run leaves no
+  result and is not made up.
+- **Known limitation.** If `/ul schedule disable all` could not be saved and the server restarts, the list has its
+  earlier revision number again. A panel page that was open since before that restart may then, after one more change,
+  save over that change without a warning. Reload such a page after the restart.
+
+Module authors and external plugin developers: a scheduled command reaches your command with the same kind of sender as
+a command from the panel, at any time and possibly with nobody online. Arguments of commands registered in the
+`SensitiveCommandRegistry` are hidden in the action log as they are for panel commands.
+
+#### Managing the scheduled tasks from the panel (7.12)
+
+As of 7.12.0, the panel can list, create, change, delete and start the scheduled tasks (capability `schedule`).
+
+- **Switches.** Reading the list follows `ultipanel.capabilities.monitoring`. Everything else needs the new switch
+  `ultipanel.capabilities.schedule`, which is `false` by default. The first start after the upgrade inserts
+  `schedule: false` with its comments under `ultipanel.capabilities` in an existing `config.yml`; the rest of the file
+  stays as it is. If the framework cannot add it without changing other parts of the file, for example because values
+  are aligned by hand, it leaves the file alone and logs a warning. The switch then counts as off; add the line
+  yourself. To manage tasks from the panel, set it to `true` and run `/ul reload`. While it is off, the tasks that
+  already exist keep running.
+- **What a task may contain.** Saving an enabled task also needs `ultipanel.capabilities.commands` if it runs commands
+  and `ultipanel.capabilities.power-actions` if it restarts the server, and none of its commands may be on
+  `ultipanel.commands.blocklist`. A disabled task is saved without these checks, so they never prevent turning a task off.
+  They are made again before every run.
+- **The switches are not in the `hello`.** It declares `schedule` whatever they say. A request whose switch is off is
+  answered `disabled_by_config`, with the key in `details.setting`.
+- **Two people at once.** Every change names the version of the list it was made from. If the tasks were changed in the
+  meantime, nothing is saved and the panel is told `schedule_changed`. The same rule keeps a request that is
+  repeated after a lost connection from creating a second task.
+- **What others can see.** Whoever may read the list in the panel sees the commands exactly as they were entered,
+  including arguments that are hidden elsewhere. Do not put passwords into a scheduled command. The remote action log
+  names the action and the task, without the text of its commands and announcements; a command that runs has its own
+  entry, as described above.
+
+Existing modules and external plugins need no change.
 
 ### Events and panel (7.12)
 
@@ -941,6 +1014,63 @@ Module authors need no change, and nothing new is sent about a module. External 
 `UltiToolsAPI.connect(this)` need no change either: the authors, website and dependencies in their `plugin.yml` or
 `paper-plugin.yml` now appear in the panel.
 
+#### Command output with colours (7.12)
+
+As of 7.12.0, the result of a panel command keeps the colours, the text decorations, the hover text and the click
+actions of what the command printed, next to the plain lines. Earlier versions sent plain lines only, so the panel
+showed no colours and a "next page" button could not be clicked. Neither module authors nor external plugin developers
+need to change anything: whatever a command sends to its sender, as a component or as a string with `§` codes, is
+carried over.
+
+- The `hello` always declares the new capability `commands:formatted`. There is no new configuration key;
+  `ultipanel.capabilities.commands` still decides whether commands run. A gateway that does not accept the capability
+  gets the plain lines alone, as before, and the console does not report the capability as not accepted.
+- The plain lines are always complete first. If both versions together exceed the connection's output limit
+  (65,536 bytes), or one line has more than 200 pieces of different style, the result has no colours at all.
+- Click actions that open an `http://` or `https://` address, run or suggest a command, or copy text are kept. Others
+  (change a page, open a file, show a dialog, custom payloads) are dropped, and so is a value over 1,000 characters or
+  an address that is not written in lower-case `http`/`https`. The text itself always stays.
+- Hover text is sent as plain text, cut to 1,000 characters. For an item it is the item's ID and count, for an entity
+  its name, type and UUID: the box a player sees is drawn by the game client.
+- Obfuscated text, fonts and shadow colours are not carried over.
+
+#### Sensitive commands: the output is redacted too (7.12)
+
+As of 7.12.0, when the panel runs a command registered with `UltiTools#getSensitiveCommandRegistry()`, every argument
+of that command is replaced with `***` in the output lines, in the reply of a refused command, and in hover text and
+click values. Earlier versions sent the output as printed. Output of any other command is sent byte for byte as before.
+
+- Every word after the registered name counts, including a subcommand or a player name: after `logadmin reset Steve pw`
+  the panel shows `*** password of ***`. The framework registers its own `ulticloud`, so `ulticloud help` shows
+  `***` wherever its output says `help`.
+- An argument of one or two characters is hidden together with the whole word it is in. For `pin 7`, `PIN7 is 7, not 17`
+  becomes `*** is ***, not ***`. Hiding only the characters would let a reader guess them from the rest of the word.
+- Arguments are recognized as they were typed, with or without quotes around them. If the command prints an argument in
+  another form (upper case, only a part, encoded), it is not recognized. That includes escaped quotes: for
+  `"hun\"ter2"` a command that prints the parsed value `hun"ter2` shows it. The end of an argument that the server quotes
+  in front of `<--[HERE]` is.
+- Lines the command prints after it returned still go to the server console and the log stream, where only text after a
+  registered `/command` is redacted.
+
+Module authors and external plugin developers get this for every command they already register. A command should still
+not print a secret.
+
+#### New reserved panel message names (7.12)
+
+As of 7.12.0, the 20 message names that panel protocol 2.5.0 adds belong to the framework:
+
+- `files.download.open`, `files.download.chunk`;
+- `files.upload.open`, `files.upload.chunk`, `files.upload.commit`;
+- `files.transfer.abort`;
+- `schedule.list`, `schedule.save`, `schedule.delete`, `schedule.run`;
+- each of these names followed by `.result`.
+
+`PanelResponderRegistry#registerResponder` refuses a responder registered under one of these exact names with
+`ULTI-7003`. Earlier versions accepted it. The refusal applies to every module and external plugin, whatever its own
+name or identifier is. If a module lets the exception escape from `registerSelf()`, the framework logs it and does not
+load that module. If an external plugin lets it escape from `onEnable()`, Paper logs it and disables that plugin.
+Rename the action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
+
 ### Module loading and components (7.12)
 
 As of 7.12.0, a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than 100,000 values once every
@@ -962,6 +1092,39 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.11)
 
+- As of 7.11.0, `PlayerData#change` and `load` still work while a module is unloaded, an external plugin is
+  disconnected or the server stops, until the last change is stored (#1997). Previously they threw
+  `RejectedExecutionException` in a `runOrElse` callback that received `OWNER_UNLOADED`, in what depended on an
+  `EconomyUtils.purchase` that the unload ended, and in a stage of a change that was still being stored, so a
+  refund written with `change` was lost. Module authors and external plugin developers need no change. Code that
+  gives something back with `DataOperator.modify` keeps working, except as described below.
+  - Open the data before the unload, for example in a constructor. The first `PlayerDataService#of` for an entity
+    class is still refused once the unload has started, so a callback that opens it only then stores nothing.
+  - These callbacks now run while earlier changes of the player may still be stored. Previously those were stored
+    first. `change` queues behind them, but `DataOperator.modify` does not: it can return `MISSING` while the change
+    that creates the row is being stored, and an earlier change that sets an absolute value can overwrite it. Prefer
+    `change` there. A refund that follows a payment that has succeeded is not affected.
+  - Do not wait for the change in such a callback, for example with `join()`. The callback can run inside a stage of
+    the change before it, and then the wait lasts until the 10 seconds are over and the refund is dropped.
+  - The limit is unchanged: 10 seconds for each module or plugin, now including these callbacks. After that, what has
+    not started is dropped and its future fails. If a callback is still running then, the future of a change that is
+    being stored fails with `TimeoutException`. Previously it stayed open until the write ended.
+  - `TimeoutException` means that nobody knows whether the change was stored. Do not refund or repeat it
+    automatically, because a refund for a payment that was never stored gives money away. Log it and check the row. A
+    `thenRun` stage does not run after this failure, so a refund that follows from there does not happen, also with
+    `DataOperator.modify`, although the payment may still be stored.
+  - The unload no longer waits for the stages of the futures that fail at the limit. They run on async threads instead
+    of the unloading one, so such a stage may wait for the server thread, but it can still be running after
+    `@PreDestroy` or after storage has closed.
+  - A stage added with `Async` can still be refused. The unload does not wait for other thread pools, such as the
+    default one. The tasks of the owner now end before its last changes are stored, so a stage that such a change
+    submits to `scheduler.async()` is refused. Previously it could still run when only one module was unloaded.
+    The future of that stage fails with `RejectedExecutionException`, which is not logged. Submit work that must not
+    be missed with `runOrElse`, in a stage without `Async`: it reports `OWNER_UNLOADED`.
+  - `@PreDestroy` and `unregisterSelf()` run after that, and `change` still throws there.
+  - A refused change now logs a warning with the entity and the player's UUID, because the exception may end in a
+    future that nobody reads. The warning about storage that did not finish now ends with the players concerned.
+
 ### Commands (7.11)
 
 ### User interfaces (7.11)
@@ -971,6 +1134,175 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 ### Scheduling (7.11)
 
 ### Events and panel (7.11)
+
+- As of 7.11.0, the panel can read the server's own player ban list, ban online and offline players and lift bans
+  (`bans.list`, `bans.add`, `bans.remove`; UltiKits/ulticloud#558). Reading follows
+  `ultipanel.capabilities.monitoring`. Banning and lifting follow the new switch
+  `ultipanel.capabilities.player-bans`, which defaults to `false`. The first start after the update adds it, off and
+  with its comment, to an existing `config.yml`; nothing the operator wrote is changed. To allow panel bans, set it to
+  `true` and run `/ul reload`. The server always declares the `players:bans` capability; a switched-off request is
+  answered `disabled_by_config` with the full key.
+- A panel ban is an ordinary server ban, so it is in force without UltiCloud, `/pardon` lifts it, and the panel lifts
+  bans made in game. Its source is always `UltiPanel`. IP bans, the whitelist and ban lists that other plugins keep
+  themselves are neither read nor changed. A plugin that cancels the kick leaves the player online until they
+  disconnect; the ban is in force and the panel is told `kicked: false`.
+- Paper changes its ban list in memory before it writes `banned-players.json`, so a ban or lift takes effect even when
+  the write fails, as with `/ban`. The framework reads the file back after each panel change. When the change is not
+  there, the panel shows a failure whose message says that the change is in force but not saved: a banned player is
+  disconnected and refused, a lifted one can join, the remote action log records the change as made, and trying again
+  answers `already_banned` or `not_banned`. A restart undoes the change, and a full disk can leave the file cut short,
+  so that a restart loses every ban in it. Free disk space or make the file writable, then ban or lift any one player
+  before restarting: that write saves the whole list, earlier changes included.
+- Known limitation: Paper builds no profile for an offline player whose name is longer than 16 characters or has
+  characters outside printable ASCII. Paper 26.3 lets nobody join under a name outside printable ASCII, but older
+  records can still hold one. Such a player is banned under the name the server still remembers in `usercache.json`,
+  or by UUID alone when it remembers none. The panel lists every such ban and can lift it, but without a name unless
+  the UUID is the offline-mode one of the name.
+- Module authors and external plugin developers need no change: bans made through Bukkit's ban list appear in the
+  panel with the source they were given.
+- As of 7.11.0, the panel can read and change a world's game rules, difficulty, PvP, time and weather, and save one
+  world (capability `worlds:settings`). Reading (`world.settings.get`) follows `ultipanel.capabilities.monitoring`.
+  Changing (`world.settings.update`) and saving (`world.save`) need the new switch
+  `ultipanel.capabilities.world-settings`, which is `false` by default.
+  - The first start after the upgrade inserts `world-settings: false` with its comments under `ultipanel.capabilities`
+    in an existing `config.yml`; the rest of the file stays as it is. To allow changes, set it to `true` and run
+    `/ul reload`.
+  - The `hello` declares `worlds:settings` whatever the two switches say, so its presence does not mean that changes
+    are allowed. A request whose switch is off is answered `disabled_by_config`, with the key in `details.setting`.
+  - The panel lists the true/false and whole-number rules the server has registered, with their defaults. The range of
+    a whole-number rule is shown when the server limits it.
+  - A world without a clock, such as the Nether, has no time setting, and a world the server runs no weather in has
+    no weather setting. In a hardcore world the only accepted difficulty is `hard`.
+  - Each change of a request is applied on its own. A refused change does not stop the others and
+    keeps its old value, unless another plugin replaced the value with its own; then that value stays.
+  - While `time.affects-all-worlds` is on in Paper's `config/paper-global.yml`, changing the time of one world also
+    changes it in every world that uses the same clock.
+  - A save is answered `ok` when the server has finished the save call. A write error, for example on a full disk,
+    appears only in the console. The save occupies the server thread meanwhile; how long depends on how much of the
+    world is loaded and changed. If it takes longer than 25 seconds, the panel is told that it did not finish in time;
+    the save itself continues. If it takes longer than `timeout-time` in `spigot.yml` (60 seconds by default), the
+    server's watchdog treats the server as hung and shuts it down. While automatic saving is on, the server logs its
+    warning about a manual save the first time.
+  - Changes, saves and refused attempts are written to the remote action log with the world and the names of the
+    settings, without the values. Rule ids the server does not know are only counted. Reads are not recorded.
+- As of 7.11.0, a plugin that cancels or replaces a change of a game rule, the time or the weather is respected when the
+  change comes from the panel: the panel shows the change as refused by another plugin (`managed_by_plugin`). This
+  covers listeners of modules and of external plugins; neither needs a change. The events are the server's own, such
+  as `WorldGameRuleChangeEvent`, `TimeSkipEvent`, `WeatherChangeEvent` and `ThunderChangeEvent`, and are called
+  on the server thread.
+- As of 7.11.0, the panel can create an empty file or a directory, move (rename) a file and copy a file inside the
+  editable roots (`files.create`, `files.move`, `files.copy`; capability `files:manage`). They use the existing switch
+  `ultipanel.capabilities.file-write`, which is `false` by default. A server that already has it on allows them after
+  the upgrade; to keep the panel from changing files, set it to `false` and run `/ul reload`.
+  - The `hello` declares `files:manage` whatever the switch says. With it off a request is answered
+    `disabled_by_config`, with the key in `details.setting`.
+  - Nothing is ever overwritten: when the target name exists, the answer is `already_exists` and nothing changes. On a
+    file system that ignores case, a rename that changes only the case is refused the same way.
+  - Source and target are both checked against the editable roots and the protected files, so `a.txt` cannot become
+    `a.jar`. A directory cannot be moved or copied (`is_directory`), and a symbolic link cannot be moved. A copy of a
+    link inside the roots is a copy of the file it leads to.
+  - A move to another file system is refused; copy the file, then delete the original.
+  - A copy keeps the permissions of its source. It is written to a file named `.ultitools-copy-<number>.tmp` beside the
+    target first and gets its name when it is complete. It is given up after 25 seconds, when the server stops, when
+    there is not enough free space, or when the source changes meanwhile; nothing is left then. A source above the
+    panel's file limit may grow, as a log does: the copy ends where the file ended when copying began. Other file
+    requests of the panel wait until a copy has ended.
+  - Nothing new can be put where the framework deletes files by their name: a name that ends in `.tmp-` and 16
+    hexadecimal digits or in `.jar.part`, and the directories `plugins/UltiTools/bootstrap`, `messages/reference` and
+    those whose name ends in `.ultitools-journal`. Such a target is refused (`path_not_allowed`).
+  - UltiTools' own `config.yml`, and any file beside it whose name starts with `config.yml.`, cannot be created, moved
+    or replaced this way (as of 7.10.1 the panel cannot change it); it can still be copied.
+  - Known limitations: a crash during a copy leaves its temporary file, which is never deleted by itself; delete it once
+    no copy is running. On a file system without hard links, a crash at the moment a file gets its new name can leave an
+    empty file of that name, and what another program writes into that file at that moment is lost. After a power
+    failure a file that was just copied can be incomplete: a copy is not forced to the disk, because it has no size
+    limit and forcing it cannot be interrupted.
+  - Each request that is decided is one entry in the remote action log, with `<from> -> <to>` as the target of a move or
+    copy.
+  - Modules and external plugins need no change. They are not told about these changes and see them when they next read
+    the file, as after a change made on disk.
+- As of 7.11.0, `files.read`, `files.write` and `files.delete` judge the protected files by the name an entry has on disk
+  as well as by the name in the request. A file whose name on disk cannot be determined, because the server may not list
+  its directory, is refused (`path_not_allowed`); before, it could be read, written and deleted.
+- As of 7.11.0, a file request whose path the server's file system cannot represent is answered `path_not_allowed` and
+  recorded in the remote action log. Before, it was answered `internal_error` and not recorded.
+
+As of 7.11.0, the panel can list everyone who ever played on the server, search them by name and open one player's
+details: first and last visit, play time, deaths, kills, visits, whether they are an operator and the ban in force.
+Previously it only saw the players online. The existing switch `ultipanel.capabilities.monitoring` (default `true`)
+covers this, so a server that has it on also answers for offline players; IP addresses and locations are never sent.
+With the switch off, the answer is `disabled_by_config` and names it. The server declares the capability
+`players:directory` either way. Modules and external plugins need no change.
+
+The first request reads each file in `players/data` of the main world once, on a background thread. Until that is
+done the panel is told that the list is incomplete. After that, joins and quits keep it current. Known limits:
+
+- Players are told apart by UUID. On an offline-mode server a new name is a new UUID, so that person is listed twice.
+- Player files added or deleted by hand while the server runs show up after a restart, or once that player joins.
+- A listing keeps its order while the panel pages through it; someone who joins meanwhile appears when it is reloaded.
+- Visits are the finished ones the server counted (`LEAVE_GAME`), plus the current one; a crash loses one.
+- Deaths, play time and the other counters of someone who has not joined since Minecraft 1.12 are unknown until they do.
+- Paper gives no profile for a banned name that is longer than 16 characters, has a space or is outside printable
+  ASCII. Such a ban is still listed, but its `name` is `null` unless the UUID is the offline-mode one of that name.
+
+As of 7.11.0, a linked server also reports how busy it is before the TPS drops: the average and the longest
+tick time of the last minute, and how many entities and loaded chunks all worlds have together. They are in the
+optional `performance` object of `status` and of the stored minutes behind the panel's 7-day curves. Earlier
+versions reported 20 TPS alike for 10 ms and for 48 ms a tick.
+
+- The `hello` declares the new capability `telemetry:performance`, whatever the switches say. There is no new
+  configuration key: `ultipanel.capabilities.monitoring` (default `true`) decides whether the values are recorded
+  and sent.
+- A gateway that does not accept `telemetry:performance` gets none of the new fields, neither in `status` nor in
+  the history. The console line about capabilities the cloud did not accept then names it.
+- A value the server cannot give is `null`, not 0. Tick times are `null` until the first tick is measured and once
+  the server has been paused for a minute, because a paused server ends no ticks. A tick counts when it ends, so a
+  freeze shows after it is over.
+- Minutes stored before the update have no `performance`. After a downgrade to 7.10.x, `metrics.jsonl` is still
+  read in full and the new fields are ignored; no minute is lost.
+
+Neither modules nor external plugins using `UltiToolsAPI.connect(this)` need a change.
+
+As of 7.11.0, the panel console can complete a command as the server console does with Tab. Previously it offered no
+suggestions. The existing switch `ultipanel.capabilities.commands` (default `false`) covers this, so a server that lets
+the panel run commands also answers its completion requests. With the switch off, the answer is `disabled_by_config` and
+names it. The server declares the capability `commands:complete` either way.
+
+Modules and external plugins need no change. Their completers and their `AsyncTabCompleteEvent` and `TabCompleteEvent`
+listeners are asked with the same sender that runs panel commands, which has the console's permissions and is not a
+`Player`. What to know:
+
+- A command on `ultipanel.commands.blocklist` gets no suggestions and is not suggested, in any spelling the list also
+  refuses to run. The command after `execute ... run` or `return run` is checked too. As when running a command, a
+  Brigadier redirect such as `tp` for `teleport` has to be listed itself, and suggestions that another plugin supplies
+  through an event for the command after `run` are not checked.
+- The typed text can hold a password. The framework never writes it to the log, the action log, the command history or
+  an error report. When a completer or listener fails, or an answer takes too long, it logs one line at most once a
+  minute, with the command or plugin and the exception's type. A failing `@CmdParam(suggest = ...)` method is logged
+  each time, as in the game, but with the method's name and the exception's type only. A plugin that logs the text
+  itself still does.
+- An answer holds at most 100 suggestions of at most 256 characters each. If a completer or listener takes longer than
+  2.5 seconds, the panel gets no suggestions. A completer runs on the server thread and cannot be interrupted.
+- When a listener handles or cancels `AsyncTabCompleteEvent`, the panel shows only what the event holds, or nothing.
+  Paper's own console then still adds Brigadier's suggestions, unless that is switched off in Paper's configuration.
+
+#### New reserved panel message names (7.11)
+
+As of 7.11.0, the 28 message names that panel protocol 2.4.0 adds belong to the framework:
+
+- `files.create`, `files.move`, `files.copy`;
+- `command.complete`;
+- `server.info`, `server.scan`;
+- `players.search`, `players.get`;
+- `bans.list`, `bans.add`, `bans.remove`;
+- `world.settings.get`, `world.settings.update`, `world.save`;
+- each of these names followed by `.result`.
+
+`PanelResponderRegistry#registerResponder` refuses a responder registered under one of these exact names with
+`ULTI-7003`. Earlier versions accepted it. The refusal applies to every module and external plugin, whatever its own
+name or identifier is. If a module lets the exception escape from `registerSelf()`, the framework logs it and does not
+load that module. If an external plugin lets it escape from `onEnable()`, Paper logs it and disables that plugin.
+Rename the action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
 
 ### Module loading and components (7.11)
 
@@ -987,7 +1319,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Additional changes in 7.10.1
 
-This patch only fixes defects and adds no public API.
+This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Data and storage (7.10.1)
 
@@ -996,9 +1328,75 @@ This patch only fixes defects and adds no public API.
   switched back on. That case now logs a warning, discards the connection and reports the assigned rows as usual.
   If the commit and the rollback both fail, the message says that the ids may already be stored and that the next
   start checks again. This covers tables of modules and of external plugins; no action is needed.
+- As of 7.10.1, a write that would store NaN or an infinity throws `DataAccessException` (`ULTI-3007`) before anything
+  is stored, on JSON, SQLite and MySQL. The message names the table, the row and the field. This also covers a finite
+  number that is too large for a `float` field, and a number inside a mapped list or object. A `BigDecimal` or
+  `BigInteger` inside a `Map<String, Object>` or `List<Object>` counts by what the field would read back: `1e400`
+  there reads as an infinity, so it is refused, but a `BigDecimal`, `BigInteger`, `Number` or `JsonElement` field
+  keeps it. It applies to every write: `insert`, `insertIfAbsent`, `insertAll`, `update` of an entity or of one
+  column, `updateIf`, `updateAll` and `modify`. A batch with one such number stores no row. Previously the result
+  depended on the storage type. Check a computed number with `Double.isFinite` before writing it, and catch
+  `DataAccessException` instead of `IllegalArgumentException`.
+- As of 7.10.1, reading a row that already holds an infinity throws `DataAccessException` (`ULTI-3007`) that names the
+  table, the row and the field. Correct the value in the database, or replace it with `update(column, value, id)`. If
+  two fields of a JSON row have such a value, use `update(entity)` with a complete entity, because a write of one
+  column is refused for the other. A finite number that is too large for its `float` field still reads as an infinity,
+  but writing that entity back is now refused.
+- As of 7.10.1, the exception of a failed SQL statement does not contain the values of the statement. This holds for
+  its message, causes, next exceptions and suppressed exceptions, so also for logs and error reports. It contains the
+  SQL text with its placeholders and, on MySQL, the SQLState and the error code, on SQLite the name of the result
+  code, with the name of the key, column or table where the database gives one in a known form. A missing permission,
+  a read-only server and a lost connection have a fixed description or the class of the cause. An error of `getById`,
+  `deleteById` or `modify` names the table instead of the id. The standard `java.sql` exception types, SQLState, error
+  codes, SQLite result codes, `BatchUpdateException` update counts and `UniqueConstraintException#columns()` are
+  unchanged. A driver's own subclass is replaced by its closest standard type, and causes that are not an
+  `SQLException` are left out. If MySQL reports errors in a language whose text does not end with the name of the
+  index, such as Japanese, `columns()` is empty, as before. To see a refused value, log it where the write is made.
+  - Code that searched these messages for text of the database should take the first `SQLException` in the `getCause()`
+    chain of the `DataAccessException` and check its `getErrorCode()`. This is the same for single writes, batches and
+    reads, on SQLite and MySQL, but the numbers differ: a repeated unique value is 1062 on MySQL, and any violated
+    constraint is 19 on SQLite. `DataAccessException#getErrorCode()` is the framework's own code, not this number.
+  - On MySQL, `getSQLState()` of the same exception works too. On SQLite it is `null`.
+  - The type of that exception is often only `SQLException`. The more specific one, such as
+    `SQLIntegrityConstraintViolationException` on MySQL or `org.sqlite.SQLiteException`, is then its
+    `getNextException()`, or the `getCause()` of a `BatchUpdateException`.
+  - In a test, the message of an exception that is passed to `StorageFaults`' `failWith` or `applyThenFailWith` is left
+    out too. Check its SQLState or error code in the same way. The exception is replaced by one of its closest
+    `java.sql` type, and the name of its class is only in the message of that one. For `commit()`, the
+    `CommitOutcomeUnknownException` still has your own exception, with its message, as its cause.
 
 #### Commands (7.10.1)
 
+- As of 7.10.1, `/upm uninstall <name>` refuses when the name fits more than one installed module, loaded or not
+  ([#1958](https://github.com/UltiKits/UltiTools-Reborn/issues/1958)). For example, the loaded module `Amber` has the
+  identifier `twin`, and `blue-1.0.jar`, which is not loaded, declares the name `Twin` and the identifier `blue`. Before,
+  `/upm uninstall Twin` queued both JARs for deletion. Now nothing is queued, and the reply lists both modules with a
+  command for each, here `/upm uninstall Amber` and `/upm uninstall blue`. A module that shares
+  every name and identifier has no command; the reply names it and asks you to delete its JAR while the server is stopped.
+  JARs that declare one main class are one module. Otherwise the `identify-string` and the name must both agree: a JAR with
+  the same name and another identifier, or with the same identifier and another name, is another module. A JAR without an
+  identifier still counts as a copy of the only other module with its name, but if two modules share that name, it is kept
+  and listed as a file that could not be identified. A loaded module without an identifier does not take a JAR of the same
+  name that has one. Two modules that share a name and both lack an identifier cannot be told apart and are removed together,
+  as before. Module authors: declare an `identify-string` of your own.
+- As of 7.10.1, `/upm uninstall` also finds a module that is not loaded by its identifier, and any module when only the case
+  of the name differs. An exact match always comes first. Before, both were reported as not found. The name and the identifier of a
+  module now remove the same JARs. The message key `upm.uninstall.refused.ambiguous` is gone; `upm.uninstall.refused.several`,
+  `.several_partial` and `.several_no_command` replace it.
+- As of 7.10.1, `/upm update <name>` finds a loaded module by the same names as `/upm uninstall`: its runtime name, the name
+  its JAR declares or its identifier, ignoring case when nothing matches exactly
+  ([#2004](https://github.com/UltiKits/UltiTools-Reborn/issues/2004)). Before, only the exact runtime name worked, and every
+  other name was answered with `No updates available.`, as if the module were current. That reply now means that the check
+  found nothing newer. If two loaded modules have the same runtime name, the check keeps one result for both, and the other
+  module gets `Update check incomplete: could not confirm the latest version of <module>.` An unknown name, a name that fits several loaded modules and a module without an `identify-string`,
+  which is never checked, each get their own reply, and nothing is queued. Scripts that look for
+  `No updates available.` after a wrong name need the new text.
+- As of 7.10.1, `/upm` no longer says that a module runs when it is not loaded
+  ([#1988](https://github.com/UltiKits/UltiTools-Reborn/issues/1988)). Queuing the removal of such a module has its own
+  reply, `upm.uninstall.queued_not_loaded`, and `/upm pending` and the panel show the version its JAR declares instead of
+  `?` or nothing. The reply that a removal was undone, `upm.revoke.done.uninstall`, now only says that the module stays
+  installed. If you override these texts, check them; an override of `upm.revoke.done.uninstall` keeps its old wording.
+- The `/upm` changes above concern module JARs only, so connected external plugins are not affected.
 - As of 7.10.1, a command argument whose `TypeParser` returns `null` is refused with
   `'<value>' is not a valid value.` in the sender's language, and the handler does not run (#1964). This applies
   to commands of modules and connected external plugins. Previously a single argument ended in a
@@ -1018,6 +1416,66 @@ This patch only fixes defects and adds no public API.
     splits all arguments at whitespace, as described in [Commands (7.10)](#commands-710).
   - `CommandContext#getRawArgs()`, `getArg` and `getArgCount` are unchanged: they split the typed text at
     whitespace. Use `getParam` for a parsed value.
+- As of 7.10.1, a command that a module registers itself with `CommandManager#register` survives a live replacement
+  through `PluginManager.register(...)` with a higher version (#1961). Before, the new copy's registration was refused
+  with `ULTI-4017` while the old copy still had the label, and the command disappeared when the old copy was unloaded.
+  Commands that the framework registers from a scan were not affected.
+  - The old copy's commands answer until its unload ends them; the new copy's commands answer from then on. If the
+    new copy does not start, the old copy's commands stay as they are. During the start, `getPluginByLabel` still
+    returns the old copy for a label of the old copy.
+  - A command whose labels, arguments or permission differ from the old version becomes available at the next Paper
+    command lifecycle, as before for scanned commands, and logs a warning.
+  - With the storage type `json`, still do not replace a running module this way: the last changes of the old copy can
+    be lost ([Data and storage (7.10)](#data-and-storage-710), #1981).
+  - Module authors need no change. External plugins that use `UltiToolsAPI.connect(this)` are not affected.
+
+As of 7.10.1, a `@UsageLimit` lock (`SENDER` or `ALL`) belongs to one command call and stays held
+until that call is done. Until then, the next call gets the ordinary lock message instead. The lock
+is released when the body returns or throws, when the body is refused or cancelled before it starts,
+and when its module or connected external plugin unloads or the server stops. This applies to
+modules and connected external plugins without a code change, except for a subclass of
+`UsageLockValidator` that already declares one of the two methods named below.
+
+The timeout of `@AsyncCommand` still only sends its notice. The body keeps running and keeps its
+lock. **A body that never returns therefore keeps its lock until its module or plugin unloads, the
+server restarts, or your code calls `UsageLockValidator#clearPlayerLocks(playerId)`; with `ALL` that
+blocks the command for every player.** Give every external call in such a body, such as an HTTP
+request or a database query, its own time limit.
+
+As of 7.10.1, an executor that overrides `executeCommand` and passes its own copy of the context to
+`super.executeCommand` holds and releases the lock of the call that was validated, even when the
+copy names another player or method. Pass on the validation result you received; the lock belongs to
+it. If the override runs the command itself instead of calling `super.executeCommand`, or passes
+`null` for that result, the framework cannot tell when the call ends, and quitting releases its
+lock. The same applies until an override that calls `super.executeCommand` later has called it: if
+the player quits in between, the body then runs without the lock.
+
+As of 7.10.1, `UsageLockValidator#savePlayerData`, which the framework calls when a player quits,
+keeps the locks described above and releases only the player's others, such as one your code took
+with `acquireLock`. `clearPlayerLocks` still releases every lock of the player, including that of a
+running body. Remove any quit listener of yours that calls it, unless overlapping bodies are
+acceptable. A subclass of `UsageLockValidator` that overrides `onComplete`, `onRefused` or
+`releaseLock` must call the `super` method. Otherwise the lock of a call the framework ran stays
+held until its module or plugin unloads.
+
+7.10.1 also adds two `public final` methods to `UsageLockValidator` that only the framework calls:
+`void holdUntilDone(Object, Object)` and `void releaseLocksOf(Object)`. If a subclass in your module or
+external plugin already declares a non-private instance method with the same name, parameters and return
+type, that class loaded before but no longer loads once the server runs 7.10.1. The error is
+`IncompatibleClassChangeError`. Rename your method and recompile.
+
+As of 7.10.1, `CommandValidator#onRefused` is also called, for each validator that passed, when a
+command body was queued but is cancelled before it starts. A validator that undoes something in
+`onRefused` needs no change.
+
+As of 7.10.1, a checked exception that a validator throws without declaring it, which Kotlin and
+Lombok's `@SneakyThrows` allow, does not keep the remaining validators' `onComplete` or `onRefused`
+from running. It is still rethrown unchanged afterwards.
+
+**Known limitation:** if another plugin cancels the tasks UltiTools has queued with Paper, for
+example with `Bukkit.getAsyncScheduler().cancelTasks(plugin)` on the UltiTools plugin, the framework is
+not told. A command body cancelled that way keeps its lock until its module or plugin unloads.
+Cancel only your own plugin's tasks.
 
 #### User interfaces (7.10.1)
 
@@ -1049,6 +1507,31 @@ This patch only fixes defects and adds no public API.
   the inventory of the ended connection and were lost. Now `deliver` reports them as undelivered, `canDeliver`
   answers `false` and `show` ends with `DISCONNECTED`. The new connection is not affected. Module authors and external
   plugin developers: after asynchronous work, get the player again with `Bukkit.getPlayer(uuid)`.
+
+- As of 7.10.1, a storage container gives back to each player at most what they put in minus what they took out. This
+  applies to a refused commit and to the end of a `RETURN_TO_CONTRIBUTORS` container. Put-ins and take-outs of similar
+  items by the same player offset each other in any order.
+  - If one player takes baseline items out and another puts similar items in, those restore the baseline and are not
+    given back. If the first player puts theirs back as well, the second player's credit returns.
+    In the same way, items that one player takes out of another's put-ins and puts back stay credited to the other.
+    When a `RETURN_TO_CONTRIBUTORS` container ends, items that restored the baseline go to the undelivered handler under
+    the nil UUID, like the rest of the baseline.
+  - `ContainerChanges#putInBy()` reports these net amounts, so they can add up to less than `putIn()`. `putIn()`,
+    `takenOut()` and `isEmpty()` are unchanged: a change of the layout alone is still written to the store.
+  - A commit that answers `UNCHANGED` starts this account again, like one that answers `WRITTEN`.
+  - A refused commit still does not take back items that a viewer took out and kept.
+  - Module authors and external plugin developers need no change, unless their code expects the amounts of `putInBy()`
+    to add up to `putIn()`. A journal of `putInBy()` now holds what the container would give back.
+
+- As of 7.10.1, items that `UiService#deliver` or a container return drops because the inventory is full belong to the
+  recipient: no other player can pick them up until they despawn. The framework sets `Item#setOwner` before the item
+  spawns, so `ItemSpawnEvent` listeners see the owner and can change it.
+  - The owner stays set when the recipient leaves the server. Hoppers, hopper minecarts and mobs that collect items
+    ignore it, and the item despawns at the usual time. `Delivery#dropped()` therefore still does not mean that the
+    player has the item.
+  - Items the server itself drops, for example a cursor item when a screen closes with a full inventory, are unchanged.
+  - Module authors and external plugin developers: if another player is meant to pick up the overflow, drop the items
+    yourself with `World#dropItemNaturally` instead of delivering them.
 
 #### Configuration (7.10.1)
 
@@ -1082,6 +1565,27 @@ This patch only fixes defects and adds no public API.
   rule on that line: it is written or removed only while it holds the value last read; otherwise it stays and one warning
   names the change as not written. `BigDecimal` keys written with another number of decimals are still not found; see the
   known limits of typed map keys. Applies to modules and connected external plugins. Nothing to do.
+- As of 7.10.1, UltiTools' own `config.yml` is changed on the server only. A `files.write` or `files.delete` request
+  for that file is answered `path_not_allowed`. The file keeps its bytes, and the remote action log records one
+  `DENIED` entry. No setting turns this off.
+  - The rule follows the data folder UltiTools really uses and the file a request really reaches: a linked folder,
+    `config.yml` being a link itself, a hard link under another name and a different letter case are all recognised.
+  - It also covers every file beside it whose name starts with `config.yml.`, such as a backup. A `config.update` for
+    a registered module configuration that leads to this file is refused too.
+  - A write through any symbolic link that leads to the file is refused. A delete is refused for the symbolic links
+    UltiTools itself passes on its way to the file. Any other symbolic link to it can still be deleted: only the link
+    is removed, and the configuration stays as it was.
+  - Reading and listing the file are unchanged, and so is every other plugin's or module's configuration,
+    including one named `config.yml`.
+  - **Operators:** edit `plugins/UltiTools/config.yml` on the server, then run `/ul reload` or restart. Some settings
+    take effect only after a restart.
+  - **Module authors and external plugin developers:** nothing to do.
+  - Known limitation: this rule needs a filesystem that reports a stable file identity. On a filesystem that does not,
+    keep `ultipanel.capabilities.file-write` and `ultipanel.capabilities.file-delete` off.
+  - Known limitation: while UltiTools' `config.yml` cannot be examined, because it is a looping symbolic link or its
+    folder is not accessible, `files.write` and `config.update` for every other existing file are refused as well, and
+    so is `files.delete` except for symbolic links. The answer still names UltiTools' `config.yml`. Repair the link or
+    the folder's permissions on the server.
 
 #### Module loading (7.10.1)
 
@@ -1111,7 +1615,40 @@ This patch only fixes defects and adds no public API.
 
 #### Start-up (7.10.1)
 
+- As of 7.10.1, UltiTools does not start when `plugins/UltiTools/config.yml` exists but the server cannot read
+  settings from it (#2008). That is the case when the file is not valid YAML, does not contain `key: value` settings
+  (for example because it was saved as UTF-16), is empty (0 bytes), cannot be opened, is a directory, or is a link whose target does not exist. Previously UltiTools started on
+  its default settings, so a server configured for MySQL started on an empty SQLite store and wrote new data there.
+  Now UltiTools disables itself before it loads modules, as it does when the
+  [configured store cannot be used](#data-and-storage-710). The console names the file and, for invalid YAML, the
+  line and column, in English and Chinese. Unlike the server's own message, it does not quote the file.
+  - Server owners: fix the file or restore it from a backup, then restart. UltiTools does not change it. For the
+    default settings, delete the file and restart: a missing file is still created from the defaults. Bytes that are
+    not UTF-8 in a comment still do not stop the start.
+  - `/ul reload` with such a file keeps the settings UltiTools is running with and reports the same position. Modules
+    and external plugins are still reloaded. Previously every framework setting changed to its default.
+  - A file of 0 bytes is what a full disk or a power loss can leave behind, so it stops the start too. Previously the
+    first start with such a file added the missing panel keys to it. A `config.yml` with only comments or blank lines
+    still starts on the defaults, and UltiTools no longer adds the panel keys to it.
+  - Module authors and external plugin developers need no code change. What happens to a module, a module update and
+    an external plugin at a refused start is described for #2002 in the same section. One difference: here
+    `UltiTools.getInstance()` already returns `null` in the `onLoad()` of a plugin that loads after UltiTools. With a
+    store that cannot be used it still returns the instance there. In `onEnable()` it is `null` in both cases.
+
 #### Services and helpers (7.10.1)
+
+As of 7.10.1, `EconomyUtils.deposit`, `withdraw` and `transfer` accept finite amounts greater than zero. For every
+other amount they return `false`, and nothing is passed to the economy plugin. `getBalance` and `has` are unchanged.
+This applies equally to module authors and connected external plugins. No code change is needed if you check the
+returned value.
+
+As of 7.10.1, the framework's email service sends over SSL or STARTTLS only when the server's certificate comes from a
+trusted issuer and is valid for the name in `email.smtp.host`. Otherwise sending and `testConnection()` return
+`false`. If only the name does not match, `getLastError()` and the log name the setting. This affects server owners
+who configured an IP address, or an alias that the certificate does not cover. Set `email.smtp.host` to a DNS name
+that the certificate covers, then restart the server: `/ul reload` does not rebuild the mail session. An IP address
+listed in the certificate's alternative names is not accepted. Module authors and connected external plugins that use
+`EmailService` need no code change. A replacement `EmailService` implementation is not affected.
 
 #### Test kit (7.10.1)
 
@@ -1250,9 +1787,10 @@ code and cause are unchanged. Code that compares the whole message must accept t
     A task that a `Scheduler.serial(name)` queue accepted before the unload can still call `change`. The queues
     are closed by then, so work that is submitted to one when such a change completes is refused. Do that work
     in the queued task itself, which can wait for its change.
-  - `change` also throws in a `runOrElse` callback that receives `OWNER_UNLOADED`, and in what depends on an
+  - In 7.10, `change` also throws in a `runOrElse` callback that receives `OWNER_UNLOADED`, and in what depends on an
     `EconomyUtils.purchase` that the unload ends. To give back something that a change took, call
-    `DataOperator.modify` there, on an operator you got before the unload.
+    `DataOperator.modify` there, on an operator you got before the unload. As of 7.11.0, `change` works there; see
+    [Data and storage (7.11)](#data-and-storage-711).
   - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
   - The copy does not see writes by another server until the row is loaded again. `change` starts from the
     stored row, so it does not write such an old copy back.
@@ -1617,9 +2155,9 @@ Existing methods behave as before: a one-shot entity task that falls due on the 
   replace a map from player to pending task and the code that cleans that map up.
 - As of 7.10.0, `TaskContext.runOrElse(task, otherwise)` calls exactly one of the two, once, and does not
   throw when the owner is already unloaded. `otherwise` can run during an unload, on the thread that
-  unloads; do the work there directly, because the scheduler already refuses new tasks. `PlayerData.change`
-  is refused then too, so give back something taken from a stored row with `DataOperator.modify`, on an
-  operator you got before the unload. Give a `switch` over `NotRunReason` a default branch: later minor
+  unloads; do the work there directly, because the scheduler already refuses new tasks. In 7.10,
+  `PlayerData.change` is refused then too, so give back something taken from a stored row with `DataOperator.modify`,
+  on an operator you got before the unload. As of 7.11.0, `change` works there. Give a `switch` over `NotRunReason` a default branch: later minor
   releases may add constants.
 - As of 7.10.0, `BatchRun` works through a list a few items per tick, `Countdown` repeats a task and announces the time
   left, and `RetryingTask` tries background work again with growing delays. They run on your own injected `Scheduler`
@@ -1980,9 +2518,8 @@ acquired it. This applies to modules and connected external plugins without a co
 Previously a lock was matched by player and method. If a player quit while an asynchronous
 body was running, reconnected and ran the command again, the first body released the second
 call's lock when it finished, and a third call could run beside the second. Now the third
-call gets the ordinary lock message until the second body finishes. Quitting still clears
-the player's locks and does not stop a running body, so the first and second bodies can still
-overlap. If they must not, keep your own guard for as long as the body runs.
+call gets the ordinary lock message until the second body finishes. As of 7.10.1 the lock
+stays held [until the call is done](#commands-7101), also when its player quits.
 
 As of 7.9.0, code that calls `UsageLockValidator` directly must release a lock with the
 `CommandContext` that acquired it or one derived from it through `toBuilder()`,
@@ -6133,10 +6670,10 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 
 | Class | Messages | Switch |
 |---|---|---|
-| Commands | `command.execute` answered by `command.ack` before it runs and `command.result` with the output lines the command printed before its dispatch returned (capped, with `truncated`). Lines it prints later, for example from an asynchronous body, are written to the server console and reach the panel through the log stream, not the result. The blocklist applies | `commands` |
+| Commands | `command.execute` answered by `command.ack` before it runs and `command.result` with the output lines the command printed before its dispatch returned (capped, with `truncated`). Lines it prints later, for example from an asynchronous body, are written to the server console and reach the panel through the log stream, not the result. As of 7.12.0 the result can also carry [the colours, hover text and click actions](#command-output-with-colours-712). The blocklist applies | `commands` |
 | Power | `server.power` (stop, restart) answered by `command.ack` and `server.power.result`, sent before the stop begins; `power_disabled` when the switch is off | `power-actions` |
 | Structured player actions | `player.action` (kick, game mode, teleport to a player or to coordinates) and its result; `player_not_online`, `world_not_found` | `player-actions` |
-| Telemetry and snapshot requests | `status`, `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
+| Telemetry and snapshot requests | `status` (as of 7.11.0 with [tick times and counts](#events-and-panel-711)), `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
 | Server information | `server.info` and its result, as of 7.12.0 ([what it contains](#events-and-panel-712)) | `monitoring` |
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
@@ -6227,9 +6764,11 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
   whitespace, no-break spaces included, removed; a `namespace:` prefix and letter case ignored), so `/ logadmin ...`
   or a no-break space after the name does not hide it. The command keeps the spelling it was sent with
   (`/UltiLogin:LogAdmin reset ...` is logged as `UltiLogin:LogAdmin ***`).
-- The command itself is still dispatched with its arguments, and its reply (`command.result`) is unchanged, except when
-  it throws (see [Security and logging (7.9)](#security-and-logging-79)): what the
-  command prints is the module's own output, and redacting it is the module's decision.
+- The command itself is still dispatched with its arguments, and as of 7.12.0, its reply
+  (`command.result`) shows `***` for each argument it repeats
+  (see [Sensitive commands: the output is redacted too](#sensitive-commands-the-output-is-redacted-too-712)). Before
+  7.12.0 the reply was sent as printed, except when the command throws
+  (see [Security and logging (7.9)](#security-and-logging-79)).
 - A command that is not registered is logged and recorded exactly as received.
 - Out of scope: lines other plugins write. A player's own `issued server command` line, written by Paper, is
   redacted on the way to UltiCloud and, as of 7.10.0, locally too
@@ -6492,7 +7031,9 @@ creating links. The router intentionally has one handler per protocol message ty
 Large player/world snapshots are capped at 1000/200 entries,
 though their counts can be higher; custom framework version strings must fit the protocol's 64-character bound.
 A command's synchronous output is returned to its requesting sender, not redacted as a log stream; do not print
-another user's secrets in a command reply. Outbound values outside the module bridge are assembled by the
+another user's secrets in a command reply. As of 7.12.0 the arguments of a registered sensitive command are the
+exception (see [Sensitive commands: the output is redacted too](#sensitive-commands-the-output-is-redacted-too-712)).
+Outbound values outside the module bridge are assembled by the
 framework and are not subjected to an additional global strict-JSON pass.
 
 ## Support matrix

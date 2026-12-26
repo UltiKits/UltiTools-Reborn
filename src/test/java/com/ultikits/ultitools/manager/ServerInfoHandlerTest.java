@@ -154,7 +154,8 @@ class ServerInfoHandlerTest {
             LinkedBlockingQueue<Runnable> mainThread = new LinkedBlockingQueue<>();
             PluginInventory inventory = new PluginInventory(mainThread::add);
             ServerMonitorManager monitor = new ServerMonitorManager(System::currentTimeMillis, () -> false);
-            new AgentTelemetry(monitor, () -> true, System::currentTimeMillis, Runnable::run, read -> { })
+            new AgentTelemetry(monitor, () -> true, System::currentTimeMillis, Runnable::run, read -> { },
+                    live -> null)
                     .describing(inventory, live -> true).onWelcome(channel);
             mainThread.take().run();
             socket.frames().forEach(System.out::println);

@@ -1,0 +1,14 @@
+{
+  "expect": "invalid_message",
+  "why": "必须带 transferId",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "files.upload.chunk",
+    "ts": 1766649600000,
+    "payload": {
+      "index": 0,
+      "data": "AAAA"
+    }
+  }
+}

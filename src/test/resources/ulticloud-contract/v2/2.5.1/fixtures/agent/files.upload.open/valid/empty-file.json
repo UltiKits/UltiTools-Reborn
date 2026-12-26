@@ -1,0 +1,11 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "files.upload.open",
+  "ts": 1766649600000,
+  "payload": {
+    "path": "plugins/Shop/icons.zip",
+    "sizeBytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

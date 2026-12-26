@@ -57,7 +57,8 @@ import com.google.gson.JsonPrimitive;
  *       {@code error invalid_message} (with {@code replyTo} when its id is readable); an unregistered
  *       type is answered {@code unsupported_type}; more than {@code invalidFrames.max} such frames
  *       within {@code invalidFrames.windowMs} close with 4429. A frame of a type whose capability
- *       was not accepted is answered {@code capability_not_accepted} (item 8).</li>
+ *       was not accepted is answered {@code capability_not_accepted} (item 8). A frame that carries an optional
+ *       field of section 4 whose capability was not accepted is a non-conforming frame too.</li>
  *   <li><b>one connection per server</b>: a new connection for a server closes the older one with
  *       4000, as section 7 says the gateway keeps the newest.</li>
  * </ul>
@@ -310,6 +311,13 @@ public final class StubGateway {
         if (issue != null) {
             refuse(connection, id, type, "invalid_message", issue, true);
             return;
+        }
+        for (UltiCloudStub.OptionalField field : contract.optionalFields()) {
+            if (!connection.accepted.contains(field.capability()) && field.isIn(frame)) {
+                refuse(connection, id, type, "invalid_message", "$.payload." + field.path() + ": sent although "
+                        + field.capability() + " was not accepted at the handshake", true);
+                return;
+            }
         }
         boolean duplicate = message.reliable() && !seenEventIds.add(id);
         record("in", connection, frame);

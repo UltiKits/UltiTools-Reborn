@@ -116,7 +116,7 @@ class ModuleUpdateUninstallTest {
         var result = PendingTestValues.queueRemoval(journal, "UltiTools-Demo", null, oldJar);
 
         assertThat(result.queued()).isTrue();
-        assertThat(PendingTestValues.keys(result)).containsExactly(UpmKeys.UNINSTALL_QUEUED, UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE);
+        assertThat(PendingTestValues.keys(result)).containsExactly(UpmKeys.UNINSTALL_QUEUED_NOT_LOADED, UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE);
         assertThat(PendingTestValues.values(result.replies().getLast().args())).containsExactly("UltiTools-Demo", "1.1");
         assertThat(treeOf(transactions)).singleElement().asString().startsWith("remove-").endsWith(".json");
         assertThat(oldJar).exists();

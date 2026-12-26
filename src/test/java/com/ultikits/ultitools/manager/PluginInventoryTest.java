@@ -486,7 +486,8 @@ class PluginInventoryTest {
         load("Economy", "Economy.jar", "name: Economy\nmain: x.Y\nversion: 1\n");
         long[] clock = {0L};
         inventory();
-        AgentTelemetry ticking = new AgentTelemetry(monitor, () -> true, () -> clock[0], Runnable::run, read -> { })
+        AgentTelemetry ticking = new AgentTelemetry(monitor, () -> true, () -> clock[0], Runnable::run, read -> { },
+                    channel -> null)
                 .describing(inventory, live -> true);
         ticking.onWelcome(channel);
         mainThread.take().run();
@@ -514,7 +515,8 @@ class PluginInventoryTest {
                     PluginInventory.WAIT_MS);
         }
         if (telemetry == null) {
-            telemetry = new AgentTelemetry(monitor, () -> true, () -> 0L, Runnable::run, read -> { })
+            telemetry = new AgentTelemetry(monitor, () -> true, () -> 0L, Runnable::run, read -> { },
+                    channel -> null)
                     .describing(inventory, live -> live == channel);
         }
     }

@@ -1,0 +1,17 @@
+{
+  "expect": "invalid_message",
+  "why": "结果必须带 replyTo",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "schedule.save.result",
+    "ts": 1766649600000,
+    "payload": {
+      "status": "ok",
+      "data": {
+        "revision": 13,
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      }
+    }
+  }
+}

@@ -398,6 +398,8 @@ final class AgentProtocol {
             notAccepted.removeAll(granted);
             // Without it the uploads stay continuous; nothing is missing, so there is nothing to report.
             notAccepted.remove(AgentCapabilities.ON_DEMAND);
+            // Without it command output arrives as plain lines, as it always did before 7.12.0.
+            notAccepted.remove(AgentCapabilities.COMMANDS_FORMATTED);
             gatewayClockOffsetMillis = welcome.serverTime - clock.getAsLong();
             applyLimits(welcome.limits);
             established = true;

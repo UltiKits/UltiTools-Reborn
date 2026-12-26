@@ -14,6 +14,7 @@ import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.entities.AccessDecision;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.BeanReloadHooks;
 import com.ultikits.ultitools.manager.ConfigManager;
@@ -334,6 +335,11 @@ final class RemoteConfigHandler {
             return;
         }
         Path file = registered.file.toPath();
+        if (ServerOnlyConfigFile.locate(serverRoot).isReachedBy(file)) {
+            refuseUpdate(channel, replyTo, audit, "path_not_allowed",
+                    AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL).getMessage());
+            return;
+        }
         synchronized (lockFor(file)) {
             ConfigLoadResult loaded = ConfigDocument.load(file);
             switch (loaded.state()) {

@@ -1,0 +1,21 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "schedule.list.result",
+  "ts": 1766649600000,
+  "replyTo": "01JB2Z8Y3K4M5N6P7Q8R9S0TVX",
+  "payload": {
+    "status": "ok",
+    "data": {
+      "revision": 0,
+      "timezone": "Asia/Shanghai",
+      "utcOffsetMinutes": 480,
+      "tasks": [],
+      "writable": false,
+      "setting": "ultipanel.capabilities.schedule",
+      "commandsEnabled": true,
+      "powerEnabled": false,
+      "restartSupported": true
+    }
+  }
+}

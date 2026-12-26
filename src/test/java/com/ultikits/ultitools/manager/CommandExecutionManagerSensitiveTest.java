@@ -67,6 +67,8 @@ class CommandExecutionManagerSensitiveTest {
     private SensitiveCommandRegistry registry;
     /** The failure messages sent back to the panel. */
     private final List<String> results = new ArrayList<>();
+    /** The output lines of the commands that ran. */
+    private final List<String> completed = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -312,6 +314,56 @@ class CommandExecutionManagerSensitiveTest {
         assertThat(entry.getAllValues()).extracting(RemoteActionLog.Entry::getTarget).containsOnly("/setpw ***");
     }
 
+    @Test
+    void theReplyOfARefusedSensitiveCommandDoesNotRepeatItsArguments() {
+        // The server's own answer to a syntax error: a hint, then the last ten characters before the error.
+        for (String name : List.of("logadmin", "openadmin")) {
+            register(name, (sender, args) -> {
+                sender.sendMessage(Component.text("Incorrect argument " + args[0]));
+                sender.sendMessage(Component.text("...").append(Component.text(SECRET.substring(3) + " x"))
+                        .append(Component.text("<--[HERE]")));
+                return false;
+            });
+        }
+
+        execute("openadmin " + SECRET + " x");
+        execute("logadmin " + SECRET + " x");
+
+        assertThat(results).containsExactly(
+                "Incorrect argument " + SECRET + "\n..." + SECRET.substring(3) + " x<--[HERE]",
+                "Incorrect argument ***\n...***<--[HERE]");
+    }
+
+    @Test
+    void theOutputHidesAnArgumentBeforeTheLineIsCut() {
+        register("logadmin", (sender, args) -> {
+            sender.sendMessage(Component.text("-".repeat(4090) + args[0]));
+            sender.sendMessage(Component.text("mentions logadmin only"));
+            return true;
+        });
+
+        execute("/logadmin " + SECRET);
+
+        assertThat(completed).containsExactly("-".repeat(4090) + "***", "mentions logadmin only");
+    }
+
+    @Test
+    void theOutputOfAnotherCommandOrOfOneWithoutArgumentsStaysAsPrinted() {
+        register("say", (sender, args) -> {
+            sender.sendMessage(Component.text("said " + args[0] + " /logadmin " + SECRET));
+            return true;
+        });
+        register("logadmin", (sender, args) -> {
+            sender.sendMessage(Component.text("usage *** " + SECRET));
+            return true;
+        });
+
+        execute("say " + SECRET);
+        execute("logadmin");
+
+        assertThat(completed).containsExactly("said " + SECRET + " /logadmin " + SECRET, "usage *** " + SECRET);
+    }
+
     /** Paper's CraftServer#dispatchCommand puts the whole command line into the exception it throws. */
     private AtomicReference<CommandException> failDispatchLikePaper(Throwable cause) {
         AtomicReference<CommandException> thrown = new AtomicReference<>();
@@ -366,7 +418,7 @@ class CommandExecutionManagerSensitiveTest {
 
                     @Override
                     public void completed(List<String> lines, boolean truncated, long ms) {
-                        // As above: only the framework's own records are asserted.
+                        completed.addAll(lines);
                     }
 
                     @Override

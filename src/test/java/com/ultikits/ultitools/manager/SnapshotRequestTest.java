@@ -46,7 +46,8 @@ class SnapshotRequestTest {
         when(monitor.sampledCpuPercent()).thenReturn(5.0);
         publish("world");
         Executor direct = Runnable::run;
-        telemetry = new AgentTelemetry(monitor, () -> true, clock::get, direct, targets -> { });
+        telemetry = new AgentTelemetry(monitor, () -> true, clock::get, direct, targets -> { },
+                live -> null);
         router = new AgentMessageRouter(capability -> true, capability -> "disabled", () -> 0L);
         router.register("snapshot.request", telemetry);
         channel = new RecordingChannel();
@@ -84,7 +85,8 @@ class SnapshotRequestTest {
     @DisplayName("a request is deferred to the main-thread executor, which sends the snapshots and the result")
     void requestWaitsForTheMainThreadExecutor() {
         TestMainThread mainThread = new TestMainThread();
-        AgentTelemetry deferred = new AgentTelemetry(monitor, () -> true, clock::get, mainThread, targets -> { });
+        AgentTelemetry deferred = new AgentTelemetry(monitor, () -> true, clock::get, mainThread, targets -> { },
+                live -> null);
         AgentMessageRouter deferredRouter = new AgentMessageRouter(capability -> true, capability -> "disabled",
                 () -> 0L);
         deferredRouter.register("snapshot.request", deferred);
@@ -149,7 +151,8 @@ class SnapshotRequestTest {
     @DisplayName("a failure on the main thread still answers the request once with internal_error")
     void mainThreadFailureAnswersInternalErrorOnce() {
         TestMainThread mainThread = new TestMainThread();
-        AgentTelemetry deferred = new AgentTelemetry(monitor, () -> true, clock::get, mainThread, targets -> { });
+        AgentTelemetry deferred = new AgentTelemetry(monitor, () -> true, clock::get, mainThread, targets -> { },
+                live -> null);
         AgentMessageRouter deferredRouter = new AgentMessageRouter(capability -> true, capability -> "disabled",
                 () -> 0L);
         deferredRouter.register("snapshot.request", deferred);

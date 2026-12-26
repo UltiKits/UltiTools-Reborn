@@ -100,6 +100,8 @@ public final class AgentOutboundFeeds {
     private final LocalHistory history;
     private final HistoryRequests historyRequests;
     private final HourlyStats hourly;
+    private final PerformanceSampler performance = new PerformanceSampler(System::nanoTime);
+    private final Predicate<CloudChannel> performanceAccepted;
     private final PluginInventory plugins;
     private volatile Predicate<CloudChannel> pluginDetailsAccepted = channel -> false;
     private final long createdAt;
@@ -126,6 +128,15 @@ public final class AgentOutboundFeeds {
     /** The public TPS reading and error reports outlive individual connections. Main thread only. */
     private boolean tpsClockPrimed;
 
+    /** Builds the feeds of a gateway that accepts no {@code performance}. */
+    public AgentOutboundFeeds(Supplier<ServerMonitorManager> monitor, BooleanSupplier telemetryEnabled,
+                              BooleanSupplier logsEnabled, BooleanSupplier errorsEnabled,
+                              Supplier<ErrorReportCollector> errors, LongSupplier clock, Executor mainThread,
+                              Consumer<List<String>> snapshotRead) {
+        this(monitor, telemetryEnabled, logsEnabled, errorsEnabled, errors, clock, mainThread, snapshotRead,
+                channel -> false);
+    }
+
     /**
      * Builds the feeds with auditing for served snapshot requests.
      *
@@ -137,11 +148,15 @@ public final class AgentOutboundFeeds {
      * @param clock epoch milliseconds for the cadence and rate bucket
      * @param mainThread runs Bukkit work on the main thread
      * @param snapshotRead records the targets of each served snapshot request
+     * @param performanceAccepted whether the gateway behind a channel accepted {@code telemetry:performance}; asked
+     *                            for every {@code status} and every page of minutes
      */
     public AgentOutboundFeeds(Supplier<ServerMonitorManager> monitor, BooleanSupplier telemetryEnabled,
                               BooleanSupplier logsEnabled, BooleanSupplier errorsEnabled,
                               Supplier<ErrorReportCollector> errors, LongSupplier clock, Executor mainThread,
-                              Consumer<List<String>> snapshotRead) {
+                              Consumer<List<String>> snapshotRead,
+                              Predicate<CloudChannel> performanceAccepted) {
+        this.performanceAccepted = Objects.requireNonNull(performanceAccepted, "performanceAccepted");
         this.snapshotRead = Objects.requireNonNull(snapshotRead, "snapshotRead");
         this.monitorSource = monitor;
         this.telemetryEnabled = telemetryEnabled;
@@ -152,7 +167,7 @@ public final class AgentOutboundFeeds {
         this.errorsEnabled = errorsEnabled;
         this.errors = errors;
         this.history = new LocalHistory(clock);
-        this.historyRequests = new HistoryRequests(history);
+        this.historyRequests = new HistoryRequests(history, performanceAccepted);
         this.hourly = new HourlyStats(history, clock, System::nanoTime, () -> ThreadLocalRandom.current()
                 .nextLong(HourlyStats.MIN_DELAY_MS, HourlyStats.MAX_DELAY_MS + 1));
         this.plugins = new PluginInventory(mainThread);
@@ -233,7 +248,8 @@ public final class AgentOutboundFeeds {
                 }
                 if (found != null) {
                     monitor = found;
-                    telemetry = new AgentTelemetry(found, telemetryEnabled, clock, mainThread, snapshotRead)
+                    telemetry = new AgentTelemetry(found, telemetryEnabled, clock, mainThread, snapshotRead,
+                            channel -> performanceAccepted.test(channel) ? performance.latest() : null)
                             .describing(plugins, channel -> pluginDetailsAccepted.test(channel));
                 }
             }
@@ -488,7 +504,16 @@ public final class AgentOutboundFeeds {
     }
 
     /**
-     * The once-a-second main-thread run: one TPS and CPU sample (the first run only starts the TPS clock), a state
+     * Records one server tick; on the main thread, at the end of every tick.
+     *
+     * @param millis how long the tick took
+     */
+    public void tickEnded(double millis) {
+        performance.tickEnded(millis);
+    }
+
+    /**
+     * The once-a-second main-thread run: one TPS, CPU and tick-time sample (the first run only starts the TPS clock), a state
      * sample every {@value #STATE_SAMPLE_PERIOD_SECONDS} seconds while monitoring a live connection, then
      * the telemetry cadence. Scheduled every 20 Bukkit ticks so TPS measures complete tick intervals.
      */
@@ -497,11 +522,7 @@ public final class AgentOutboundFeeds {
         if (current == null) {
             return;
         }
-        if (tpsClockPrimed) {
-            monitor.sampleTpsAndCpu();
-        } else {
-            tpsClockPrimed = monitor.primeTpsClock();
-        }
+        takeSamples();
         recordMinute(current);
         LiveConnection connection = live;
         if (connection == null || !connection.channel().isOpen() || !telemetryEnabled.getAsBoolean()) {
@@ -523,6 +544,18 @@ public final class AgentOutboundFeeds {
         }
     }
 
+    /** Samples TPS and CPU, or starts the TPS clock on the first run, and the tick time while monitoring is on. */
+    private void takeSamples() {
+        if (tpsClockPrimed) {
+            monitor.sampleTpsAndCpu();
+        } else {
+            tpsClockPrimed = monitor.primeTpsClock();
+        }
+        if (telemetryEnabled.getAsBoolean()) {
+            performance.sample();
+        }
+    }
+
     /** Keeps the newest reading of the running minute, stores the one of the minute that ended and counts the hour. */
     private void recordMinute(AgentTelemetry current) {
         if (!history.recording() || !telemetryEnabled.getAsBoolean()) {
@@ -539,6 +572,10 @@ public final class AgentOutboundFeeds {
         }
         int players = Bukkit.getOnlinePlayers().size();
         minute = current.minutePoint(at, players);
+        JsonObject load = performance.latest();
+        if (load != null) {
+            minute.add(LocalHistory.PERFORMANCE, load);
+        }
         history.run(() -> hourly.reading(players));
     }
 

@@ -58,7 +58,8 @@ class OnDemandFeedTest {
 
     private void connect() {
         ServerMonitorManager monitor = new ServerMonitorManager(millis::get, () -> false);
-        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, millis::get, Runnable::run, targets -> { });
+        AgentTelemetry telemetry = new AgentTelemetry(monitor, () -> true, millis::get, Runnable::run, targets -> { },
+                live -> null);
         feed = new OnDemandFeed(channel, (type, payload, ts) -> {
             if (!socketTakes.get()) {
                 return false;

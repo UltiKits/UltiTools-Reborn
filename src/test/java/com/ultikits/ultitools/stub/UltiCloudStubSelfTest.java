@@ -38,6 +38,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -236,11 +238,12 @@ class UltiCloudStubSelfTest {
         assertThat(contract.message("command.execute").ackFirst()).isTrue();
         assertThat(contract.message("player.link.create").replies())
                 .containsExactly("player.link.created", "player.link.completed", "player.link.expired");
-        assertThat(contract.messages()).hasSize(96);
+        assertThat(contract.messages()).hasSize(116);
         assertThat(List.of("server:info", "backups", "commands:formatted", "telemetry:performance",
                 "telemetry:plugin-details")).as("capabilities of requests and of optional fields")
                 .allMatch(contract::knowsCapability);
         assertThat(contract.knowsCapability("no:such-capability")).isFalse();
+        assertThat(contract.optionalFields()).as("each has a case in aFieldWhoseCapabilityWasNotAccepted...").hasSize(5);
     }
 
     @Test
@@ -399,10 +402,12 @@ class UltiCloudStubSelfTest {
     @Test
     void sendBuildsEveryDownTypeFromItsVendoredFixture() throws Exception {
         Login login = login();
-        AgentClient client = connectAndHello(login, "link", "events:players");
+        AgentClient client = connectAndHello(login, "link", "events:players", "files:transfer");
         JsonObject create = frame("player.link.create", "auth-plugin-not-registered.json");
         client.send(create);
         assertThat(stub.gateway().awaitReceived("player.link.create", 1, 5000)).hasSize(1);
+        client.send(frame("files.transfer.abort", "basic.json"));
+        assertThat(stub.gateway().awaitReceived("files.transfer.abort", 1, 5000)).hasSize(1);
         int sent = 0;
         for (UltiCloudStub.MessageType type : stub.contract().messages()) {
             if (!type.down() || "credential.rotate".equals(type.type())) {
@@ -485,6 +490,37 @@ class UltiCloudStubSelfTest {
         assertThat(second.nextFrame(5000).getAsJsonObject("payload").getAsJsonArray("accepted").toString())
                 .as("control: an empty list accepts everything again").isEqualTo("[\"telemetry\",\"logs\"]");
         assertThat(admin("/_stub/refuse", "{\"capabilities\":\"logs\"}").status).isEqualTo(400);
+    }
+
+    @ParameterizedTest(name = "{0} {2} needs {3}")
+    @CsvSource({"command.result, formatted.json, data.formatted, commands:formatted, ''",
+            "status, with-performance.json, performance, telemetry:performance, ''",
+            "plugins.snapshot, with-details.json, plugins[].details, telemetry:plugin-details, notLoaded",
+            "plugins.snapshot, with-details.json, notLoaded, telemetry:plugin-details, plugins[].details",
+            "history.request.result, metrics-with-performance.json, data.points[].performance, "
+                    + "telemetry:performance, ''"})
+    void aFieldWhoseCapabilityWasNotAcceptedMakesTheFrameInvalid(String type, String fixture, String field,
+                                                                 String capability, String without) throws Exception {
+        Login login = login();
+        AgentClient client = connectAndHello(login, "telemetry", "commands");
+        JsonObject carrying = frame(type, fixture);
+        if ("notLoaded".equals(without)) {
+            carrying.getAsJsonObject("payload").remove(without);
+        } else if (!without.isEmpty()) {
+            carrying.getAsJsonObject("payload").getAsJsonArray("plugins")
+                    .forEach(plugin -> plugin.getAsJsonObject().remove("details"));
+        }
+        client.send(carrying);
+        JsonObject error = client.nextFrame(5000);
+        assertThat(error).as("an answer to the frame").isNotNull();
+        assertThat(error.get("replyTo").getAsString()).isEqualTo(carrying.get("id").getAsString());
+        assertThat(error.getAsJsonObject("payload").get("code").getAsString()).isEqualTo("invalid_message");
+        assertThat(error.getAsJsonObject("payload").get("message").getAsString()).contains(field, capability);
+        assertThat(stub.gateway().received(type)).as("a refused frame does not count as received").isEmpty();
+
+        AgentClient accepted = connectAndHello(login, "telemetry", "commands", capability);
+        accepted.send(carrying);
+        assertThat(stub.gateway().awaitReceived(type, 1, 5000)).as("control: the capability was accepted").hasSize(1);
     }
 
     @Test

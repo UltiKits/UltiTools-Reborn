@@ -291,11 +291,18 @@ public final class PluginYmlReader {
      */
     @ApiStatus.Internal
     public static YamlConfiguration load(Reader reader) throws IOException, InvalidConfigurationException {
+        // Permission nodes contain dots, the default separator, and must stay whole keys.
+        return load(reader, '\0');
+    }
+
+    /** The same reading with another path separator, for the framework's own {@code config.yml}. */
+    @ApiStatus.Internal
+    public static YamlConfiguration load(Reader reader, char pathSeparator)
+            throws IOException, InvalidConfigurationException {
         StringWriter text = new StringWriter();
         reader.transferTo(text);
         YamlConfiguration config = new YamlConfiguration();
-        // Permission nodes contain dots, the default separator, and must stay whole keys.
-        config.options().pathSeparator('\0');
+        config.options().pathSeparator(pathSeparator);
         try {
             // First, because YamlConfiguration only notices by running out of stack or memory.
             writtenOutSize(compose(text.toString()), new IdentityHashMap<>());

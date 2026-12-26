@@ -292,7 +292,8 @@ final class RuntimeUiService implements UiService, ContainerHost {
         private void drop(int index) {
             ItemStack rest = remaining.get(index);
             if (!rest.isEmpty()) {
-                Item spawned = player.getWorld().dropItemNaturally(player.getLocation(), rest.clone());
+                Item spawned = player.getWorld().dropItemNaturally(player.getLocation(), rest.clone(),
+                        item -> item.setOwner(player.getUniqueId()));
                 if (spawned.isValid()) {
                     dropped.set(index, rest);
                     remaining.set(index, ItemStack.empty());

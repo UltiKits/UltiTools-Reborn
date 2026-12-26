@@ -1,0 +1,25 @@
+{
+  "v": 2,
+  "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+  "type": "schedule.save",
+  "ts": 1766649600000,
+  "payload": {
+    "revision": 12,
+    "task": {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "name": "Nightly restart",
+      "enabled": true,
+      "when": {
+        "kind": "interval",
+        "minutes": 60
+      },
+      "actions": [
+        {
+          "kind": "command",
+          "command": "say hello"
+        }
+      ],
+      "onlyWhenEmpty": true
+    }
+  }
+}

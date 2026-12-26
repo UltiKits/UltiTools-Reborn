@@ -18,6 +18,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSuggest;
+import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 /**
@@ -244,7 +245,14 @@ public class MethodInvocationCompleter implements TabCompleter {
             
             return filterSuggestions(context, result);
         } catch (Exception e) {
-            logger.log(Level.WARNING, "Failed to invoke suggest method: " + suggestMethod.getName(), e);
+            String failed = "Failed to invoke suggest method: " + suggestMethod.getName();
+            if (CommandExecutionManager.isPanelCompletion()) {
+                // The exception can quote what the panel user typed, for example a password.
+                Throwable cause = e.getCause() == null ? e : e.getCause();
+                logger.log(Level.WARNING, failed + " (" + cause.getClass().getName() + ")");
+            } else {
+                logger.log(Level.WARNING, failed, e);
+            }
             return Collections.emptyList();
         }
     }

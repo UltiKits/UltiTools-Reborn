@@ -1,0 +1,15 @@
+{
+  "expect": "invalid_message",
+  "why": "10 MiB 最多 40 块，编号从 0 起",
+  "frame": {
+    "v": 2,
+    "id": "01JB2Z8Y3K4M5N6P7Q8R9S0TVW",
+    "type": "files.upload.chunk",
+    "ts": 1766649600000,
+    "payload": {
+      "transferId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "index": 40,
+      "data": "aGVsbG8sIHdvcmxk"
+    }
+  }
+}
