@@ -39,7 +39,7 @@ As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Mave
 As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
 As of `7.11.0`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
-As of `7.12.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.11.0` from Maven Central.
+As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -908,8 +908,6 @@ If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
-### Data and storage (7.12)
-
 ### Commands (7.12)
 
 #### `/ul schedule` (7.12)
@@ -924,10 +922,6 @@ of `/ul` they need operator status, and they work in the console without a panel
 
 The help text of `/ul` has two more lines for them. Module authors and external plugin developers who compare the
 message `ul.help` exactly should update the check, and add the lines to a message override to keep the help complete.
-
-### User interfaces (7.12)
-
-### Configuration (7.12)
 
 ### Scheduling (7.12)
 
@@ -1118,9 +1112,11 @@ Rename the action, and have the panel side send the new `action`. Other actions 
   - Known limitations: a crash while a finished upload is being written leaves its temporary file,
     `.ultitools-copy-<number>.tmp` beside the target, which is never deleted by itself; delete it once no upload or copy
     is running. On a file system without hard links, a crash at the moment a file gets its new name can leave an empty
-    file of that name, and what another program writes into that file at that moment is lost, as for a copy. When 64
-    file requests of the panel are already waiting, the request that ends an upload is refused (`rate_limited`) and the
-    upload stays open; it can be ended again within 60 seconds.
+    file of that name, and what another program writes into that file at that moment is lost, as for a copy.
+  - The panel's requests for files, `server.properties`, pending module changes and, as of 7.12.0, scheduled tasks are
+    handled one after the other, so the last ones also wait while a file is copied or transferred; the tasks themselves
+    run on time. When 64 of these requests are already waiting, the next is refused (`rate_limited`). If it was the one
+    that ends an upload, the upload stays open; it can be ended again within 60 seconds.
   - Each upload the panel ends is one entry `files.upload.commit` in the remote action log, refused or not. Downloads,
     and uploads that never get that far, are not recorded.
   - Modules and external plugins need no change. They are not told about an uploaded file and see it when they next look,
@@ -1140,8 +1136,9 @@ Rename the action, and have the panel side send the new `action`. Other actions 
 
 As of 7.12.0, UltiTools no longer reads a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than
 100,000 values once every use is written out. Before, a file of a few hundred bytes could use up the server's memory.
-The log says `its anchors repeat too much`. For comparison, EssentialsX 2.22.0, with 67 KB of commands and permissions,
-holds 3,718 values.
+For a module, the server console says `its anchors repeat too much` at startup; `logs/latest.log` only has the refusal,
+`ULTI-6006`, without this reason. For comparison, EssentialsX 2.22.0, with 67 KB of commands and permissions, holds
+3,718 values.
 
 - A module with such a `plugin.yml` is not loaded, as with any other unreadable descriptor.
 - An external plugin still loads if Paper accepts the file. UltiTools then does not know the `softdepend` list of its
@@ -1151,10 +1148,6 @@ holds 3,718 values.
 
 Module authors and external plugin developers: nothing to change, unless a descriptor repeats large anchors; then write
 the values once and rebuild.
-
-### Services and helpers (7.12)
-
-### Test kit (7.12)
 
 ## 7.11
 
@@ -6889,8 +6882,9 @@ working until the connection closes, except those that need the server thread, w
   connection is still open when its 20 seconds are over; that answer has `complete: false`.
 
 The disable waits, at most 5 seconds, for changes already under way,
-including work handed to a module responder or the player-link handler, so no change happens after the remote
-action log closes.
+including work handed to a module responder or the player-link handler, and, as of 7.12.0, at most 3 seconds more
+for changes to the scheduled tasks. A change therefore normally ends before the remote action log closes; when one
+takes longer, the server log has a warning.
 
 ### Smaller UltiCloud client changes (as of 6.5.0)
 
@@ -6984,8 +6978,12 @@ take.
   10 minutes after the result; a line printed later still is dropped, with one WARNING naming the command.
 - **File and property requests share one worker per connection.** They run in arrival order on one thread, so a
   slow `files.list` delays the next file or property request, never
-  heartbeats, acknowledgements or other request types. More than 64 waiting requests are answered
-  `rate_limited`, and a switch turned off while a request already waits does not stop that request.
+  heartbeats, acknowledgements or other request types. Requests for pending module changes and, as of 7.12.0,
+  scheduled-task requests share this worker too (see
+  [Transferring files with the panel](#transferring-files-with-the-panel-712)). More than 64 waiting requests are
+  answered `rate_limited`. A switch turned off while a `files.list`, `files.read`, `files.write`, `files.delete`,
+  `properties.get` or `properties.update` already waits does not stop that request; the others check their switch, if
+  they have one, when their turn comes.
 - **Error-report attribution.** `error.report.moduleName` is `null` when no loaded module can be identified.
   Command executors and AOP beans are attributed by their concrete class's JAR (see
   [Error-report ownership and text bounds](#error-report-ownership-and-text-bounds-as-of-650)); an unavailable,
