@@ -55,17 +55,6 @@ class PlayerDataLockTest {
     private static final UUID ALICE = new UUID(9, 1);
     private static final UUID BOB = new UUID(9, 2);
 
-    @Table("player_data_lock")
-    public static class Wallet extends BaseDataEntity<String> {
-        private static final long serialVersionUID = 1L;
-        @Column("cash")
-        private long cash;
-
-        private Wallet() {
-            // Creates the row of a player who has none, and reads stored ones.
-        }
-    }
-
     @TempDir
     private Path directory;
     private final ExecutorService tasks = Executors.newCachedThreadPool();
@@ -77,6 +66,17 @@ class PlayerDataLockTest {
     private PlayerData<Wallet> wallets;
     /** Not from the pool, like another process that has the file open. */
     private Connection other;
+
+    @Table("player_data_lock")
+    public static class Wallet extends BaseDataEntity<String> {
+        private static final long serialVersionUID = 1L;
+        @Column("cash")
+        private long cash;
+
+        private Wallet() {
+            // Creates the row of a player who has none, and reads stored ones.
+        }
+    }
 
     @BeforeEach
     void open() throws SQLException {
@@ -123,7 +123,8 @@ class PlayerDataLockTest {
 
     private void other(String sql) throws SQLException {
         try (Statement statement = other.createStatement()) {
-            statement.execute(sql);
+            // Only constant statements of this class are passed in.
+            statement.execute(sql); // nosemgrep
         }
     }
 
