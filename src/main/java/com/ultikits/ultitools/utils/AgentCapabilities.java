@@ -31,8 +31,10 @@ import com.ultikits.ultitools.entities.Capability;
  * telemetry they are part of. {@code commands:complete} is always declared too: it says only that this version supports
  * it, and its handler answers {@code disabled_by_config} while {@code COMMANDS} is off (contract 2.4.0).
  * {@code files:manage} (contract 2.4.0) is always declared: it means that this version has the feature, and its handler
- * answers {@code disabled_by_config} while {@code FILE_WRITE} is off. {@code backups} is never declared. Module names
- * {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list never exceeds {@link #MAX_NAMES}.
+ * answers {@code disabled_by_config} while {@code FILE_WRITE} is off. {@code schedule} (contract 2.5.0)
+ * is always declared as well, and {@link ScheduleRequestHandler} answers {@code disabled_by_config} while a switch is
+ * off. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted, and the whole list
+ * never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
  * switch again for every request; a switch turned off after the handshake refuses the request with
@@ -66,6 +68,8 @@ final class AgentCapabilities {
     static final String COMMAND_COMPLETION = "commands:complete";
     /** Always declared; the file handler checks {@link Capability#FILE_WRITE} and names it when it is off. */
     static final String FILES_MANAGE = "files:manage";
+    /** Always declared; {@link ScheduleRequestHandler} checks its switches and names the one that is off. */
+    static final String SCHEDULE = "schedule";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -139,6 +143,7 @@ final class AgentCapabilities {
         names.add(TELEMETRY_PERFORMANCE);
         names.add(COMMAND_COMPLETION);
         names.add(FILES_MANAGE);
+        names.add(SCHEDULE);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -163,9 +168,9 @@ final class AgentCapabilities {
     /**
      * @param contractCapability a contract capability name, or the module sentinel
      * @return whether the operator allows it now: its switch for a mapped name; always for {@code power} and
-     *         {@code players:directory}, {@code players:bans}, {@code worlds:settings}, {@code commands:complete} and
-     *         {@code files:manage} (their handlers apply the switches), {@code link}, module names and the module sentinel; never for {@code backups} or an
-     *         unknown name
+     *         {@code players:directory}, {@code players:bans}, {@code worlds:settings}, {@code commands:complete},
+     *         {@code files:manage} and {@code schedule} (their handlers apply the switches), {@code link}, module names and
+     *         the module sentinel; never for {@code backups} or an unknown name
      */
     boolean enabled(String contractCapability) {
         if (contractCapability == null) {
@@ -178,6 +183,7 @@ final class AgentCapabilities {
                 || TELEMETRY_PERFORMANCE.equals(contractCapability)
                 || COMMAND_COMPLETION.equals(contractCapability)
                 || FILES_MANAGE.equals(contractCapability)
+                || SCHEDULE.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;

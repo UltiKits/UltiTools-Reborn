@@ -212,7 +212,7 @@ class InboundWiringTest {
                 "commands", "players:actions", "files:read", "config:read", "files:write", "config:write",
                 "properties:read", "properties:write", "power", "link", "upm:pending", "on-demand",
                 "players:directory", "players:bans", "worlds:settings", "telemetry:performance",
-                "commands:complete", "files:manage",
+                "commands:complete", "files:manage", "schedule",
                 "modules:ultimail@1.2.0");
         assertThat(hello.getAsJsonObject("payload").getAsJsonObject("settings").get("powerActionsEnabled")
                 .getAsBoolean()).isFalse();

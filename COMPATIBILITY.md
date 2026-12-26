@@ -950,6 +950,8 @@ use; there is no API for them.
   be saved, the server does not restart, and the log says why.
 - **Disabling.** `/ul schedule disable all` cancels every countdown. Disabling a single task cancels its countdown
   too, except when somebody started that task by hand while it was already disabled: that restart continues.
+- **Creating tasks.** Tasks are created in the panel, as [described below](#managing-the-scheduled-tasks-from-the-panel-712).
+  `/ul schedule list` and `/ul schedule disable all` also work without the panel.
 - **The file.** The tasks are kept in `.ultikits/schedule.json` in the server root. The file belongs to the framework;
   do not edit it. If it cannot be read at startup, no task runs, one warning names the file, and the framework leaves
   it unchanged. Repair or remove it and restart. If the server process dies during a countdown, that run leaves no
@@ -961,6 +963,33 @@ use; there is no API for them.
 Module authors and external plugin developers: a scheduled command reaches your command with the same kind of sender as
 a command from the panel, at any time and possibly with nobody online. Arguments of commands registered in the
 `SensitiveCommandRegistry` are hidden in the action log as they are for panel commands.
+
+#### Managing the scheduled tasks from the panel (7.12)
+
+As of 7.12.0, the panel can list, create, change, delete and start the scheduled tasks (capability `schedule`).
+
+- **Switches.** Reading the list follows `ultipanel.capabilities.monitoring`. Everything else needs the new switch
+  `ultipanel.capabilities.schedule`, which is `false` by default. The first start after the upgrade inserts
+  `schedule: false` with its comments under `ultipanel.capabilities` in an existing `config.yml`; the rest of the file
+  stays as it is. If the framework cannot add it without changing other parts of the file, for example because values
+  are aligned by hand, it leaves the file alone and logs a warning. The switch then counts as off; add the line
+  yourself. To manage tasks from the panel, set it to `true` and run `/ul reload`. While it is off, the tasks that
+  already exist keep running.
+- **What a task may contain.** Saving an enabled task also needs `ultipanel.capabilities.commands` if it runs commands
+  and `ultipanel.capabilities.power-actions` if it restarts the server, and none of its commands may be on
+  `ultipanel.commands.blocklist`. A disabled task is saved without these checks, so they never prevent turning a task off.
+  They are made again before every run.
+- **The switches are not in the `hello`.** It declares `schedule` whatever they say. A request whose switch is off is
+  answered `disabled_by_config`, with the key in `details.setting`.
+- **Two people at once.** Every change names the version of the list it was made from. If the tasks were changed in the
+  meantime, nothing is saved and the panel is told `schedule_changed`. The same rule keeps a request that is
+  repeated after a lost connection from creating a second task.
+- **What others can see.** Whoever may read the list in the panel sees the commands exactly as they were entered,
+  including arguments that are hidden elsewhere. Do not put passwords into a scheduled command. The remote action log
+  names the action and the task, without the text of its commands and announcements; a command that runs has its own
+  entry, as described above.
+
+Existing modules and external plugins need no change.
 
 ### Events and panel (7.12)
 
@@ -979,6 +1008,16 @@ As of 7.12.0, the 20 message names that panel protocol 2.5.0 adds belong to the 
 name or identifier is. If a module lets the exception escape from `registerSelf()`, the framework logs it and does not
 load that module. If an external plugin lets it escape from `onEnable()`, Paper logs it and disables that plugin.
 Rename the action, and have the panel side send the new `action`. Other actions under the same prefix keep working.
+
+#### New `Capability` constant and the limit on capability names (7.12)
+
+- As of 7.12.0, the public enum `Capability` has one more constant, `SCHEDULE`. In a module or external plugin compiled
+  against an earlier version, a `switch` expression over `Capability` without a `default` throws `MatchException` when it
+  meets it. Add a `default` branch and recompile; other code needs no change.
+- Known limitation: a connection declares at most 64 capability names, the framework's own first. As of 7.12.0 there
+  is one more of those, which leaves 46 names for modules and external plugins that answer panel requests with the
+  default switches, and 39 with every switch on (47 and 40 in 7.11.0). Those that no longer fit, the last in
+  alphabetical order of their identifiers, have no panel functions, and the log does not say which they are.
 
 ### Module loading and components (7.12)
 
@@ -6576,6 +6615,7 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 | Player list (as of 7.11.0) | `players.search` and `players.get`: everyone who ever played on the server | `monitoring` |
 | Player bans (as of 7.11.0) | `bans.list`, `bans.add`, `bans.remove` on the server's own player ban list | `monitoring` (list), `player-bans` (add, remove) |
 | World settings (as of 7.11.0) | `world.settings.get`, `world.settings.update`, `world.save` | `monitoring` (get), `world-settings` (update, save) |
+| Scheduled tasks (as of 7.12.0) | `schedule.list`, `schedule.save`, `schedule.delete`, `schedule.run` on [the tasks the server runs on a schedule](#managing-the-scheduled-tasks-from-the-panel-712) | `monitoring` (list), `schedule` (save, delete, run) |
 | Telemetry and snapshot requests | `status` (as of 7.11.0 with [tick times and counts](#events-and-panel-711)), `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
@@ -6636,7 +6676,9 @@ the changelogs across pages. JAR size and hash verification are unchanged.
 `action` of a file, configuration or `server.properties` request is the protocol 2.1.0 request type
 (`files.read`, `files.list`, `files.write`, `files.delete`, `config.update`, `properties.get`, `properties.update`);
 as of 7.11.0 the same holds for `files.create`, `files.move`, `files.copy`, `bans.add`, `bans.remove`,
-`world.settings.update` and `world.save`;
+`world.settings.update` and `world.save`; as of 7.12.0, it holds for `schedule.delete` and `schedule.run`, while
+`schedule.save` is written as `schedule.save.create` or `schedule.save.update`, and as `schedule.save` when its switch
+is off;
 power and player actions are `server.power.<action>`
 and `player.action.<action>`, and a run or blocked command keeps `execute_command` (a switch refusal is written with
 the request type, `command.execute`). A permitted file request that
@@ -6645,7 +6687,8 @@ matches) is `DENIED` with the reply’s message as `reason`. `ALLOWED` means the
 request was carried out: the file read, the directory listed, the change made, at least one configuration key
 written. A request refused because its `ultipanel.capabilities.*` switch is off is one `DENIED` line from the switch
 gate. As of 7.11.0, the read-only requests `bans.list`, `players.search`, `players.get`, `world.settings.get` and
-`command.complete` are the exception: they write no line, also when their switch is off. A served `snapshot.request`
+`command.complete` and, as of 7.12.0, `schedule.list` are the exception: they write no line, also when their switch is
+off. A served `snapshot.request`
 is one `ALLOWED` line with capability `MONITORING`, actor `panel` and the requested target names joined by commas in
 request order as its target. A malformed request,
 `config.tree`, `config.entries`, unsolicited telemetry and module requests write no line, and from the first step
@@ -6691,7 +6734,8 @@ From the first step of UltiTools' disable, every request that would change serve
 explicit failure saying the server is shutting down: `command.execute` and `server.power` are acknowledged and
 then fail, so a redelivery after the restart is acknowledged and never run; `files.write`, `files.delete`,
 `properties.update`, `config.update`, `player.action` and `module.request` fail with `internal_error`, as do, as of
-7.11.0, `files.create`, `files.move`, `files.copy`, `bans.add`, `bans.remove`, `world.settings.update` and `world.save`;
+7.11.0, `files.create`, `files.move`, `files.copy`, `bans.add`, `bans.remove`, `world.settings.update` and `world.save`,
+and, as of 7.12.0, `schedule.save`, `schedule.delete` and `schedule.run`;
 `credential.rotate` gets a generic error, and the gateway sends it again after the next `welcome`. A
 `player.link.completed` is left unanswered and delivered again after the restart. Read-only requests keep
 working until the connection closes, except those that need the server thread, which takes no more work then:

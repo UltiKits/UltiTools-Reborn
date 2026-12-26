@@ -141,7 +141,8 @@ class ShutdownGateTest {
         assertThat(ShutdownGate.coveredTypes()).containsExactly("command.execute", "server.power", "files.write",
                 "files.delete", "files.create", "files.move", "files.copy", "properties.update", "config.update", "player.action",
                 "bans.add", "bans.remove", "module.request",
-                "world.settings.update", "world.save", "credential.rotate", "player.link.completed");
+                "world.settings.update", "world.save", "schedule.save", "schedule.delete", "schedule.run",
+                "credential.rotate", "player.link.completed");
         assertThat(downTypes()).containsAll(ShutdownGate.coveredTypes());
     }
 

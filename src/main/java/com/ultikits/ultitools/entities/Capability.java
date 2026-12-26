@@ -7,7 +7,7 @@ import java.util.List;
 import com.ultikits.ultitools.UltiTools;
 
 /**
- * The panel-facing remote surface, sliced into twelve independently-switchable capabilities plus
+ * The panel-facing remote surface, sliced into thirteen independently-switchable capabilities plus
  * the {@link #NONE} sentinel for protocol-level messages.
  * <p>
  * Each config-backed constant owns its own {@code ultipanel.capabilities.*} key, its own D-08
@@ -79,6 +79,16 @@ public enum Capability {
     WORLD_SETTINGS("world-settings", false, Arrays.asList(
             "Whether the panel may change a world's game rules, difficulty, PvP, time and weather, and save a world.",
             "面板是否可以修改世界的游戏规则、难度、PvP、时间与天气，以及保存世界。"
+    )),
+    /**
+     * Changing and starting scheduled tasks from the panel; reading them follows {@link #MONITORING}, and saved tasks
+     * keep running while this is off.
+     *
+     * @since 7.12.0
+     */
+    SCHEDULE("schedule", false, Arrays.asList(
+            "Whether the panel may create, change, delete and start scheduled tasks. Existing tasks keep running while this is off.",
+            "面板是否可以新建、修改、删除和手动运行定时任务。关闭后，已有的任务照常运行。"
     )),
 
     /**

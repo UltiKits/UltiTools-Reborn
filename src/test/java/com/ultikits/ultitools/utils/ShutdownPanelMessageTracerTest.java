@@ -229,6 +229,9 @@ class ShutdownPanelMessageTracerTest {
                     {"files.copy", "basic", "files.copy.result"},
                     {"properties.update", "motd-and-view-distance", "properties.update.result"},
                     {"module.request", "ultimail", "module.response"},
+                    {"schedule.save", "create-weekly", "schedule.save.result"},
+                    {"schedule.delete", "basic", "schedule.delete.result"},
+                    {"schedule.run", "basic", "schedule.run.result"},
             };
             for (String[] change : changes) {
                 String id = session.send(change[0], change[1], null).get("id").getAsString();
