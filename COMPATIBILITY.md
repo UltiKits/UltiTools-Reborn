@@ -1026,6 +1026,24 @@ done the panel is told that the list is incomplete. After that, joins and quits 
 - Paper gives no profile for a banned name that is longer than 16 characters, has a space or is outside printable
   ASCII. Such a ban is still listed, but its `name` is `null` unless the UUID is the offline-mode one of that name.
 
+As of 7.11.0, a linked server also reports how busy it is before the TPS drops: the average and the longest
+tick time of the last minute, and how many entities and loaded chunks all worlds have together. They are in the
+optional `performance` object of `status` and of the stored minutes behind the panel's 7-day curves. Earlier
+versions reported 20 TPS alike for 10 ms and for 48 ms a tick.
+
+- The `hello` declares the new capability `telemetry:performance`, whatever the switches say. There is no new
+  configuration key: `ultipanel.capabilities.monitoring` (default `true`) decides whether the values are recorded
+  and sent.
+- A gateway that does not accept `telemetry:performance` gets none of the new fields, neither in `status` nor in
+  the history. The console line about capabilities the cloud did not accept then names it.
+- A value the server cannot give is `null`, not 0. Tick times are `null` until the first tick is measured and once
+  the server has been paused for a minute, because a paused server ends no ticks. A tick counts when it ends, so a
+  freeze shows after it is over.
+- Minutes stored before the update have no `performance`. After a downgrade to 7.10.x, `metrics.jsonl` is still
+  read in full and the new fields are ignored; no minute is lost.
+
+Neither modules nor external plugins using `UltiToolsAPI.connect(this)` need a change.
+
 #### New reserved panel message names (7.11)
 
 As of 7.11.0, the 28 message names that panel protocol 2.4.0 adds belong to the framework:
@@ -6413,7 +6431,7 @@ set; a changed `power-actions` value alone does not reconnect and is reported to
 | Commands | `command.execute` answered by `command.ack` before it runs and `command.result` with the output lines the command printed before its dispatch returned (capped, with `truncated`). Lines it prints later, for example from an asynchronous body, are written to the server console and reach the panel through the log stream, not the result. The blocklist applies | `commands` |
 | Power | `server.power` (stop, restart) answered by `command.ack` and `server.power.result`, sent before the stop begins; `power_disabled` when the switch is off | `power-actions` |
 | Structured player actions | `player.action` (kick, game mode, teleport to a player or to coordinates) and its result; `player_not_online`, `world_not_found` | `player-actions` |
-| Telemetry and snapshot requests | `status`, `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
+| Telemetry and snapshot requests | `status` (as of 7.11.0 with [tick times and counts](#events-and-panel-711)), `players.snapshot`, `plugins.snapshot`, `worlds.snapshot`; `snapshot.request` pushes the requested snapshots, then answers | `monitoring` |
 | Log stream and events | `log.lines` (sensitive commands redacted), `error.report`, reliable `player.join` and `player.leave`, `player.command` (name only), `outbox.overflow` | `logs`, `player-events`, `ultipanel.logging.error-reporting.enabled` |
 | Structured configuration | `config.tree`, `config.entries`, `config.update` over the configuration files of loaded modules; an update writes only the named keys through the write gate and answers `file_changed` when the file's SHA-256 is not the `baseVersion` | `file-read` (read), `file-write` (write) |
 | Files with versions | `files.list`, `files.read` (content, `version` = SHA-256 of the raw bytes), `files.write` (requires `baseVersion`, `file_changed` on mismatch), `files.delete` (files only), inside the editable roots | `file-read`, `file-write`, `file-delete` |

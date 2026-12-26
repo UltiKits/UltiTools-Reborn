@@ -21,6 +21,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -34,6 +35,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.server.ServerLoadEvent;
 import org.jetbrains.annotations.ApiStatus;
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
@@ -162,7 +164,7 @@ public final class CloudFeatures {
         this.outbound = new AgentOutboundFeeds(bindings.monitor, () -> capabilities.enabled(TELEMETRY),
                 () -> capabilities.enabled("logs"), () -> capabilities.enabled("errors"),
                 bindings.errors == null ? () -> null : bindings.errors, bindings.clock, bindings.mainThread,
-                this::recordSnapshotRead);
+                this::recordSnapshotRead, live -> gatewayAccepted(live, AgentCapabilities.TELEMETRY_PERFORMANCE));
         this.playerDirectory = bindings.levelDirectory == null || bindings.mainThread == null ? null
                 : new PlayerDirectory(new PlayerFiles(bindings.levelDirectory), bindings.mainThread,
                         bindings.listeners, () -> bindings.switches.test(Capability.MONITORING));
@@ -488,6 +490,9 @@ public final class CloudFeatures {
                 return;
             }
             mainTimerCancel = bindings.mainTimer.apply(outbound::mainThreadSecond);
+            if (bindings.tickEnds != null) {
+                bindings.tickEnds.accept(outbound::tickEnded);
+            }
         }
     }
 
@@ -797,9 +802,23 @@ public final class CloudFeatures {
         return ledger;
     }
 
+    /** Reads the length of each tick, which Paper measures from its start to the end of its work, without the sleep. */
+    private record TickListener(DoubleConsumer ticks) implements Listener {
+        @EventHandler(priority = EventPriority.MONITOR)
+        public void onTickEnd(ServerTickEndEvent event) {
+            ticks.accept(event.getTickDuration());
+        }
+    }
+
     /** @return the bindings these features were built from */
     Bindings bindings() {
         return bindings;
+    }
+
+    /** @return whether {@code channel} belongs to the current connection and its gateway accepted {@code capability} */
+    private boolean gatewayAccepted(CloudChannel channel, String capability) {
+        AgentProtocol current = protocol;
+        return current != null && current.channel() == channel && current.acceptedCapabilities().contains(capability);
     }
 
     private CloudChannel liveChannel() {
@@ -886,6 +905,11 @@ public final class CloudFeatures {
          * Ticks, not a wall-clock hop, so the TPS sample measures the server.
          */
         Function<Runnable, Runnable> mainTimer;
+        /**
+         * Hands the length of every later server tick, in milliseconds, to a consumer on the server thread until the
+         * plugin is disabled; {@code null} measures no ticks.
+         */
+        Consumer<DoubleConsumer> tickEnds;
         /** Epoch milliseconds for the telemetry cadence and the log rate bucket. */
         LongSupplier clock = System::currentTimeMillis;
 
@@ -923,6 +947,11 @@ public final class CloudFeatures {
                     }
                 };
             };
+            bindings.tickEnds = ticks -> bindings.mainThread.execute(() -> {
+                if (plugin.isEnabled()) {
+                    Bukkit.getPluginManager().registerEvents(new TickListener(ticks), plugin);
+                }
+            });
             bindings.power = BukkitPowerExecutor::create;
             bindings.actionLog = entry -> {
                 try {

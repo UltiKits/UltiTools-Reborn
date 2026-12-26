@@ -27,7 +27,8 @@ import com.ultikits.ultitools.entities.Capability;
  * to the server. {@code upm:pending} is always declared for listing and revoking pending module changes, with no
  * operator switch. {@code players:directory}, {@code players:bans} and {@code worlds:settings} are always declared too:
  * they say only that this version supports them, and their handlers answer {@code disabled_by_config} while the switch
- * is off (contract 2.4.0). {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted,
+ * is off (contract 2.4.0). {@code telemetry:performance} is always declared; its values are sent only with the
+ * telemetry they are part of. {@code backups} is never declared. Module names {@code modules:<id>@<X.Y.Z>} follow, sorted,
  * and the whole list never exceeds {@link #MAX_NAMES}.
  * <p>
  * <b>Per request (S-66).</b> The hello list changes only on the next connection, so {@link #enabled(String)} reads the
@@ -56,6 +57,8 @@ final class AgentCapabilities {
     static final String PLAYER_DIRECTORY = "players:directory";
     /** Always declared; {@link WorldSettingsHandler} checks its switches and names the one that is off. */
     static final String WORLD_SETTINGS = "worlds:settings";
+    /** The {@code performance} fields. Declared whatever the switch: it says what this version can send. */
+    static final String TELEMETRY_PERFORMANCE = "telemetry:performance";
     private static final String MODULE_PREFIX = "modules:";
     private static final String UNAVAILABLE = "This capability is not available on this server.";
 
@@ -126,6 +129,7 @@ final class AgentCapabilities {
         names.add(PLAYER_DIRECTORY);
         names.add(BansHandler.CAPABILITY);
         names.add(WORLD_SETTINGS);
+        names.add(TELEMETRY_PERFORMANCE);
         List<String> modules = moduleNames.get();
         if (modules != null) {
             for (String module : new TreeSet<>(modules)) {
@@ -162,6 +166,7 @@ final class AgentCapabilities {
                 || ON_DEMAND.equals(contractCapability) || PLAYER_DIRECTORY.equals(contractCapability)
                 || BansHandler.CAPABILITY.equals(contractCapability)
                 || WORLD_SETTINGS.equals(contractCapability)
+                || TELEMETRY_PERFORMANCE.equals(contractCapability)
                 || AgentProtocol.MODULE_CAPABILITY_SENTINEL.equals(contractCapability)
                 || contractCapability.startsWith(MODULE_PREFIX)) {
             return true;
