@@ -40,7 +40,7 @@ As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Mav
 As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
 As of `7.11.0`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
 As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Central.
-As of `7.12.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
+As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -941,6 +941,7 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     fail to start. The old copy keeps running. Try the update again later, or restart the server.
     The old copy waits in the same way. If a transaction of the new copy stays open on the table for longer than 5
     seconds, a save that the old copy makes during its unload throws `DataAccessException` and is not stored.
+    Each such save waits up to 5 seconds of its own.
 - **Do not convert stored values while a running module is replaced.** For example, a new version turns an amount in
   coins into cents during its start, and the old copy then saves its last amount during its unload. If the new version
   converted the field in place and marked the row, the field holds coins again, the mark stays, and the amount is
@@ -989,7 +990,8 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - Known limitation: if the lock is still held when the 10 seconds of an unload are over, each change that has begun
     makes its last try, up to ten at a time and for about 3 seconds each. A direct read or write of the same database
     in `@PreDestroy` or `unregisterSelf()` can then wait a few seconds for a free connection.
-  - JSON and MySQL are unchanged.
+  - JSON and MySQL do not repeat a change. For `json` while a running module is replaced, see the entry above on the
+    three things that are different then.
 - As of 7.12.1, every write on SQLite that waits for the lock looks for it every millisecond (#2046). Previously the
   interval grew to 10 ms, so a writer that kept writing with short gaps could make others miss every gap. The wait
   still ends after 3 seconds, and direct `DataOperator` calls are still not repeated. While ten connections wait at
@@ -1301,9 +1303,9 @@ Rename the action, and have the panel side send the new `action`. Other actions 
 
 As of 7.12.0, UltiTools no longer reads a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than
 100,000 values once every use is written out. Before, a file of a few hundred bytes could use up the server's memory.
-For a module, the server console says `its anchors repeat too much` at startup; `logs/latest.log` only has the refusal,
-`ULTI-6006`, without this reason. For comparison, EssentialsX 2.22.0, with 67 KB of commands and permissions, holds
-3,718 values.
+For a module, the server console says `its anchors repeat too much` at startup. In 7.12.0, `logs/latest.log` only has the
+refusal, `ULTI-6006`, without this reason; [as of 7.12.1](#module-loading-7121) it has both. For comparison, EssentialsX
+2.22.0, with 67 KB of commands and permissions, holds 3,718 values.
 
 - A module with such a `plugin.yml` is not loaded, as with any other unreadable descriptor.
 - An external plugin still loads if Paper accepts the file. UltiTools then does not know the `softdepend` list of its
@@ -2815,6 +2817,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.10.1 | `71001` |
 | 7.11.0 | `71100` |
 | 7.12.0 | `71200` |
+| 7.12.1 | `71201` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
