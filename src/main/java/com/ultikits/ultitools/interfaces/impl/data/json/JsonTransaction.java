@@ -20,7 +20,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
 
 /**
- * One JSON transaction's staged writes: for every {@link SimpleJsonDataOperator} the transaction
+ * One JSON transaction's staged writes: for every {@link JsonTable} the transaction
  * has written, an overlay of staged puts and deletes, kept in first-touch order.
  * <p>
  * A write made inside the transaction is staged here instead of reaching the operator's
@@ -99,11 +99,11 @@ public final class JsonTransaction {
 
     private final JsonTransactionManager manager;
 
-    /** One overlay per operator this transaction has written, in first-touch order. */
-    private final Map<SimpleJsonDataOperator<?>, Overlay<?>> overlays = new LinkedHashMap<>();
+    /** One overlay per table this transaction has written, in first-touch order. */
+    private final Map<JsonTable, Overlay<BaseDataEntity<String>>> overlays = new LinkedHashMap<>();
 
     /** The table locks this transaction holds, in the order it took them, with the lock table of each. */
-    private final Map<SimpleJsonDataOperator<?>, JsonLockTable> heldLocks = new LinkedHashMap<>();
+    private final Map<JsonTable, JsonLockTable> heldLocks = new LinkedHashMap<>();
 
     /** Whether a first read of a table also takes its lock ({@code REPEATABLE_READ}, {@code SERIALIZABLE}). */
     private boolean lockAtFirstRead;
@@ -124,18 +124,16 @@ public final class JsonTransaction {
     }
 
     /**
-     * The overlay this transaction keeps for {@code operator}, or {@code null} if the transaction
-     * has not written it.
+     * The overlay this transaction keeps for {@code operator}'s table, or {@code null} if the
+     * transaction has not written it.
      */
-    @SuppressWarnings("unchecked")
-    <T extends BaseDataEntity<String>> Overlay<T> overlay(SimpleJsonDataOperator<T> operator) {
-        return (Overlay<T>) overlays.get(operator);
+    Overlay<BaseDataEntity<String>> overlay(SimpleJsonDataOperator<?> operator) {
+        return overlays.get(operator.table());
     }
 
-    /** The overlay for {@code operator}, created (in first-touch order) if this is its first write. */
-    @SuppressWarnings("unchecked")
-    <T extends BaseDataEntity<String>> Overlay<T> overlayForWrite(SimpleJsonDataOperator<T> operator) {
-        return (Overlay<T>) overlays.computeIfAbsent(operator, key -> new Overlay<T>(operator.revision()));
+    /** The overlay for {@code operator}'s table, created (in first-touch order) if this is its first write. */
+    Overlay<BaseDataEntity<String>> overlayForWrite(SimpleJsonDataOperator<?> operator) {
+        return overlays.computeIfAbsent(operator.table(), table -> new Overlay<>(operator, table.revision));
     }
 
     /**
@@ -232,7 +230,7 @@ public final class JsonTransaction {
      * exception propagates.
      */
     private void lock(SimpleJsonDataOperator<?> operator) {
-        if (heldLocks.containsKey(operator)) {
+        if (heldLocks.containsKey(operator.table())) {
             return;
         }
         JsonLockTable table = operator.lockTable();
@@ -246,7 +244,7 @@ public final class JsonTransaction {
             markRollbackOnly();
             throw failedWait;
         }
-        heldLocks.put(operator, table);
+        heldLocks.put(operator.table(), table);
     }
 
     /**
@@ -266,7 +264,7 @@ public final class JsonTransaction {
 
     /** Whether this transaction has staged any write for {@code operator}. */
     boolean hasStagedWrites(SimpleJsonDataOperator<?> operator) {
-        Overlay<?> overlay = overlays.get(operator);
+        Overlay<?> overlay = overlay(operator);
         return overlay != null && !overlay.isEmpty();
     }
 
@@ -314,22 +312,16 @@ public final class JsonTransaction {
      */
     private List<JsonJournal.Entry> buildRecord() {
         List<JsonJournal.Entry> record = new ArrayList<>();
-        for (Map.Entry<SimpleJsonDataOperator<?>, Overlay<?>> entry : overlays.entrySet()) {
+        for (Map.Entry<JsonTable, Overlay<BaseDataEntity<String>>> entry : overlays.entrySet()) {
             try {
-                addEntries(entry.getKey(), entry.getValue(), record);
+                entry.getValue().operator.journalEntries(entry.getValue(), record);
             } catch (IllegalArgumentException invalid) {
                 throw new DataAccessException(ErrorCode.TRANSACTION_FAILED,
-                        "JSON transaction not committed: a write to table '" + entry.getKey().tableName()
+                        "JSON transaction not committed: a write to table '" + entry.getKey().name
                                 + "' cannot be stored as a file (" + invalid.getMessage() + ").", invalid);
             }
         }
         return record;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T extends BaseDataEntity<String>> void addEntries(SimpleJsonDataOperator<?> operator,
-            Overlay<?> overlay, List<JsonJournal.Entry> record) {
-        ((SimpleJsonDataOperator<T>) operator).journalEntries((Overlay<T>) overlay, record);
     }
 
     /** Allocates the record's number and writes the record; its rename is the commit point. */
@@ -352,10 +344,10 @@ public final class JsonTransaction {
 
     private void applyOverlays() {
         manager.publishUnderVisibilityLock(() -> {
-            Iterator<Map.Entry<SimpleJsonDataOperator<?>, Overlay<?>>> iterator = overlays.entrySet().iterator();
+            Iterator<Overlay<BaseDataEntity<String>>> iterator = overlays.values().iterator();
             while (iterator.hasNext()) {
-                Map.Entry<SimpleJsonDataOperator<?>, Overlay<?>> entry = iterator.next();
-                apply(entry.getKey(), entry.getValue());
+                Overlay<BaseDataEntity<String>> overlay = iterator.next();
+                overlay.operator.applyStaged(overlay);
                 if (iterator.hasNext()) {
                     stepHook.onStep(STEP_APPLY_BETWEEN_OPERATORS);
                 }
@@ -372,11 +364,11 @@ public final class JsonTransaction {
         if (heldLocks.isEmpty()) {
             return;
         }
-        List<Map.Entry<SimpleJsonDataOperator<?>, JsonLockTable>> held = new ArrayList<>(heldLocks.entrySet());
+        List<Map.Entry<JsonTable, JsonLockTable>> held = new ArrayList<>(heldLocks.entrySet());
         heldLocks.clear();
         Collections.reverse(held);
         RuntimeException failure = null;
-        for (Map.Entry<SimpleJsonDataOperator<?>, JsonLockTable> each : held) {
+        for (Map.Entry<JsonTable, JsonLockTable> each : held) {
             try {
                 each.getValue().release(each.getKey());
             } catch (RuntimeException e) {
@@ -390,11 +382,6 @@ public final class JsonTransaction {
         if (failure != null) {
             throw failure;
         }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T extends BaseDataEntity<String>> void apply(SimpleJsonDataOperator<?> operator, Overlay<?> overlay) {
-        ((SimpleJsonDataOperator<T>) operator).applyStaged((Overlay<T>) overlay);
     }
 
     static void installStepHook(StepHook hook) {
@@ -411,12 +398,15 @@ public final class JsonTransaction {
     }
 
     /**
-     * One operator's staged writes, keyed by the key the operator's committed entries use. A
+     * One table's staged writes, keyed by the key the table's committed rows use. A
      * {@code null} value marks a staged delete.
      *
-     * @param <T> the operator's entity type
+     * @param <T> the type of the staged rows
      */
     static final class Overlay<T> {
+        /** The first operator that staged a write. It writes and applies the overlay. */
+        private final SimpleJsonDataOperator<?> operator;
+
         private final Map<Object, Staged<T>> entries = new LinkedHashMap<>();
 
         /** The operator's last publication when this transaction first wrote it. */
@@ -424,7 +414,8 @@ public final class JsonTransaction {
 
         private long revision;
 
-        Overlay(long base) {
+        Overlay(SimpleJsonDataOperator<?> operator, long base) {
+            this.operator = operator;
             this.base = base;
         }
 

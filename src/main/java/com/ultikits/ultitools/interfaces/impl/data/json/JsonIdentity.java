@@ -5,7 +5,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
@@ -70,7 +72,10 @@ public final class JsonIdentity {
     /** Held by a checkpoint from its capture until its dirty marks are cleared: one checkpoint at a time. */
     private final ReentrantLock checkpointMutex = new ReentrantLock();
 
-    /** The identity's operators, in registration order. */
+    /** The identity's tables by their name in the journal. */
+    private final Map<String, JsonTable> tables = new ConcurrentHashMap<>();
+
+    /** One operator for each opened table, in registration order. */
     private final List<SimpleJsonDataOperator<?>> operators = new CopyOnWriteArrayList<>();
 
     /** Source of dirty-mark generations; a mark's generation changes whenever its key is written again. */
@@ -143,7 +148,12 @@ public final class JsonIdentity {
         return journal.identityRoot().relativize(table).toString();
     }
 
-    /** Adds {@code operator} to the operators a checkpoint captures. */
+    /** The one state of the table that the journal calls {@code tableName}. */
+    JsonTable table(String tableName) {
+        return tables.computeIfAbsent(tableName, JsonTable::new);
+    }
+
+    /** Lets checkpoints capture the table of {@code operator}. Called once for each table. */
     void register(SimpleJsonDataOperator<?> operator) {
         if (!operators.contains(operator)) {
             operators.add(operator);

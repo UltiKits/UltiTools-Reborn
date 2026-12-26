@@ -7,10 +7,14 @@ import java.nio.file.Paths;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 
 import com.google.common.base.Equivalence;
 import com.google.common.collect.MapMaker;
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 
@@ -78,6 +82,8 @@ public class JsonStore implements DataStore {
      * the same wait bookkeeping.
      */
     private final JsonLockTable lockTable = new JsonLockTable();
+
+    private static final long FIRST_LOAD_ROUND_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
 
     /**
      * Initialize the flush scheduler. Called lazily when first JsonStore is created.
@@ -214,9 +220,66 @@ public class JsonStore implements DataStore {
             Location location, Class<T> dataEntity) {
         JsonTransactionManager manager = transactionManagerFor(location.identity(), location.root());
         manager.journalIdentity().recoverOnce();
-        Cached cached = dataOperatorMap.computeIfAbsent(new OperatorKey(location.identity(), dataEntity),
-                key -> new SimpleJsonDataOperator<>(location.table(dataEntity), dataEntity, manager, lockTable));
-        return (SimpleJsonDataOperator<T>) cached;
+        return (SimpleJsonDataOperator<T>) open(location, dataEntity, manager);
+    }
+
+    /**
+     * Finds the operator of {@code dataEntity}, or opens its table for one more class. With the table lock, no write
+     * or transaction of another thread is unfinished. A later class also takes the checkpoint mutex: the files and the
+     * marks of the changed rows stay as they are while it reads both. Nothing is loaded inside the operator cache,
+     * which would hold up other tables.
+     */
+    private <T extends BaseDataEntity<String>> Cached open(
+            Location location, Class<T> dataEntity, JsonTransactionManager manager) {
+        OperatorKey key = new OperatorKey(location.identity(), dataEntity);
+        JsonIdentity identity = manager.journalIdentity();
+        JsonTable table = identity.table(identity.tableName(location.table(dataEntity)));
+        Cached cached = dataOperatorMap.get(key);
+        while (cached == null) {
+            // Another thread can still load the table, and then lock it again at once. Ask the cache in short rounds.
+            boolean opened = table.opened;
+            long deadline = opened ? lockTable.defaultDeadlineNanos() : System.nanoTime() + FIRST_LOAD_ROUND_NANOS;
+            try {
+                lockTable.acquire(table, deadline);
+            } catch (DataAccessException failedWait) {
+                cached = dataOperatorMap.get(key);
+                if (System.nanoTime() - deadline < 0L) {
+                    // A deadlock or an interrupt, not a timeout.
+                    throw failedWait;
+                }
+                if (cached == null && opened) {
+                    throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "JSON table '" + table.name
+                            + "' could not be opened: another copy of this module, usually the running version, has a"
+                            + " transaction open on it. The running version keeps working. Try the update again later"
+                            + " or restart the server.", failedWait);
+                }
+                continue;
+            }
+            try {
+                cached = dataOperatorMap.get(key);
+                if (cached == null) {
+                    cached = load(location.table(dataEntity), dataEntity, manager, table.opened);
+                    dataOperatorMap.put(key, cached);
+                }
+            } finally {
+                lockTable.release(table);
+            }
+        }
+        return cached;
+    }
+
+    private <T extends BaseDataEntity<String>> Cached load(
+            String directory, Class<T> dataEntity, JsonTransactionManager manager, boolean later) {
+        if (!later) {
+            return new SimpleJsonDataOperator<>(directory, dataEntity, manager, lockTable);
+        }
+        ReentrantLock mutex = manager.journalIdentity().checkpointMutex();
+        mutex.lock();
+        try {
+            return new SimpleJsonDataOperator<>(directory, dataEntity, manager, lockTable);
+        } finally {
+            mutex.unlock();
+        }
     }
 
     private static void ensureTableAnnotation(Class<?> dataEntity) {
