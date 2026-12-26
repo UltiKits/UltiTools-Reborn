@@ -497,6 +497,16 @@ class RemoteFileTransfersTest {
     }
 
     @Test
+    @DisplayName("an upload to a name longer than the file system allows is refused for its length")
+    void tooLongTarget() throws IOException {
+        Files.createDirectories(tmp.resolve("plugins/UltiTools"));
+        Files.writeString(tmp.resolve("plugins/UltiTools/config.yml"), "language: en\n");
+        assertThat(assertError(sendOpenUpload("plugins/" + "a".repeat(252) + ".yml", bytes("x")), "path_not_allowed"))
+                .contains("longer than 255 bytes").doesNotContain("config.yml");
+        assertThat(open()).isEmpty();
+    }
+
+    @Test
     @DisplayName("an existing file or directory, a missing parent and a file as parent have their own codes")
     void targetShapes() throws IOException {
         write("plugins/a.txt", "keep me");
