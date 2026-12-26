@@ -24,6 +24,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import org.bukkit.Bukkit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -334,8 +335,9 @@ class LiveReplacementDataTest extends LiveReplacementTestBase {
         CompletableFuture<Void> commit = openTransaction(older, 5, refused);
 
         List<String> log = new CopyOnWriteArrayList<>();
-        framework.getLogger().setFilter(entry -> log.add(entry.getMessage()));
+        Bukkit.getLogger().setFilter(entry -> log.add(entry.getMessage()));
         assertThat(plugins.register(copy(CURRENT, "2.0.0", copy -> true, NOTHING, NOTHING))).isFalse();
+        Bukkit.getLogger().setFilter(null);
         refused.countDown();
         assertThat(log).filteredOn(line -> line.contains("JSON table 'ledger_account' could not be opened"))
                 .singleElement().asString()
