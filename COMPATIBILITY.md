@@ -932,6 +932,14 @@ change.
 
 #### Services and helpers (7.12.1)
 
+As of 7.12.1, `/ul reload` applies changed `email.*` settings to sending as well (#2026). Previously the default
+`EmailService` kept the server, account and password of its first use until the next restart, while
+`testConnection()` already used the new ones, so the test could succeed although every email still went through the old
+server. An email that is being sent when the settings change is finished with the settings it started with. The log line
+`Email service initialized successfully` no longer appears; the hint about a certificate for another name now says to
+run `/ul reload`. Module authors and connected external plugins that use `EmailService` need no code change. A
+replacement `EmailService` implementation is not affected.
+
 ### Commands (7.12)
 
 #### `/ul schedule` (7.12)
@@ -1732,7 +1740,8 @@ As of 7.10.1, the framework's email service sends over SSL or STARTTLS only when
 trusted issuer and is valid for the name in `email.smtp.host`. Otherwise sending and `testConnection()` return
 `false`. If only the name does not match, `getLastError()` and the log name the setting. This affects server owners
 who configured an IP address, or an alias that the certificate does not cover. Set `email.smtp.host` to a DNS name
-that the certificate covers, then restart the server: `/ul reload` does not rebuild the mail session. An IP address
+that the certificate covers, then restart the server; [as of 7.12.1](#services-and-helpers-7121) `/ul reload` is
+enough. An IP address
 listed in the certificate's alternative names is not accepted. Module authors and connected external plugins that use
 `EmailService` need no code change. A replacement `EmailService` implementation is not affected.
 
