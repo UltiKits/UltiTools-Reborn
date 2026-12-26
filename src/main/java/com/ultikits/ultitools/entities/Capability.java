@@ -7,7 +7,7 @@ import java.util.List;
 import com.ultikits.ultitools.UltiTools;
 
 /**
- * The panel-facing remote surface, sliced into eleven independently-switchable capabilities plus
+ * The panel-facing remote surface, sliced into twelve independently-switchable capabilities plus
  * the {@link #NONE} sentinel for protocol-level messages.
  * <p>
  * Each config-backed constant owns its own {@code ultipanel.capabilities.*} key, its own D-08
@@ -70,6 +70,15 @@ public enum Capability {
     PLAYER_BANS("player-bans", false, Arrays.asList(
             "Whether the panel may ban players and lift bans in the server's own ban list. Reading the list follows monitoring.",
             "面板是否可以在服务器自带的封禁名单中封禁与解封玩家。查看名单由 monitoring 控制。"
+    )),
+    /**
+     * Changing and saving worlds from the panel; reading them follows {@link #MONITORING}.
+     *
+     * @since 7.11.0
+     */
+    WORLD_SETTINGS("world-settings", false, Arrays.asList(
+            "Whether the panel may change a world's game rules, difficulty, PvP, time and weather, and save a world.",
+            "面板是否可以修改世界的游戏规则、难度、PvP、时间与天气，以及保存世界。"
     )),
 
     /**

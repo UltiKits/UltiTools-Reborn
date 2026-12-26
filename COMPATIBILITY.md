@@ -977,6 +977,36 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   the UUID is the offline-mode one of the name.
 - Module authors and external plugin developers need no change: bans made through Bukkit's ban list appear in the
   panel with the source they were given.
+- As of 7.11.0, the panel can read and change a world's game rules, difficulty, PvP, time and weather, and save one
+  world (capability `worlds:settings`). Reading (`world.settings.get`) follows `ultipanel.capabilities.monitoring`.
+  Changing (`world.settings.update`) and saving (`world.save`) need the new switch
+  `ultipanel.capabilities.world-settings`, which is `false` by default.
+  - The first start after the upgrade inserts `world-settings: false` with its comments under `ultipanel.capabilities`
+    in an existing `config.yml`; the rest of the file stays as it is. To allow changes, set it to `true` and run
+    `/ul reload`.
+  - The `hello` declares `worlds:settings` whatever the two switches say, so its presence does not mean that changes
+    are allowed. A request whose switch is off is answered `disabled_by_config`, with the key in `details.setting`.
+  - The panel lists the true/false and whole-number rules the server has registered, with their defaults. The range of
+    a whole-number rule is shown when the server limits it.
+  - A world without a clock, such as the Nether, has no time setting, and a world the server runs no weather in has
+    no weather setting. In a hardcore world the only accepted difficulty is `hard`.
+  - Each change of a request is applied on its own. A refused change does not stop the others and
+    keeps its old value, unless another plugin replaced the value with its own; then that value stays.
+  - While `time.affects-all-worlds` is on in Paper's `config/paper-global.yml`, changing the time of one world also
+    changes it in every world that uses the same clock.
+  - A save is answered `ok` when the server has finished the save call. A write error, for example on a full disk,
+    appears only in the console. The save occupies the server thread meanwhile; how long depends on how much of the
+    world is loaded and changed. If it takes longer than 25 seconds, the panel is told that it did not finish in time;
+    the save itself continues. If it takes longer than `timeout-time` in `spigot.yml` (60 seconds by default), the
+    server's watchdog treats the server as hung and shuts it down. While automatic saving is on, the server logs its
+    warning about a manual save the first time.
+  - Changes, saves and refused attempts are written to the remote action log with the world and the names of the
+    settings, without the values. Rule ids the server does not know are only counted. Reads are not recorded.
+- As of 7.11.0, a plugin that cancels or replaces a change of a game rule, the time or the weather is respected when the
+  change comes from the panel: the panel shows the change as refused by another plugin (`managed_by_plugin`). This
+  covers listeners of modules and of external plugins; neither needs a change. The events are the server's own, such
+  as `WorldGameRuleChangeEvent`, `TimeSkipEvent`, `WeatherChangeEvent` and `ThunderChangeEvent`, and are called
+  on the server thread.
 
 As of 7.11.0, the panel can list everyone who ever played on the server, search them by name and open one player's
 details: first and last visit, play time, deaths, kills, visits, whether they are an operator and the ban in force.
