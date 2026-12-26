@@ -3,6 +3,7 @@ package com.ultikits.testfixtures.livereplacement.ledger;
 import com.ultikits.testfixtures.livereplacement.LedgerCopy;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import java.util.List;
 
@@ -11,8 +12,6 @@ import java.util.List;
 public class LedgerModule extends UltiToolsPlugin implements LedgerCopy {
     private final Script script;
     private DataOperator<Account> accounts;
-    private DataOperator<Seat> seats;
-    private DataOperator<Archive> archives;
 
     public LedgerModule(String folder, String version, Script script) {
         super("Ledger", version, List.of(), List.of(), 0, LedgerModule.class.getName(), folder);
@@ -22,7 +21,6 @@ public class LedgerModule extends UltiToolsPlugin implements LedgerCopy {
     @Override
     public boolean registerSelf() {
         accounts = getDataOperator(Account.class);
-        seats = getDataOperator(Seat.class);
         return script.start().test(this);
     }
 
@@ -47,12 +45,14 @@ public class LedgerModule extends UltiToolsPlugin implements LedgerCopy {
 
     @Override
     public void save(String id, int trades) {
-        Account row = new Account();
-        row.setId(id);
-        row.setTrades(trades);
-        if (accounts.getById(id) == null) {
+        Account row = accounts.getById(id);
+        if (row == null) {
+            row = new Account();
+            row.setId(id);
+            row.setTrades(trades);
             accounts.insert(row);
         } else {
+            row.setTrades(trades);
             accounts.updateCounted(row);
         }
     }
@@ -63,13 +63,25 @@ public class LedgerModule extends UltiToolsPlugin implements LedgerCopy {
     }
 
     @Override
-    public void addTradeInTransaction(String id, Runnable work) {
-        accounts.transaction(() -> {
-            Account row = accounts.getById(id);
-            work.run();
-            row.setTrades(row.getTrades() + 1);
-            accounts.updateCounted(row);
-        });
+    public List<String> unreadable() {
+        return List.copyOf(accounts.unreadableIds());
+    }
+
+    @Override
+    public Object hold(String id) {
+        return accounts.getById(id);
+    }
+
+    @Override
+    public void saveHeld(Object account, int trades) {
+        Account row = (Account) account;
+        row.setTrades(trades);
+        accounts.updateCounted(row);
+    }
+
+    @Override
+    public void updateTrades(String id, int trades) {
+        accounts.update("trades", trades, id);
     }
 
     @Override
@@ -81,27 +93,28 @@ public class LedgerModule extends UltiToolsPlugin implements LedgerCopy {
     }
 
     @Override
-    public void renameInTransaction(String from, String to) {
+    public void addTradeInTransaction(String id) {
+        accounts.transaction(() -> save(id, trades(id) + 1));
+    }
+
+    @Override
+    public void addTradeWithModify(String id) {
+        ModifyResult result;
+        do {
+            result = accounts.modify(id, row -> {
+                row.setTrades(row.getTrades() + 1);
+                return true;
+            });
+        } while (result == ModifyResult.CONTENDED);
+    }
+
+    @Override
+    public void replaceInTransaction(String id) {
         accounts.transaction(() -> {
-            int trades = trades(from);
-            accounts.delById(from);
-            save(to, trades);
+            int trades = trades(id);
+            accounts.delById(id);
+            save(id, trades);
         });
-    }
-
-    @Override
-    public void changeEntity(String id, int trades, String tag, boolean update) {
-        Account row = accounts.getById(id);
-        row.setTrades(trades);
-        row.getTags().add(tag);
-        if (update) {
-            accounts.updateCounted(row);
-        }
-    }
-
-    @Override
-    public List<String> tags(String id) {
-        return accounts.getById(id).getTags();
     }
 
     @Override
@@ -112,25 +125,23 @@ public class LedgerModule extends UltiToolsPlugin implements LedgerCopy {
     }
 
     @Override
-    public List<String> unreadable() {
-        return List.copyOf(accounts.unreadableIds());
-    }
-
-    @Override
     public Integer archived(String id) {
-        Archive row = archives().getById(id);
+        Archive row = getDataOperator(Archive.class).getById(id);
         return row == null ? null : row.getAmount();
     }
 
     @Override
     public void archive(String id, int amount) {
-        Archive row = new Archive();
-        row.setId(id);
-        row.setAmount(amount);
-        if (archives().getById(id) == null) {
-            archives().insert(row);
+        DataOperator<Archive> archives = getDataOperator(Archive.class);
+        Archive row = archives.getById(id);
+        if (row == null) {
+            row = new Archive();
+            row.setId(id);
+            row.setAmount(amount);
+            archives.insert(row);
         } else {
-            archives().updateCounted(row);
+            row.setAmount(amount);
+            archives.updateCounted(row);
         }
     }
 
@@ -139,57 +150,26 @@ public class LedgerModule extends UltiToolsPlugin implements LedgerCopy {
         Archive row = new Archive();
         row.setId(id);
         row.setAmount(amount);
-        return archives().insertIfAbsent(row).row().getAmount();
-    }
-
-    @Override
-    public void saveAndArchiveInTransaction(String id, int trades, int amount) {
-        accounts.transaction(() -> {
-            archive(id, amount);
-            save(id, trades);
-        });
-    }
-
-    private DataOperator<Archive> archives() {
-        if (archives == null) {
-            archives = getDataOperator(Archive.class);
-        }
-        return archives;
-    }
-
-    @Override
-    public void takeSeat(String id, String place) {
-        Seat row = new Seat();
-        row.setId(id);
-        row.setPlace(place);
-        seats.insert(row);
-    }
-
-    @Override
-    public void moveSeat(String id, String place) {
-        seats.update("place", place, id);
-    }
-
-    @Override
-    public void swapSeats(String first, String second) {
-        seats.transaction(() -> {
-            String moved = seat(first);
-            String freed = seat(second);
-            seats.delById(second);
-            seats.update("place", freed, first);
-            takeSeat(second, moved);
-        });
-    }
-
-    @Override
-    public String seat(String id) {
-        Seat row = seats.getById(id);
-        return row == null ? null : row.getPlace();
+        return getDataOperator(Archive.class).insertIfAbsent(row).row().getAmount();
     }
 
     @Override
     public Integer tradesInOtherView(String id) {
         AccountView row = getDataOperator(AccountView.class).getById(id);
         return row == null ? null : row.getTrades();
+    }
+
+    @Override
+    public void saveInOtherView(String id, int trades, String remark) {
+        DataOperator<AccountView> views = getDataOperator(AccountView.class);
+        AccountView row = views.getById(id);
+        row.setTrades(trades);
+        row.setRemark(remark);
+        views.updateCounted(row);
+    }
+
+    @Override
+    public String remark(String id) {
+        return getDataOperator(AccountView.class).getById(id).getRemark();
     }
 }

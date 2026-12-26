@@ -41,6 +41,17 @@ public final class JsonCheckpointProbe implements AutoCloseable {
         store.setLockWaitBoundMillis(millis);
     }
 
+    /** Runs {@code action} once, when a thread starts to wait for a table lock. {@code action} must not block. */
+    public void onNextLockWait(Runnable action) {
+        AtomicReference<Runnable> once = new AtomicReference<>(action);
+        JsonLockTable.installStepHook(step -> {
+            Runnable next = once.getAndSet(null);
+            if (next != null) {
+                next.run();
+            }
+        });
+    }
+
     /** Runs {@code action} once, when a checkpoint has captured its rows and has not written them yet. */
     public void onNextCapture(Runnable action) {
         afterCapture.set(action);
@@ -80,5 +91,6 @@ public final class JsonCheckpointProbe implements AutoCloseable {
     public void close() {
         JsonIdentity.resetStepHook();
         JsonJournal.resetStepHook();
+        JsonLockTable.resetStepHook();
     }
 }

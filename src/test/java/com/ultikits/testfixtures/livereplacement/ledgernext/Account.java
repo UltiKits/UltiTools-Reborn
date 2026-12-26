@@ -1,6 +1,7 @@
 package com.ultikits.testfixtures.livereplacement.ledgernext;
 
 import com.google.gson.annotations.JsonAdapter;
+import com.google.gson.annotations.SerializedName;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -10,6 +11,7 @@ public class Account extends BaseDataEntity<String> {
     private static final long serialVersionUID = 1L;
 
     @Column("trade_count")
+    @SerializedName(value = "tradeCount", alternate = "trades")
     private int tradeCount;
 
     @Column("note")
