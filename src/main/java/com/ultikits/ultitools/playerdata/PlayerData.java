@@ -92,15 +92,27 @@ public interface PlayerData<T extends BaseDataEntity<String>> {
      * during the write, the change may or may not have been stored.
      * <p>
      * <b>Unload.</b> Unloading a module and disconnecting a plugin wait up to 10 seconds for its changes
-     * that were already called. Stopping the server does so for one module or plugin after another. That happens before {@code @PreDestroy} and
-     * {@code unregisterSelf()} run, where this method throws. Changes are stored right away, so
-     * there is nothing to save there.
+     * that were already called. Stopping the server does so for one module or plugin after another. That
+     * happens before {@code @PreDestroy} and {@code unregisterSelf()} run, where this method throws.
+     * Changes are stored right away, so there is nothing to save there.
      * <p>
-     * It also happens before the tasks that the unload cancels are reported, so this method throws in
-     * a {@code runOrElse} callback that receives {@code OWNER_UNLOADED}, and in what depends on an
-     * {@code EconomyUtils.purchase} that the unload ends. To give something back there, call
-     * {@link DataOperator#modify} on an operator you got before the unload. It writes the row directly,
-     * and nothing that this object still stores replaces that.
+     * As of 7.11.0, you can also give something back with this method while the unload waits: in a
+     * {@code runOrElse} callback that receives {@code OWNER_UNLOADED}, in what depends on an
+     * {@code EconomyUtils.purchase} that the unload ends, and in a stage added without {@code Async} to
+     * the future of an earlier change. The unload waits for these changes too, within the same 10
+     * seconds. Do not wait for the change in the callback: it can run inside a stage of the change before
+     * it, and then the wait ends only with the 10 seconds. A stage added with {@code Async} can come too
+     * late: the unload does not wait for other thread pools, and your schedulers already refuse tasks.
+     * Such a callback can run while changes called before it are still being stored. This method queues
+     * behind them, but {@link DataOperator#modify} does not, so prefer this method there.
+     * <p>
+     * When the 10 seconds are over, changes that have not started are dropped and their futures fail with
+     * a {@link RejectedExecutionException}. A change that is running may still be stored. If a callback
+     * could be waiting for it, its future fails with a {@link java.util.concurrent.TimeoutException}.
+     * <b>That means nobody knows whether it was stored.</b> Do not give anything back and do not repeat the
+     * change because of it; check the row first. As of 7.11.0, the unload does not wait for the stages of
+     * these futures, so they can still run after {@code @PreDestroy} or after storage has closed.
+     * Dropped, running and refused changes are logged as warnings with the player's UUID.
      *
      * @param playerId the player
      * @param change   edits the row it receives, and returns {@code true} to store it or {@code false}

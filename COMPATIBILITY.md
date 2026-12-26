@@ -909,6 +909,39 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.11)
 
+- As of 7.11.0, `PlayerData#change` and `load` still work while a module is unloaded, an external plugin is
+  disconnected or the server stops, until the last change is stored (#1997). Previously they threw
+  `RejectedExecutionException` in a `runOrElse` callback that received `OWNER_UNLOADED`, in what depended on an
+  `EconomyUtils.purchase` that the unload ended, and in a stage of a change that was still being stored, so a
+  refund written with `change` was lost. Module authors and external plugin developers need no change. Code that
+  gives something back with `DataOperator.modify` keeps working, except as described below.
+  - Open the data before the unload, for example in a constructor. The first `PlayerDataService#of` for an entity
+    class is still refused once the unload has started, so a callback that opens it only then stores nothing.
+  - These callbacks now run while earlier changes of the player may still be stored. Previously those were stored
+    first. `change` queues behind them, but `DataOperator.modify` does not: it can return `MISSING` while the change
+    that creates the row is being stored, and an earlier change that sets an absolute value can overwrite it. Prefer
+    `change` there. A refund that follows a payment that has succeeded is not affected.
+  - Do not wait for the change in such a callback, for example with `join()`. The callback can run inside a stage of
+    the change before it, and then the wait lasts until the 10 seconds are over and the refund is dropped.
+  - The limit is unchanged: 10 seconds for each module or plugin, now including these callbacks. After that, what has
+    not started is dropped and its future fails. If a callback is still running then, the future of a change that is
+    being stored fails with `TimeoutException`. Previously it stayed open until the write ended.
+  - `TimeoutException` means that nobody knows whether the change was stored. Do not refund or repeat it
+    automatically, because a refund for a payment that was never stored gives money away. Log it and check the row. A
+    `thenRun` stage does not run after this failure, so a refund that follows from there does not happen, also with
+    `DataOperator.modify`, although the payment may still be stored.
+  - The unload no longer waits for the stages of the futures that fail at the limit. They run on async threads instead
+    of the unloading one, so such a stage may wait for the server thread, but it can still be running after
+    `@PreDestroy` or after storage has closed.
+  - A stage added with `Async` can still be refused. The unload does not wait for other thread pools, such as the
+    default one. The tasks of the owner now end before its last changes are stored, so a stage that such a change
+    submits to `scheduler.async()` is refused. Previously it could still run when only one module was unloaded.
+    The future of that stage fails with `RejectedExecutionException`, which is not logged. Submit work that must not
+    be missed with `runOrElse`, in a stage without `Async`: it reports `OWNER_UNLOADED`.
+  - `@PreDestroy` and `unregisterSelf()` run after that, and `change` still throws there.
+  - A refused change now logs a warning with the entity and the player's UUID, because the exception may end in a
+    future that nobody reads. The warning about storage that did not finish now ends with the players concerned.
+
 ### Commands (7.11)
 
 ### User interfaces (7.11)
@@ -1420,9 +1453,10 @@ code and cause are unchanged. Code that compares the whole message must accept t
     A task that a `Scheduler.serial(name)` queue accepted before the unload can still call `change`. The queues
     are closed by then, so work that is submitted to one when such a change completes is refused. Do that work
     in the queued task itself, which can wait for its change.
-  - `change` also throws in a `runOrElse` callback that receives `OWNER_UNLOADED`, and in what depends on an
+  - In 7.10, `change` also throws in a `runOrElse` callback that receives `OWNER_UNLOADED`, and in what depends on an
     `EconomyUtils.purchase` that the unload ends. To give back something that a change took, call
-    `DataOperator.modify` there, on an operator you got before the unload.
+    `DataOperator.modify` there, on an operator you got before the unload. As of 7.11.0, `change` works there; see
+    [Data and storage (7.11)](#data-and-storage-711).
   - The copy is dropped at `MONITOR` priority of `PlayerQuitEvent`. Read it in a listener of a lower priority.
   - The copy does not see writes by another server until the row is loaded again. `change` starts from the
     stored row, so it does not write such an old copy back.
@@ -1787,9 +1821,9 @@ Existing methods behave as before: a one-shot entity task that falls due on the 
   replace a map from player to pending task and the code that cleans that map up.
 - As of 7.10.0, `TaskContext.runOrElse(task, otherwise)` calls exactly one of the two, once, and does not
   throw when the owner is already unloaded. `otherwise` can run during an unload, on the thread that
-  unloads; do the work there directly, because the scheduler already refuses new tasks. `PlayerData.change`
-  is refused then too, so give back something taken from a stored row with `DataOperator.modify`, on an
-  operator you got before the unload. Give a `switch` over `NotRunReason` a default branch: later minor
+  unloads; do the work there directly, because the scheduler already refuses new tasks. In 7.10,
+  `PlayerData.change` is refused then too, so give back something taken from a stored row with `DataOperator.modify`,
+  on an operator you got before the unload. As of 7.11.0, `change` works there. Give a `switch` over `NotRunReason` a default branch: later minor
   releases may add constants.
 - As of 7.10.0, `BatchRun` works through a list a few items per tick, `Countdown` repeats a task and announces the time
   left, and `RetryingTask` tries background work again with growing delays. They run on your own injected `Scheduler`

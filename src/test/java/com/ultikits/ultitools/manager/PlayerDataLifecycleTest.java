@@ -25,6 +25,7 @@ import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.scheduling.NotRunReason;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.utils.EconomyUtils;
@@ -38,15 +39,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
+import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -244,27 +250,159 @@ class PlayerDataLifecycleTest {
     /** What a payment from player data is waiting for when the unload starts. */
     private enum Unfinished { DELIVERY, PAYMENT, PURCHASE }
 
-    /**
-     * Player data closes before the tasks that never started are reported, so code that gives a payment
-     * back in such a report must write through an operator it already has.
-     */
+    /** The two ways to give a payment back that need no more than what the service already has. */
+    private enum Refund { CHANGE, OPERATOR }
+
+    /** The unload reports a task that never started, and a payment still being written ends, before player data closes. */
     @ParameterizedTest
     @CsvSource({"DELIVERY,true", "DELIVERY,false", "PAYMENT,true", "PAYMENT,false", "PURCHASE,true", "PURCHASE,false"})
-    void anUnloadRefusesARefundThroughPlayerDataAndStoresOneThroughTheOperator(Unfinished unfinished, boolean module)
-            throws Exception {
+    void anUnloadStoresARefundThroughPlayerData(Unfinished unfinished, boolean module) throws Exception {
         var player = server.addPlayer();
-        UUID id = player.getUniqueId();
         var host = attach(module);
         var events = new CopyOnWriteArrayList<Object>();
-        payThenDeliver(unfinished, host, player, events);
+        payThenDeliver(unfinished, host, player, Refund.CHANGE, events);
         host.unload().run();
 
         assertThat(events).containsExactly(
                 unfinished == Unfinished.PURCHASE ? PurchaseResult.REFUNDED : NotRunReason.OWNER_UNLOADED,
-                "change refused", ModifyResult.WRITTEN);
+                ModifyResult.WRITTEN);
         assertThat(host.service().refusedOnDestroy).isTrue();
+        assertThat(trades(host, player)).isEqualTo(2);
+    }
+
+    /** What 7.10 told authors to do instead keeps working. */
+    @ParameterizedTest
+    @CsvSource({"DELIVERY,true", "DELIVERY,false", "PAYMENT,true", "PAYMENT,false", "PURCHASE,true", "PURCHASE,false"})
+    void anUnloadStoresARefundThroughTheOperator(Unfinished unfinished, boolean module) throws Exception {
+        var player = server.addPlayer();
+        var host = attach(module);
+        var events = new CopyOnWriteArrayList<Object>();
+        payThenDeliver(unfinished, host, player, Refund.OPERATOR, events);
+        host.unload().run();
+
+        assertThat(events).containsExactly(
+                unfinished == Unfinished.PURCHASE ? PurchaseResult.REFUNDED : NotRunReason.OWNER_UNLOADED,
+                ModifyResult.WRITTEN);
         // Nothing the unload still stores may replace the refund.
-        assertThat(host.rows().getById(id.toString()).getTrades()).isEqualTo(2);
+        assertThat(trades(host, player)).isEqualTo(2);
+    }
+
+    /** The callback runs on the server thread, which must not wait for a task that nobody starts any more. */
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true"})
+    void aRefundThatWaitsForItsChangeDoesNotHoldTheUnload(boolean module, boolean serverStops) throws Exception {
+        var player = server.addPlayer();
+        UUID id = player.getUniqueId();
+        var host = attach(module);
+        complete(host.service().countTrade(id));
+        var refunded = new CompletableFuture<ModifyResult>();
+        host.scheduler().entity(player).runOrElse(() -> { }, reason -> {
+            // Quitting drops the copy, but not the change.
+            player.disconnect();
+            refunded.complete(host.service().countTrade(id).join());
+        });
+        long before = System.nanoTime();
+        refusingTasks = serverStops;
+        if (serverStops) {
+            plugins.close();
+        } else {
+            host.unload().run();
+        }
+
+        assertThat(refunded).isCompletedWithValue(ModifyResult.WRITTEN);
+        assertThat(System.nanoTime() - before).isLessThan(TimeUnit.SECONDS.toNanos(8));
+        assertThat(trades(host, player)).isEqualTo(2);
+    }
+
+    /** A module that never stops changing its data uses up its ten seconds, and then ends like any other. */
+    @Test
+    void aModuleThatKeepsChangingItsDataIsStoppedAtTheLimit() {
+        UUID id = server.addPlayer().getUniqueId();
+        var service = attachModule("1.0.0").service();
+        var last = keepCounting(service, id);
+        long before = System.nanoTime();
+        plugins.close();
+
+        assertThat(System.nanoTime() - before).isBetween(TimeUnit.SECONDS.toNanos(9), TimeUnit.SECONDS.toNanos(20));
+        assertThat(service.refusedOnDestroy).isTrue();
+        assertThat(last).failsWithin(10, TimeUnit.SECONDS).withThrowableThat()
+                .withRootCauseInstanceOf(RejectedExecutionException.class);
+    }
+
+    /**
+     * Storage does not answer, and what follows a dropped change needs the server thread, as with the usual
+     * helper that runs at once on that thread and otherwise hands over and waits.
+     */
+    @ParameterizedTest
+    @CsvSource({"true,false", "false,false", "true,true", "false,true"})
+    void aFollowUpThatNeedsTheServerThreadDoesNotHoldTheUnload(boolean module, boolean refundWaits) throws Exception {
+        var player = server.addPlayer();
+        UUID id = player.getUniqueId();
+        var host = attach(module);
+        var storage = new CountDownLatch(1);
+        var thread = new CompletableFuture<Boolean>();
+        host.service().settings.change(id, row -> {
+            try {
+                storage.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        });
+        host.service().countTrade(id).whenComplete((result, failure) -> {
+            thread.complete(Bukkit.isPrimaryThread());
+            runOnServerThread(() -> { });
+        });
+        var refunded = new CompletableFuture<ModifyResult>();
+        if (refundWaits) {
+            host.scheduler().entity(player).runOrElse(() -> { }, reason -> {
+                try {
+                    refunded.complete(host.service().countTrade(id).join());
+                } catch (CompletionException dropped) {
+                    refunded.completeExceptionally(dropped.getCause());
+                }
+            });
+        }
+        try {
+            long before = System.nanoTime();
+            host.unload().run();
+
+            assertThat(System.nanoTime() - before).isBetween(TimeUnit.SECONDS.toNanos(9), TimeUnit.SECONDS.toNanos(15));
+            assertThat(host.service().refusedOnDestroy).isTrue();
+            assertThat(thread.get(5, TimeUnit.SECONDS)).isFalse();
+            if (refundWaits) {
+                assertThat(refunded).failsWithin(0, TimeUnit.SECONDS).withThrowableThat()
+                        .withCauseInstanceOf(RejectedExecutionException.class);
+            }
+        } finally {
+            storage.countDown();
+        }
+    }
+
+    /** Gives up after 20 seconds, so that a deadlock fails the test instead of hanging it. */
+    private static void runOnServerThread(Runnable work) {
+        if (Bukkit.isPrimaryThread()) {
+            work.run();
+            return;
+        }
+        try {
+            Bukkit.getScheduler().callSyncMethod(Bukkit.getPluginManager().getPlugin("UltiTools"), () -> {
+                work.run();
+                return null;
+            }).get(20, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    private static CompletableFuture<ModifyResult> keepCounting(TradeSettingsService service, UUID id) {
+        return service.countTrade(id).thenCompose(result -> keepCounting(service, id));
+    }
+
+    private static int trades(Host host, Player player) {
+        return host.rows().getById(player.getUniqueId().toString()).getTrades();
     }
 
     /** Why a hand-out that follows a payment needs {@code runOrElse}: nobody learns that this one was cancelled. */
@@ -281,37 +419,61 @@ class PlayerDataLifecycleTest {
         assertThat(handedOut).isNotDone();
     }
 
+    /** The owner's tasks are over before its last changes, so what such a change submits must fail visibly. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aStageSubmittedToTheOwnersSchedulerDuringTheUnloadFails(boolean module) throws Exception {
+        UUID id = server.addPlayer().getUniqueId();
+        var host = attach(module);
+        var ran = new CopyOnWriteArrayList<String>();
+        var paid = host.service().settings.change(id, row -> {
+            awaitRefusal(host.scheduler().async());
+            return TradeSettingsService.addTrade(row);
+        });
+        var stage = paid.thenRunAsync(() -> ran.add("stage"), host.scheduler().async());
+        var direct = paid.thenRun(() -> host.scheduler().async().run(() -> ran.add("run")));
+        var reported = paid.thenRun(() -> host.scheduler().async().runOrElse(() -> ran.add("runOrElse"),
+                reason -> ran.add(reason.name())));
+        host.unload().run();
+
+        assertThat(paid).isCompletedWithValue(ModifyResult.WRITTEN);
+        assertThat(List.of(stage, direct)).allSatisfy(future -> assertThat(future).failsWithin(1, TimeUnit.SECONDS)
+                .withThrowableThat().withCauseInstanceOf(RejectedExecutionException.class));
+        assertThat(reported).isCompleted();
+        assertThat(ran).containsExactly("OWNER_UNLOADED");
+    }
+
     /** The same at a server stop, read back from what reached the disk. */
     @ParameterizedTest
-    @CsvSource({"DELIVERY,true", "DELIVERY,false", "PAYMENT,true", "PAYMENT,false"})
-    void aRefundThroughTheOperatorSurvivesAServerStop(Unfinished unfinished, boolean json) throws Exception {
+    @CsvSource({"DELIVERY,CHANGE,true", "DELIVERY,CHANGE,false", "PAYMENT,CHANGE,true", "PAYMENT,CHANGE,false",
+            "PURCHASE,CHANGE,true", "PURCHASE,CHANGE,false", "DELIVERY,OPERATOR,true", "DELIVERY,OPERATOR,false",
+            "PAYMENT,OPERATOR,true", "PAYMENT,OPERATOR,false"})
+    void aRefundSurvivesAServerStop(Unfinished unfinished, Refund how, boolean json) throws Exception {
         openStore(json);
         var player = server.addPlayer();
-        UUID id = player.getUniqueId();
         var events = new CopyOnWriteArrayList<Object>();
-        payThenDeliver(unfinished, attachModule("1.0.0"), player, events);
+        payThenDeliver(unfinished, attachModule("1.0.0"), player, how, events);
         refusingTasks = true;
         plugins.close();
-        assertThat(events).endsWith("change refused", ModifyResult.WRITTEN);
+        assertThat(events).hasSize(2).endsWith(ModifyResult.WRITTEN);
         store.destroyAllOperators();
 
         refusingTasks = false;
         openStore(json);
-        assertThat(attachModule("1.0.0").rows().getById(id.toString()).getTrades()).isEqualTo(2);
+        assertThat(trades(attachModule("1.0.0"), player)).isEqualTo(2);
     }
 
-    /** The payment and its refund each add one trade, so both are stored when the row counts two. */
-    private void payThenDeliver(Unfinished unfinished, Host host, Player player, List<Object> events) throws Exception {
+    /** The payment and its refund each add one trade, so both are stored once when the row counts two. */
+    private void payThenDeliver(Unfinished unfinished, Host host, Player player, Refund how, List<Object> events)
+            throws Exception {
         UUID id = player.getUniqueId();
         Consumer<Object> refund = reason -> {
             events.add(reason);
-            try {
-                host.service().countTrade(id);
-                events.add("change accepted");
-            } catch (RejectedExecutionException closed) {
-                events.add("change refused");
+            if (how == Refund.CHANGE) {
+                host.service().countTrade(id).thenAccept(events::add);
+            } else {
+                events.add(host.rows().modify(id.toString(), TradeSettingsService::addTrade));
             }
-            events.add(host.rows().modify(id.toString(), TradeSettingsService::addTrade));
         };
         Runnable deliver = () -> host.scheduler().entity(player).runOrElse(() -> events.add("delivered"), refund);
         if (unfinished == Unfinished.PAYMENT) {
@@ -339,9 +501,13 @@ class PlayerDataLifecycleTest {
 
     /** Returns once the owner's queues take no more work, which is when its unload waits for them. */
     private static void awaitRefusal(Scheduler scheduler) {
+        awaitRefusal(scheduler.serial("probe"));
+    }
+
+    private static void awaitRefusal(TaskContext context) {
         try {
             while (true) {
-                scheduler.serial("probe").execute(() -> { });
+                context.execute(() -> { });
                 TimeUnit.MILLISECONDS.sleep(5);
             }
         } catch (RejectedExecutionException closed) {

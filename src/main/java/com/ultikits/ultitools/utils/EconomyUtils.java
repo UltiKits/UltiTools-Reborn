@@ -324,8 +324,7 @@ public final class EconomyUtils {
      * exception is an owner that is unloaded on another thread, which the framework itself never does: the
      * stage then completes there, with {@link PurchaseResult#REFUND_UNCONFIRMED}. During
      * an unload your scheduler already refuses tasks, so do the work in the dependent action directly.
-     * {@link com.ultikits.ultitools.playerdata.PlayerData#change} is refused then too: write stored rows with
-     * {@link com.ultikits.ultitools.interfaces.DataOperator#modify}, on an operator you got before the unload.
+     * As of 7.11.0, {@link com.ultikits.ultitools.playerdata.PlayerData#change} still works there.
      *
      * <p><b>When the server stops.</b> A purchase whose delivery has not started is refunded while your
      * module or plugin is unloaded. If the economy plugin was disabled before that, the money cannot be given
