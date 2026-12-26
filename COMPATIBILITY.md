@@ -39,6 +39,7 @@ As of `7.9.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.8.0` from Mave
 As of `7.10.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.9.0` from Maven Central.
 As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Maven Central.
 As of `7.11.0`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
+As of `7.12.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.11.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -1103,11 +1104,19 @@ Rename the action, and have the panel side send the new `action`. Other actions 
 
 ### Module loading and components (7.12)
 
-As of 7.12.0, a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than 100,000 values once every
-use is written out is refused like any other unreadable descriptor. Before, a file of a few hundred bytes could use up
-the server's memory. The log names the JAR and says `its anchors repeat too much`. For comparison, EssentialsX 2.22.0,
-with 67 KB of commands and permissions, holds 3,718 values. Module authors and external plugin developers: nothing to
-change, unless a descriptor repeats large anchors; then write the values once and rebuild.
+As of 7.12.0, UltiTools no longer reads a `plugin.yml` or `paper-plugin.yml` whose YAML anchors stand for more than
+100,000 values once every use is written out. Before, a file of a few hundred bytes could use up the server's memory.
+The log says `its anchors repeat too much`. For comparison, EssentialsX 2.22.0, with 67 KB of commands and permissions,
+holds 3,718 values.
+
+- A module with such a `plugin.yml` is not loaded, as with any other unreadable descriptor.
+- An external plugin still loads if Paper accepts the file. UltiTools then does not know the `softdepend` list of its
+  `plugin.yml`, so the log may report entity classes that need an absent optional plugin as classes that failed to load.
+  If the plugin ships messages, their source language is `en`, whatever the `source-language` in its `paper-plugin.yml`
+  or `plugin.yml` says.
+
+Module authors and external plugin developers: nothing to change, unless a descriptor repeats large anchors; then write
+the values once and rebuild.
 
 ### Services and helpers (7.12)
 
@@ -6789,7 +6798,10 @@ below). No line ever holds file content or a configuration value.
 
 As of 7.12.0, a [scheduled task](#scheduling-712) that starts by itself writes lines too, without a panel request:
 `schedule.run` with the actor `schedule`, and `execute_command` with the actor `schedule:<task name>` for each of its
-commands.
+commands. Every run is recorded, a skipped one too, in the same files as the panel requests. With tasks that run often,
+the log therefore rotates sooner, and older entries of panel actions are deleted earlier than before. To keep them
+longer, raise `ultipanel.logging.action-log.max-size-bytes` (default `1048576`) or
+`ultipanel.logging.action-log.max-files` (default `5`).
 
 ### Sensitive commands in the remote console's local records (as of 6.4.0)
 
