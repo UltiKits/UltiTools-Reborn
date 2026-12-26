@@ -192,6 +192,9 @@ install:
   reason:
     licence_required: "Cannot install <module> <version>: this version requires a licence and is not offered for public download. Nothing was written to the modules folder."
     integrity_failed: "Refused to install <module> <version>: the file did not pass its integrity check against the catalogue (its SHA-256 or size does not match, or the catalogue gave no usable hash or size). Nothing was written to the modules folder."
+schedule:
+  restart_in: "<yellow>The server restarts in <time>."
+  restart_cancelled: "<green>The scheduled restart was cancelled."
 ul:
   reload:
     failed: "<red>Module <module> failed to reload: <error>. See the console for details."
@@ -212,7 +215,31 @@ ul:
     failed: "<red>The records of owed items could not be read or changed. See the console for details."
     unconfirmed: "<yellow>The database did not confirm the change, so it may have taken effect. Check /ul owed list before you try again: a record that is no longer listed was changed. See the console for details."
     submitted: "<aqua>Submitted the request. See the server console for the result."
-  help: "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload \\<name> Reload a module or connected external plugin\n/ul list Check loaded module list\n/ul owed list List deliveries of owed items with an unknown result\n================"
+  schedule:
+    none: "<green>This server has no scheduled tasks."
+    entry: "<white><name><gray> - next run: <next> - last run: <last>"
+    detail: "<gray>    Details: <message>"
+    disabled: "disabled"
+    never: "never"
+    result: "<outcome>, <time>"
+    result_reason: "<outcome> (<reason>), <time>"
+    all_disabled: "<green>Disabled <count:'0'> scheduled task(s). Countdowns to a restart are cancelled."
+    not_stored: "<red>The scheduled tasks are stopped, but this could not be saved: they are enabled again after the next restart. See the console for details."
+    unreadable: "<red>The file with the scheduled tasks could not be read when the server started, so no task runs. See the start-up log."
+    outcome:
+      succeeded: "succeeded"
+      skipped: "skipped"
+      failed: "failed"
+    reason:
+      players_online: "players were online"
+      commands_disabled: "panel commands are turned off in config.yml"
+      power_disabled: "panel power actions are turned off in config.yml"
+      power_unsupported: "the restart script was not found"
+      command_blocked: "a command is on the blocklist"
+      still_running: "the previous run had not finished"
+      error: "an error"
+      cancelled: "cancelled during the countdown"
+  help: "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload \\<name> Reload a module or connected external plugin\n/ul list Check loaded module list\n/ul owed list List deliveries of owed items with an unknown result\n/ul schedule list List the scheduled tasks of this server\n/ul schedule disable all Disable every scheduled task and cancel a pending restart\n================"
 ulticloud:
   logout:
     unlinking: "<aqua>Unlinking this server from UltiCloud..."

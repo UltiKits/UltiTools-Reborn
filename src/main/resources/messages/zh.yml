@@ -192,6 +192,9 @@ install:
   reason:
     licence_required: "无法安装 <module> <version>：该版本需要许可证，不提供公开下载。模块目录没有任何改动。"
     integrity_failed: "已拒绝安装 <module> <version>：文件没有通过云端目录的完整性校验（SHA-256 或大小与目录不符，或目录没有给出可用的校验值）。模块目录没有任何改动。"
+schedule:
+  restart_in: "<yellow>服务器将在 <time> 后重启。"
+  restart_cancelled: "<green>定时重启已取消。"
 ul:
   reload:
     failed: "<red>模块 <module> 重载失败：<error>。详情见控制台。"
@@ -212,7 +215,31 @@ ul:
     failed: "<red>无法读取或修改欠物品的记录，详情请查看控制台。"
     unconfirmed: "<yellow>数据库没有确认这次更改，它可能已经生效。重试前请先使用 /ul owed list 查看：记录已不在列表中，就说明更改已生效。详情见控制台。"
     submitted: "<aqua>请求已提交，结果请查看服务器控制台。"
-  help: "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload \\<名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n/ul owed list 查看结果不明的欠物品发放\n================"
+  schedule:
+    none: "<green>本服务器没有定时任务。"
+    entry: "<white><name><gray> - 下次运行：<next> - 上次运行：<last>"
+    detail: "<gray>    详情：<message>"
+    disabled: "已停用"
+    never: "从未运行"
+    result: "<outcome>，<time>"
+    result_reason: "<outcome>（<reason>），<time>"
+    all_disabled: "<green>已停用 <count:'0'> 个定时任务，重启倒计时也已取消。"
+    not_stored: "<red>定时任务已停止，但没能保存：下次重启后它们会重新启用。详情见控制台。"
+    unreadable: "<red>开服时读不出定时任务文件，所以没有任务会运行。请查看启动日志。"
+    outcome:
+      succeeded: "成功"
+      skipped: "已跳过"
+      failed: "失败"
+    reason:
+      players_online: "有玩家在线"
+      commands_disabled: "config.yml 中关闭了面板命令"
+      power_disabled: "config.yml 中关闭了面板电源操作"
+      power_unsupported: "没有找到重启脚本"
+      command_blocked: "有命令在黑名单里"
+      still_running: "上一次还没有跑完"
+      error: "出错"
+      cancelled: "倒计时期间被取消"
+  help: "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload \\<名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n/ul owed list 查看结果不明的欠物品发放\n/ul schedule list 查看本服务器的定时任务\n/ul schedule disable all 停用全部定时任务并取消倒计时中的重启\n================"
 ulticloud:
   logout:
     unlinking: "<aqua>正在解除此服务器与 UltiCloud 的绑定……"
