@@ -925,8 +925,11 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - A save of a whole row writes the fields of the saving class. Fields that only the other class has stay as they
     are. `update(column, value, id)` changes only that field. A row that is deleted and inserted again starts
     without the fields of the other class.
-  - A row that one class cannot read stays hidden from that class and protected from its writes. It is in the
-    `DataOperator#unreadableIds()` of that class until the other class repairs or deletes it.
+  - Fields are kept or replaced as a whole. An update of `settings.color` stores all of `settings` as the updating
+    class has it, without what only the other class has inside it.
+  - A row that one class cannot read stays hidden from that class and protected from its writes. The log says that the
+    file is not damaged and must not be changed or moved. The id is in the `DataOperator#unreadableIds()` of that class
+    until the other class repairs or deletes the row.
   - Module authors and external plugin developers need no code change. A table that only one entity class uses is
     stored as before.
 - As of 7.12.1, three things are different on `json` while a module is replaced. SQLite and MySQL do not change.
@@ -936,10 +939,14 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - While the old copy has a transaction open on a table, opening that table or writing to it from the new copy waits
     for that transaction, for up to 5 seconds. After that the call throws `DataAccessException`, and the new copy may
     fail to start. The old copy keeps running. Try the update again later, or restart the server.
-- **Do not convert the values of an existing field in place.** For example, a new version turns an amount in coins into
-  cents and marks the row as converted. The old copy then saves the old amount during its unload, the mark stays,
-  and the amount is never converted again. Store the new format in a field with a new name, or stop the server for the
-  update. This applies to every storage type, and to module authors and external plugin developers alike.
+    The old copy waits in the same way. If a transaction of the new copy stays open on the table for longer than 5
+    seconds, a save that the old copy makes during its unload throws `DataAccessException` and is not stored.
+- **Do not convert stored values while a running module is replaced.** For example, a new version turns an amount in
+  coins into cents during its start, and the old copy then saves its last amount during its unload. If the new version
+  converted the field in place and marked the row, the field holds coins again, the mark stays, and the amount is
+  never converted. If it wrote the result to a field with a new name, the result lacks what the old copy saved last.
+  Stop the server for an update that converts stored values. This applies to every storage type. External plugins are
+  not affected, because a plugin of the same name can connect only after the old connection has ended.
 - Known limitations of a `json` table that two entity classes use, for example during a replacement:
   - A `@Unique` that only the new class declares does not check what the old copy still writes. If a duplicate value
     was stored, the table refuses to open at the next start. This was the same before.
@@ -954,7 +961,8 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     as before.
   - If transactions of both copies overlap, the second one waits for the first. SQLite reports the second one as busy.
   - After a replacement, the server keeps the JSON text of each row of the table in memory until the next restart, and
-    each write also merges that text.
+    each write also merges that text. Each copy that has read the table, unloaded ones included, also keeps its own
+    instance of the rows it read. In earlier versions each copy kept all rows as well.
   - Mapping two entity classes of one module to one table is still not recommended. If you do it, get both operators
     before a transaction starts. If a transaction writes the table first and only then gets the second operator for the
     first time, its commit loses the fields that only the second class has. If one transaction writes the table through
