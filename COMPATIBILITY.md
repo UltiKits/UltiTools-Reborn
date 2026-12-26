@@ -2815,6 +2815,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.10.1 | `71001` |
 | 7.11.0 | `71100` |
 | 7.12.0 | `71200` |
+| 7.12.1 | `71201` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
