@@ -128,6 +128,8 @@ class ServerInfoHandlerTest {
     @Test
     void aPasswordInTheStartParametersIsInNoFrame(@TempDir Path directory) throws Exception {
         Path output = directory.resolve("frames.txt");
+        // The arguments are constants of this test, its class path and its temporary folder; no shell interprets them.
+        // nosemgrep: java_inject_rule-CommandInjection, java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
         ProcessBuilder start = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Ddb.password=" + MARKER, "-cp", System.getProperty("surefire.test.class.path",
                 System.getProperty("java.class.path")), Child.class.getName(), directory.toString(), MARKER);
