@@ -146,6 +146,7 @@ teleport:
 data:
   json:
     corrupted: "<red>发现一个数据损坏！位置：<path>"
+    other_class: "<red>无法读取这一行：<path>。它由模块的另一个版本，或同一张表的另一个实体类写入。文件没有损坏，请不要修改或移走。"
   mysql:
     connection_failed: "Mysql数据库连接失败：<error>"
 cloud:

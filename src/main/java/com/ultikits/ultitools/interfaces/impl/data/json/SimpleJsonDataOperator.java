@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data.json;
 
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
 import com.ultikits.ultitools.interfaces.impl.data.ModifyAttempts;
@@ -229,7 +230,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     entity = Objects.requireNonNull(entityReader.read(GSON, GSON.fromJson(reader, JsonObject.class)));
                 } catch (Exception e) {
                     unreadable.add(dataFile);
-                    logUnreadable(dataFile);
+                    logUnreadable(dataFile, DataKeys.DATA_JSON_CORRUPTED);
                     return;
                 }
                 String id;
@@ -271,9 +272,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
     }
 
-    private static void logUnreadable(File dataFile) {
+    private static void logUnreadable(File dataFile, MessageKey reason) {
         String path = dataFile.getAbsolutePath();
-        String message = FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", path));
+        String message = FrameworkMessages.plain(reason, Arg.string("path", path));
         // Without a message catalogue the fallback is just the key.
         Bukkit.getLogger().log(Level.SEVERE, message.contains(path) ? message : message + " " + path);
     }
@@ -303,7 +304,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             }
             return entity;
         } catch (Exception | LinkageError e) {
-            logUnreadable(fileOf(key));
+            logUnreadable(fileOf(key), DataKeys.DATA_JSON_OTHER_CLASS);
             return null;
         }
     }
@@ -777,14 +778,13 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     /** Reject before staging a put, since crash recovery replays committed records before loading files. */
     private void requireWritableFile(Object key) {
         if (table.unreadableFiles.contains(fileOf(key))) {
-            throw unreadable(key);
+            throw unreadable(key, ". Repair or move the file while the server is stopped, then restart.");
         }
     }
 
-    private DataAccessException unreadable(Object key) {
+    private DataAccessException unreadable(Object key, String reason) {
         return new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
-                "Refusing to overwrite unreadable JSON file " + fileOf(key).getAbsolutePath()
-                        + ". Repair or move the file while the server is stopped, then restart.");
+                "Refusing to overwrite unreadable JSON file " + fileOf(key).getAbsolutePath() + reason);
     }
 
     /**
@@ -1238,7 +1238,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             return existing;
         }
         if (row != null) {
-            throw unreadable(key);
+            throw unreadable(key, ": another version of this module, or another entity class of the same table, stored"
+                    + " it. The file is not damaged. Do not change or move it.");
         }
         requireCreatableKey(key);
         requireUnique(key, stored);

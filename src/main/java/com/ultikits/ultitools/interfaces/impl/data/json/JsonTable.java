@@ -109,7 +109,8 @@ final class JsonTable {
      * stay as they are.
      *
      * @param before {@code previous} as the saving class reads it; a member that only this one has was cleared
-     * @param column the only member to replace, or {@code null} for every member that the class writes
+     * @param column the updated member, or {@code null} to replace every member that the class writes. The class can
+     *               write the field under another name, so the members whose value changed are replaced too.
      */
     void keepText(Object row, Object previous, Object before, String column) {
         if (!shared) {
@@ -118,9 +119,12 @@ final class JsonTable {
         JsonObject text = SimpleJsonDataOperator.GSON.fromJson(text(previous), JsonObject.class);
         JsonObject own = SimpleJsonDataOperator.TREES.toJsonTree(row).getAsJsonObject();
         Set<String> replaced = new LinkedHashSet<>(own.keySet());
-        replaced.addAll(SimpleJsonDataOperator.TREES.toJsonTree(before).getAsJsonObject().keySet());
+        JsonObject old = SimpleJsonDataOperator.TREES.toJsonTree(before).getAsJsonObject();
+        replaced.addAll(old.keySet());
         if (column != null) {
-            replaced.retainAll(Set.of(column));
+            // As text: JSON trees compare some different numbers as equal.
+            replaced.removeIf(member -> !member.equals(column)
+                    && Objects.toString(own.get(member)).equals(Objects.toString(old.get(member))));
         }
         for (String member : replaced) {
             text.remove(member);
