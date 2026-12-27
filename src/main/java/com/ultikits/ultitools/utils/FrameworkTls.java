@@ -39,6 +39,8 @@ public final class FrameworkTls {
         if (socketFactory == null) {
             try {
                 // Not SSLContext.getDefault(): that returns whatever was last passed to setDefault.
+                // "Default" is the standard name of the JDK's own default context, not an old protocol version.
+                // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
                 socketFactory = SSLContext.getInstance("Default").getSocketFactory();
             } catch (NoSuchAlgorithmException e) {
                 throw new IOException("The TLS settings of this JVM could not be loaded", e);

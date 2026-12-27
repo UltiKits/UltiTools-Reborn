@@ -60,7 +60,7 @@ final class AgentSocket extends WebSocketClient implements AgentConnection.Handl
         this.log = log;
         setConnectionLostTimeout(0);
         setDaemon(true);
-        // With an SSL socket factory the library encrypts a ws:// connection as well.
+        // Only for wss: given an SSL socket factory, the library encrypts an unencrypted endpoint as well.
         if ("wss".equals(uri.getScheme())) {
             try {
                 setSocketFactory(FrameworkTls.socketFactory());

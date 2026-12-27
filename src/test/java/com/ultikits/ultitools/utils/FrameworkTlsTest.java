@@ -221,6 +221,8 @@ class FrameworkTlsTest {
         accepting = SSLContext.getInstance("TLSv1.3");
         accepting.init(null, trustManagers.getTrustManagers(), null);
 
+        // A test server that listens on loopback only; nothing is requested here.
+        // nosemgrep: java_ssrf_rule-SSRF
         server = HttpsServer.create(new InetSocketAddress(InetAddress.getByName("localhost"), 0), 0);
         server.setHttpsConfigurator(new HttpsConfigurator(serving));
         server.createContext("/", exchange -> {
