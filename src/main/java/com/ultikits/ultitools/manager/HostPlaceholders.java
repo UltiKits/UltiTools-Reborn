@@ -106,8 +106,11 @@ final class HostPlaceholders {
 
     /** Registers with PlaceholderAPI if it is enabled, and records the inverse. A failure is only logged. */
     void register(PluginHost host, RegistrationLedger ledger) {
+        if (methods.isEmpty()) {
+            return;
+        }
         Plugin placeholderApi = Bukkit.getPluginManager().getPlugin("PlaceholderAPI");
-        if (methods.isEmpty() || placeholderApi == null || !placeholderApi.isEnabled()) {
+        if (placeholderApi == null || !placeholderApi.isEnabled()) {
             return;
         }
         // The host is not kept: another plugin may hold the expansion for longer than the host is loaded.

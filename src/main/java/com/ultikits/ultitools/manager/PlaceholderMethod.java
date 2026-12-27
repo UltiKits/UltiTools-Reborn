@@ -138,24 +138,28 @@ final class PlaceholderMethod {
     private Object @Nullable [] arguments(String requested, BitSet[] ends) {
         Object[] arguments = new Object[types.length];
         int start = fixed[0].length();
-        try {
-            for (int index = 0; index < ends.length; index++) {
-                boolean negative = valueType(index) != String.class && requested.charAt(start) == '-';
-                int end = ends[index].nextSetBit(start + (negative ? 2 : 1));
-                arguments[types.length - ends.length + index] = value(valueType(index), requested.substring(start, end));
-                start = end + fixed[index + 1].length();
+        for (int index = 0; index < ends.length; index++) {
+            boolean negative = valueType(index) != String.class && requested.charAt(start) == '-';
+            int end = ends[index].nextSetBit(start + (negative ? 2 : 1));
+            Object value = value(valueType(index), requested.substring(start, end));
+            if (value == null) {
+                return null;
             }
-        } catch (NumberFormatException outOfRange) {
-            return null;
+            arguments[types.length - ends.length + index] = value;
+            start = end + fixed[index + 1].length();
         }
         return arguments;
     }
 
-    private static Object value(Class<?> type, String text) {
-        if (type == int.class) {
-            return Integer.valueOf(text);
+    private static @Nullable Object value(Class<?> type, String text) {
+        try {
+            if (type == int.class) {
+                return Integer.valueOf(text);
+            }
+            return type == long.class ? Long.valueOf(text) : text;
+        } catch (NumberFormatException outOfRange) {
+            return null;
         }
-        return type == long.class ? Long.valueOf(text) : text;
     }
 
     /** Where a value can start, given where it can end. */
