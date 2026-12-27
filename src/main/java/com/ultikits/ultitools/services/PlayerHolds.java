@@ -12,6 +12,7 @@ import org.jetbrains.annotations.NotNull;
  * <pre>{@code
  * @CmdMapping(format = "join")
  * public void join(@CmdSender Player player) {
+ *     if (holds.isHeld(player)) return; // plays already: take would do nothing, but the sword would be given again
  *     holds.take(player, Part.INVENTORY, Part.EXPERIENCE); // last: check for a free place and so on before
  *     player.getInventory().addItem(new ItemStack(Material.WOODEN_SWORD));
  * }
@@ -42,6 +43,10 @@ import org.jetbrains.annotations.NotNull;
  * A death does not end it either: call {@code giveBack} in the death event if it should, and the player gets
  * everything on respawning.
  *
+ * <p><b>Taking only one part.</b> What you do not take stays the player's own, also when they die during the game. In
+ * the death event, clear only what belongs to your game: leave the dropped items alone if you took only the experience,
+ * and the dropped experience if you took only the inventory.
+ *
  * <p><b>Crashes.</b> The originals are stored in the player's own save file, together with the inventory. So after a
  * crash the file holds the state before or after {@link #take}, never half of it, and the player gets their things
  * back on joining. Nobody moves the player: send away whoever joins inside an arena.
@@ -52,11 +57,12 @@ import org.jetbrains.annotations.NotNull;
  * }
  * }</pre>
  *
- * <p><b>Inside events.</b> In a {@code PlayerInteractEvent}, call {@code event.setCancelled(true)} before
- * {@code take} or {@code giveBack}; otherwise the server finishes the interaction with the wrong item. In every other
- * event about an item or an open inventory, for example dropping, placing, consuming, shooting, picking up, clicking,
- * dragging or closing, cancel the event if it should have no effect, and call {@code take} or {@code giveBack} on the
- * next tick; otherwise the server can finish the event with the wrong inventory, also after it was cancelled.
+ * <p><b>Inside events.</b> In a {@code PlayerInteractEvent}, {@code PlayerInteractEntityEvent} or
+ * {@code PlayerInteractAtEntityEvent}, call {@code event.setCancelled(true)} before {@code take} or {@code giveBack};
+ * otherwise the server finishes the interaction with the wrong item. In every other event about an item or an open
+ * inventory, for example dropping, placing, consuming, shooting, picking up, clicking, dragging or closing, cancel the
+ * event if it should have no effect, and call {@code take} or {@code giveBack} on the next tick; otherwise the server
+ * can finish the event with the wrong inventory, also after it was cancelled.
  *
  * <p><b>Your own containers.</b> While you hold an inventory, what a {@code SlotContainer} of yours returns to that
  * player goes into the inventory of the game and is void with it. End a container that holds things the player owned
