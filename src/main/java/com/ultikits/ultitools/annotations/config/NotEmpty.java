@@ -12,7 +12,8 @@ import java.lang.annotation.Target;
  *       at load, or the reload, naming the field (D-01).</li>
  *   <li><b>List, set, map or array</b> (since 6.3.0, #630): a value that a load or reload binds empty - the file holds it
  *       empty or null, or every entry failed to bind - is replaced in memory by the field's declared default, and one
- *       WARNING names the file, the key, the value kind, the value as written and the default. The module loads. A
+ *       WARNING names the file, the key, the value kind, the value as written and the default (both
+ *       {@code <redacted>} for a secret-shaped setting, as for {@link Pattern}). The module loads. A
  *       panel write that would empty the value is refused, like any other constraint violation.</li>
  * </ul>
  * In both cases the config file is never written. The declared default of a list, set, map or array must itself satisfy

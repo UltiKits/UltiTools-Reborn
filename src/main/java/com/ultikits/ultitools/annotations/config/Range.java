@@ -9,7 +9,10 @@ import java.lang.annotation.Target;
  * Validates that a numeric config value falls within the specified range.
  * If the value is out of range, the module refuses to load naming the field, the actual value,
  * and the violated bounds - the config file is never rewritten (D-01). On a reload the reload is
- * refused instead and the running values are kept.
+ * refused instead and the running values are kept. The refusal shows {@code <redacted>} instead of the
+ * value when the setting is secret-shaped: its key or its Java field name contains {@code password},
+ * {@code secret}, {@code token}, {@code credential}, {@code key}, {@code auth}, {@code private} or
+ * {@code cert} in any letter case (as of 7.12.2; before, a load or reload always showed the number).
  * <p>
  * Since 6.3.0 (#625) the value must satisfy {@code min <= value && value <= max}, compared as a
  * {@code double}: NaN ({@code .nan} in YAML) is out of every range, and positive or negative infinity
