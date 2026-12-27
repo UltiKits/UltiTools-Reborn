@@ -149,8 +149,9 @@ public final class ChestListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onClose(InventoryCloseEvent event) {
-        if (event.getView().getTopInventory().getHolder(false) instanceof ChestMenuScreen screen
-                && accepts(screen, event.getView()) && !screen.reopening()) {
+        if (!(event.getView().getTopInventory().getHolder(false) instanceof ChestMenuScreen screen)) { return; }
+        if (screen.showing(event.getView())) { screen.restore(runtime); }
+        if (accepts(screen, event.getView()) && !screen.reopening()) {
             if (event.getReason() == InventoryCloseEvent.Reason.CANT_USE) {
                 runtime.deferInterruptedClose(screen.session());
             } else {

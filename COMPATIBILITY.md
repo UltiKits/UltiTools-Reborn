@@ -925,6 +925,21 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### User interfaces and messages (7.13.1)
 
+- As of 7.13.1, a chest screen is drawn once more right after it opens, also when it opens again under a new title.
+  Icons and bound slots then show in their own slots, even if another plugin moved them while the screen opened.
+
+- As of 7.13.1, when a slot of an open chest screen was changed by something other than the framework, the framework
+  restores that slot before the next redraw and when the screen closes. It logs one warning that names the module or
+  plugin the screen belongs to, the player and the number of slots. Each module or plugin gets at most one such warning
+  in ten minutes. Previously the slot was overwritten at some later redraw, and nothing was logged.
+  - **Operators:** if you see this warning, look for a plugin that sorts or moves items in open inventories, and make
+    it skip the screens of the module or plugin that the warning names.
+  - **Module authors and external plugin developers:** nothing to do, unless your code writes to the inventory of a
+    framework screen directly. Such a change no longer survives the next redraw and now logs this warning. Use
+    `GridSession.update` or the bound `SlotContainer` instead.
+  - This applies to the screens of modules and of external plugins connected with `UltiToolsAPI.connect(this)`. Screens
+    that a plugin opens with `Bukkit.createInventory` are not affected.
+
 - As of 7.13.1, a message key that has no text in the requested, the fallback or the source language logs one warning per
   key, which names the first language in which it was missing. Before, it logged one for each requested language. The
   rendered text is unchanged. No action is needed.
