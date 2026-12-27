@@ -1,9 +1,11 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.annotations.Placeholder;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -12,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -29,17 +32,23 @@ final class HostPlaceholders {
     /** The expansions that the framework downloads, PlaceholderAPI's relational prefix, and the framework's own name. */
     private static final Set<String> RESERVED =
             Set.of("player", "server", "math", "vault", "localtime", "rel", "ultitools");
+    /** Texts kept for other threads. */
+    private static final int MAX_TEXTS = 10_000;
 
     private final String hostName;
     private final String hostVersion;
     /** By prefix, in the order in which names are tried. Empty once closed, which releases the beans. */
     private volatile Map<String, List<PlaceholderMethod>> methods;
+    private final Supplier<TaskContext> serverThread;
+    /** Set before PlaceholderAPI can ask. */
+    private volatile PlaceholderTexts texts;
 
     /** Refuses a host with a declaration that the framework could not serve, whether or not PlaceholderAPI is there. */
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // The owner token is the main-class instance itself.
     HostPlaceholders(PluginHost host, Collection<Object> beans) {
         hostName = host.name();
         hostVersion = host.version();
+        serverThread = () -> host.manager().getTaskManager().schedulerFor(host.ownerToken(), host.name()).global();
         refuseOnMainClass(host.sourceType());
         Map<String, List<PlaceholderMethod>> found = new TreeMap<>();
         Map<String, PlaceholderMethod> shapes = new HashMap<>();
@@ -105,6 +114,7 @@ final class HostPlaceholders {
         if (methods.isEmpty() || placeholderApi == null || !placeholderApi.isEnabled()) {
             return;
         }
+        texts = new PlaceholderTexts(serverThread.get(), MAX_TEXTS);
         for (String prefix : methods.keySet()) {
             try {
                 PlaceholderApiExpansion.register(this, prefix, ledger.forStep("withdraw placeholders"));
@@ -143,11 +153,27 @@ final class HostPlaceholders {
         for (PlaceholderMethod placeholder : methods.getOrDefault(prefix, List.of())) {
             Object[] arguments = placeholder.match(requested);
             if (arguments != null) {
-                return placeholder.anyThread() || Bukkit.isPrimaryThread()
-                        ? call(prefix, placeholder, player, arguments, words) : "";
+                return placeholder.accepts(player) ? answer(prefix, placeholder, player, arguments, words) : "";
             }
         }
         return null;
+    }
+
+    private String answer(String prefix, PlaceholderMethod placeholder, @Nullable OfflinePlayer player,
+            Object[] arguments, Function<Boolean, String> words) {
+        if (placeholder.anyThread()) {
+            return call(prefix, placeholder, player, arguments, words);
+        }
+        var request = new PlaceholderTexts.Request(placeholder,
+                placeholder.needsPlayer() ? player.getUniqueId() : null, Arrays.asList(arguments));
+        if (Bukkit.isPrimaryThread()) {
+            String text = call(prefix, placeholder, player, arguments, words);
+            texts.update(request, text);
+            return text;
+        }
+        // The player may leave before the next tick. Then the last text stays, for when they come back.
+        return texts.lastAndRefresh(request, () -> methods.isEmpty() || !placeholder.accepts(player) ? null
+                : call(prefix, placeholder, player, arguments, words));
     }
 
     private String call(String prefix, PlaceholderMethod placeholder, @Nullable OfflinePlayer player, Object[] arguments,
@@ -170,5 +196,6 @@ final class HostPlaceholders {
 
     private void close() {
         methods = Map.of();
+        texts.close();
     }
 }

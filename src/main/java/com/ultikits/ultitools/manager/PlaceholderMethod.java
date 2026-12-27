@@ -130,13 +130,20 @@ final class PlaceholderMethod {
         return arguments;
     }
 
-    /** Calls the method on this thread. The text is empty without the player that the method needs. */
-    String call(@Nullable OfflinePlayer player, Object[] arguments, Function<Boolean, String> words) throws Throwable {
+    boolean needsPlayer() { return needsPlayer; }
+
+    /** Whether there is the player that the method needs, if any. */
+    boolean accepts(@Nullable OfflinePlayer player) {
+        return !needsPlayer || player != null && (types[0] == OfflinePlayer.class || player.isOnline());
+    }
+
+    /** Calls the method on this thread for a player that it {@link #accepts}, with the result of {@link #match}. */
+    String call(@Nullable OfflinePlayer player, Object[] matched, Function<Boolean, String> words) throws Throwable {
+        Object[] arguments = matched.clone();
         if (needsPlayer) {
-            boolean online = player != null && player.isOnline();
-            arguments[0] = types[0] == OfflinePlayer.class ? player : online ? player.getPlayer() : null;
+            arguments[0] = types[0] == Player.class ? player.getPlayer() : player;
             if (arguments[0] == null) {
-                return "";
+                return ""; // The player left while another thread was asking.
             }
         }
         try {

@@ -12,13 +12,18 @@ import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.annotations.Placeholder;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -32,7 +37,6 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,8 +49,9 @@ import org.mockito.MockedStatic;
 /** Runs PlaceholderAPI's own registry and replacer; only its plugin class is a stand-in. */
 class HostPlaceholdersTest {
     @TempDir File folder;
+    private final Deque<Runnable> nextTick = new ArrayDeque<>();
     private final List<LogRecord> logged = new ArrayList<>();
-    private final PluginManager plugins = mock(PluginManager.class);
+    private final org.bukkit.plugin.PluginManager plugins = mock(org.bukkit.plugin.PluginManager.class);
     private final Plugin installed = mock(Plugin.class);
     private final RegistrationLedger ledger = new RegistrationLedger();
     private final Player online = mock(Player.class);
@@ -73,6 +78,7 @@ class HostPlaceholdersTest {
         when(online.isOnline()).thenReturn(true);
         when(online.getPlayer()).thenReturn(online);
         when(online.getName()).thenReturn("Alex");
+        when(online.getUniqueId()).thenReturn(new UUID(0, 1));
         when(offline.getName()).thenReturn("Steve");
 
         Server server = mock(Server.class);
@@ -88,16 +94,38 @@ class HostPlaceholdersTest {
         bukkit.close();
     }
 
-    private static HostPlaceholders of(String hostName, Object... beans) {
+    private HostPlaceholders of(String hostName, Object... beans) {
         return of(hostName, Plugin.class, beans);
     }
 
-    private static HostPlaceholders of(String hostName, Class<?> mainClass, Object... beans) {
+    private HostPlaceholders of(String hostName, Class<?> mainClass, Object... beans) {
         PluginHost host = mock(ExternalHost.class);
         when(host.name()).thenReturn(hostName);
         when(host.version()).thenReturn("1.4.0");
         doReturn(mainClass).when(host).sourceType();
+        TaskContext serverThread = mock(TaskContext.class);
+        when(serverThread.run(any())).thenAnswer(call -> {
+            nextTick.add(call.getArgument(0));
+            return null;
+        });
+        IsolatedRun.schedule(host, serverThread);
         return new HostPlaceholders(host, Arrays.asList(beans));
+    }
+
+    private void tick() {
+        List<Runnable> due = List.copyOf(nextTick);
+        nextTick.clear();
+        due.forEach(Runnable::run);
+    }
+
+    /** What another thread gets. The stand-ins only work on this one. */
+    private String showElsewhere(OfflinePlayer viewer, String text) {
+        bukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+        try {
+            return show(viewer, text);
+        } finally {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        }
     }
 
     private String show(OfflinePlayer viewer, String text) {
@@ -209,21 +237,92 @@ class HostPlaceholdersTest {
     }
 
     static class Threads {
-        int calls;
-        @Placeholder("server") String server() { calls++; return "value"; }
-        @Placeholder(value = "any", anyThread = true) String any() { calls++; return "value"; }
+        String value = "first";
+        final List<String> calls = new ArrayList<>();
+        @Placeholder("server") String server() { calls.add("server"); return value; }
+        @Placeholder("of") String of(Player player) { calls.add(player.getName()); return player.getName() + " " + value; }
+        @Placeholder(value = "any", anyThread = true) String any() { calls.add("any"); return value; }
     }
 
     @Test
-    void anotherThreadOnlyRunsAnyThreadMethods() {
+    void anotherThreadGetsTheTextOfTheRequestBefore() {
         Threads threads = new Threads();
         of("Shop", threads).register(ledger);
-        bukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
-        assertThat(show(null, "[%shop_server%] [%shop_any%] %shop_wrong%")).isEqualTo("[] [value] %shop_wrong%");
-        assertThat(threads.calls).isEqualTo(1);
-        bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
-        assertThat(show(null, "[%shop_server%] [%shop_any%]")).isEqualTo("[value] [value]");
-        assertThat(threads.calls).isEqualTo(3);
+        assertThat(showElsewhere(null, "[%shop_server%] %shop_wrong%")).isEqualTo("[] %shop_wrong%");
+        assertThat(threads.calls).isEmpty();
+        tick();
+        assertThat(threads.calls).containsExactly("server");
+        threads.value = "second";
+        assertThat(showElsewhere(null, "%shop_server%")).isEqualTo("first");
+        tick();
+        assertThat(showElsewhere(null, "%shop_server%")).isEqualTo("second");
+    }
+
+    @Test
+    void anyThreadMethodsRunWhereTheyAreAsked() {
+        Threads threads = new Threads();
+        of("Shop", threads).register(ledger);
+        assertThat(showElsewhere(null, "%shop_any%")).isEqualTo("first");
+        assertThat(threads.calls).containsExactly("any");
+        assertThat(nextTick).isEmpty();
+    }
+
+    @Test
+    void aRequestOnTheServerThreadRefreshesTheTextForOtherThreads() {
+        Threads threads = new Threads();
+        of("Shop", threads).register(ledger);
+        showElsewhere(null, "%shop_server%");
+        tick();
+        threads.value = "second";
+        assertThat(show(null, "%shop_server%")).isEqualTo("second");
+        assertThat(showElsewhere(null, "%shop_server%")).isEqualTo("second");
+    }
+
+    @Test
+    void requestsWithinATickAreComputedOnceForEachPlayer() {
+        Threads threads = new Threads();
+        of("Shop", threads).register(ledger);
+        Player other = mock(Player.class);
+        when(other.getUniqueId()).thenReturn(new UUID(0, 2));
+        when(other.isOnline()).thenReturn(true);
+        when(other.getPlayer()).thenReturn(other);
+        when(other.getName()).thenReturn("Kim");
+        for (int count = 0; count < 3; count++) {
+            showElsewhere(online, "%shop_server% %shop_of%");
+            showElsewhere(other, "%shop_server% %shop_of%");
+        }
+        assertThat(nextTick).hasSize(1);
+        tick();
+        assertThat(threads.calls).containsExactly("server", "Alex", "Kim");
+        assertThat(showElsewhere(online, "%shop_of%")).isEqualTo("Alex first");
+        assertThat(showElsewhere(other, "%shop_of%")).isEqualTo("Kim first");
+    }
+
+    @Test
+    void theTextOfAPlayerWhoLeftIsKeptForTheirReturn() {
+        Threads threads = new Threads();
+        of("Shop", threads).register(ledger);
+        showElsewhere(online, "%shop_of%");
+        tick();
+        showElsewhere(online, "%shop_of%");
+        when(online.isOnline()).thenReturn(false);
+        tick();
+        assertThat(showElsewhere(online, "[%shop_of%]")).isEqualTo("[]");
+        when(online.isOnline()).thenReturn(true);
+        assertThat(showElsewhere(online, "%shop_of%")).isEqualTo("Alex first");
+        assertThat(threads.calls).containsExactly("Alex");
+    }
+
+    @Test
+    void nothingRunsForOtherThreadsAfterTheHostIsGone() {
+        Threads threads = new Threads();
+        HostPlaceholders placeholders = of("Shop", threads);
+        placeholders.register(ledger);
+        showElsewhere(null, "%shop_server%");
+        ledger.unwind(new IllegalStateException());
+        tick();
+        assertThat(threads.calls).isEmpty();
+        assertThat(placeholders.answer("shop", null, "server", String::valueOf)).isNull();
     }
 
     static class Failing {
@@ -291,7 +390,7 @@ class HostPlaceholdersTest {
         assertThatCode(() -> of("商店", new Object())).doesNotThrowAnyException();
     }
 
-    private static void assertRefused(String hostName, Object bean, String... parts) {
+    private void assertRefused(String hostName, Object bean, String... parts) {
         assertThatExceptionOfType(PluginModuleException.class).isThrownBy(() -> of(hostName, bean))
                 .satisfies(refusal -> assertThat(refusal.getMessage()).contains(parts));
     }
@@ -323,7 +422,7 @@ class HostPlaceholdersTest {
                 new Object() { @Placeholder(value = "a", prefix = "Server") String bad() { return ""; } });
     }
 
-    private static void assertInvalid(String problem, Object bean) {
+    private void assertInvalid(String problem, Object bean) {
         assertRefused("Shop", bean, "@Placeholder method 'bad' on " + bean.getClass().getName(), problem);
     }
 
@@ -469,11 +568,22 @@ class HostPlaceholdersTest {
             assertRefused("Server", new Coins(), "reserved prefix");
         }
 
+        static void schedule(PluginHost host, TaskContext serverThread) {
+            PluginManager manager = mock(PluginManager.class);
+            TaskManager tasks = mock(TaskManager.class);
+            Scheduler scheduler = mock(Scheduler.class);
+            when(host.manager()).thenReturn(manager);
+            when(manager.getTaskManager()).thenReturn(tasks);
+            when(tasks.schedulerFor(any(), any())).thenReturn(scheduler);
+            when(scheduler.global()).thenReturn(serverThread);
+        }
+
         private static HostPlaceholders of(String hostName, Object bean) {
             PluginHost host = mock(ExternalHost.class);
             when(host.name()).thenReturn(hostName);
             when(host.version()).thenReturn("1.4.0");
             doReturn(Plugin.class).when(host).sourceType();
+            schedule(host, null);
             return new HostPlaceholders(host, List.of(bean));
         }
 
@@ -483,7 +593,7 @@ class HostPlaceholdersTest {
         }
 
         static class Coins {
-            @Placeholder("coins") long coins() { return 7; }
+            @Placeholder(value = "coins", anyThread = true) long coins() { return 7; }
         }
     }
 

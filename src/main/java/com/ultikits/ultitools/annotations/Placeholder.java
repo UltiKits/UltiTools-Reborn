@@ -41,9 +41,12 @@ import java.lang.annotation.Target;
  * superclasses. The main class is not a bean, and an annotated method on it refuses the module or plugin at startup.
  * Neither kind needs a dependency on PlaceholderAPI: without that plugin, the declarations are only checked.
  * <p>
- * <b>Threads.</b> By default the method runs only on the server thread, and any other thread that asks gets empty text.
- * Chat plugins often ask from another thread. Set {@link #anyThread()} for a title or chat prefix that is only read
- * from memory.
+ * <b>Threads.</b> By default the method runs only on the server thread. Chat, scoreboard and tab-list plugins often ask
+ * from another thread, which must not wait. It gets the text computed when the same placeholder was last asked for, or
+ * empty text the first time, and the server thread computes the text again on the next tick. On a scoreboard that asks
+ * every second the text is a second old. In a chat prefix, which is asked for once per message, it is always the text of
+ * the message before, however long ago that was. Set {@link #anyThread()} for a title or chat prefix, and only read
+ * memory in the method, as {@code title} does above.
  * <p>
  * <b>Declaration.</b> Any visibility; not static. The first parameter may be an {@code OfflinePlayer}, or a
  * {@code Player} when the player must be online; without such a player the text is empty and the method is not called.
