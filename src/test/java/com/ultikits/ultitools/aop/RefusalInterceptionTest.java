@@ -47,6 +47,12 @@ class RefusalInterceptionTest {
         @ExceptionCatch(value = {IllegalStateException.class, Refusal.class}, silent = true, defaultValue = "false")
         public boolean named() { throw NO; }
 
+        @ExceptionCatch(Refusal.class)
+        public Object namedButJoined() { return CompletableFuture.failedFuture(NO).join(); }
+
+        @ExceptionCatch({CompletionException.class, Refusal.class})
+        public Object namedWithItsWrapper() { return CompletableFuture.failedFuture(NO).join(); }
+
         @Transactional
         public void rolledBack() { throw NO; }
 
@@ -68,6 +74,8 @@ class RefusalInterceptionTest {
         var homes = advised(new ExceptionInterceptor(), ExceptionCatch.class);
 
         assertThat(homes.named()).isFalse();
+        assertThatThrownBy(homes::namedButJoined).isInstanceOf(CompletionException.class).hasCause(NO);
+        assertThat(homes.namedWithItsWrapper()).isNull();
         assertThat(homes.broken()).isNull();
         assertThat(homes.wrappedByTheAuthor()).isNull();
     }

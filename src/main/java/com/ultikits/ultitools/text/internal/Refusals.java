@@ -23,12 +23,14 @@ public final class Refusals {
 
     /** Finds a refusal inside the wrappers of reflection and futures, not inside an exception of the author's. */
     public static @Nullable Refusal find(Throwable failure) {
-        Throwable current = failure;
-        while (current instanceof InvocationTargetException || current instanceof CompletionException
-                || current instanceof ExecutionException) {
-            current = current.getCause();
-        }
-        return current instanceof Refusal refusal ? refusal : null;
+        return layers(failure).dropWhile(layer -> layer instanceof InvocationTargetException
+                        || layer instanceof CompletionException || layer instanceof ExecutionException)
+                .findFirst().filter(Refusal.class::isInstance).map(Refusal.class::cast).orElse(null);
+    }
+
+    /** A failure and its causes; limited, because exceptions can be each other's cause. */
+    private static Stream<Throwable> layers(Throwable failure) {
+        return Stream.iterate(failure, Objects::nonNull, Throwable::getCause).limit(32);
     }
 
     /**
@@ -39,8 +41,7 @@ public final class Refusals {
         Refusal refusal = find(failure);
         if (refusal == null) return false;
         // A cleanup may have attached its own failure to the refusal or to a wrapper; it must not be lost.
-        if (Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
-                .anyMatch(layer -> layer.getSuppressed().length > 0)) {
+        if (layers(failure).anyMatch(layer -> layer.getSuppressed().length > 0)) {
             LOGGER.log(Level.WARNING, "Another failure happened while a request was refused", failure);
         }
         try {

@@ -195,6 +195,20 @@ class CommandRefusalTest {
         assertThat(logged).isEmpty();
     }
 
+    /** Documented on {@link Refusal}: the framework ignores what a command method returns, a future included. */
+    @ParameterizedTest
+    @ValueSource(strings = {"sync", "future"})
+    void aRefusalInAFutureThatNobodyJoinsIsLost(String mapping) {
+        executor.body = () -> CompletableFuture.completedFuture("home").thenAccept(home -> { throw Refusal.of(NO); });
+
+        send(mapping);
+
+        assertThat(sent()).isEmpty();
+        assertThat(logged).isEmpty();
+        assertThat(recorder.events).containsExactly("completed true");
+        assertThat(remaining(mapping)).isPositive();
+    }
+
     @Test
     void aRefusalTheAuthorWrappedIsAFailure() {
         executor.body = () -> { throw new IllegalStateException("broken", Refusal.of(NO)); };
@@ -408,6 +422,9 @@ class CommandRefusalTest {
 
         @CmdCD(60) @CmdMapping(format = "sync")
         public void sync() throws Exception { run(); }
+
+        @CmdCD(60) @CmdMapping(format = "future")
+        public Object future() throws Exception { return body.call(); }
 
         @CmdCD(60) @RunAsync @CmdMapping(format = "run-async")
         public void runAsync() throws Exception { run(); }

@@ -14,7 +14,7 @@ import java.util.Objects;
  * <ul>
  *   <li>{@code @CmdMapping} methods, synchronous or asynchronous, and {@code executeCommand} overrides. A
  *       method that refuses leaves no {@code @CmdCD} cooldown, and validators receive {@code onRefused}.</li>
- *   <li>{@link com.ultikits.ultitools.command.BrigadierCommand} trees.</li>
+ *   <li>{@link com.ultikits.ultitools.command.BrigadierCommand} trees, but not across a redirect to another tree.</li>
  *   <li>{@link com.ultikits.ultitools.ui.GridAction}s and declarative click handlers; the screen stays open.</li>
  * </ul>
  * A refusal passed on by reflection, {@code future.join()} or {@code future.get()} is recognized. Inside any
@@ -25,10 +25,15 @@ import java.util.Objects;
  * callbacks of a {@code SlotContainer} for storing and taking items. Catch it and send {@link #getText()}
  * yourself. A {@code TypeParser} throws {@code TypeParseException.localized} instead.
  *
+ * <p><b>Lost, without a message or a log entry:</b> a refusal in a callback of a future, unless the command calls
+ * {@code join()}, which belongs in an asynchronous command. Returning the future is not enough. Without
+ * {@code join()}, send the text in the callback.
+ *
  * <p><b>On the way out:</b> {@code @Transactional} rolls back unless {@code noRollbackFor = Refusal.class};
- * {@code @ExceptionCatch} lets it pass unless its {@code value} names {@code Refusal.class}. Your own
- * {@code catch (Exception e)} does catch it. It has no cause, because it is not for failures: throw a lost
- * database connection as it is. Failures suppressed on it, such as a failed rollback, are logged.
+ * {@code @ExceptionCatch} lets it pass unless its {@code value} names {@code Refusal.class}, and the type of the
+ * wrapper if a future passed it on. Your own {@code catch (Exception e)} does catch it. It has no cause, because
+ * it is not for failures: throw a lost database connection as it is. Failures suppressed on it, such as a failed
+ * rollback, are logged.
  *
  * @since 7.13.0
  */

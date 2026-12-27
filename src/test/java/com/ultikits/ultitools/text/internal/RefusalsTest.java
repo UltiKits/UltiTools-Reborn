@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.text.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -11,6 +12,7 @@ import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import java.lang.reflect.InvocationTargetException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletionException;
@@ -54,6 +56,22 @@ class RefusalsTest {
         assertThat(Refusals.find(new InvocationTargetException(null))).isNull();
         assertThat(Refusals.reply(() -> messages, asker, new IllegalStateException(refusal))).isFalse();
         verify(messages, never()).send(any(), any(Text.class));
+    }
+
+    @Test
+    void wrappersThatWrapEachOtherAreAFailure() {
+        var first = new Wrapper();
+        var second = new Wrapper();
+        first.initCause(second);
+        second.initCause(first);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertThat(Refusals.find(first)).isNull());
+    }
+
+    private static final class Wrapper extends ExecutionException {
+        private static final long serialVersionUID = 1L;
+
+        Wrapper() { super("wrapper"); }
     }
 
     @Test

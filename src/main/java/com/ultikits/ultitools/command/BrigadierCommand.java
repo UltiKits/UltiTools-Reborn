@@ -16,7 +16,8 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
  * Register an implementation as a container bean, for example with the framework's
  * {@code @Service} annotation. Aliases of the same bean are registered once. A redirect into
  * this tree targets its owned proxy; a redirect outside this tree retains its original target,
- * which is not governed by this module's unload. Use lower-case root labels.
+ * which is not governed by this module's unload; a {@code Refusal} thrown there is not answered.
+ * Use lower-case root labels.
  *
  * @since 7.0.0
  */

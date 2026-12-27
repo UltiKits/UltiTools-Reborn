@@ -62,7 +62,8 @@ public interface CommandValidator {
      * invocation. Never invoked for a validator that did not run -- skipped via
      * {@link #shouldValidate(CommandContext)}, or never reached because an earlier validator in
      * the chain failed. Validators are invoked in the same order the chain validated them, i.e.
-     * ascending {@link #getOrder()}. A method that refuses invokes {@link #onRefused(CommandContext)} instead.
+     * ascending {@link #getOrder()}. A method that refuses invokes {@link #onRefused(CommandContext)} instead, so
+     * a validator that takes something in {@code validate} must override both hooks to give it back.
      * <p>
      * "In the chain that ran" and "receives this call" are the same fact by construction: the
      * caller drives this hook from {@code ValidatorChain.ChainValidationResult#getPassedValidators()},

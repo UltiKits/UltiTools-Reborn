@@ -17,7 +17,8 @@ import java.lang.annotation.Target;
  * annotate individual methods or move the reads to a separate bean.
  * <p>
  * As of 7.13.0, a {@link com.ultikits.ultitools.exceptions.Refusal} passes through to whoever asked, without
- * the log entry or the handler, unless {@link #value()} names {@code Refusal.class} itself.
+ * the log entry or the handler, unless {@link #value()} names {@code Refusal.class} itself. One that arrives
+ * inside a {@code CompletionException} is caught only if {@code value} names that type too.
  * <p>
  * In modules and connected plugins, select a custom handler by bean name on each
  * annotation. The framework calls it without consulting {@code supports} or {@code getOrder}.
