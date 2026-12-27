@@ -47,7 +47,9 @@ public class PlayerJoinListener implements Listener {
     /** Loads one downloaded expansion. A PlaceholderAPI reload would also drop other plugins' expansions. */
     private static void register(Plugin plugin, String name, File file) {
         if (plugin.isEnabled() && !PlaceholderApiBridge.isRegistered(name)) {
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "papi register " + file.getName());
+            // Registering can save PlaceholderAPI's settings; read them first to keep an operator's edits.
+            plugin.reloadConfig();
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "placeholderapi register " + file.getName());
         }
     }
 

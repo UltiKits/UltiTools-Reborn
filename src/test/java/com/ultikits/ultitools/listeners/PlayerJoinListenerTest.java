@@ -116,7 +116,7 @@ class PlayerJoinListenerTest {
                 return transfer;
             }
         };
-        server.getCommandMap().register("test", new Command("papi") {
+        server.getCommandMap().register("test", new Command("placeholderapi") {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {
                 commands.add(String.join(" ", args));
@@ -381,6 +381,34 @@ class PlayerJoinListenerTest {
             try (var files = Files.list(folder)) {
                 assertThat(files.toList()).singleElement().satisfies(path -> assertThat(path).hasContent("incomplete"));
             }
+        }
+    }
+
+    @Test
+    void registeringKeepsSettingsEditedSinceStartup() throws IOException {
+        recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        Path config = Files.writeString(placeholderApi.getDataFolder().toPath().resolve("config.yml"), "date_format: startup\n");
+        placeholderApi.reloadConfig();
+        // PlaceholderAPI saves its settings in memory when an expansion adds a missing default.
+        server.getCommandMap().getKnownCommands().put("placeholderapi", new Command("placeholderapi") {
+            @Override
+            public boolean execute(CommandSender sender, String label, String[] args) {
+                placeholderApi.getConfig().set("expansions.math.decimals", 3);
+                placeholderApi.saveConfig();
+                return true;
+            }
+        });
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !"math".equals(call.getArgument(0)));
+            Files.writeString(config, "date_format: operator\n");
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            writeExpansion(folder.resolve("Expansion-math.jar"));
+            server.getScheduler().performTicks(2);
+            assertThat(config).content().contains("decimals: 3").contains("date_format: operator");
         }
     }
 
