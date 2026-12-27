@@ -12,8 +12,14 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.bukkit.command.Command;
 import org.bukkit.command.ConsoleCommandSender;
@@ -35,6 +41,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.abstracts.command.validation.CommandValidator;
 import com.ultikits.ultitools.annotations.command.CmdCD;
+import com.ultikits.ultitools.annotations.command.RunAsync;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.PluginManager;
 
@@ -85,6 +92,10 @@ class CooldownValidatorTest {
     // Test methods with @CmdCD annotation for testing
     @CmdCD(5)
     public void methodWithCooldown() {}
+
+    @CmdCD(5)
+    @RunAsync
+    public void asyncMethodWithCooldown() { /* Test stub */ }
 
     @CmdCD(0)
     public void methodWithZeroCooldown() {}
@@ -786,10 +797,10 @@ class CooldownValidatorTest {
         }
 
         @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
-        private Map<UUID, Map<String, Long>> cooldownsField() throws Exception {
+        private Map<UUID, Map<String, CooldownValidator.Cooldown>> cooldownsField() throws Exception {
             Field field = CooldownValidator.class.getDeclaredField("cooldowns");
             field.setAccessible(true);
-            return (Map<UUID, Map<String, Long>>) field.get(validator);
+            return (Map<UUID, Map<String, CooldownValidator.Cooldown>>) field.get(validator);
         }
 
         @Test
@@ -850,12 +861,13 @@ class CooldownValidatorTest {
             // deterministic "expired but never swept" without depending on wall-clock waiting.
             validator.validate(context);
             validator.applyCooldown(context);
-            cooldownsField().get(playerUUID).put(method.toString(), System.currentTimeMillis() - 1000L);
+            cooldownsField().get(playerUUID)
+                    .put(method.toString(), new CooldownValidator.Cooldown(System.currentTimeMillis() - 1000L, null));
 
             // The time-based sweep -- PlayerCacheManager.sweepExpiredEntries() -- NOT a quit event.
             liveManager.sweepExpiredEntries();
 
-            Map<String, Long> remaining = cooldownsField().get(playerUUID);
+            Map<String, CooldownValidator.Cooldown> remaining = cooldownsField().get(playerUUID);
             assertTrue(remaining == null || remaining.isEmpty(),
                     "cleanupExpired (reached via ExpiringPlayerCache.sweepExpired()) must actually "
                             + "remove the stale entry from the map, not merely make it read as expired");
@@ -945,6 +957,89 @@ class CooldownValidatorTest {
                                     + "would wrongly wipe this too");
                 }
             }
+        }
+    }
+
+    @Nested
+    @DisplayName("Concurrency Tests")
+    class ConcurrencyTests {
+
+        private static final int ROUNDS = 20_000;
+
+        /** Runs {@code background} over and over on another thread while {@code rounds} runs on this one. */
+        private void against(Runnable background, Runnable rounds) throws InterruptedException {
+            AtomicBoolean stop = new AtomicBoolean();
+            Thread other = Thread.ofPlatform().start(() -> {
+                while (!stop.get()) {
+                    background.run();
+                }
+            });
+            try {
+                rounds.run();
+            } finally {
+                stop.set(true);
+                other.join();
+            }
+        }
+
+        @Test
+        @DisplayName("A sweep does not remove a cooldown recorded at the same moment (#2116)")
+        void sweepKeepsACooldownRecordedMeanwhile() throws Exception {
+            String key = CooldownValidatorTest.class.getDeclaredMethod("methodWithCooldown").toString();
+            CommandContext context = createPlayerContext(
+                    CooldownValidatorTest.class.getDeclaredMethod("methodWithCooldown"));
+            AtomicInteger lost = new AtomicInteger();
+
+            against(validator::cleanupExpired, () -> {
+                for (int round = 0; round < ROUNDS * 5; round++) {
+                    validator.applyCooldown(context);
+                    if (validator.getRemainingCooldown(playerUUID, key) == 0) {
+                        lost.incrementAndGet();
+                    }
+                    validator.clearCooldown(playerUUID, key);
+                }
+            });
+
+            assertEquals(0, lost.get(), "recorded cooldowns that a sweep removed");
+        }
+
+        @Test
+        @DisplayName("Of several simultaneous calls to an asynchronous mapping, one passes, also during a sweep")
+        void onlyOneSimultaneousAsynchronousCallPasses() throws Exception {
+            Method method = CooldownValidatorTest.class.getDeclaredMethod("asyncMethodWithCooldown");
+            AtomicInteger passed = new AtomicInteger();
+            AtomicInteger wrong = new AtomicInteger();
+            CyclicBarrier barrier = new CyclicBarrier(4, () -> {
+                wrong.addAndGet(passed.getAndSet(0) == 1 ? 0 : 1);
+                validator.clearCooldowns(playerUUID);
+            });
+            Runnable caller = () -> {
+                try {
+                    for (int round = 0; round < ROUNDS; round++) {
+                        if (validator.validate(createPlayerContext(method)).isValid()) {
+                            passed.incrementAndGet();
+                        }
+                        barrier.await();
+                    }
+                } catch (InterruptedException | BrokenBarrierException failure) {
+                    throw new IllegalStateException(failure);
+                }
+            };
+
+            against(validator::cleanupExpired, () -> {
+                List<Thread> callers = Stream.generate(() -> Thread.ofPlatform().start(caller)).limit(4).toList();
+                callers.forEach(CooldownValidatorTest::join);
+            });
+
+            assertEquals(0, wrong.get(), "rounds in which not exactly one call passed");
+        }
+    }
+
+    private static void join(Thread thread) {
+        try {
+            thread.join();
+        } catch (InterruptedException interrupted) {
+            throw new IllegalStateException(interrupted);
         }
     }
 }
