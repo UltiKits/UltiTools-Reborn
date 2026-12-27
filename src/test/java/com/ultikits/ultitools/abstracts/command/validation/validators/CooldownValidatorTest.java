@@ -95,7 +95,7 @@ class CooldownValidatorTest {
 
     @CmdCD(5)
     @RunAsync
-    public void asyncMethodWithCooldown() {}
+    public void asyncMethodWithCooldown() { /* Test stub */ }
 
     @CmdCD(0)
     public void methodWithZeroCooldown() {}
