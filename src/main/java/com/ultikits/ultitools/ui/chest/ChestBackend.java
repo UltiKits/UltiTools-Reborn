@@ -31,7 +31,7 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
     private final ItemRenderer items;
     private final Messages messages;
     private final Scheduler scheduler;
-    private final Map<UiSession<?>, ChestScreen> screens = new IdentityHashMap<>();
+    private final Map<UiSession<?>, ChestMenuScreen> screens = new IdentityHashMap<>();
 
     public ChestBackend(UiRuntime runtime, ItemRenderer items, Messages messages, Scheduler scheduler) {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
@@ -49,7 +49,7 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
             throw new IllegalArgumentException("The chest backend only supports grid sessions");
         }
         Grid grid = runtime.rendered(gridSession);
-        ChestScreen screen = new ChestScreen(gridSession, callbacks, scheduler, grid,
+        ChestMenuScreen screen = new ChestMenuScreen(gridSession, callbacks, scheduler, grid,
                 messages.render(grid.title(), session.viewer()));
         screens.put(session, screen);
         render(screen, grid, grid);
@@ -57,7 +57,7 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
     }
 
     @Override public void update(GridSession session, Grid previous, Grid next) {
-        ChestScreen screen = screens.get(session);
+        ChestMenuScreen screen = screens.get(session);
         if (screen == null) { return; }
         screen.grid(next);
         render(screen, previous, next);
@@ -67,7 +67,7 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
     }
 
     @Override public void redraw(GridSession session, Map<GridSlot, ItemStack> picture) {
-        ChestScreen screen = screens.get(session);
+        ChestMenuScreen screen = screens.get(session);
         if (screen == null || !session.isOpen()) { return; }
         screen.grid().bindings().forEach((slot, binding) -> put(screen.getInventory(), slot,
                 binding.container().state() == ContainerState.ENDED
@@ -75,11 +75,11 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
     }
 
     @Override public void close(UiSession<?> session) {
-        ChestScreen screen = screens.remove(session);
+        ChestMenuScreen screen = screens.remove(session);
         if (screen != null) { screen.close(); }
     }
 
-    private void render(ChestScreen screen, Grid previous, Grid grid) {
+    private void render(ChestMenuScreen screen, Grid previous, Grid grid) {
         Player viewer = screen.session().viewer();
         // Unversioned text services cannot guarantee that a translation is still current.
         ItemStack[] icons = screen.icons(messages instanceof ModuleMessages module ? module.renderVersion(viewer) : null);

@@ -46,7 +46,7 @@ public final class ChestListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder(false) instanceof ChestScreen screen)) { return; }
+        if (!(event.getView().getTopInventory().getHolder(false) instanceof ChestMenuScreen screen)) { return; }
         boolean previouslyCancelled = event.isCancelled();
         event.setCancelled(true);
         if (previouslyCancelled || !accepts(screen, event.getView())) { screen.synchronizeClient(); return; }
@@ -68,7 +68,7 @@ public final class ChestListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onDrag(InventoryDragEvent event) {
-        if (!(event.getView().getTopInventory().getHolder(false) instanceof ChestScreen screen)) { return; }
+        if (!(event.getView().getTopInventory().getHolder(false) instanceof ChestMenuScreen screen)) { return; }
         boolean previouslyCancelled = event.isCancelled();
         event.setCancelled(true);
         if (previouslyCancelled || !accepts(screen, event.getView())) { screen.synchronizeClient(); return; }
@@ -89,7 +89,7 @@ public final class ChestListener implements Listener {
         screen.reopenLater();
     }
 
-    private void deferDrag(ChestScreen screen, InventoryDragEvent event, Gesture gesture) {
+    private void deferDrag(ChestMenuScreen screen, InventoryDragEvent event, Gesture gesture) {
         InventoryView view = event.getView();
         ItemStack oldCursor = event.getOldCursor().clone();
         Grid snapshot = runtime.rendered(screen.session());
@@ -149,7 +149,7 @@ public final class ChestListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onClose(InventoryCloseEvent event) {
-        if (event.getView().getTopInventory().getHolder(false) instanceof ChestScreen screen
+        if (event.getView().getTopInventory().getHolder(false) instanceof ChestMenuScreen screen
                 && accepts(screen, event.getView()) && !screen.reopening()) {
             if (event.getReason() == InventoryCloseEvent.Reason.CANT_USE) {
                 runtime.deferInterruptedClose(screen.session());
@@ -164,13 +164,13 @@ public final class ChestListener implements Listener {
         }
     }
 
-    private static boolean accepts(ChestScreen screen, InventoryView view) {
+    private static boolean accepts(ChestMenuScreen screen, InventoryView view) {
         // A grid behind a question is open without a screen: its own close must not end the session.
         return !screen.closed() && screen.session().isOpen() && screen.showing(view)
                 && screen.session().viewer().getUniqueId().equals(view.getPlayer().getUniqueId());
     }
 
-    private void dispatch(ChestScreen screen, InventoryView view, ClickDecision decision) {
+    private void dispatch(ChestMenuScreen screen, InventoryView view, ClickDecision decision) {
         if (decision instanceof ClickDecision.Apply apply) {
             runtime.applyGesture(screen.session(),
                     new PlayerViewerItems(view, (Player) view.getPlayer()), apply.gesture());
@@ -183,7 +183,7 @@ public final class ChestListener implements Listener {
         // Cancel has no side effects; Allow is handled before dispatch.
     }
 
-    private static ClickInput input(ChestScreen screen, InventoryClickEvent event) {
+    private static ClickInput input(ChestMenuScreen screen, InventoryClickEvent event) {
         SlotKind kind = screen.kind(event.getRawSlot());
         GridSlot slot = GridSlot.ofIndex(kind == SlotKind.OUTSIDE || kind == SlotKind.PLAYER_STORAGE
                 ? 0 : event.getRawSlot());

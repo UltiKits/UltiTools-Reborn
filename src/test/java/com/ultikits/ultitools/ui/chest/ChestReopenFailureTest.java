@@ -37,7 +37,7 @@ class ChestReopenFailureTest {
             Inventory inventory = mock(Inventory.class);
             bukkit.when(() -> Bukkit.createInventory(any(InventoryHolder.class), eq(9), any(Component.class)))
                     .thenReturn(inventory);
-            var screen = new ChestScreen(session, mock(BackendCallbacks.class), mock(Scheduler.class), grid, Component.empty());
+            var screen = new ChestMenuScreen(session, mock(BackendCallbacks.class), mock(Scheduler.class), grid, Component.empty());
             ItemStack[] originals = screen.icons("v1");
             originals[0] = mock(ItemStack.class);
             originals[8] = mock(ItemStack.class);
@@ -75,7 +75,7 @@ class ChestReopenFailureTest {
         try (var bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(() -> Bukkit.createInventory(any(InventoryHolder.class), eq(9), any(Component.class)))
                     .thenReturn(current, replacement);
-            var screen = new ChestScreen(session, callbacks, scheduler, grid, Component.text("Before"));
+            var screen = new ChestMenuScreen(session, callbacks, scheduler, grid, Component.text("Before"));
             screen.changeTitle(Component.text("After"));
             var task = ArgumentCaptor.forClass(Runnable.class);
             verify(tasks).run(task.capture());
