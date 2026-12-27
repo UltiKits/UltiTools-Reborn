@@ -7,6 +7,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.PluginDependency;
+import com.ultikits.ultitools.annotations.config.Pattern;
 import com.ultikits.ultitools.annotations.config.Range;
 
 /** Modules written with the public API only; a test packs each into a JAR of its own. */
@@ -59,6 +60,18 @@ public interface StartProblemModules {
         @ConfigEntry @Range(min = 1, max = 10) public int maxHomes = 3;
 
         public Homes() { super("config/home.yml"); }
+    }
+
+    class BadLogin extends Working {
+        @Override public List<AbstractConfigEntity> getAllConfigs() { return List.of(new Login()); }
+    }
+
+    /** A secret-shaped key on a field with a plain name. */
+    @ConfigEntity("config/login.yml")
+    class Login extends AbstractConfigEntity {
+        @ConfigEntry(path = "mysql.password") @Pattern(regex = "[a-z]+") public String entry = "changeme";
+
+        public Login() { super("config/login.yml"); }
     }
 
     @PluginDependency(depends = "BadConfig")

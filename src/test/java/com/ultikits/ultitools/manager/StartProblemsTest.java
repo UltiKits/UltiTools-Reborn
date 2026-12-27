@@ -211,6 +211,19 @@ class StartProblemsTest {
     }
 
     @Test
+    void aRefusedSecretShapedSettingIsListedWithARedactedValue() throws Exception {
+        jar("login.jar", descriptor("BadLogin", "BadLogin", "700"), Map.of(
+                entry(StartProblemModules.BadLogin.class), bytes(StartProblemModules.BadLogin.class),
+                entry(StartProblemModules.Login.class), bytes(StartProblemModules.Login.class),
+                "config/login.yml", "mysql:\n  password: Hunter2\n".getBytes(StandardCharsets.UTF_8)));
+
+        start();
+
+        assertThat(entries()).containsExactly("BadLogin|1.0|login.jar|CONFIG|[ULTI-5004]");
+        assertThat(reasonOf("BadLogin")).contains("config/login.yml").contains("<redacted>").doesNotContain("Hunter2");
+    }
+
+    @Test
     void modulesOutsideALoopAreNotBlamedForIt() throws Exception {
         for (Class<?> type : List.of(StartProblemModules.LoopA.class, StartProblemModules.LoopB.class,
                 StartProblemModules.LoopC.class, StartProblemModules.AfterLoop.class, StartProblemModules.NeedsLoop.class,
