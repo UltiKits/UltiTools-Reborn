@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -107,11 +108,26 @@ class DialogAnswersTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"-1", "2", "nonsense", "+1", "01", "99999999999999"})
+    @ValueSource(strings = {"-1", "2", "nonsense", "+1", "01", "99999999999999", ""})
     void form_unknownOptionIdClosesAndWarns(String id) {
         validResponse();
         when(response.getText("i2")).thenReturn(id);
         assertRejected();
+        var reason = ArgumentCaptor.forClass(Throwable.class);
+        verify(logger).log(eq(Level.WARNING), eq("Rejected dialog answer for owner Shop"), reason.capture());
+        assertThat(reason.getValue()).isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown option id for mode").hasNoCause();
+    }
+
+    @Test
+    void form_everyIssuedOptionIdReadsItsOwnValue() {
+        validResponse();
+        for (int index = 0; index < mode.options().size(); index++) {
+            when(response.getText("i2")).thenReturn(Integer.toString(index));
+            FormResponse values = (FormResponse) answers.read(form, new ButtonRole.Submit(), response, "Shop").value();
+            assertThat(values.get(mode)).isEqualTo(mode.options().get(index).value());
+        }
+        verifyNoInteractions(logger);
     }
 
     @ParameterizedTest
