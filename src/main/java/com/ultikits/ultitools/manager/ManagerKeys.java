@@ -60,6 +60,8 @@ public final class ManagerKeys {
     static final MessageKey SNAPSHOT_NO_GOOD_COPY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.no_good_copy");
     static final MessageKey SNAPSHOT_NO_SPACE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.no_space");
     static final MessageKey SNAPSHOT_TOO_LARGE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.too_large");
+    static final MessageKey SNAPSHOT_UPGRADE_TOO_LARGE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.upgrade_too_large");
+    static final MessageKey SNAPSHOT_NOT_UPDATED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.not_updated");
     static final MessageKey SNAPSHOT_BEFORE_UPGRADE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.before_upgrade");
     static final MessageKey SNAPSHOT_MYSQL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.mysql");
     static final MessageKey SNAPSHOT_RETRY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.retry");

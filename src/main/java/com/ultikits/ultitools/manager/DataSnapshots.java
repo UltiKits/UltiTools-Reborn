@@ -7,12 +7,14 @@ import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_FAILED;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_GOOD_COPY;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_MYSQL;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_NOT_COPIED;
+import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_NOT_UPDATED;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_NO_GOOD_COPY;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_NO_SPACE;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_RETRY;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_SAVED;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_START_ANYWAY;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_TOO_LARGE;
+import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_UPGRADE_TOO_LARGE;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.interfaces.DataStore;
@@ -34,6 +36,7 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ServerRoot;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -114,7 +117,8 @@ public final class DataSnapshots implements AutoCloseable {
         this.sqlite = sqlite;
         snapshots = setup.dataFolder().resolve("snapshots");
         folder = new SnapshotFolder(snapshots);
-        versions = new RunVersions(snapshots.resolve("versions.json"));
+        // The data in another storage type can be from before a change that this one has already seen.
+        versions = new RunVersions(snapshots.resolve("versions-" + storage() + ".json"));
     }
 
     /**
@@ -156,6 +160,10 @@ public final class DataSnapshots implements AutoCloseable {
                 (data.internal() ? "modules/" : "plugins/") + data.plugin() + ".db.snapshot");
     }
 
+    private String storage() {
+        return setup.store().get() instanceof MysqlDataStore ? "mysql" : "sqlite";
+    }
+
     private static String ownerOf(StoredData data) {
         if (data.internal()) {
             return isFramework(data) ? SnapshotFolder.FRAMEWORK : "module:" + data.plugin();
@@ -195,21 +203,43 @@ public final class DataSnapshots implements AutoCloseable {
                 return;
             }
         } catch (IOException | RuntimeException failure) {
-            fail(failure, SNAPSHOT_START_ANYWAY);
+            fail(failure, withoutCopy(source), source.owner());
             return;
         }
         saving.lock();
         try {
             List<Source> sources = List.of(source);
-            if (canSave(sources, SnapshotFolder.UPGRADE)
+            // Without a record of what is saved, each start after a crash would save again and push out the first one.
+            if (canSave(sources, SnapshotFolder.UPGRADE) && (versions.isWritable() || !hasUpgradeTo(source.owner(), now))
                     && save(OffsetDateTime.now(setup.clock()).truncatedTo(ChronoUnit.SECONDS), SnapshotFolder.UPGRADE, sources,
                             versions.changes(source.owner(), now))) {
-                versions.markSaved(source.owner(), now);
+                markSaved(source.owner(), now);
             }
         } catch (IOException | RuntimeException failure) {
-            fail(failure, SNAPSHOT_START_ANYWAY);
+            fail(failure, withoutCopy(source), source.owner());
         } finally {
             saving.unlock();
+        }
+    }
+
+    private static Text withoutCopy(Source source) {
+        return Text.of(SNAPSHOT_START_ANYWAY, Arg.string("name", source.name()));
+    }
+
+    private boolean hasUpgradeTo(String owner, Versions now) throws IOException {
+        return folder.saved().stream().map(Saved::contents).filter(saved -> SnapshotFolder.UPGRADE.equals(saved.kind()))
+                .anyMatch(saved -> {
+                    Entry entry = saved.entry(owner);
+                    return entry != null && entry.file() != null
+                            && now.equals(new Versions(entry.version(), saved.framework()));
+                });
+    }
+
+    private void markSaved(String owner, Versions now) {
+        try {
+            versions.markSaved(owner, now);
+        } catch (IOException failure) {
+            notUpdated(failure);
         }
     }
 
@@ -227,7 +257,7 @@ public final class DataSnapshots implements AutoCloseable {
                     markRanWell(mysql.usedBy());
                 }
             } catch (IOException | RuntimeException failure) {
-                fail(failure, SNAPSHOT_RETRY);
+                notUpdated(failure);
             }
         }
         saveDaily();
@@ -259,7 +289,7 @@ public final class DataSnapshots implements AutoCloseable {
         try {
             folder.deleteUnfinished();
         } catch (IOException | RuntimeException failure) {
-            fail(failure, SNAPSHOT_RETRY);
+            notUpdated(failure);
         }
     }
 
@@ -281,7 +311,7 @@ public final class DataSnapshots implements AutoCloseable {
                 }
             }
         } catch (IOException | RuntimeException failure) {
-            fail(failure, SNAPSHOT_RETRY);
+            fail(failure, Text.of(SNAPSHOT_RETRY), "");
         } finally {
             saving.unlock();
         }
@@ -293,15 +323,24 @@ public final class DataSnapshots implements AutoCloseable {
         for (Source source : sources) {
             size += sizeOf(source.path()) + sizeOf(source.path().resolveSibling(source.path().getFileName() + "-wal"));
         }
-        if (sources.isEmpty() || tooLarge(size, kind)) {
+        if (sources.isEmpty()) {
+            return false;
+        }
+        boolean daily = SnapshotFolder.DAILY.equals(kind);
+        Text then = daily ? Text.of(SNAPSHOT_RETRY) : withoutCopy(sources.getFirst());
+        String about = daily ? "" : sources.getFirst().owner();
+        if (daily ? tooLarge(size) : size > MAX_BYTES) {
+            if (!daily) {
+                warnOnce("size" + about, SNAPSHOT_UPGRADE_TOO_LARGE, Arg.string("name", sources.getFirst().name()),
+                        Arg.string("size", readable(size)), Arg.text("then", then));
+            }
             return false;
         }
         Files.createDirectories(snapshots);
         long free = setup.space().at(snapshots);
         if (free < 2 * size) {
-            warnOnce("space" + kind, SNAPSHOT_NO_SPACE, Arg.string("needed", readable(2 * size)),
-                    Arg.string("free", readable(free)), Arg.text("then", Text.of(
-                            SnapshotFolder.UPGRADE.equals(kind) ? SNAPSHOT_START_ANYWAY : SNAPSHOT_RETRY)));
+            warnOnce("space" + about, SNAPSHOT_NO_SPACE, Arg.string("needed", readable(2 * size)),
+                    Arg.string("free", readable(free)), Arg.text("then", then));
             return false;
         }
         return true;
@@ -336,11 +375,19 @@ public final class DataSnapshots implements AutoCloseable {
                 Saved saved = folder.publish(partial, now, kind, setup.framework(), "sqlite", changes, entries, earlier);
                 report(saved, System.nanoTime() - started);
                 reported.clear();
-                folder.clean(saved, this::isGone);
+                clean(saved);
             }
             return useful;
         } finally {
             SnapshotFolder.deleteTree(partial);
+        }
+    }
+
+    private void clean(Saved newest) {
+        try {
+            folder.clean(newest, this::isGone);
+        } catch (IOException | UncheckedIOException failure) {
+            notUpdated(failure);
         }
     }
 
@@ -422,12 +469,10 @@ public final class DataSnapshots implements AutoCloseable {
     }
 
     /** Whether the data is over the limit; says so once, and again only after all data together was below. */
-    private boolean tooLarge(long size, String kind) throws IOException {
+    private boolean tooLarge(long size) throws IOException {
         Path mark = snapshots.resolve(TOO_LARGE_MARK);
         if (size <= MAX_BYTES) {
-            if (SnapshotFolder.DAILY.equals(kind)) {
-                Files.deleteIfExists(mark);
-            }
+            Files.deleteIfExists(mark);
             return false;
         }
         if (!Files.exists(mark)) {
@@ -438,11 +483,17 @@ public final class DataSnapshots implements AutoCloseable {
         return true;
     }
 
-    private void fail(Exception failure, MessageKey then) {
+    /** What is in the folder is good, but it is not as it should be. */
+    private void notUpdated(Exception failure) {
+        warnOnce("folder" + failure.getClass().getName(), SNAPSHOT_NOT_UPDATED, Arg.string("error", failure.toString()));
+        setup.logger().log(Level.FINE, "Data snapshot folder failure", failure);
+    }
+
+    private void fail(Exception failure, Text then, String about) {
         if (!stopped) {
             // The text can contain the time, which is part of the folder name.
-            warnOnce(then + failure.getClass().getName(), SNAPSHOT_FAILED, Arg.string("error", failure.toString()),
-                    Arg.text("then", Text.of(then)));
+            warnOnce(about + failure.getClass().getName(), SNAPSHOT_FAILED, Arg.string("error", failure.toString()),
+                    Arg.text("then", then));
             setup.logger().log(Level.FINE, "Data snapshot failure", failure);
         }
     }
