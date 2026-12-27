@@ -24,7 +24,10 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -32,6 +35,10 @@ import java.util.logging.Level;
 import java.util.regex.Pattern;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -42,10 +49,11 @@ import org.jetbrains.annotations.Nullable;
  * and no table is created, until the first toggle is registered.
  */
 @ApiStatus.Internal
-public final class PlayerToggleManager {
+public final class PlayerToggleManager implements Listener {
     private static final Pattern ID = Pattern.compile("[a-z0-9_-]{1,64}");
     private static final Duration FIRST_RETRY = Duration.ofSeconds(5);
     private static final Duration LAST_RETRY = Duration.ofSeconds(60);
+    private static final Duration LONGEST_LOGIN_DELAY = Duration.ofSeconds(2);
 
     private final PlayerDataManager playerData;
     /** Oldest first. Two copies of a module can both have the same id while one replaces the other. */
@@ -54,6 +62,7 @@ public final class PlayerToggleManager {
     /** What is wrong with stored rows, each logged once. */
     private final Set<String> reported = ConcurrentHashMap.newKeySet();
     private volatile @Nullable PlayerData<PlayerToggleRow> rows;
+    private volatile @Nullable HostPlayerData host;
     private boolean stopping;
 
     PlayerToggleManager(PlayerDataManager playerData) {
@@ -282,13 +291,32 @@ public final class PlayerToggleManager {
 
     private synchronized void use(DataOperator<PlayerToggleRow> table) {
         if (stopping) { return; }
-        rows = playerData.serviceFor(this, FrameworkScheduling.scheduler(), new HostPlayerData.Operators() {
+        HostPlayerData opening = playerData.serviceFor(this, FrameworkScheduling.scheduler(), new HostPlayerData.Operators() {
             @Override
             @SuppressWarnings("unchecked") // Only this manager uses this player data, and only for this entity.
             public <T extends BaseDataEntity<String>> DataOperator<T> open(Class<T> entity) {
                 return (DataOperator<T>) table;
             }
-        }).of(PlayerToggleRow.class);
+        });
+        rows = opening.of(PlayerToggleRow.class);
+        host = opening;
+    }
+
+    /**
+     * Reads what the player chose before the player joins, so that join listeners get the real answers. Never refuses
+     * the player: if the choices are not there in time, they are unknown until the load that follows the join.
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onLogin(AsyncPlayerPreLoginEvent event) {
+        HostPlayerData data = host;
+        if (data == null || registered.isEmpty() || event.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) { return; }
+        try {
+            data.expect(event.getUniqueId()).get(LONGEST_LOGIN_DELAY.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (ExecutionException | TimeoutException | RejectedExecutionException unread) {
+            log(Level.FINE, "The choices of " + event.getUniqueId() + " are read after the join instead", unread);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** Waits a bounded time until every choice is stored. Called while the data stores are still open. */

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -77,6 +78,11 @@ public final class HostPlayerData implements PlayerDataService {
         scheduler.global().run(() -> Bukkit.getOnlinePlayers().forEach(player -> data.joined(player.getUniqueId())));
         opened.put(entity, data);
         return data;
+    }
+
+    /** Reads the rows of a player who is logging in, so that they are there as soon as the player joins. */
+    public CompletableFuture<Void> expect(UUID playerId) {
+        return CompletableFuture.allOf(snapshot().stream().map(data -> data.expect(playerId)).toArray(CompletableFuture[]::new));
     }
 
     /** Starts loading the player's rows. */

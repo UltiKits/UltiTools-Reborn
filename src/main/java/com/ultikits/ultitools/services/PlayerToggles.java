@@ -9,10 +9,12 @@ import org.jetbrains.annotations.NotNull;
  * Registers switches that each player can turn on or off for themselves, and stores what they chose.
  * Inject it into a module or into a connected external plugin.
  *
- * <p><b>Decide what happens while a player's choice is unknown.</b> That is so until it was read after the
- * player joined, and for as long as the database cannot be read. A toggle then answers with your default
- * value, which is right for anything that only changes what a player sees. If the wrong answer could cost
- * the player something, say which answer is safe with {@link Builder#whenUnavailable}:
+ * <p><b>Decide what happens while a player's choice is unknown.</b> That is so for as long as the database
+ * cannot be read. Otherwise the choice is read while the player logs in, so a listener for
+ * {@code PlayerJoinEvent} already gets the real answer, unless reading took longer than two seconds. While the
+ * choice is unknown, a toggle answers with your default value, which is right for anything that only changes
+ * what a player sees. If the wrong answer could cost the player something, say which answer is safe with
+ * {@link Builder#whenUnavailable}:
  * <pre>{@code
  * // Only looks: the default is fine while the choice is unknown.
  * board = toggles.define("scoreboard", messages.text("toggle.scoreboard"), config::isScoreboardShown)

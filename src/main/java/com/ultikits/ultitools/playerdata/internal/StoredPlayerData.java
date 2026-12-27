@@ -48,12 +48,16 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
     private static final int CREATE_ATTEMPTS = 3;
     private static final long FIRST_RETRY_SECONDS = 5;
     private static final long LAST_RETRY_SECONDS = 60;
+    /** Accepting and downloading a resource pack comes between the login and the join. */
+    private static final Duration LONGEST_LOGIN = Duration.ofMinutes(10);
 
     private final String name;
     private final Constructor<T> newRow;
     private final DataOperator<T> rows;
     private final Scheduler scheduler;
     private final Map<UUID, Visit<T>> online = new ConcurrentHashMap<>();
+    /** Visits of players who are logging in. Not in {@code online}, because the same player may still be there. */
+    private final Map<UUID, Visit<T>> expected = new ConcurrentHashMap<>();
     /** Also the monitor of the queues, because an unload waits until those of all tables are empty at once. */
     private final HostPlayerData.Phase phase;
     /** Unfinished work per player. */
@@ -136,6 +140,7 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
             } finally {
                 // Also after a failure: the write may have reached the database.
                 refresh(playerId);
+                refreshExpected(playerId);
             }
         };
         try {
@@ -147,8 +152,25 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
         }
     }
 
+    /** Reads the row of a player who is logging in, so that it is there as soon as the player joins. */
+    CompletableFuture<Void> expect(UUID playerId) {
+        CompletableFuture<Void> done = submit(playerId, () -> {
+            expected.remove(playerId);
+            Visit<T> visit = new Visit<>();
+            visit.copy = read(playerId);
+            // Not when the connection closes: that is also reported for an older connection of the same player.
+            scheduler.async().runLater(LONGEST_LOGIN, () -> expected.remove(playerId, visit));
+            expected.put(playerId, visit);
+            return null;
+        });
+        // The player waits for this, and a scheduler task may start late: in tests with a manual clock, never.
+        drainOnOwnThread(playerId);
+        return done;
+    }
+
     void joined(UUID playerId) {
-        if (online.putIfAbsent(playerId, new Visit<>()) == null) {
+        Visit<T> visit = expected.remove(playerId);
+        if (online.putIfAbsent(playerId, visit == null ? new Visit<>() : visit) == null) {
             enqueue(playerId, new Work<>(() -> {
                 refresh(playerId);
                 return null;
@@ -277,6 +299,18 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
             }
             if (!visit.retryPlanned) {
                 planRetry(playerId, visit);
+            }
+        }
+    }
+
+    private void refreshExpected(UUID playerId) {
+        Visit<T> visit = expected.get(playerId);
+        if (visit != null) {
+            try {
+                visit.copy = read(playerId);
+            } catch (Exception | Error failure) {
+                expected.remove(playerId, visit);
+                LOGGER.log(Level.FINE, "The row is loaded after the join instead", failure);
             }
         }
     }
@@ -421,6 +455,7 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
             queue.waiting.clear();
         });
         online.clear();
+        expected.clear();
         return () -> {
             if (!running.isEmpty() || !dropped.isEmpty()) {
                 LOGGER.log(Level.WARNING, "[UltiTools-API] " + scheduler.owner() + " was unloaded before storage of "

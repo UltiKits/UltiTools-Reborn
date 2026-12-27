@@ -346,6 +346,7 @@ final class ModuleLifecycle {
             }
         }, plugins.get().getPlugin("UltiTools"));
         plugins.get().registerEvents(manager.playerData, plugins.get().getPlugin("UltiTools"));
+        plugins.get().registerEvents(manager.playerToggles, plugins.get().getPlugin("UltiTools"));
     }
 
     /**

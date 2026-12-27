@@ -33,6 +33,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 import com.zaxxer.hikari.HikariDataSource;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.net.InetAddress;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -43,6 +44,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -50,9 +52,16 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.stream.IntStream;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -145,6 +154,7 @@ class PlayerTogglesTest {
             PlayerDataManager data = new PlayerDataManager();
             Bukkit.getPluginManager().registerEvents(data, framework);
             Running running = new Running(store, data, new PlayerToggleManager(data));
+            Bukkit.getPluginManager().registerEvents(running.toggles, framework);
             servers.add(running);
             return running;
         }
@@ -152,6 +162,7 @@ class PlayerTogglesTest {
         /** The last steps of a server stop. */
         void stop(Running running) {
             HandlerList.unregisterAll(running.data);
+            HandlerList.unregisterAll(running.toggles);
             running.toggles.close();
             running.store.destroyAllOperators();
             servers.remove(running);
@@ -405,6 +416,8 @@ class PlayerTogglesTest {
         private volatile boolean refusingTables;
         private volatile boolean refusingReads;
         private final AtomicInteger refused = new AtomicInteger();
+        private final AtomicInteger reads = new AtomicInteger();
+        private volatile CountDownLatch slowRead = new CountDownLatch(0);
 
         /** SQLite behind a store that can fail, as a database that is down. */
         @Override
@@ -422,6 +435,10 @@ class PlayerTogglesTest {
                                 if (refusingReads) {
                                     refused.incrementAndGet();
                                     throw down();
+                                }
+                                if ("getById".equals(method.getName())) {
+                                    reads.incrementAndGet();
+                                    slowRead.await();
                                 }
                                 try {
                                     return method.invoke(real, arguments);
@@ -511,6 +528,108 @@ class PlayerTogglesTest {
             assertThat(fell.isOn(alice)).isFalse();
         }
 
+        /** Only the first half of joining. {@code server.addPlayer} runs both halves, as Paper does. */
+        private Result login(Result before) {
+            var event = new AsyncPlayerPreLoginEvent("Alice", InetAddress.getLoopbackAddress(), ALICE);
+            event.setLoginResult(before);
+            CompletableFuture.runAsync(() -> Bukkit.getPluginManager().callEvent(event)).join();
+            return event.getLoginResult();
+        }
+
+        /** Runs {@code join} and returns what a listener of the join is told. No scheduler task runs meanwhile. */
+        private String answerInJoinListener(PlayerToggle toggle, Runnable join) {
+            List<String> answers = new ArrayList<>();
+            Listener listener = new Listener() { };
+            Bukkit.getPluginManager().registerEvent(PlayerJoinEvent.class, listener, EventPriority.NORMAL, (same, event) -> {
+                Player player = ((PlayerJoinEvent) event).getPlayer();
+                answers.add(toggle.isOn(player) + " " + toggle.reason(player));
+            }, framework);
+            join.run();
+            HandlerList.unregisterAll(listener);
+            assertThat(answers).hasSize(1);
+            return answers.getFirst();
+        }
+
+        private void loginAndJoin() { server.addPlayer(new PlayerMock(server, "Alice", ALICE)); }
+
+        private void joinAfterLogin() {
+            Bukkit.getPluginManager().callEvent(new PlayerJoinEvent(new PlayerMock(server, "Alice", ALICE), Component.empty()));
+        }
+
+        @Test
+        void aJoinListenerIsToldWhatThePlayerChose() {
+            PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
+            await(fell.choose(ALICE, false));
+            assertThat(answerInJoinListener(fell, this::loginAndJoin)).isEqualTo("false CHOSEN");
+        }
+
+        @Test
+        void aChoiceMadeBetweenLoginAndJoinIsNotLost() {
+            PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
+            login(Result.ALLOWED);
+            await(fell.choose(ALICE, false));
+            assertThat(answerInJoinListener(fell, this::joinAfterLogin)).isEqualTo("false CHOSEN");
+        }
+
+        @Test
+        void joiningAgainWhileStillOnlineAlsoTellsTheListener() {
+            PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
+            PlayerMock before = join(fell);
+            login(Result.ALLOWED);
+            // Paper disconnects the older connection after the login of the new one.
+            before.disconnect();
+            assertThat(fell.reason(before)).isEqualTo(Reason.UNAVAILABLE);
+            assertThat(answerInJoinListener(fell, this::joinAfterLogin)).isEqualTo("true DEFAULT");
+        }
+
+        @Test
+        void aPlayerWhoseChoicesCannotBeReadIsStillLetIn() {
+            PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
+            await(fell.choose(ALICE, false));
+            refusingReads = true;
+            assertThat(login(Result.ALLOWED)).isEqualTo(Result.ALLOWED);
+            assertThat(answerInJoinListener(fell, this::loginAndJoin)).isEqualTo("true UNAVAILABLE");
+            refusingReads = false;
+            awaitUntil(() -> fell.reason(server.getPlayer(ALICE)) == Reason.CHOSEN);
+        }
+
+        @Test
+        void aSlowReadHoldsThePlayerUpForTwoSeconds() {
+            PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
+            await(fell.choose(ALICE, false));
+            CountDownLatch answered = new CountDownLatch(1);
+            slowRead = answered;
+            long start = System.nanoTime();
+            assertThat(login(Result.ALLOWED)).isEqualTo(Result.ALLOWED);
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(Duration.ofSeconds(2), Duration.ofSeconds(8));
+            assertThat(answerInJoinListener(fell, this::joinAfterLogin)).isEqualTo("true UNAVAILABLE");
+            answered.countDown();
+            awaitUntil(() -> fell.reason(new PlayerMock(server, "Alice", ALICE)) == Reason.CHOSEN);
+        }
+
+        @Test
+        void whatWasReadIsDroppedWhenThePlayerNeverJoins() {
+            PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
+            login(Result.ALLOWED);
+            clock.advanceTicks(20 * 60 * 10);
+            assertThat(answerInJoinListener(fell, this::joinAfterLogin)).isEqualTo("true UNAVAILABLE");
+        }
+
+        @Test
+        void nothingIsReadForARefusedPlayerOrWithoutAToggle() {
+            Running running = start();
+            PlayerToggleManager.Owned trees = running.toggles.serviceFor(true, "Trees");
+            login(Result.ALLOWED);
+            trees.define("fell-tree", Text.plain("Fell"), () -> true).register();
+            assertThat(login(Result.KICK_BANNED)).isEqualTo(Result.KICK_BANNED);
+            assertThat(reads).hasValue(0);
+            login(Result.ALLOWED);
+            assertThat(reads).hasValue(1);
+            trees.withdraw();
+            login(Result.ALLOWED);
+            assertThat(reads).hasValue(1);
+        }
+
         @Test
         void aDefaultThatThrowsReachesTheAuthorAlsoWhileTheChoiceIsUnknown() {
             PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> { throw new IllegalStateException("not configured"); });
@@ -570,8 +689,9 @@ class PlayerTogglesTest {
             DataStore store = openStore();
             when(framework.getDataStore()).thenReturn(store);
             plugins = new PluginManager();
-            Bukkit.getPluginManager().registerEvents(plugins.playerData, framework);
             when(framework.getPluginManager()).thenReturn(plugins);
+            MockBukkit.createMockPlugin("UltiTools");
+            PluginManager.moduleLifecycle().registerPlayerQuitListener(plugins);
             running = new Running(store, plugins.playerData, plugins.playerToggles);
             servers.add(running);
         }
@@ -619,6 +739,17 @@ class PlayerTogglesTest {
             assertThat(ids()).isEmpty();
             // Its owner is gone, but the choice is kept for the next start.
             assertThat(stored(running)).isEqualTo("{\"module:Trees/fell-tree\":\"off\"}");
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {true, false})
+        void theChoicesOfAPlayerAreKnownWhenThePlayerJoins(boolean moduleHost) {
+            Runnable detach = attach(moduleHost);
+            PlayerMock alice = new PlayerMock(server, "Alice", ALICE);
+            server.addPlayer(alice);
+            // No scheduler task has run since.
+            assertThat(TreeFeatures.latest.fell.reason(alice)).isEqualTo(Reason.DEFAULT);
+            detach.run();
         }
 
         @ParameterizedTest
