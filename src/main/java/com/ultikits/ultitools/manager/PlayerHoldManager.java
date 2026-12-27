@@ -248,7 +248,7 @@ final class PlayerHoldManager implements Listener {
                 // Closing calls events, in which other plugins can do anything.
                 if (!PlayerHoldRecord.exists(player) || player.isDead()) { return giveBack(player, moment); }
             }
-            int gone = items == null ? 0 : count(player.getInventory().getContents());
+            int gone = count(player.getInventory().getContents());
             restore(player, held, items);
             if (held.taken() < started) { logLateReturn(player, held, items, gone); }
         } catch (Unreadable unreadable) {
@@ -270,7 +270,7 @@ final class PlayerHoldManager implements Listener {
     private static void logLateReturn(Player player, PlayerHoldRecord held, ItemStack @Nullable [] items, int gone) {
         log(Level.INFO, "Gave " + player.getName() + " back what " + held.owner() + " had taken on "
                 + TIME.format(Instant.ofEpochMilli(held.taken())) + ": " + describe(held, items)
-                + (gone == 0 ? "." : ". This replaced the " + gone + " items the player had."), null);
+                + (items == null || gone == 0 ? "." : ". This replaced the " + gone + " items the player had."), null);
     }
 
     /** Calls no event. The record goes last: if anything fails before, all of it can be repeated. */
