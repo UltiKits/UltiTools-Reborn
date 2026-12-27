@@ -1007,6 +1007,16 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### UltiCloud and mail (7.13.1)
 
+- As of 7.13.1, `sendEmailAsync`, `sendHtmlEmailAsync` and `sendVerificationCodeEmailAsync` of the default
+  `EmailService` send on the framework's own threads, at most four emails at the same time. Further emails wait. Before,
+  they ran on the JVM's common pool, `ForkJoinPool.commonPool()`. An email that is not finished when the server stops
+  may be lost, as before. Module authors and connected external plugins need no code change. A replacement
+  `EmailService` implementation is not affected.
+  - A waiting email reads the settings when its turn comes. If `email.enable` is `false` by then, it returns `false`.
+  - Known limitation: when the mail server stops receiving in the middle of a very large email, that send ends only
+    when the connection does. An asynchronous email uses one of the four places until then.
+- As of 7.13.1, the delayed close of an UltiCloud connection runs on a thread of its own instead of the JVM's common
+  pool. Nothing needs to change.
 - As of 7.13.1, email over SSL or STARTTLS uses Java's default certificate settings, as they were fixed when the server
   process first used them. Previously it followed the process-wide settings, which other
   plugins can replace while the server runs. If your mail server uses a certificate that Java does not trust, such as a

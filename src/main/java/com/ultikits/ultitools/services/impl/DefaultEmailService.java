@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadFactory;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -52,6 +55,13 @@ public class DefaultEmailService implements EmailService {
 
     private static final String HOST_MISMATCH = "the server's certificate is not valid for the name in "
             + "email.smtp.host. Set email.smtp.host to a DNS name that the certificate covers, then run /ul reload.";
+
+    /** One thread for each email of the asynchronous methods, which keeps them off the JVM's common pool. */
+    private static final ThreadFactory MAIL_THREADS = Thread.ofVirtual().name("UltiTools-Mail-", 0)
+            .inheritInheritableThreadLocals(false).factory();
+
+    /** The asynchronous emails that can be sent at the same time; the others wait. */
+    private final Semaphore mailSlots = new Semaphore(4, true);
 
     private volatile String lastError;
 
@@ -180,12 +190,12 @@ public class DefaultEmailService implements EmailService {
 
     @Override
     public CompletableFuture<Boolean> sendEmailAsync(String to, String subject, String content) {
-        return CompletableFuture.supplyAsync(() -> sendEmail(to, subject, content));
+        return sendAsync(() -> sendEmail(to, subject, content));
     }
 
     @Override
     public CompletableFuture<Boolean> sendHtmlEmailAsync(String to, String subject, String htmlContent) {
-        return CompletableFuture.supplyAsync(() -> sendHtmlEmail(to, subject, htmlContent));
+        return sendAsync(() -> sendHtmlEmail(to, subject, htmlContent));
     }
 
     @Override
@@ -222,8 +232,19 @@ public class DefaultEmailService implements EmailService {
     @Override
     public CompletableFuture<Boolean> sendVerificationCodeEmailAsync(String to, String verificationCode,
                                                                       String serverName, int expiryMinutes) {
-        return CompletableFuture.supplyAsync(() -> 
-            sendVerificationCodeEmail(to, verificationCode, serverName, expiryMinutes));
+        return sendAsync(() -> sendVerificationCodeEmail(to, verificationCode, serverName, expiryMinutes));
+    }
+
+    /** Gives the slot back before the result is published, so a callback can wait for another email. */
+    private CompletableFuture<Boolean> sendAsync(BooleanSupplier send) {
+        return CompletableFuture.supplyAsync(() -> {
+            mailSlots.acquireUninterruptibly();
+            try {
+                return send.getAsBoolean();
+            } finally {
+                mailSlots.release();
+            }
+        }, task -> MAIL_THREADS.newThread(task).start());
     }
 
     @Override
