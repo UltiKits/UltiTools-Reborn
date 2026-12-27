@@ -926,6 +926,17 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### UltiCloud and mail (7.13.1)
 
+- As of 7.13.1, `sendEmailAsync`, `sendHtmlEmailAsync` and `sendVerificationCodeEmailAsync` of the default
+  `EmailService` send on the framework's own threads, at most four emails at the same time. Further emails wait. Before,
+  they ran on the JVM's common pool, `ForkJoinPool.commonPool()`. An email that is not finished when the server stops
+  may be lost, as before. Module authors and connected external plugins need no code change. A replacement
+  `EmailService` implementation is not affected.
+- As of 7.13.1, `email.smtp.readTimeout` also limits each single write to the mail server, for synchronous and
+  asynchronous sending and for the connection test. An email whose write takes longer returns `false`. Before, the
+  setting covered only reading. `0` still means no limit. Operators need to do nothing, unless they set a very low value.
+- As of 7.13.1, the delayed close of an UltiCloud connection runs on a thread of its own instead of the JVM's common
+  pool. Nothing needs to change.
+
 #### Logging (7.13.1)
 
 ### Commands (7.13)
