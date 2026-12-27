@@ -57,9 +57,9 @@ import java.util.concurrent.TimeUnit;
  *   <li><b>Checked at load or connect.</b> Only the declaring host is refused, naming the key and the value, when the
  *       config class is not registered exactly once for that host (a directory
  *       {@code @ConfigEntity} cannot be bound), the key matches no {@code @ConfigEntry} path, the
- *       field is not an {@code int}, {@code long}, {@code Integer} or {@code Long}, or the value is
- *       below 1, {@code null} or above {@code Integer.MAX_VALUE / 20} seconds (about 3.4
- *       years). {@code 0} does not mean "off"; use {@link #enabledKey()} for that.</li>
+ *       field is not an {@code int}, {@code long}, {@code Integer}, {@code Long} or, as of 7.13.0, a
+ *       {@link java.time.Duration}, or the value is below 1, {@code null} or above
+ *       {@code Integer.MAX_VALUE / 20} seconds (about 3.4 years). {@code 0} does not mean "off"; use {@link #enabledKey()} for that.</li>
  *   <li><b>Inherited methods included.</b> The binding is found on the same methods as an
  *       unbound {@code @Scheduled}: the bean class (after unwrapping an AOP proxy) and its
  *       superclasses, each overridden method once (#532). A bound method inherited from an
@@ -92,6 +92,12 @@ import java.util.concurrent.TimeUnit;
  *       pending workers; a body already running may finish, and a {@link StopSignal} parameter tells
  *       it to stop. Literal async tasks are unchanged.</li>
  * </ul>
+ *
+ * <h2>Binding a {@code Duration} setting (7.13.0)</h2>
+ * A key may name a {@link java.time.Duration} entry, which the operator writes as {@code 30s} or {@code 1h30m}. It has
+ * its own unit, so {@link #unit()} does not apply to it; setting a unit while every bound timing is a {@code Duration}
+ * refuses the host. The range above still applies, and the length must be a whole number of seconds: {@code 1500ms} is
+ * refused, not rounded.
  *
  * <h2>Turning a task on and off with a setting (7.10.0)</h2>
  * {@link #enabledKey()} names a primitive {@code boolean} entry of the same {@link #config()}, on its
@@ -212,8 +218,9 @@ public @interface Scheduled {
 
     /**
      * Unit of the values that {@link #periodKey()} and {@link #delayKey()} name: {@code SECONDS},
-     * {@code MINUTES}, {@code HOURS} or {@code DAYS}. It does not apply to {@link #period()} and
-     * {@link #delay()}, which are always ticks; setting it without a timing key refuses the host.
+     * {@code MINUTES}, {@code HOURS} or {@code DAYS}. It applies neither to a
+     * {@link java.time.Duration} setting, which has its own unit, nor to {@link #period()} and {@link #delay()}, which
+     * are always ticks; setting it without a timing key refuses the host.
      *
      * @return the unit of the bound timings
      * @since 7.10.0

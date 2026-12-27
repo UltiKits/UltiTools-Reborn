@@ -52,6 +52,7 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.UsageLimit;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
@@ -300,6 +301,20 @@ class CmdConfirmTest {
         assertThat(sentTo(player)).isEmpty();
     }
 
+    /** No dispatcher is left after the answer, so the executor itself must deliver what an override refuses. */
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void aRefusalAfterYesReachesThePlayer(boolean fromTheOverride) throws Exception {
+        Text no = Text.plain("The world is in use");
+        dispatch(player, "world delete alpha");
+        if (fromTheOverride) world.overrideRefusal = Refusal.of(no);
+        else world.validatorRefusal = Refusal.of(no);
+        answer.complete(new UiResult.Completed<>(true));
+        assertThat(world.deleted).isEmpty();
+        verify(CommandRuntime.messages()).send(player, no);
+        String key = World.class.getMethod("delete", String.class).toString();
+        assertThat(world.getLockValidator().isLocked(player.getUniqueId(), key)).isFalse();
+    }
+
     @Test void playerRepeatingTheCommandOnlyOpensAnotherDialog() throws Exception {
         dispatch(player, "world delete alpha");
         dispatch(player, "world delete alpha");
@@ -399,11 +414,23 @@ class CmdConfirmTest {
         boolean closed;
         String lockKey;
         boolean lockedDuringBody;
+        Refusal overrideRefusal;
+        Refusal validatorRefusal;
 
         World() {
+            addValidator(context -> {
+                if (validatorRefusal != null) throw validatorRefusal;
+                return com.ultikits.ultitools.abstracts.command.validation.CommandValidator.ValidationResult.success();
+            });
             addValidator(context -> closed
                     ? com.ultikits.ultitools.abstracts.command.validation.CommandValidator.ValidationResult.failure("closed")
                     : com.ultikits.ultitools.abstracts.command.validation.CommandValidator.ValidationResult.success());
+        }
+
+        @Override protected void executeCommand(CommandContext context, java.lang.reflect.Method method, Object[] params,
+                com.ultikits.ultitools.abstracts.command.validation.ValidatorChain.ChainValidationResult validationResult) {
+            if (overrideRefusal != null) throw overrideRefusal;
+            super.executeCommand(context, method, params, validationResult);
         }
 
         @CmdConfirm @UsageLimit(UsageLimit.LimitType.ALL) @CmdMapping(format = "delete <name>")

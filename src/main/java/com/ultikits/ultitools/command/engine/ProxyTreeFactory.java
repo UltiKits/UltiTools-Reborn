@@ -19,6 +19,8 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.text.internal.Refusals;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
@@ -59,7 +61,12 @@ final class ProxyTreeFactory {
         Command<CommandSourceStack> execute = real.getCommand() == null ? null : context -> {
             var current = lookup.get();
             if (current == null || !current.canUse(context.getSource()) || current.getCommand() == null) throw unknown();
-            return current.getCommand().run(context);
+            try {
+                return current.getCommand().run(context);
+            } catch (Exception failure) {
+                if (Refusals.reply(CommandRuntime::messages, context.getSource().getSender(), failure)) return 0;
+                throw failure;
+            }
         };
         Predicate<CommandSourceStack> requires = source -> {
             var current = lookup.get();

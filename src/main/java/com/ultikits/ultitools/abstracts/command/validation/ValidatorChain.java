@@ -170,7 +170,8 @@ public final class ValidatorChain {
 
     /**
      * Calls {@link CommandValidator#onRefused(CommandContext)} on each of {@code passedValidators},
-     * in order, for a dispatch refused after they passed and before the mapped method ran (#568).
+     * in order, for a dispatch refused after they passed: before the mapped method ran (#568), or by the
+     * method itself with a {@link com.ultikits.ultitools.exceptions.Refusal}.
      * Every hook runs even when an earlier one throws, so one validator's failing hook cannot keep a
      * later validator -- a {@code UsageLockValidator} -- from releasing what it holds; the first
      * failure a hook threw is rethrown afterwards, with any later ones suppressed on it.

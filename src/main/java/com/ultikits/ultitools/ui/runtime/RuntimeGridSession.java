@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui.runtime;
 
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
 import com.ultikits.ultitools.ui.ClickKind;
 import com.ultikits.ultitools.ui.CloseReason;
@@ -282,6 +284,7 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
             if (!isOpenLocked() || suspended || !runtime.questionsLocked(this).isEmpty()) { return; }
         }
         try { action.onClick(click); } catch (Throwable failure) {
+            if (Refusals.reply(FrameworkMessages::messages, viewer, failure)) { return; }
             runtime.warn(service.owner(), "Grid action failed", failure);
             UiRuntime.rethrowFatal(failure);
         }

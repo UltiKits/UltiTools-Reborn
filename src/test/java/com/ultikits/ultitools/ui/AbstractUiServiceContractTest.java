@@ -9,8 +9,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
+import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.item.ItemSpec;
+import com.ultikits.ultitools.text.FixedLocaleResolver;
+import com.ultikits.ultitools.text.InMemoryMessages;
+import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -19,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -36,6 +42,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 import java.util.logging.SimpleFormatter;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -485,6 +492,29 @@ public abstract class AbstractUiServiceContractTest {
             assertThat(text(record)).contains(service.owner());
             assertThat(record.getThrown()).isSameAs(thrown);
         });
+    }
+
+    @Test
+    void grid_actionRefuses_viewerReadsTheSentenceAndTheScreenStays() throws Exception {
+        ProbeBackend backend = backend(Grid.class);
+        AtomicInteger calls = new AtomicInteger();
+        GridSession session = service.show(viewer, Grid.builder(TITLE, 1).set(0, 0, ICON, click -> {
+            if (calls.incrementAndGet() == 1) { throw Refusal.of(Text.plain("Too expensive")); }
+            CompletableFuture.failedFuture(Refusal.of(Text.plain("Sold out"))).join();
+        }).build());
+        settle();
+        Messages messages = new InMemoryMessages("test", new FixedLocaleResolver(Locale.ENGLISH, Optional.empty()));
+        try (AutoCloseable scope = FrameworkMessages.overrideForTests(messages, Locale.ENGLISH)) {
+            backend.callbacks(session).clicked(GridSlot.of(0, 0), ClickKind.LEFT);
+            settle();
+            backend.callbacks(session).clicked(GridSlot.of(0, 0), ClickKind.LEFT);
+            settle();
+        }
+        assertThat(viewer.nextComponentMessage()).isEqualTo(Component.text("Too expensive"));
+        assertThat(viewer.nextComponentMessage()).isEqualTo(Component.text("Sold out"));
+        assertThat(session.isOpen()).isTrue();
+        assertThat(backend.closed()).isEmpty();
+        assertThat(fixture.warnings()).isEmpty();
     }
 
     @Test

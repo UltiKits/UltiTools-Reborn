@@ -3,6 +3,7 @@ package com.ultikits.ultitools.aop;
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -17,8 +18,10 @@ import java.util.logging.Logger;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.manager.TriggerContext;
+import com.ultikits.ultitools.text.internal.Refusals;
 
 /**
  * AOP interceptor that handles @ExceptionCatch annotated methods.
@@ -143,9 +146,10 @@ public class ExceptionInterceptor implements MethodInterceptor {
     }
 
     /**
-     * Checks if the given exception should be caught based on the configured types.
+     * Checks if the given exception should be caught based on the configured types; a refusal must be named.
      */
     private boolean shouldCatch(Throwable e, Class<? extends Throwable>[] types) {
+        if (Refusals.find(e) != null && !Arrays.asList(types).contains(Refusal.class)) return false;
         for (Class<? extends Throwable> type : types) {
             if (type.isInstance(e)) {
                 return true;
