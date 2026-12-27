@@ -143,14 +143,14 @@ class HostPlaceholdersTest {
     }
 
     static class Order {
-        @Placeholder("{a}_x") String ending(String a) { return "ending"; }
-        @Placeholder("x_{a}") String beginning(String a) { return "beginning"; }
-        @Placeholder("x_long_{a}") String longer(String a) { return "longer"; }
+        @Placeholder("{a}_x") String ending(String a) { return "ending " + a; }
+        @Placeholder("x_{a}") String beginning(String a) { return "beginning " + a; }
+        @Placeholder("x_long_{a}") String longer(String a) { return "longer " + a; }
         @Placeholder("x_long_y") String exact() { return "exact"; }
     }
 
     @ParameterizedTest
-    @CsvSource({"x_long_y, exact", "x_long_z, longer", "x_y, beginning", "y_x, ending", "x_x, beginning"})
+    @CsvSource({"x_long_y, exact", "x_long_z, longer z", "x_y, beginning y", "y_x, ending y", "x_x, beginning x"})
     void theMostSpecificNameAnswers(String requested, String method) {
         of("Shop", new Order()).register(ledger);
         assertThat(show(null, "%shop_" + requested + "%")).isEqualTo(method);
