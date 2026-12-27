@@ -10,7 +10,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Stops, kills and starts real Paper with an ordinary external plugin. The tests share one server and transcript, so
  * each uses its own names and all of them expect the one error that one of them provokes.
  */
-@UltiToolsServerTest(projectKind = EXTERNAL_PLUGIN)
+// #2211: a player who disconnects right after dying can make Paper log this warning with a stack trace.
+@UltiToolsServerTest(projectKind = EXTERNAL_PLUGIN, allowedErrors = "Failed to deliver packet, sending fallback")
 @SuppressWarnings("PMD.ClassNamingConventions") // Failsafe selects integration tests by the IT suffix
 class RestartServerIT {
     private static final String LIST = "testkitrestartfixture list";
