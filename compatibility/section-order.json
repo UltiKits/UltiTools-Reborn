@@ -1,4 +1,11 @@
 {
+  "7.13": [
+    "Commands (7.13)",
+    "User interfaces and messages (7.13)",
+    "Configuration (7.13)",
+    "Scheduling (7.13)",
+    "Module loading and components (7.13)"
+  ],
   "7.12": [
     "Additional changes in 7.12.2",
     "Additional changes in 7.12.1",
