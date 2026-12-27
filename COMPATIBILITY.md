@@ -993,6 +993,18 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - **Module authors and external plugin developers:** no code change is needed if your command shows
     `ConfigWriteRefusedException#getReason()` to the sender. If it ignores the exception, the sender does not learn that
     nothing was saved.
+- As of 7.12.2, a refused configuration file no longer shows the value of a setting whose key looks like a credential.
+  - When it applies: when a module or a connected plugin starts, and on `/ul reload`, a value in the file breaks the
+    `@Pattern` or `@Range` of its setting, and the setting's key, such as `mysql.password`, contains `password`,
+    `secret`, `token`, `credential`, `key`, `auth`, `private` or `cert` in any letter case.
+  - Before, the refusal checked only the name of the Java field. If that name held none of these words, such as `pass`,
+    the refusal and the log line showed the value. A number outside its `@Range` was shown whatever the names were.
+  - Now the refusal says `<redacted>` in place of the text or number when the key or the field name contains one of
+    these words. Refused panel edits and values replaced by `onViolation = USE_DEFAULT` already did this. The refusal
+    still names the field and the pattern or range, and it shows the value of every other setting as before.
+  - **Operators:** if a refusal says `<redacted>`, look up the value in the file it names.
+  - **Module authors and external plugin developers:** nothing to do. A test or tool that reads the value of such a
+    setting from the refusal text must expect `<redacted>`.
 
 #### User interfaces (7.12.2)
 

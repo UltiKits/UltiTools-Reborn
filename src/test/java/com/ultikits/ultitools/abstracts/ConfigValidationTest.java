@@ -738,9 +738,65 @@ class ConfigValidationTest {
                     .hasMessageContaining("currency")
                     .hasMessageContaining("$$$invalid!!!");
         }
+
+        @Test
+        @DisplayName("At load, a constraint refusal hides the text and the number of a setting whose key is secret-shaped")
+        void loadRefusalHidesValuesByConfigurationKey() throws IOException {
+            write("mysql:\n  password: \"specimen !\"\n  database: \"main db\"\nauth:\n  pin: 48151623\n");
+
+            assertThatThrownBy(() -> new KeyShapedConfig("mysql.yml").init(mockPlugin))
+                    .isInstanceOf(ConfigurationException.class)
+                    .hasMessageContaining("refused to load")
+                    .hasMessageContaining("field 'pass' value <redacted> does not match pattern '^\\w+$'")
+                    .hasMessageContaining("field 'pin' value <redacted> is out of range [0.0, 9999.0]")
+                    .hasMessageContaining("field 'database' value 'main db' does not match pattern '^\\w+$'")
+                    .hasMessageNotContaining("specimen")
+                    .hasMessageNotContaining("48151623");
+        }
+
+        @Test
+        @DisplayName("On reload, a constraint refusal hides the text and the number of a setting whose key is secret-shaped")
+        void reloadRefusalHidesValuesByConfigurationKey() throws IOException {
+            write("mysql:\n  password: before\n  database: main\nauth:\n  pin: 1\n");
+            KeyShapedConfig config = new KeyShapedConfig("mysql.yml");
+            config.init(mockPlugin);
+            write("mysql:\n  password: \"specimen !\"\n  database: \"main db\"\nauth:\n  pin: 48151623\n");
+
+            assertThatThrownBy(config::reload)
+                    .isInstanceOf(ConfigurationException.class)
+                    .hasMessageContaining("did not reload")
+                    .hasMessageContaining("field 'pass' value <redacted> does not match pattern '^\\w+$'")
+                    .hasMessageContaining("field 'pin' value <redacted> is out of range [0.0, 9999.0]")
+                    .hasMessageContaining("field 'database' value 'main db' does not match pattern '^\\w+$'")
+                    .hasMessageNotContaining("specimen")
+                    .hasMessageNotContaining("48151623");
+        }
+
+        private void write(String text) throws IOException {
+            Files.writeString(tempDir.resolve("mysql.yml"), text);
+        }
     }
 
     // ==================== Test Config Classes ====================
+
+    /** Java names that say nothing about a secret, below keys that do; {@code database} is the control. */
+    private static class KeyShapedConfig extends AbstractConfigEntity {
+        @ConfigEntry(path = "mysql.password")
+        @Pattern(regex = "^\\w+$")
+        private String pass = "valid";
+
+        @ConfigEntry(path = "auth.pin")
+        @Range(min = 0, max = 9999)
+        private int pin = 1;
+
+        @ConfigEntry(path = "mysql.database")
+        @Pattern(regex = "^\\w+$")
+        private String database = "main";
+
+        public KeyShapedConfig(String configFilePath) {
+            super(configFilePath);
+        }
+    }
 
     private static class RangeConfig extends AbstractConfigEntity {
         @ConfigEntry(path = "interval", comment = "Update interval in ticks")
