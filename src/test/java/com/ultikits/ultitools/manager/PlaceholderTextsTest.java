@@ -13,7 +13,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class PlaceholderTextsTest {
     private final ConcurrentLinkedQueue<Runnable> nextTick = new ConcurrentLinkedQueue<>();
@@ -72,11 +76,17 @@ class PlaceholderTextsTest {
         assertThat(texts.lastAndRefresh(request("a"), () -> null)).isEmpty();
     }
 
-    @Test
-    void aStoppedSchedulerGivesTheLastText() {
+    /** Paper refuses the tasks of a disabled UltiTools before the framework has closed its schedulers. */
+    static Stream<RuntimeException> refusals() {
+        return Stream.of(new RejectedExecutionException("unloaded"), new IllegalPluginAccessException("disabled"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusals")
+    void aStoppedSchedulerGivesTheLastText(RuntimeException refusal) {
         PlaceholderTexts texts = withLimit(2);
         compute(texts, "a");
-        doThrow(new RejectedExecutionException("unloaded")).when(serverThread).run(any());
+        doThrow(refusal).when(serverThread).run(any());
         assertThat(texts.lastAndRefresh(request("a"), () -> "new")).isEqualTo("a");
         assertThat(texts.lastAndRefresh(request("b"), () -> "new")).isEmpty();
     }

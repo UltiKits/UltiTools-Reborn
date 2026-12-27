@@ -17,6 +17,7 @@ import com.ultikits.ultitools.scheduling.TaskContext;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -57,6 +58,8 @@ class HostPlaceholdersTest {
     private final Player online = mock(Player.class);
     private final OfflinePlayer offline = mock(OfflinePlayer.class);
     private MockedStatic<Bukkit> bukkit;
+    /** The host of the last {@link #of}. */
+    private PluginHost host;
     private PlaceholderApiStandIn papi;
     private LocalExpansionManager registry;
 
@@ -99,7 +102,7 @@ class HostPlaceholdersTest {
     }
 
     private HostPlaceholders of(String hostName, Class<?> mainClass, Object... beans) {
-        PluginHost host = mock(ExternalHost.class);
+        host = mock(ExternalHost.class);
         when(host.name()).thenReturn(hostName);
         when(host.version()).thenReturn("1.4.0");
         doReturn(mainClass).when(host).sourceType();
@@ -159,7 +162,7 @@ class HostPlaceholdersTest {
         "%shop_between_x%, %shop_between_x%"
     })
     void namesMatch(String text, String shown) {
-        of("Shop", new Names()).register(ledger);
+        of("Shop", new Names()).register(host, ledger);
         Locale before = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("tr"));
@@ -180,7 +183,7 @@ class HostPlaceholdersTest {
     @ParameterizedTest
     @CsvSource({"x_long_y, exact", "x_long_z, longer z", "x_y, beginning y", "y_x, ending y", "x_x, beginning x"})
     void theMostSpecificNameAnswers(String requested, String method) {
-        of("Shop", new Order()).register(ledger);
+        of("Shop", new Order()).register(host, ledger);
         assertThat(show(null, "%shop_" + requested + "%")).isEqualTo(method);
     }
 
@@ -200,7 +203,7 @@ class HostPlaceholdersTest {
     void numbersDoNotDependOnTheLanguage(double value, String shown) {
         Values values = new Values();
         values.value = value;
-        of("Shop", values).register(ledger);
+        of("Shop", values).register(host, ledger);
         Locale before = Locale.getDefault();
         try {
             Locale.setDefault(Locale.GERMANY);
@@ -212,7 +215,7 @@ class HostPlaceholdersTest {
 
     @Test
     void nullIsEmptyAndBooleansUseTheOperatorsWords() {
-        of("Shop", new Values()).register(ledger);
+        of("Shop", new Values()).register(host, ledger);
         assertThat(show(null, "[%shop_null%%shop_null_number%] %shop_true% %shop_false%")).isEqualTo("[] on off");
         assertThat(logged).isEmpty();
     }
@@ -227,7 +230,7 @@ class HostPlaceholdersTest {
     @Test
     void aMissingPlayerGivesEmptyTextWithoutACall() {
         Viewers viewers = new Viewers();
-        of("Shop", viewers).register(ledger);
+        of("Shop", viewers).register(host, ledger);
         String text = "[%shop_any%] [%shop_online%] [%shop_none%]";
         assertThat(show(online, text)).isEqualTo("[Alex] [Alex] [none]");
         assertThat(viewers.calls).containsExactly("any", "online");
@@ -249,7 +252,7 @@ class HostPlaceholdersTest {
     @Test
     void anotherThreadGetsTheTextOfTheRequestBefore() {
         Threads threads = new Threads();
-        of("Shop", threads).register(ledger);
+        of("Shop", threads).register(host, ledger);
         assertThat(showElsewhere(null, "[%shop_server%] %shop_wrong%")).isEqualTo("[] %shop_wrong%");
         assertThat(threads.calls).isEmpty();
         tick();
@@ -263,7 +266,7 @@ class HostPlaceholdersTest {
     @Test
     void anyThreadMethodsRunWhereTheyAreAsked() {
         Threads threads = new Threads();
-        of("Shop", threads).register(ledger);
+        of("Shop", threads).register(host, ledger);
         assertThat(showElsewhere(null, "%shop_any%")).isEqualTo("first");
         assertThat(threads.calls).containsExactly("any");
         assertThat(nextTick).isEmpty();
@@ -272,7 +275,7 @@ class HostPlaceholdersTest {
     @Test
     void aRequestOnTheServerThreadRefreshesTheTextForOtherThreads() {
         Threads threads = new Threads();
-        of("Shop", threads).register(ledger);
+        of("Shop", threads).register(host, ledger);
         showElsewhere(null, "%shop_server%");
         tick();
         threads.value = "second";
@@ -283,7 +286,7 @@ class HostPlaceholdersTest {
     @Test
     void requestsWithinATickAreComputedOnceForEachPlayer() {
         Threads threads = new Threads();
-        of("Shop", threads).register(ledger);
+        of("Shop", threads).register(host, ledger);
         Player other = mock(Player.class);
         when(other.getUniqueId()).thenReturn(new UUID(0, 2));
         when(other.isOnline()).thenReturn(true);
@@ -303,7 +306,7 @@ class HostPlaceholdersTest {
     @Test
     void theTextOfAPlayerWhoLeftIsKeptForTheirReturn() {
         Threads threads = new Threads();
-        of("Shop", threads).register(ledger);
+        of("Shop", threads).register(host, ledger);
         showElsewhere(online, "%shop_of%");
         tick();
         showElsewhere(online, "%shop_of%");
@@ -319,12 +322,24 @@ class HostPlaceholdersTest {
     void nothingRunsForOtherThreadsAfterTheHostIsGone() {
         Threads threads = new Threads();
         HostPlaceholders placeholders = of("Shop", threads);
-        placeholders.register(ledger);
+        placeholders.register(host, ledger);
         showElsewhere(null, "%shop_server%");
         ledger.unwind(new IllegalStateException());
         tick();
         assertThat(threads.calls).isEmpty();
         assertThat(placeholders.answer("shop", null, "server", String::valueOf)).isNull();
+    }
+
+    @Test
+    void anExpansionThatIsStillReferencedDoesNotKeepTheHost() throws InterruptedException {
+        HostPlaceholders placeholders = of("Shop", new Threads());
+        placeholders.register(host, ledger);
+        ledger.unwind(new IllegalStateException());
+        WeakReference<PluginHost> gone = new WeakReference<>(host);
+        host = null;
+        for (int attempt = 0; attempt < 50 && gone.get() != null; attempt++) { System.gc(); Thread.sleep(20); }
+        assertThat(gone.get()).isNull();
+        assertThat(placeholders.hostName()).isEqualTo("Shop");
     }
 
     static class Failing {
@@ -336,7 +351,7 @@ class HostPlaceholdersTest {
 
     @Test
     void aFailureIsEmptyTextAndIsLoggedOnceAMinuteForEachMethod() {
-        of("Shop", new Failing()).register(ledger);
+        of("Shop", new Failing()).register(host, ledger);
         for (int count = 0; count < 3; count++) {
             assertThat(show(null, "%shop_throw%%shop_link_a%%shop_endless%%shop_fine%")).isEqualTo("fine");
         }
@@ -371,7 +386,7 @@ class HostPlaceholdersTest {
         Locale before = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("tr"));
-            of(hostName, new Coins(), new Kept()).register(ledger);
+            of(hostName, new Coins(), new Kept()).register(host, ledger);
         } finally {
             Locale.setDefault(before);
         }
@@ -459,7 +474,7 @@ class HostPlaceholdersTest {
 
     @Test
     void theExpansionIsPersistentAndDescribesItself() {
-        of("Shop", new Names()).register(ledger);
+        of("Shop", new Names()).register(host, ledger);
         PlaceholderExpansion expansion = registry.getExpansion("shop");
         assertThat(expansion.persist()).isTrue();
         assertThat(expansion.getAuthor()).isEqualTo("Shop");
@@ -479,7 +494,7 @@ class HostPlaceholdersTest {
     void aTakenPrefixIsLeftToItsOwner() {
         Foreign foreign = new Foreign();
         assertThat(registry.register(foreign)).isTrue();
-        of("Shop", new Coins(), new Kept()).register(ledger);
+        of("Shop", new Coins(), new Kept()).register(host, ledger);
         assertThat(show(null, "%shop_coins% %old-shop.2_coins%")).isEqualTo("foreign 8");
         assertThat(logged).singleElement().satisfies(entry -> assertThat(entry.getMessage()).isEqualTo(
                 "[UltiTools-API] Shop cannot provide %shop_…%: the prefix \"shop\" already belongs to the expansion "
@@ -491,7 +506,7 @@ class HostPlaceholdersTest {
 
     @Test
     void withdrawingRemovesOnlyItsOwnObject() {
-        of("Shop", new Coins(), new Kept()).register(ledger);
+        of("Shop", new Coins(), new Kept()).register(host, ledger);
         PlaceholderExpansion own = registry.getExpansion("shop");
         Foreign foreign = new Foreign();
         assertThat(foreign).isEqualTo(own);
@@ -505,7 +520,7 @@ class HostPlaceholdersTest {
 
     @Test
     void withdrawingWorksAfterPlaceholderApiWasDisabled() {
-        of("Shop", new Coins()).register(ledger);
+        of("Shop", new Coins()).register(host, ledger);
         papi.pluginClass.when(PlaceholderAPIPlugin::getInstance).thenReturn(null);
         IllegalStateException cause = new IllegalStateException();
         ledger.unwind(cause);
@@ -520,9 +535,9 @@ class HostPlaceholdersTest {
             }
             return null;
         }).when(plugins).callEvent(any());
-        of("Shop", new Coins()).register(ledger);
+        of("Shop", new Coins()).register(host, ledger);
         papi.pluginClass.when(PlaceholderAPIPlugin::getInstance).thenThrow(new NoSuchMethodError("incompatible"));
-        of("Shop", new Coins()).register(ledger);
+        of("Shop", new Coins()).register(host, ledger);
         assertThat(logged).hasSize(2).allSatisfy(entry -> assertThat(entry.getMessage()).isEqualTo(
                 "[UltiTools-API] Shop could not register %shop_…% with PlaceholderAPI. Restart the server."));
         assertThat(logged.get(1).getThrown()).hasMessage("incompatible");
@@ -536,7 +551,7 @@ class HostPlaceholdersTest {
                 throw new IllegalStateException("container closed");
             }
         }
-        of("Shop", new Unloading()).register(ledger);
+        of("Shop", new Unloading()).register(host, ledger);
         assertThat(show(null, "%shop_coins%")).isEmpty();
         assertThat(logged).isEmpty();
         assertThat(show(null, "%shop_coins%")).isEqualTo("%shop_coins%");
@@ -564,8 +579,9 @@ class HostPlaceholdersTest {
     public static final class IsolatedRun implements Runnable {
         @Override
         public void run() {
-            HostPlaceholders placeholders = of("Shop", new Coins());
-            placeholders.register(new RegistrationLedger());
+            PluginHost host = host("Shop");
+            HostPlaceholders placeholders = new HostPlaceholders(host, List.of(new Coins()));
+            placeholders.register(host, new RegistrationLedger());
             assertThat(placeholders.answer("shop", null, "coins", String::valueOf)).isEqualTo("7");
             assertRefused("Server", new Coins(), "reserved prefix");
         }
@@ -580,17 +596,18 @@ class HostPlaceholdersTest {
             when(scheduler.global()).thenReturn(serverThread);
         }
 
-        private static HostPlaceholders of(String hostName, Object bean) {
+        private static PluginHost host(String hostName) {
             PluginHost host = mock(ExternalHost.class);
             when(host.name()).thenReturn(hostName);
             when(host.version()).thenReturn("1.4.0");
             doReturn(Plugin.class).when(host).sourceType();
             schedule(host, null);
-            return new HostPlaceholders(host, List.of(bean));
+            return host;
         }
 
         private static void assertRefused(String hostName, Object bean, String part) {
-            assertThatExceptionOfType(PluginModuleException.class).isThrownBy(() -> of(hostName, bean))
+            assertThatExceptionOfType(PluginModuleException.class).isThrownBy(
+                    () -> new HostPlaceholders(host(hostName), List.of(bean)))
                     .withMessageContaining(part);
         }
 

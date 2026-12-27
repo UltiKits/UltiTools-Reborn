@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.annotations.Placeholder;
-import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -14,7 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -39,7 +37,6 @@ final class HostPlaceholders {
     private final String hostVersion;
     /** By prefix, in the order in which names are tried. Empty once closed, which releases the beans. */
     private volatile Map<String, List<PlaceholderMethod>> methods;
-    private final Supplier<TaskContext> serverThread;
     /** Set before PlaceholderAPI can ask. */
     private volatile PlaceholderTexts texts;
 
@@ -48,7 +45,6 @@ final class HostPlaceholders {
     HostPlaceholders(PluginHost host, Collection<Object> beans) {
         hostName = host.name();
         hostVersion = host.version();
-        serverThread = () -> host.manager().getTaskManager().schedulerFor(host.ownerToken(), host.name()).global();
         refuseOnMainClass(host.sourceType());
         Map<String, List<PlaceholderMethod>> found = new TreeMap<>();
         Map<String, PlaceholderMethod> shapes = new HashMap<>();
@@ -109,12 +105,14 @@ final class HostPlaceholders {
     }
 
     /** Registers with PlaceholderAPI if it is enabled, and records the inverse. A failure is only logged. */
-    void register(RegistrationLedger ledger) {
+    void register(PluginHost host, RegistrationLedger ledger) {
         Plugin placeholderApi = Bukkit.getPluginManager().getPlugin("PlaceholderAPI");
         if (methods.isEmpty() || placeholderApi == null || !placeholderApi.isEnabled()) {
             return;
         }
-        texts = new PlaceholderTexts(serverThread.get(), MAX_TEXTS);
+        // The host is not kept: another plugin may hold the expansion for longer than the host is loaded.
+        texts = new PlaceholderTexts(host.manager().getTaskManager().schedulerFor(host.ownerToken(), host.name())
+                .global(), MAX_TEXTS);
         for (String prefix : methods.keySet()) {
             try {
                 PlaceholderApiExpansion.register(this, prefix, ledger.forStep("withdraw placeholders"));

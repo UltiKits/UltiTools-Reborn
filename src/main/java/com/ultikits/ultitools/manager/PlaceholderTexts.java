@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -42,7 +43,8 @@ final class PlaceholderTexts {
             if (due.size() == 1) {
                 try {
                     serverThread.run(this::refresh);
-                } catch (RejectedExecutionException unloading) {
+                } catch (RejectedExecutionException | IllegalPluginAccessException unloading) {
+                    // Paper refuses the tasks of a disabled UltiTools before the framework closes its schedulers.
                     due.clear();
                 }
             }
