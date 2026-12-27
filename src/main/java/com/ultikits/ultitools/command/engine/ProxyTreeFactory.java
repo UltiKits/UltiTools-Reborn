@@ -114,6 +114,8 @@ final class ProxyTreeFactory {
 
     private static CompletableFuture<Suggestions> suggest(Supplier<CommandNode<CommandSourceStack>> lookup,
             CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        // A command holds no control characters, so there is nothing to complete.
+        if (builder.getInput().chars().anyMatch(Character::isISOControl)) return builder.buildFuture();
         var current = lookup.get();
         if (current == null || !current.canUse(context.getSource())) return builder.buildFuture();
         try {

@@ -17,7 +17,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>Lookup order: requested exactly, requested language; fallback() exactly, fallback() language;
  * source language exactly, source language's language; then the key itself. Each candidate is tried
  * exactly and then by language only; a candidate equal to an earlier one is skipped.
- * An absent catalogue or key never throws and logs one WARNING per (key, requested locale) pair.
+ * An absent catalogue or key never throws and logs one WARNING per key, whatever the locale.
  * For argument formatting syntax: see {@link Arg}.
  */
 @ApiStatus.NonExtendable

@@ -831,7 +831,7 @@ Only `.yml` is read (`.yaml` warns), files must be UTF-8, and a UTF-8 BOM is acc
 - **Lookup:** requested locale → fallback locale → module source locale → namespaced key;
   regional locales also try their language-only catalogue. Parameters use the requested
   rendering locale, even if the message text came from a fallback catalogue. Missing keys
-  warn once per key and requested locale. Ship a base catalogue such as `zh.yml` when supplying
+  warn once per key (before 7.13.1, once per key and requested locale). Ship a base catalogue such as `zh.yml` when supplying
   `zh_CN.yml` or other regional variants; a regional-only language warns on load but is not selected
   for other regions or language-only requests.
 - **TPS diagnostic rounding:** in 7.0, `monitor.tps_update` intentionally uses the catalogue renderer's

@@ -2,16 +2,26 @@ package com.ultikits.ultitools.command.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContextBuilder;
+import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.annotations.command.CmdExecutor;
+import com.ultikits.ultitools.annotations.command.CmdMapping;
+import com.ultikits.ultitools.annotations.command.CmdParam;
 
 class ProxyTreeFactoryTest {
     @Test void executionSuggestionsAndVisibilityReadTheCurrentBinding() throws Exception {
@@ -68,6 +78,62 @@ class ProxyTreeFactoryTest {
         var dispatcher = new RecordingCommands().getDispatcher();
         var context = new CommandContextBuilder<>(dispatcher, source, dispatcher.getRoot(), 0).build("test ");
         assertThat(value.listSuggestions(context, new SuggestionsBuilder("test ", 5)).get().getList()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\r", "\t", "\u0000", "\u007f"})
+    void inputWithAControlCharacterHasNoSuggestions(String control) throws Exception {
+        List<String> asked = new ArrayList<>();
+        var root = LiteralArgumentBuilder.<CommandSourceStack>literal("test")
+                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("value", StringArgumentType.greedyString())
+                        .suggests((context, builder) -> {
+                            asked.add(builder.getRemaining());
+                            return builder.suggest("choice").buildFuture();
+                        })).build();
+        var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> {});
+        Object owner = new Object();
+        bindings.bind(owner, "test", owner, new CompiledCommand("test", List.of(), "test", root, "same"));
+        var commands = new RecordingCommands();
+        bindings.onCommands(commands);
+        assertThat(completions(commands.getDispatcher(), "test a b")).containsExactly("choice");
+        assertThat(completions(commands.getDispatcher(), "test a" + control + "b")).isEmpty();
+        assertThat(asked).containsExactly("a b");
+    }
+
+    @Test void anAnnotationCommandIsNotAskedForInputWithAControlCharacter() throws Exception {
+        var executor = new Probe();
+        var dispatcher = CommandTestSupport.dispatcher(executor, "test");
+        assertThat(completions(dispatcher, "test pick a")).containsExactly("alpha");
+        assertThat(completions(dispatcher, "test hook c")).containsExactly("custom");
+        assertThat(executor.asked).containsExactly("a", "c");
+        for (String input : List.of("test pick \"a\nb", "test pick a\n", "test hook \"c\nd", "test many x a\nb")) {
+            assertThat(completions(dispatcher, input)).as(input).isEmpty();
+        }
+        assertThat(executor.asked).containsExactly("a", "c");
+    }
+
+    private static List<String> completions(CommandDispatcher<CommandSourceStack> dispatcher, String input) throws Exception {
+        var source = CommandTestSupport.source(mock(CommandSender.class));
+        return dispatcher.getCompletionSuggestions(dispatcher.parse(input, source)).get().getList().stream()
+                .map(Suggestion::getText).toList();
+    }
+
+    @CmdExecutor(alias = "test") static class Probe extends BaseCommandExecutor {
+        final List<String> asked = new ArrayList<>();
+        @CmdMapping(format = "pick <name>")
+        public void pick(@CmdParam(value = "name", suggest = "names") String name) { /* Fixture. */ }
+        @CmdMapping(format = "hook <name>") public void hook(@CmdParam("name") String name) { /* Fixture. */ }
+        @CmdMapping(format = "many <names...>")
+        public void many(@CmdParam(value = "names", suggest = "names") String[] names) { /* Fixture. */ }
+        public List<String> names(CommandSender sender, String input) {
+            asked.add(input);
+            return List.of("alpha", "beta");
+        }
+        @Override protected List<String> suggest(CommandSender sender, String label, String[] args) {
+            asked.add(args[args.length - 1]);
+            return List.of("custom");
+        }
+        @Override protected void handleHelp(CommandSender sender) { /* Fixture. */ }
     }
 
     private static CompiledCommand suggested(String suggestion, int result) {
