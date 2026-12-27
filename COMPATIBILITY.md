@@ -44,7 +44,7 @@ As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Centr
 As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
 As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
 As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
-As of `7.14.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
+As of `7.14.0`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -975,7 +975,8 @@ placeholders are not registered again. Restart the server.
     after `/ul reload` too. The log lists the toggle IDs at start-up. Setting a toggle to `on` gives nobody the
     permission that it needs. An existing `config.yml` is not changed; without these keys the defaults apply.
   - **Module authors and external plugin developers:** toggles appear on the page without further code. A toggle that an
-    operator has set answers with that value, whatever the player chose, and `PlayerToggle.reason` returns `FIXED`.
+    operator has set answers with that value, whatever the player chose, and `PlayerToggle.reason` returns `FIXED`. For
+    a player without the permission of the toggle, it stays off and the reason is `NO_PERMISSION`.
 - As of 7.14.0, modules and connected external plugins can inject `PlayerHolds` to keep a player's inventory and
   experience for the length of a game. Nothing changes on a server where nobody calls `take`: no table, no command and
   no stored data are added.
@@ -1009,15 +1010,16 @@ placeholders are not registered again. Restart the server.
   module or plugin whose version changed waits for its snapshot before its data is opened. That start takes about 0.1
   seconds longer for each data file, measured as 4.5 seconds for 40 files, and more on a slow disk. The same happens
   with every new version of UltiTools.
-- No snapshot is saved before a version change if a plugin is replaced while the server runs, or if a module opens its
-  data for the first time while the server stops. The same goes for a return from 7.14.0 to 7.13.1 and back with the
-  same module versions, because 7.13.1 does not record versions. Daily snapshots are saved as usual.
+- No snapshot is saved before a version change if a module or plugin is replaced while the server runs, or if a module
+  opens its data for the first time while the server stops. The same goes for a return from 7.14.0 to 7.13.1 and back
+  with the same module versions, because 7.13.1 does not record versions. Daily snapshots are saved as usual.
 - Server owners: 3 daily snapshots stay, and 2 from before a version change for each module or plugin. Of three version
   changes of one module in a row, only the snapshots of the last two stay. All together take 5 times the size of the
   data, for example about 500 MB for 100 MB, and 6 times while one is saved. Good copies that stay longer because newer
   ones failed or are empty, and folders you renamed, come on top of that. UltiTools checks the free space of the disk,
-  but it cannot see a limit that a hosting panel sets for one server. Data over 1 GB is not saved. A database near 1 GB
-  that is written to all the time can pause for up to about a second once a day.
+  but it cannot see a limit that a hosting panel sets for one server. No daily snapshot is saved if all data together is
+  over 1 GB, and none before a version change if the data of that module or plugin alone is over 1 GB. A database near
+  1 GB that is written to all the time can pause for up to about a second once a day.
 - After a change of `datasource.type`, the last good copy of the data in the old type stays until you delete it, however
   many newer snapshots there are.
 - On JSON, a snapshot has one zip file for each module or plugin. Folders with `.json` files that a plugin keeps in its
@@ -1031,10 +1033,6 @@ placeholders are not registered again. Restart the server.
 - The file pages of the panel cannot open the snapshots folder. Copy a snapshot directly on the server.
 - To turn the feature off, add `snapshots.enabled: false` to `plugins/UltiTools/config.yml` and run `/ul reload`. An
   existing file does not get the new key. This also turns off the line for MySQL.
-
-### User interfaces and messages (7.14)
-
-### Module loading and components (7.14)
 
 ### Test kit (7.14)
 
