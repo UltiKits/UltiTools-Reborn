@@ -95,7 +95,18 @@ final class ProxyTreeFactory {
             Command<CommandSourceStack> execute, Predicate<CommandSourceStack> requires, CommandNode<CommandSourceStack> redirect,
             RedirectModifier<CommandSourceStack> modifier, Supplier<CommandNode<CommandSourceStack>> lookup) {
         return new ArgumentCommandNode<>(real.getName(), liveType(real.getType(), lookup), execute, requires, redirect, modifier, real.isFork(),
-                real.getCustomSuggestions() == null ? null : (context, builder) -> suggest(lookup, context, builder));
+                real.getCustomSuggestions() == null && !suggests(real.getType()) ? null : (context, builder) -> suggest(lookup, context, builder));
+    }
+
+    /** Whether a custom type has completions of its own; Paper decides the same way whether to ask it. */
+    private static boolean suggests(ArgumentType<?> type) {
+        if (!(type instanceof CustomArgumentType<?, ?>)) return false;
+        try {
+            return type.getClass().getMethod("listSuggestions", CommandContext.class, SuggestionsBuilder.class)
+                    .getDeclaringClass() != CustomArgumentType.class;
+        } catch (NoSuchMethodException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     /** Paper keeps the registered type, so read a custom value through the parser of the live binding. */
@@ -114,6 +125,8 @@ final class ProxyTreeFactory {
 
     private static CompletableFuture<Suggestions> suggest(Supplier<CommandNode<CommandSourceStack>> lookup,
             CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        // Input with a control character has no completions.
+        if (builder.getInput().chars().anyMatch(Character::isISOControl)) return builder.buildFuture();
         var current = lookup.get();
         if (current == null || !current.canUse(context.getSource())) return builder.buildFuture();
         try {

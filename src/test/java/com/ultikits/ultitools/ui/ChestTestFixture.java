@@ -38,6 +38,7 @@ abstract class ChestTestFixture {
     UiService service;
     ChestBackend backend;
     Messages messages;
+    final Logger logger = Logger.getAnonymousLogger();
 
     @BeforeEach void prepareChest() {
         server = MockBukkit.mock();
@@ -46,7 +47,7 @@ abstract class ChestTestFixture {
         clock = new ManualScheduler.Engine();
         scheduler = new RecordingScheduler(clock.scheduler("UiRuntime"));
         messages = createMessages();
-        runtime = new UiRuntime(scheduler, createContainerRuntime(), Logger.getAnonymousLogger(), Thread.currentThread());
+        runtime = new UiRuntime(scheduler, createContainerRuntime(), logger, Thread.currentThread());
         backend = new ChestBackend(runtime, createItemRenderer(), messages, scheduler);
         runtime.register(backend);
         service = runtime.service("chest-test");
