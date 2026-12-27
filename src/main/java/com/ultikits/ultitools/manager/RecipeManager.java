@@ -1,8 +1,10 @@
 package com.ultikits.ultitools.manager;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.services.RecipeService;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -51,7 +53,32 @@ final class RecipeManager implements Listener {
     /** The reload replaced the server's recipe table. Runs first so that other listeners see the recipes. */
     @EventHandler(priority = EventPriority.LOWEST)
     public void onResourcesReloaded(ServerResourcesReloadedEvent event) {
+        // No storePlayers() here: the server stored the advancements itself just before it replaced the table.
         hosts.values().forEach(HostRecipes::onTableReplaced);
+    }
+
+    /**
+     * Must precede every recipe change. Paper 26.3 rereads the advancements of all online players from disk after
+     * each change without storing them first, which discards recent progress (PaperMC/Paper#13688, fixed in 26.4).
+     */
+    private static void storePlayers() {
+        if (playersCanLoseProgress()) {
+            Bukkit.savePlayers();
+        }
+    }
+
+    private static void removeFromServer(Collection<NamespacedKey> keys) {
+        // Recipes end with the process. During a stop the server stores the players only after disabling the plugins.
+        if (keys.isEmpty() || playersCanLoseProgress() && Bukkit.isStopping()) {
+            return;
+        }
+        storePlayers();
+        Bukkit.removeRecipes(keys);
+    }
+
+    /** In-process tests keep no player files, and MockBukkit implements neither savePlayers nor isStopping. */
+    private static boolean playersCanLoseProgress() {
+        return !Bukkit.getOnlinePlayers().isEmpty() && !UltiTools.getInstance().isTestBoot();
     }
 
     private static final class HostRecipes implements RecipeService {
@@ -80,6 +107,7 @@ final class RecipeManager implements Listener {
                 throw new IllegalStateException("Cannot register recipe " + key + " of '" + owner
                         + "': the key is already in use. Unregister the earlier recipe first or choose another key.");
             }
+            storePlayers();
             if (!Bukkit.addRecipe(recipe)) {
                 throw new IllegalArgumentException("The server did not accept recipe " + key + " of '" + owner + "'.");
             }
@@ -94,7 +122,7 @@ final class RecipeManager implements Listener {
                 return false;
             }
             if (live.remove(key)) {
-                Bukkit.removeRecipe(key);
+                removeFromServer(List.of(key));
             }
             return true;
         }
@@ -112,6 +140,9 @@ final class RecipeManager implements Listener {
 
         void reclaim() {
             released = false;
+            if (!recipes.isEmpty()) {
+                storePlayers();
+            }
             restore();
         }
 
@@ -123,10 +154,8 @@ final class RecipeManager implements Listener {
         }
 
         private void removeLive() {
-            if (!live.isEmpty()) {
-                Bukkit.removeRecipes(live);
-                live.clear();
-            }
+            removeFromServer(live);
+            live.clear();
         }
 
         private void restore() {
