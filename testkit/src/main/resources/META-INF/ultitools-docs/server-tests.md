@@ -100,6 +100,35 @@ src/test/resources/v1-server/
 - Settings in a seeded `server.properties` apply, for example `level-name`. The kit always sets `server-ip` and
   `server-port` itself, and accepting the Mojang EULA still follows the rule above, whatever `eula.txt` says.
 
+## Restart the server
+
+As of 7.14.0, module authors and external plugin developers can test that data survives a restart or a crash:
+
+```java
+@Test
+void aConfirmedGuildSurvivesACrash(RealServer server) {
+    server.console("guild create Owls");
+    server.kill();
+    server.start();
+    assertTrue(server.console("guild list").contains("Owls"));
+    server.assertNoErrors();
+}
+```
+
+- `stop()` is a normal stop, `kill()` a crash without any cleanup, and `restart()` is `stop()` and `start()`.
+  `start()` keeps the server directory as it is; the test can read or change files while the server is stopped.
+- Call `stop()` and then `assertNoErrors()` to find exceptions from `onDisable` or `onUnregister`. Nothing checks
+  the log after the automatic stop at the end of the class.
+- On a normal stop, plugins receive no `PlayerQuitEvent` for players who are still online.
+- To crash at an exact line, call `Runtime.getRuntime().halt(1)` in a test-only command, then `start()`.
+- Add a control: a value your code deliberately does not save must be gone after the restart.
+- Start the server again before the test ends, and `join` players again. Do not run such tests in parallel, and do
+  not let them depend on their order: use a different value in each test and look for it with `contains`.
+- `console(...)` does not wait for a command marked `@RunAsync`. Right after it returns, `kill()` can come before the
+  command has stored anything; wait for a visible result first.
+- `kill()` is not a power failure. Paper's last log lines before it can be missing. The separating lines in
+  `console.log` may change; do not assert them.
+
 ## Test players
 
 As of 7.10.0, `RealServer.join` adds a player that runs commands, clicks screens and disconnects. It works the same

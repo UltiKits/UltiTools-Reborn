@@ -8,7 +8,8 @@ import java.util.function.Predicate;
 /**
  * A player that joined through {@link RealServer#join(String)}, which describes what it covers. Methods wait for the
  * server, so they can be called one after another without sleeping. Work that your code schedules for a later tick,
- * or runs asynchronously, may still be pending when they return.
+ * or runs asynchronously, may still be pending when they return. A player does not outlive the server: after
+ * {@link RealServer#stop()} or {@link RealServer#kill()}, join again.
  *
  * @since 7.10.0
  */
@@ -19,18 +20,20 @@ public final class TestPlayer {
 
     private final RealServer server;
     private final String name;
+    private final int launch;
 
-    private TestPlayer(RealServer server, String name) {
+    private TestPlayer(RealServer server, String name, int launch) {
         this.server = server;
         this.name = name;
+        this.launch = launch;
     }
 
     static TestPlayer join(RealServer server, String name) {
         if (name == null || !name.matches("\\w{1,16}")) {
             throw ServerDiagnostic.CONFIGURATION.failure("A player name must be 1 to 16 letters, digits or underscores: " + name);
         }
+        TestPlayer player = new TestPlayer(server, name, server.launch());
         server.playerOperation("join", name);
-        TestPlayer player = new TestPlayer(server, name);
         Status last = player.await(status -> !status.state().startsWith("joining"));
         if (!last.state().equals(ProbeProtocol.PLAYER_READY)) {
             throw ServerDiagnostic.PLAYER.failure(name + " did not join: " + last.state() + "; log: " + server.consoleLog());
@@ -108,10 +111,17 @@ public final class TestPlayer {
 
     /**
      * Closes this player's connection and returns once the server has removed the player. Does nothing if it is
-     * already disconnected. The name can then join again.
+     * already disconnected, also because the server stopped since. The name can then join again.
      */
     public void disconnect() {
-        server.playerOperation("leave", name);
+        if (joinedThisLaunch()) {
+            server.playerOperation("leave", name);
+        }
+    }
+
+    /** The same name may have joined again after a restart; an old handle must not act on that player. */
+    private boolean joinedThisLaunch() {
+        return server.launch() == launch;
     }
 
     private static String slot(int slot) {
@@ -122,11 +132,19 @@ public final class TestPlayer {
     }
 
     private String run(String operation, String operand) {
+        requireJoinedThisLaunch();
         return server.playerOperation(operation, name + "\n" + operand);
+    }
+
+    private void requireJoinedThisLaunch() {
+        if (!joinedThisLaunch()) {
+            throw ServerDiagnostic.PLAYER.failure(name + " joined before the server stopped. Join again after start().");
+        }
     }
 
     /** Returns the first matching status, or the last one when time runs out. */
     private Status await(Predicate<Status> expected) {
+        requireJoinedThisLaunch();
         long start = System.nanoTime();
         while (true) {
             Status status = Status.parse(server.playerOperation("status", name));

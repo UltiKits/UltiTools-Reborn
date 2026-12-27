@@ -45,6 +45,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
         self.assertGreater(self.steps.index(check), self.steps.index(self.verify))
         self.assertIn('--require-executed also-install-module "$package.ModuleAServerIT"', check['run'])
         self.assertIn('--require-executed test-player "$package.TestPlayerServerIT"', check['run'])
+        self.assertIn('--require-executed restart-plugin "$package.RestartServerIT"', check['run'])
+        self.assertIn('--require-executed restart-module "$package.RestartModuleServerIT"', check['run'])
         self.assertNotIn('continue-on-error', check)
         self.assertEqual(check.get('if'), "steps.changes.outputs.build == 'true'")
 
@@ -210,7 +212,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
                                 expected += prefix + ['testkit/pom.xml']
                                 expected += [f'failsafe:{goal}@{execution}'
                                              for execution in ('bukkit-external-plugin', 'paper-external-plugin',
-                                                               'also-install-plugin', 'also-install-module', 'test-player')
+                                                               'also-install-plugin', 'also-install-module', 'test-player',
+                                                               'restart-plugin', 'restart-module')
                                              for goal in ('integration-test', 'verify')]
                             self.assertEqual(args.read_text().splitlines(), expected)
                             args.unlink()

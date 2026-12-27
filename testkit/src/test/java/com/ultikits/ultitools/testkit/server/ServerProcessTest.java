@@ -122,11 +122,21 @@ class ServerProcessTest {
 
     @Test
     void jvmShutdownHookReapsPaperWhenJUnitNeverCallsTeardown() throws Exception {
+        assertThat(reapedByTheShutdownHook("start").resolve("stop-received.txt")).doesNotExist();
+    }
+
+    @Test
+    void jvmShutdownHookAlsoReapsARestartedPaper() throws Exception {
+        assertThat(reapedByTheShutdownHook("restart").resolve("console.log")).content()
+                .containsSubsequence("Done (", "Fixture stopped", "Done (");
+    }
+
+    private Path reapedByTheShutdownHook(String action) throws Exception {
         var fixture = Fixture.create(temporary, "normal");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         var command = RealServer.javaCommand("-cp", classpath, AbandonedTestJvm.class.getName(),
                 fixture.work().toString(), fixture.artifacts().framework().toString(), fixture.artifacts().project().toString(),
-                fixture.paper().toString());
+                fixture.paper().toString(), action);
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The arguments are the test JVM executable, its class path and fixture paths, not shell input.
         Process owner = new ProcessBuilder(command).redirectErrorStream(true)
                 .redirectOutput(temporary.resolve("owner.log").toFile()).start();
@@ -136,8 +146,11 @@ class ServerProcessTest {
             assertThat(owner.waitFor(18, TimeUnit.SECONDS)).isTrue();
             assertThat(owner.exitValue()).as("owner log: %s", Files.readString(temporary.resolve("owner.log"))).isZero();
             assertThat(fixture.work().resolve("console.log")).content().contains("Done (");
-            assertThat(fixture.work().resolve("stop-received.txt")).doesNotExist();
             ServerFixtures.assertStopped(paperPid);
+            // A restarted Paper wrote its own process ID.
+            paperPid = ServerFixtures.awaitPid(fixture.work(), NORMAL);
+            ServerFixtures.assertStopped(paperPid);
+            return fixture.work();
         } finally {
             if (owner.isAlive()) {
                 owner.descendants().forEach(ProcessHandle::destroyForcibly);
@@ -152,8 +165,11 @@ class ServerProcessTest {
     /** Exercises the JVM hook in a different test process that intentionally bypasses the JUnit lifecycle. */
     public static final class AbandonedTestJvm {
         public static void main(String[] args) {
-            RealServer.start(Path.of(args[0]), ServerFixtures.moduleArtifacts(Path.of(args[1]), Path.of(args[2])),
-                    Path.of(args[3]), NORMAL);
+            RealServer server = RealServer.start(Path.of(args[0]),
+                    ServerFixtures.moduleArtifacts(Path.of(args[1]), Path.of(args[2])), Path.of(args[3]), NORMAL);
+            if (args[4].equals("restart")) {
+                server.restart();
+            }
             System.exit(0);
         }
     }
