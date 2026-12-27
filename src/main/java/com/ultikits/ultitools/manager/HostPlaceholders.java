@@ -101,8 +101,11 @@ final class HostPlaceholders {
 
     /** Registers with PlaceholderAPI if it is enabled, and records the inverse. A failure is only logged. */
     void register(RegistrationLedger ledger) {
+        if (methods.isEmpty()) {
+            return;
+        }
         Plugin placeholderApi = Bukkit.getPluginManager().getPlugin("PlaceholderAPI");
-        if (methods.isEmpty() || placeholderApi == null || !placeholderApi.isEnabled()) {
+        if (placeholderApi == null || !placeholderApi.isEnabled()) {
             return;
         }
         for (String prefix : methods.keySet()) {
