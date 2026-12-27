@@ -27,6 +27,7 @@ import javax.mail.internet.MimeMessage;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.services.EmailService;
+import com.ultikits.ultitools.utils.FrameworkTls;
 
 /**
  * Default implementation of EmailService using JavaMail.
@@ -58,7 +59,7 @@ public class DefaultEmailService implements EmailService {
      * Creates a session with the settings in {@code config}. Every email and every connection test gets its own, so
      * each uses the settings of the last {@code /ul reload}. A session holds settings only, no connection or thread.
      */
-    private static Session createSession(FileConfiguration config) {
+    private static Session createSession(FileConfiguration config) throws MessagingException {
         Properties props = new Properties();
         String host = config.getString("email.smtp.host", "");
         int port = config.getInt("email.smtp.port", 587);
@@ -82,6 +83,16 @@ public class DefaultEmailService implements EmailService {
         if (starttls) {
             props.put("mail.smtp.starttls.enable", "true");
             props.put("mail.smtp.starttls.required", "true");
+        }
+
+        if (ssl || starttls) {
+            try {
+                props.put("mail.smtp.ssl.socketFactory", FrameworkTls.socketFactory());
+            } catch (IOException e) {
+                throw new MessagingException(e.getMessage(), e);
+            }
+            // Use only this factory; JavaMail would otherwise fall back to the process-wide default one.
+            props.put("mail.smtp.socketFactory.fallback", "false");
         }
 
         final String username = config.getString("email.smtp.username", "");

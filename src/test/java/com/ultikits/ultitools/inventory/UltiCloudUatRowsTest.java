@@ -172,6 +172,7 @@ class UltiCloudUatRowsTest {
             "ultitools.upm.install-version.neg-incompatible",
             "ultitools.upm.versions",
             "ultitools.upm.versions.neg-none-compatible",
+            "ultitools.upm.versions.neg-untrusted",
             "ultitools.config.panel-roundtrip-server",
             "ultitools.config.panel-map-entry-server",
             "ultitools.language.framework-text",
