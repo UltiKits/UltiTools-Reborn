@@ -27,7 +27,10 @@ public interface PlayerToggle {
     enum Reason {
         /** The player lacks the permission of the toggle, so it is off. */
         NO_PERMISSION,
-        /** The administrator set it for every player in {@code player-settings.fixed}, whatever they chose. */
+        /**
+         * The administrator set it in {@code player-settings.fixed}, whatever the player chose. That does not
+         * give anybody the permission: players who lack it get {@link #NO_PERMISSION}, and the toggle is off.
+         */
         FIXED,
         /**
          * The player's choice is unknown, because it was not read yet or cannot be read, or what the

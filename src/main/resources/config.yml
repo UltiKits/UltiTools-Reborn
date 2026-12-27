@@ -79,8 +79,11 @@ player-settings:
   # Put words like on, off, yes and no in quotes.
   # 打开设置页的命令。名字被别的插件用了，就让给它。on、off、yes、no 这样的词要加引号。
   command: settings
-  # Sets a toggle for all players; they cannot change it. The server log lists the IDs at start-up. Example:
-  # 替所有玩家固定某一项，玩家改不了。编号在启动日志里。例如：
+  # Sets a toggle for all players who may use it; they cannot change it. If a toggle needs a permission, it stays
+  # off for players without that permission, also when it is set to on here. The server log lists the IDs at
+  # start-up. Example:
+  # 替所有有权限用它的玩家固定某一项，玩家改不了。需要权限的项，没有权限的玩家仍然是关，这里写 on 也一样。
+  # 编号在启动日志里。例如：
   #   module:MyTree/fell-tree: off
   fixed: {}
 

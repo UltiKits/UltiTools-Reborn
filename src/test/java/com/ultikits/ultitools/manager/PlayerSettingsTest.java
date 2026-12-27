@@ -203,7 +203,7 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         trees.define("fell-tree", Text.plain("Fell"), () -> true).register();
         command.onCommands(new RecordingCommands());
         String file = new java.io.File(temporary.toFile(), "config.yml").getPath();
-        assertThat(logged(Level.INFO)).containsExactly("[UltiTools-API] To set a toggle for all players, add a line with its ID and on or "
+        assertThat(logged(Level.INFO)).containsExactly("[UltiTools-API] To set a toggle for all players who may use it, add a line with its ID and on or "
                 + "off to player-settings.fixed in " + file + ", for example " + FELL + ": off. IDs: " + FELL);
 
         trees.withdraw();
@@ -360,7 +360,7 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         String file = new java.io.File(temporary.toFile(), "config.yml").getPath();
         assertThat(logged(Level.WARNING)).containsExactlyInAnyOrder(
                 "[UltiTools-API] In player-settings.fixed of " + file + ", " + FELL + " is \"" + reported + "\". Write on or off. Until that is "
-                        + "corrected and /ul reload was run, this toggle uses " + answer + " for all players.",
+                        + "corrected and /ul reload was run, this toggle uses " + answer + " for all players who may use it.",
                 "[UltiTools-API] In player-settings.fixed of " + file + ", module:Tree/fell-tree does not match any registered toggle, "
                         + "so it has no effect.");
     }
@@ -450,7 +450,7 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         submit(0, 1, 2, 3);
 
         assertThat(awaitReplies(alice)).containsExactly("fell-tree: off",
-                "replant: not changed, because the server has set it for everybody.",
+                "replant: not changed, because the server has set it.",
                 "glow: not changed, because this setting is no longer available.",
                 "fly: not changed, because you do not have permission for it any more.");
         assertThat(stored(running)).isEqualTo("{\"" + FELL + "\":\"off\"}");
