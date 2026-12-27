@@ -36,6 +36,7 @@ import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.UndeliveredHandler;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -78,6 +79,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -91,6 +93,7 @@ import org.mockito.MockedStatic;
 /** Real hosts, screens and Bukkit events around fixtures that use only the public API. */
 @Timeout(60)
 @DisplayName("What was taken from a player comes back exactly once")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PlayerHoldsTest {
     private static final NamespacedKey HOLD = new NamespacedKey("ultitools", "player_hold");
 
