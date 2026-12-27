@@ -924,8 +924,9 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   still receives only the last value; the earlier ones are lost. `transfer <player> <amount> <player>` therefore acts on
   the second player only. If you see the warning, give each placeholder its own name and its own `@CmdParam`.
 - As of 7.13.1, two arguments on one path of a `@CmdMapping` command never share a name in the command tree that players
-  receive. Before, typing such a command could close the player's game. The input hint shows the later one with a trailing
-  underscore, such as `<key_>`. The `args` entry that the framework adds for surplus text is renamed in the same way after
+  receive. Before, typing such a command could close the player's game. In that tree, and in the output of
+  `minecraft:help`, the later one has a trailing underscore, such as `<key_>`. A client that shows the argument name shows
+  this one. The `args` entry that the framework adds for surplus text is renamed in the same way after
   a parameter named `args`, also in a correct format such as `over <args> <count>`. Usage replies, generated help and the
   values that methods receive do not change. No action is needed. Trees that you build yourself in a `BrigadierCommand`
   are sent as you wrote them.
