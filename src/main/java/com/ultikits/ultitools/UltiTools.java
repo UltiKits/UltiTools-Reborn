@@ -1118,6 +1118,7 @@ public class UltiTools extends JavaPlugin {
         commandManager.registerCoreCommand(new UltiToolsCommands());
         commandManager.registerCoreCommand(new PluginInstallCommands());
         commandManager.registerCoreCommand(new CloudLoginCommand());
+        pluginManager.startPlayerSettings(getLifecycleManager(), getConfig());
     }
 
     private void scheduleStartupMessages() {
@@ -1315,7 +1316,10 @@ public class UltiTools extends JavaPlugin {
         if (features != null) {
             features.onReload();
         }
+        List<String> settings = problem == null ? pluginManager.reloadPlayerSettings(getConfig()) : List.of();
         List<String> summary = pluginManager.reloadAllAndReport();
+        // Adding nothing must leave the list as it is: only an unmodified summary keeps its console form.
+        settings.forEach(summary::add);
         if (problem != null) {
             String line = FrameworkMessages.plain(RELOAD_CONFIG_UNREADABLE, Arg.string("file", configFile().getPath()),
                     Arg.text("reason", problem));

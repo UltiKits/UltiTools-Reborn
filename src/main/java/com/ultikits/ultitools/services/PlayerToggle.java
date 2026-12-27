@@ -27,9 +27,12 @@ public interface PlayerToggle {
     enum Reason {
         /** The player lacks the permission of the toggle, so it is off. */
         NO_PERMISSION,
+        /** The administrator set it for every player in {@code player-settings.fixed}, whatever they chose. */
+        FIXED,
         /**
-         * The player's choice is unknown, because it was not read yet or cannot be read. The answer is the
-         * one given to {@link PlayerToggles.Builder#whenUnavailable}, or else the default value.
+         * The player's choice is unknown, because it was not read yet or cannot be read, or what the
+         * administrator wrote in {@code player-settings.fixed} is neither {@code on} nor {@code off}. The answer
+         * is the one given to {@link PlayerToggles.Builder#whenUnavailable}, or else the default value.
          */
         UNAVAILABLE,
         /** The player chose it. */

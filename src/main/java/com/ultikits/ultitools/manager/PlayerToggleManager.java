@@ -16,7 +16,9 @@ import com.ultikits.ultitools.services.PlayerToggles;
 import com.ultikits.ultitools.text.Text;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -54,6 +56,9 @@ public final class PlayerToggleManager {
     /** What is wrong with stored rows, each logged once. */
     private final Set<String> reported = ConcurrentHashMap.newKeySet();
     private volatile @Nullable PlayerData<PlayerToggleRow> rows;
+    /** What the administrator set for everybody, by full id. Empty for a value that is neither on nor off. */
+    private volatile Map<String, Optional<Boolean>> fixed = Map.of();
+    private volatile Runnable registrationListener = () -> { };
     private boolean stopping;
 
     PlayerToggleManager(PlayerDataManager playerData) {
@@ -68,6 +73,18 @@ public final class PlayerToggleManager {
     List<Toggle> registered() {
         return List.copyOf(registered);
     }
+
+    /** What players can see, by full id: of two copies of a module, the one that registered last. */
+    Map<String, Toggle> current() {
+        Map<String, Toggle> current = new LinkedHashMap<>();
+        registered.forEach(toggle -> current.put(toggle.id, toggle));
+        return current;
+    }
+
+    void fix(Map<String, Optional<Boolean>> values) { fixed = Map.copyOf(values); }
+
+    /** Runs after every registration and withdrawal, on the thread that caused it. */
+    void onRegistration(Runnable listener) { registrationListener = listener; }
 
     /** The toggles of one module instance or one external connection. */
     static final class Owned implements PlayerToggles {
@@ -103,13 +120,14 @@ public final class PlayerToggleManager {
             Toggle toggle = new Toggle(manager, this, definition);
             manager.registered.add(toggle);
             manager.openOnce();
+            manager.registrationListener.run();
             return toggle;
         }
 
         /** The toggles themselves keep answering, for the owner's own cleanup code. */
         synchronized void withdraw() {
             withdrawn = true;
-            manager.registered.removeIf(toggle -> toggle.owned.equals(this));
+            if (manager.registered.removeIf(toggle -> toggle.owned.equals(this))) { manager.registrationListener.run(); }
         }
     }
 
@@ -170,28 +188,36 @@ public final class PlayerToggleManager {
 
         Text name() { return name; }
 
+        /** The name of the module or external plugin, without its kind. */
+        String ownerName() { return owned.owner.substring(owned.owner.indexOf(':') + 1); }
+
+        @Nullable Boolean whenUnavailable() { return whenUnavailable; }
+
+        /** Whether the administrator's configuration decides, also with a value that is not usable. */
+        boolean isFixed() { return manager.fixed.containsKey(id); }
+
         @Override public String id() { return id; }
 
-        @Override
-        public Reason reason(Player player) {
-            if (permission != null && !player.hasPermission(permission)) { return Reason.NO_PERMISSION; }
-            return reason(manager.choice(player.getUniqueId(), id));
-        }
-
-        private static Reason reason(@Nullable Choice choice) {
-            if (choice == null || choice.problem() != null) { return Reason.UNAVAILABLE; }
-            return choice.on() == null ? Reason.DEFAULT : Reason.CHOSEN;
-        }
+        @Override public Reason reason(Player player) { return decide(player).reason; }
 
         @Override
         public boolean isOn(Player player) {
-            if (permission != null && !player.hasPermission(permission)) { return false; }
+            Decision decision = decide(player);
+            return decision.on == null ? byDefault.getAsBoolean() : decision.on;
+        }
+
+        /** {@code on} is {@code null} if the default value applies, which only {@link #isOn} asks for. */
+        private record Decision(Reason reason, @Nullable Boolean on) { }
+
+        private Decision decide(Player player) {
+            if (permission != null && !player.hasPermission(permission)) { return new Decision(Reason.NO_PERMISSION, false); }
+            Optional<Boolean> set = manager.fixed.get(id);
+            if (set != null) {
+                return set.map(on -> new Decision(Reason.FIXED, on)).orElseGet(() -> new Decision(Reason.UNAVAILABLE, whenUnavailable));
+            }
             Choice choice = manager.choice(player.getUniqueId(), id);
-            return switch (reason(choice)) {
-                case CHOSEN -> choice.on();
-                case UNAVAILABLE -> whenUnavailable == null ? byDefault.getAsBoolean() : whenUnavailable;
-                default -> byDefault.getAsBoolean();
-            };
+            if (choice == null || choice.problem() != null) { return new Decision(Reason.UNAVAILABLE, whenUnavailable); }
+            return new Decision(choice.on() == null ? Reason.DEFAULT : Reason.CHOSEN, choice.on());
         }
 
         @Override
@@ -206,21 +232,36 @@ public final class PlayerToggleManager {
 
         @Override
         public CompletableFuture<Void> choose(UUID player, boolean on) {
-            Objects.requireNonNull(player, "player");
-            return manager.onRows(data -> data.change(player, row -> {
+            return manager.choose(Objects.requireNonNull(player, "player"), Map.of(id, on));
+        }
+    }
+
+    /** Stores choices by full id, all of them or none. */
+    CompletableFuture<Void> choose(UUID player, Map<String, Boolean> choices) {
+        return onRows(data -> data.change(player, row -> {
+            boolean changed = false;
+            for (Map.Entry<String, Boolean> choice : choices.entrySet()) {
                 try {
-                    return row.choose(id, on);
+                    changed |= row.choose(choice.getKey(), choice.getValue());
                 } catch (IllegalArgumentException unreadable) {
                     throw unreadable(player, unreadable.getMessage());
                 }
-            }).thenApply(result -> {
-                if (result == ModifyResult.CONTENDED) {
-                    throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
-                            "The choice was not stored, because other writers kept changing the row of " + player + ".");
-                }
-                return null;
-            }));
-        }
+            }
+            return changed;
+        }).thenApply(result -> {
+            if (result == ModifyResult.CONTENDED) {
+                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                        "The choice was not stored, because other writers kept changing the row of " + player + ".");
+            }
+            return null;
+        }));
+    }
+
+    /** Reads an online player's row again. Fails if it cannot be used. */
+    CompletableFuture<Void> reread(UUID player) {
+        return onRows(data -> data.load(player).thenAccept(copy -> copy.row().map(PlayerToggleRow::problem).ifPresent(problem -> {
+            throw unreadable(player, problem);
+        })));
     }
 
     /** Returns {@code null} if the player's row is not in memory. */

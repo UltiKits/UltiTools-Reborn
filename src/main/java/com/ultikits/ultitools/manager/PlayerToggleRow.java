@@ -49,6 +49,9 @@ public class PlayerToggleRow extends BaseDataEntity<String> {
         static final Choice NONE = new Choice(null, null);
     }
 
+    /** Why this version cannot use the row, or {@code null}. */
+    @Nullable String problem() { return content().problem; }
+
     Choice choice(String toggle) {
         Content known = content();
         if (known.problem != null) { return new Choice(null, known.problem); }

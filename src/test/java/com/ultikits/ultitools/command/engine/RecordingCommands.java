@@ -30,10 +30,13 @@ public final class RecordingCommands implements Commands {
         registrations++;
         // Paper's ApiMirrorRootNode.simpleUnwrap/unwrapArgumentWrapper discard node overrides.
         CommandNode<CommandSourceStack> rebuilt = rebuild(node, new IdentityHashMap<>());
+        // Paper removes whatever has the primary label, but gives way with an alias. Brigadier alone would merge them.
+        forget(node.getLiteral());
         dispatcher.getRoot().addChild(rebuilt);
         Set<String> registered = new LinkedHashSet<>();
         registered.add(node.getLiteral());
         for (String alias : aliases) {
+            if (dispatcher.getRoot().getChild(alias) != null) continue;
             dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal(alias)
                     .requires(rebuilt.getRequirement()).redirect(rebuilt));
             registered.add(alias);
@@ -48,6 +51,18 @@ public final class RecordingCommands implements Commands {
         }
         return registered;
     }
+    private void forget(String label) {
+        try {
+            for (String children : Set.of("children", "literals")) {
+                var field = CommandNode.class.getDeclaredField(children);
+                field.setAccessible(true);
+                ((Map<?, ?>) field.get(dispatcher.getRoot())).remove(label);
+            }
+        } catch (ReflectiveOperationException changed) {
+            throw new IllegalStateException(changed);
+        }
+    }
+
     private static CommandNode<CommandSourceStack> rebuild(CommandNode<CommandSourceStack> node,
             Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> copies) {
         CommandNode<CommandSourceStack> existing = copies.get(node);
