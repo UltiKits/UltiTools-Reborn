@@ -13,12 +13,21 @@ public final class SecretNames {
             "private", "cert");
     /** The user and password in front of the host of an address, up to the last {@code @}: a password can hold one. */
     private static final Pattern ADDRESS_LOGIN = Pattern.compile("://\\S+@");
+    private static final String WORD = "(?i:" + String.join("|", WORDS) + ")";
+    /** Colons, including the full-width one of Chinese text. */
+    private static final String COLON = "[:\\uFF1A]";
+    private static final String SEPARATOR = "\"?\\s*[=:\\uFF1A]\\s*";
     /**
-     * A secret-shaped name, {@code =} or {@code :}, and the value. The name of an exception or another class in a
-     * package also stands before a colon, but what follows it is the reason itself, so it is left alone.
+     * Names before a colon that introduce a reason, not a value: an exception, a class in a package unless its name
+     * ends like that of a setting, and the word "key" in a sentence about a setting's name.
      */
-    private static final Pattern NAMED_VALUE = Pattern.compile("(?<![\\w.$-])(?!(?:[a-z_]\\w*\\.){2,}[A-Z])([\\w.$-]*(?i:"
-            + String.join("|", WORDS) + ")[\\w.$-]*\"?\\s*[=:]\\s*)(?:(?i:bearer|basic)\\s+)?(?=\\S)(?:\"[^\"]*\"|'[^']*')?\\S*");
+    private static final String NOT_A_SETTING = "[\\w.$-]*(?:Exception|Error)\\s*" + COLON
+            + "|(?![\\w.$-]*" + WORD + "s?" + SEPARATOR + ")[a-z_]\\w*\\.[a-z_][\\w.$]*\\.[A-Z]"
+            + "|(?<=\\b(?i:missing|unknown|duplicate|unexpected|undefined|unrecognized|unused|required|config|setting|"
+            + "permission|message)\\s)(?i:keys?)\\s*" + COLON;
+    /** A secret-shaped name, a separator and the value; a value whose quotes are not closed goes on to the end. */
+    private static final Pattern NAMED_VALUE = Pattern.compile("(?<![\\w.$-])(?!" + NOT_A_SETTING + ")([\\w.$-]*" + WORD
+            + "[\\w.$-]*" + SEPARATOR + ")(?:(?i:bearer|basic)\\s+)?(?=\\S)(?:\"[^\"]*\"?|'[^']*'?)?\\S*");
 
     private SecretNames() {
     }

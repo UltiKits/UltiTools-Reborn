@@ -29,6 +29,19 @@ public interface StartProblemModules {
         }
     }
 
+    /** An exception that fails when it is read. */
+    class Unreadable extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        @Override public String getMessage() { throw new IllegalStateException("message unavailable"); }
+
+        @Override public synchronized Throwable getCause() { throw new IllegalStateException("cause unavailable"); }
+    }
+
+    class ThrowsUnreadable extends UltiToolsPlugin {
+        @Override public boolean registerSelf() { throw new Unreadable(); }
+    }
+
     class ThrowsWhenBuilt extends Working {
         public ThrowsWhenBuilt() {
             throw new IllegalStateException("cannot open jdbc:mysql://shop:hunter2@db.local/shop");

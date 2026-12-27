@@ -1,8 +1,10 @@
 package com.ultikits.ultitools.manager;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -344,9 +346,9 @@ public class PluginDependencyResolver {
         }
         for (String id : blocked) {
             boolean member = reachable.get(id).contains(id);
-            String loops = cyclePaths.stream()
-                    .filter(path -> reachable.get(path.getFirst()).contains(id)
-                            && (!member || reachable.get(id).contains(path.getFirst())))
+            List<List<String>> own = cyclePaths.stream()
+                    .filter(path -> member ? path.contains(id) : reachable.get(path.getFirst()).contains(id)).toList();
+            String loops = (member && own.isEmpty() ? List.of(shortestLoop(id, adjacency)) : own).stream()
                     .map(path -> path.stream().map(displayNames::get).collect(Collectors.joining(" -> ")))
                     .collect(Collectors.joining(", "));
             graph.refusals.put(id, new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY, member
@@ -357,6 +359,26 @@ public class PluginDependencyResolver {
                 graph.afterCycle.add(id);
             }
         }
+    }
+
+    /** @param member a module that can be reached from itself */
+    private static List<String> shortestLoop(String member, Map<String, Set<String>> adjacency) {
+        Map<String, String> cameFrom = new HashMap<>();
+        Deque<String> open = new ArrayDeque<>(List.of(member));
+        while (!cameFrom.containsKey(member)) {
+            String current = open.remove();
+            for (String next : new TreeSet<>(adjacency.getOrDefault(current, Set.of()))) {
+                if (cameFrom.putIfAbsent(next, current) == null) {
+                    open.add(next);
+                }
+            }
+        }
+        List<String> loop = new ArrayList<>(List.of(member));
+        for (String step = cameFrom.get(member); !step.equals(member); step = cameFrom.get(step)) {
+            loop.addFirst(step);
+        }
+        loop.addFirst(member);
+        return loop;
     }
 
     /**

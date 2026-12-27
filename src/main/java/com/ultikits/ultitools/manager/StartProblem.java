@@ -25,8 +25,12 @@ public final class StartProblem {
         FILE,
         /** The module and the running framework do not fit together. */
         VERSION,
+        /** The module was compiled for a newer Java than the server runs on. */
+        JAVA,
         /** Another module or plugin is missing or did not start. */
         DEPENDENCY,
+        /** One of the modules that wait for each other in a loop. */
+        CYCLE,
         /** Only ordered after modules that depend on each other in a loop, without being one of them. */
         AFTER_CYCLE,
         /** A configuration file holds a value the module refuses. */
@@ -43,6 +47,7 @@ public final class StartProblem {
                 case MODULE_API_LEVEL_INVALID, MODULE_API_LEVEL_TOO_LOW, MODULE_API_LEVEL_TOO_HIGH,
                         MODULE_API_LINKAGE_MISMATCH -> VERSION;
                 case PLUGIN_DEPENDENCY_ERROR, MODULE_DEPENDENCY_CLASS_UNAVAILABLE -> DEPENDENCY;
+                case PLUGIN_CIRCULAR_DEPENDENCY -> CYCLE;
                 case CONFIG_LOAD_FAILED, CONFIG_SAVE_FAILED, CONFIG_PARSE_FAILED, CONFIG_VALIDATION_FAILED -> CONFIG;
                 case MODULE_DUPLICATE_COPY -> DUPLICATE;
                 default -> ERROR;

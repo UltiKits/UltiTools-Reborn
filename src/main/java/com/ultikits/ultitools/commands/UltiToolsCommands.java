@@ -192,7 +192,9 @@ public class UltiToolsCommands extends BaseCommandExecutor {
         CommandRuntime.messages().send(sender, switch (problem.getKind()) {
             case FILE -> UL_LIST_FAILED_FIX_FILE;
             case VERSION -> UL_LIST_FAILED_FIX_VERSION;
+            case JAVA -> UL_LIST_FAILED_FIX_JAVA;
             case DEPENDENCY -> UL_LIST_FAILED_FIX_DEPENDENCY;
+            case CYCLE -> UL_LIST_FAILED_FIX_CYCLE;
             case AFTER_CYCLE -> UL_LIST_FAILED_FIX_AFTER_CYCLE;
             case CONFIG -> UL_LIST_FAILED_FIX_CONFIG;
             case DUPLICATE -> UL_LIST_FAILED_FIX_DUPLICATE;

@@ -351,13 +351,13 @@ public class PluginManager {
     /**
      * Records a connection that failed before {@link #registerExternal(ExternalPluginAdapter)} could be called.
      *
-     * @param pluginName the external plugin's name
-     * @param failure    what {@code UltiToolsAPI.connect} throws
+     * @param plugin  the external plugin
+     * @param failure what {@code UltiToolsAPI.connect} throws
      * @since 7.13.0
      */
     @ApiStatus.Internal
-    public void connectionFailed(String pluginName, Throwable failure) {
-        startProblems.connectionFailed(pluginName, null, failure);
+    public void connectionFailed(JavaPlugin plugin, Throwable failure) {
+        startProblems.connectionFailed(plugin, failure);
     }
 
     /**
@@ -756,7 +756,7 @@ public class PluginManager {
 
         if (admission.getBootstrapFailure() != null) {
             // The line below points at the earlier report of this failure; the reason itself is in the exception.
-            why(Diagnostic.fromFailure(ErrorCode.MODULE_BOOTSTRAP_FAILED, "Module '" + pluginJar.getName()
+            StartProblems.note(() -> Diagnostic.fromFailure(ErrorCode.MODULE_BOOTSTRAP_FAILED, "Module '" + pluginJar.getName()
                     + "' failed in its bootstrap phase", admission.getBootstrapFailure()), admission.getBootstrapFailure());
             Bukkit.getLogger().log(Level.SEVERE, "[UltiTools-API] "
                     + FrameworkMessages.plain(MODULE_BOOTSTRAP_FAILED, Arg.string("module", pluginJar.getName())));

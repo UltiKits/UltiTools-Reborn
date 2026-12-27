@@ -21,7 +21,9 @@ public final class CoreCommandKeys {
     static final MessageKey UL_LIST_FAILED_REASON = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.reason");
     static final MessageKey UL_LIST_FAILED_FIX_FILE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.fix.file");
     static final MessageKey UL_LIST_FAILED_FIX_VERSION = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.fix.version");
+    static final MessageKey UL_LIST_FAILED_FIX_JAVA = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.fix.java");
     static final MessageKey UL_LIST_FAILED_FIX_DEPENDENCY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.fix.dependency");
+    static final MessageKey UL_LIST_FAILED_FIX_CYCLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.fix.cycle");
     static final MessageKey UL_LIST_FAILED_FIX_AFTER_CYCLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.fix.after_cycle");
     static final MessageKey UL_LIST_FAILED_FIX_CONFIG = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.fix.config");
     static final MessageKey UL_LIST_FAILED_FIX_DUPLICATE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.fix.duplicate");

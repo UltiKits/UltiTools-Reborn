@@ -103,7 +103,7 @@ final class ModuleDiscovery {
                 Diagnostic refusal = graph.dependencyFailed(id, dependency, bootstrapRefusalHint(manager,
                         ModuleEntityDiscovery.resolveOwnJarFile(pluginClass), true));
                 logger.get().log(Level.SEVERE, refusal.render());
-                manager.startProblems.moduleFailed(pluginClass, null, refusal, null);
+                manager.startProblems.moduleFailed(pluginClass, null, new StartProblems.Refusal(refusal, null));
             } else if (manager.register(pluginClass)) {
                 success++;
                 continue;
@@ -127,8 +127,9 @@ final class ModuleDiscovery {
         for (Class<? extends UltiToolsPlugin> excluded : manager.pluginClassList) {
             if (!sorted.contains(excluded)) {
                 String id = excluded.getName();
-                manager.startProblems.moduleFailed(excluded, null, graph.refusals.get(id),
-                        graph.afterCycle.contains(id) ? StartProblem.Kind.AFTER_CYCLE : null);
+                manager.startProblems.moduleFailed(excluded, null, new StartProblems.Refusal(
+                        graph.refusals.getOrDefault(id, StartProblems.UNKNOWN.reason()),
+                        graph.afterCycle.contains(id) ? StartProblem.Kind.AFTER_CYCLE : null));
             }
         }
     }

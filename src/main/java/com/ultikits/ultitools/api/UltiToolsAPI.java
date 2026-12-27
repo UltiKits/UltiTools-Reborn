@@ -92,7 +92,7 @@ public final class UltiToolsAPI {
             adapter = new ExternalPluginAdapter(plugin);
         } catch (RuntimeException | Error failure) {
             if (plugin != null && instance.getPluginManager() != null) {
-                instance.getPluginManager().connectionFailed(plugin.getName(), failure);
+                instance.getPluginManager().connectionFailed(plugin, failure);
             }
             throw failure;
         }

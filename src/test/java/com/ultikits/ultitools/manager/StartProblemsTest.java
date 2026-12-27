@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.StartProblem.Kind.ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -12,6 +13,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.testfixtures.startproblems.StartProblemModules;
@@ -161,6 +164,53 @@ class StartProblemsTest {
     }
 
     @Test
+    void anUnreadableExceptionStopsNeitherTheOtherModulesNorTheLog() throws Exception {
+        jar("a-registration.jar", descriptor("ThrowsUnreadable", "ThrowsUnreadable", "700"),
+                StartProblemModules.ThrowsUnreadable.class, StartProblemModules.Unreadable.class);
+        File bootstrap = module("b-bootstrap.jar", StartProblemModules.ReturnsFalse.class, "");
+        admission.markBootstrapFailed(bootstrap.toPath(), new StartProblemModules.Unreadable());
+        module("c-good.jar", StartProblemModules.Good.class, "");
+
+        start();
+
+        assertThat(manager.getPluginList()).extracting(UltiToolsPlugin::getPluginName).containsExactly("Good");
+        assertThat(entries()).containsExactlyInAnyOrder("ThrowsUnreadable|1.0|a-registration.jar|ERROR|[ULTI-6001]",
+                "ReturnsFalse|1.0|b-bootstrap.jar|ERROR|[ULTI-6013]");
+        assertCountMatchesTheSummary(1);
+        assertThat(logs).anyMatch(line -> line.contains("Module 'ThrowsUnreadable' failed during registration"));
+    }
+
+    @Test
+    void aFailureOfTheRecordingItselfIsNotPassedOn() {
+        var logged = new Diagnostic(ErrorCode.MODULE_BOOTSTRAP_FAILED, "Module 'shop.jar' failed");
+        var fatal = new IllegalStateException() {
+            private static final long serialVersionUID = 1L;
+
+            @Override public String getMessage() { throw new StackOverflowError("endless message"); }
+        };
+
+        assertThat(reasonFor(logged, fatal)).isEqualTo("[ULTI-6013] Module 'shop.jar' failed");
+
+        var problems = new StartProblems();
+        problems.connectionFailed("MyMarket", "1.1", fatal);
+        assertThat(problems.list()).singleElement().satisfies(problem -> {
+            assertThat(problem.getName()).isEqualTo("MyMarket");
+            assertThat(problem.getReason()).isEqualTo("[ULTI-6001] See the start-up log for the reason.");
+        });
+    }
+
+    @Test
+    void aModuleBuiltForANewerJavaIsNotCalledDamaged() throws Exception {
+        byte[] newer = bytes(StartProblemModules.Good.class);
+        newer[7] = 99; // the major version of the class file
+        jar("newer-java.jar", descriptor("NewerJava", "Good", "700"), Map.of(entry(StartProblemModules.Good.class), newer));
+
+        start();
+
+        assertThat(entries()).containsExactly("NewerJava|1.0|newer-java.jar|JAVA|[ULTI-6012]");
+    }
+
+    @Test
     void modulesOutsideALoopAreNotBlamedForIt() throws Exception {
         for (Class<?> type : List.of(StartProblemModules.LoopA.class, StartProblemModules.LoopB.class,
                 StartProblemModules.LoopC.class, StartProblemModules.AfterLoop.class, StartProblemModules.NeedsLoop.class,
@@ -171,13 +221,16 @@ class StartProblemsTest {
         start();
 
         assertThat(entries()).containsExactlyInAnyOrder(
-                "LoopA|1.0|LoopA.jar|ERROR|[ULTI-6004]", "LoopB|1.0|LoopB.jar|ERROR|[ULTI-6004]",
-                "LoopC|1.0|LoopC.jar|ERROR|[ULTI-6004]", "AfterLoop|1.0|AfterLoop.jar|AFTER_CYCLE|[ULTI-6004]",
+                "LoopA|1.0|LoopA.jar|CYCLE|[ULTI-6004]", "LoopB|1.0|LoopB.jar|CYCLE|[ULTI-6004]",
+                "LoopC|1.0|LoopC.jar|CYCLE|[ULTI-6004]", "AfterLoop|1.0|AfterLoop.jar|AFTER_CYCLE|[ULTI-6004]",
                 "NeedsLoop|1.0|NeedsLoop.jar|AFTER_CYCLE|[ULTI-6004]",
                 "NeedsMissing|1.0|NeedsMissing.jar|DEPENDENCY|[ULTI-6003]");
         assertCountMatchesTheSummary(1);
         assertThat(reasonOf("AfterLoop")).contains("LoopA -> LoopB -> LoopA").contains("not part of")
                 .doesNotContain("failed to load");
+        assertThat(reasonOf("LoopA")).endsWith(": LoopA -> LoopB -> LoopA.");
+        assertThat(reasonOf("LoopC")).as("a loop that goes through the module itself")
+                .endsWith(": LoopC -> LoopB -> LoopA -> LoopC.");
     }
 
     @Test
@@ -260,7 +313,16 @@ class StartProblemsTest {
             "java.security.InvalidKeyException: Illegal key size|java.security.InvalidKeyException: Illegal key size",
             "Failed to invoke method of bean 'authService': no world|Failed to invoke method of bean 'authService': no world",
             "field 'maxKeys' value 900 is out of range|field 'maxKeys' value 900 is out of range",
-            "see https://example.com/help|see https://example.com/help"})
+            "see https://example.com/help|see https://example.com/help",
+            "db.mysql.Password: abc123|db.mysql.Password: ***",
+            "settings.mysql.ApiKey=abc123|settings.mysql.ApiKey=***",
+            "password\uFF1Aabc123|password\uFF1A***",
+            "Invalid API key: abc123|Invalid API key: ***",
+            "password='abc 123|password=***",
+            "Missing key: spawn.world|Missing key: spawn.world",
+            "Unknown keys: maxHomes, warps in config/home.yml|Unknown keys: maxHomes, warps in config/home.yml",
+            "Cannot initialize plugin for com.example.TokenShop: no arena|Cannot initialize plugin for com.example.TokenShop: no arena",
+            "InvalidKeyException: Illegal key size|InvalidKeyException: Illegal key size"})
     void recognisablePasswordsAreMaskedAndOtherTextStays(String reason, String expected) {
         assertThat(StartProblems.clean(reason)).isEqualTo(expected);
     }
@@ -276,6 +338,15 @@ class StartProblemsTest {
         assertThat(StartProblems.clean("\nfirst\nsecond")).isEqualTo("first");
         String cut = StartProblems.clean("x".repeat(390) + " password=hunter2 " + "y".repeat(100));
         assertThat(cut).hasSize(403).endsWith("...").doesNotContain("hun");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a.", "key", "://", "x"})
+    void aVeryLongMessageIsShortenedAtOnce(String part) {
+        String shortened = assertTimeout(Duration.ofSeconds(5),
+                () -> StartProblems.clean("[ULTI-6001] boom: password=hunter2 " + part.repeat(60_000)));
+
+        assertThat(shortened).isEqualTo("[ULTI-6001] boom: password=***...");
     }
 
     // ------------------------------------------------------------------------------------------ the start
