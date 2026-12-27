@@ -9,8 +9,10 @@ import java.lang.annotation.Target;
  * Validates that a text config value - a {@code String}, or a {@code char} matched as a one-character string (since
  * 6.3.0, #631) - matches the specified regular expression.
  * If the value does not match, the module refuses to load naming the field and the pattern - the
- * config file is never rewritten (D-01). The offending value itself is redacted from the refusal
- * message when the field name looks secret-shaped (password/secret/token/credential/apikey).
+ * config file is never rewritten (D-01). The refusal shows {@code <redacted>} instead of the value when the
+ * setting is secret-shaped: its key or its Java field name contains {@code password}, {@code secret}, {@code token},
+ * {@code credential}, {@code key}, {@code auth}, {@code private} or {@code cert} in any letter case (as of 7.12.2;
+ * before, a load or reload checked the field name only).
  * <p>
  * On a value type it cannot check, the module is refused at load, before the file is read, naming the field and the
  * annotation (since 6.3.0, #631; maintainer decision of 2026-10-06). So is this annotation on a field of a config class

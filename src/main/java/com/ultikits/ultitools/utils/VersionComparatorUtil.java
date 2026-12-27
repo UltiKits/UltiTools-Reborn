@@ -8,6 +8,8 @@ import java.util.Comparator;
  * The full ordering contract, since several build-gate checks in this repository depend on it:
  * <ol>
  *   <li>A leading version-prefix letter ({@code v} or {@code V}) is stripped before comparison.</li>
+ *   <li>Build metadata, everything from the first {@code +} on, is ignored, so {@code 1.2.1+a} and
+ *   {@code 1.2.1+b} compare equal.</li>
  *   <li>The remaining string is split into segments on both {@code .} and {@code -}.</li>
  *   <li>When both segments at a position parse as integers, they compare numerically.</li>
  *   <li>When exactly one segment parses as an integer, the numeric segment sorts higher (a numeric
@@ -48,8 +50,8 @@ public final class VersionComparatorUtil {
         if (v2 == null) v2 = "";
 
         // Strip a leading v or V.
-        v1 = stripPrefix(v1);
-        v2 = stripPrefix(v2);
+        v1 = stripBuildMetadata(stripPrefix(v1));
+        v2 = stripBuildMetadata(stripPrefix(v2));
 
         // Split the version into segments.
         String[] parts1 = v1.split("[.\\-]");
@@ -97,6 +99,15 @@ public final class VersionComparatorUtil {
             return version.substring(1);
         }
         return version;
+    }
+
+    /**
+     * Strips build metadata: everything from the first {@code +} on. As in Semantic Versioning 2.0
+     * section 10, {@code 1.2.1+paper} has the same precedence as {@code 1.2.1}.
+     */
+    private static String stripBuildMetadata(String version) {
+        int plus = version.indexOf('+');
+        return plus >= 0 ? version.substring(0, plus) : version;
     }
 
     /**
