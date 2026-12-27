@@ -2,6 +2,7 @@ package com.ultikits.ultitools.config.convert.builtin;
 
 import com.google.common.reflect.TypeToken;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.config.BareNumber;
 import com.ultikits.ultitools.config.convert.ConfigConverter;
 import com.ultikits.ultitools.config.convert.ConversionContext;
 import com.ultikits.ultitools.config.convert.ConversionException;
@@ -103,6 +104,9 @@ public final class RecordConverter implements ConfigConverter<Object> {
             ConfigEntry entry = component.field().getAnnotation(ConfigEntry.class);
             if (entry != null && (!entry.comment().isEmpty() || entry.previousComments().length > 0)) {
                 problems.add(name + ": a comment on a component is not supported; describe the keys in the setting's comment");
+            }
+            if (entry != null && entry.bareNumber() != BareNumber.REFUSED) {
+                problems.add(name + ": bareNumber on a component is not supported; write the unit in the file");
             }
             if (component.field().getType().isPrimitive() && nullable.contains(component.field().getName())) {
                 problems.add(name + " is @Nullable but a " + component.field().getType() + " cannot be null");

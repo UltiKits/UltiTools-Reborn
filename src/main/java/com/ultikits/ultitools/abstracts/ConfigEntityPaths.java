@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.abstracts;
 
 import com.ultikits.ultitools.config.convert.ConversionException;
+import com.ultikits.ultitools.config.convert.builtin.TextConverter;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -25,8 +26,20 @@ public final class ConfigEntityPaths {
 
     /** Converts the file's scalar using the same owner and declared type as entity binding. */
     public static Object bindScalar(AbstractConfigEntity entity, Field field, Object raw) throws ConversionException {
+        return entity.configSettings().read(field, raw).value();
+    }
+
+    /** Whether the converter this setting uses stores its value as one text, so that the panel can edit it as text. */
+    public static boolean isText(AbstractConfigEntity entity, Field field) {
         ConfigEntitySettings settings = entity.configSettings();
-        return settings.registry().fromPlain(raw, settings.declaredType(field), entity.configFilePath, settings.keys(field));
+        return settings.registry().resolve(settings.declaredType(field)) instanceof TextConverter;
+    }
+
+    /** The text a setting for which {@link #isText} holds is stored as once it is written, for the value the file holds. */
+    public static String storedText(AbstractConfigEntity entity, Field field, Object raw) throws ConversionException {
+        ConfigEntitySettings settings = entity.configSettings();
+        return (String) settings.registry().toPlain(bindScalar(entity, field, raw), settings.declaredType(field),
+                entity.configFilePath, settings.keys(field));
     }
 
     /** Whether the owner's converter writes this constant as its name, so that text naming a constant is what it reads. */

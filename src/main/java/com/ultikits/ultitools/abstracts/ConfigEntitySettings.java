@@ -25,6 +25,7 @@ import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.config.convert.ConversionResult;
 import com.ultikits.ultitools.config.convert.ConversionFailure;
 import com.ultikits.ultitools.config.convert.ConversionException;
+import com.ultikits.ultitools.config.convert.builtin.TextConverter;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -288,6 +289,18 @@ final class ConfigEntitySettings {
             throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_VALUE_SERIALIZATION_FAILED,
                     "Could not serialize", field, failure);
         }
+    }
+
+    /**
+     * Converts what the file or an edit holds for {@code field}. A setting stored as one text has no value to give for an
+     * empty key, so that fails like an unusable text unless the declared default is {@code null} as well.
+     */
+    ConversionResult<Object> read(Field field, Object plain) throws ConversionException {
+        Type type = declaredType(field);
+        if (plain == null && entity.declaredDefaults.get(field) != null && registry().resolve(type) instanceof TextConverter<?> text) {
+            throw new ConversionException("write one, such as " + text.example(), entity.configFilePath, keys(field), type, null);
+        }
+        return registry().fromPlainResult(plain, type, entity.configFilePath, keys(field), field.getAnnotation(ConfigEntry.class));
     }
 
     Map<Field, Object> currentPlain(List<Field> fields) { return currentPlain(fields, false); }

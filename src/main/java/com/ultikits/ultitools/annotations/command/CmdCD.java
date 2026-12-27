@@ -44,10 +44,10 @@ import java.lang.annotation.Target;
  *       both refuses the host at load or connect.</li>
  *   <li><b>Checked at load or connect</b>, refusing only the declaring host and naming the key and the value, when
  *       the config class is not registered exactly once for that host, the key matches no
- *       {@code @ConfigEntry} path, the field is not an {@code int}, {@code long}, {@code Integer}
- *       or {@code Long}, or the value is negative, {@code null} or above
- *       {@link Integer#MAX_VALUE}. A bound value of {@code 0} means "no cooldown", the same as
- *       {@code value = 0}.</li>
+ *       {@code @ConfigEntry} path, the field is not an {@code int}, {@code long}, {@code Integer},
+ *       {@code Long} or, as of 7.13.0, a {@link java.time.Duration} of whole seconds, or the value is
+ *       negative, {@code null} or above {@link Integer#MAX_VALUE} seconds. A bound value of
+ *       {@code 0} means "no cooldown", the same as {@code value = 0}.</li>
  *   <li><b>Applied at {@code /ul reload}.</b> The resolved seconds are cached per executor and
  *       refreshed only after a successful configuration reload, so a panel edit takes effect at
  *       the next {@code /ul reload} and a refused reload never takes effect. An invalid value on
@@ -94,8 +94,8 @@ public @interface CmdCD {
     Class<? extends AbstractConfigEntity> config() default AbstractConfigEntity.class;
 
     /**
-     * {@code @ConfigEntry} path whose value, in seconds (0 for no cooldown), is the cooldown. Matched as
-     * {@code @ConfigEntry(path = ...)} declares it, or the field name when the path is empty.
+     * {@code @ConfigEntry} path whose value, in seconds or as a {@link java.time.Duration} (0 for no cooldown), is the
+     * cooldown. Matched as {@code @ConfigEntry(path = ...)} declares it, or the field name when the path is empty.
      * Requires {@link #config()}; excludes {@link #value()}. Default: unbound.
      *
      * @return the bound cooldown key

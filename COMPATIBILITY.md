@@ -947,7 +947,36 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Configuration (7.13)
 
+- As of 7.13.0, a `@ConfigEntry` setting, list element, map value or record component can be declared as
+  `java.time.Duration` ([#2137](https://github.com/UltiKits/UltiTools-Reborn/issues/2137)). The file holds text such as
+  `30s`, `5m` or `1h30m`. Previously such a declaration refused the host's configuration with `ULTI-5007` unless the
+  author had registered a converter for `Duration`. A registered converter still comes first, so nothing changes for a
+  module or connected external plugin that has one.
+- As of 7.13.0, when an author changes a numeric setting to `Duration`, existing files keep their bytes, but three kinds
+  of old values are read differently. Authors who do not change a declaration have nothing to do.
+  - A number without a unit, other than `0`, is not used unless the setting declares `@ConfigEntry(bareNumber = ...)`:
+    the setting runs on its declared default with one warning. Declare the unit the number had (`MILLISECONDS`, `TICKS`,
+    `SECONDS`, `MINUTES`, `HOURS` or `DAYS`) to keep such files working.
+  - A key without a value (`cooldown:`) runs on the declared default with one warning, as it does for an `int`. An
+    `Integer` or `Long` setting is `null` there instead; declare the default as `null` to keep that.
+  - With a unit declared, a fraction such as `30.5` is a length of its own, where an `int` setting ran on its declared
+    default. If the setting is bound by `@Scheduled` or `@CmdCD`, which take whole seconds, and the length is not whole
+    seconds, the module or plugin is refused at load. The message names the key and the value; the operator writes whole
+    seconds.
+- As of 7.13.0, a `Duration` setting holds a length that is not negative and is whole milliseconds. A field set to another
+  one makes `save()` and a reload of that file fail with `ULTI-5009`, and the file is not changed. Shorten a computed
+  length first, with `truncatedTo(ChronoUnit.MILLIS)`.
+- As of 7.13.0, `bareNumber` is refused at load on anything but a setting declared as `Duration` itself, and together with
+  a converter of the author's own for `Duration`.
+- As of 7.13.0, the panel's settings editor lists a module's `Duration` settings as text. A setting that uses an author's
+  own converter for `Duration` is still not listed.
+
 ### Scheduling (7.13)
+
+- As of 7.13.0, `periodKey` and `delayKey` of `@Scheduled` and `key` of `@CmdCD` can name a `Duration` setting of whole
+  seconds. Previously only `int`, `long`, `Integer` and `Long` were accepted. The ranges are unchanged.
+- As of 7.13.0, `@Scheduled(unit = ...)` is refused at load when every bound timing is a `Duration`, which has its own
+  unit. Remove `unit`. Existing declarations are not affected, because none could bind a `Duration` before.
 
 ### Module loading and components (7.13)
 
@@ -2992,6 +3021,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.12.0 | `71200` |
 | 7.12.1 | `71201` |
 | 7.12.2 | `71202` |
+| 7.13.0 | `71300` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module

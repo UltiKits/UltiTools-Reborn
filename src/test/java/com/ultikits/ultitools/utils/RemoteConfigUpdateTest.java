@@ -1,12 +1,14 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.ultikits.testfixtures.durationconfig.HomeSettings;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -19,6 +21,7 @@ import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.config.ConfigProblems;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.contract.ContractFixtures;
+import com.ultikits.ultitools.contract.ContractSchemas;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.ConfigManager;
@@ -28,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -40,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
@@ -51,6 +56,7 @@ import org.mockito.Mockito;
 class RemoteConfigUpdateTest {
 
     private static final String PATH = "plugins/UltiTools/pluginConfig/Patch/config.yml";
+    private static final String HOME = PATH.replace("config.yml", "home.yml");
     private static final String FEATURES = PATH.replace("config.yml", "features.yml");
     private static final String EDIT = "[{\"key\":\"features.chat.cooldown\",\"value\":9}]";
     private static final String CONFIG = "# Operator note\n"
@@ -150,6 +156,95 @@ class RemoteConfigUpdateTest {
         new ConfigManager().register(module, fresh);
         assertThat(fresh.cooldown).isEqualTo(9);
         assertThat(fresh.enabled).isFalse();
+    }
+
+    private HomeSettings registerDurations(String text) throws Exception {
+        file = folder.resolve("home.yml");
+        Files.writeString(file, text);
+        HomeSettings settings = new HomeSettings();
+        configs.register(module, settings);
+        return settings;
+    }
+
+    private JsonObject shownDurations() {
+        dispatch("config.entries", "01JB2Z8Y3K4M5N6P7Q8R9S0TX4", "{\"path\":\"" + HOME + "\"}");
+        JsonObject values = new JsonObject();
+        payload("config.entries.result").getAsJsonObject("data").getAsJsonArray("entries").forEach(item -> {
+            JsonObject entry = item.getAsJsonObject();
+            assertThat(entry.get("type").getAsString()).isEqualTo("string");
+            values.add(entry.get("key").getAsString(), entry.get("value"));
+        });
+        assertThat(ContractSchemas.isValid(framesOfType("config.entries.result").getLast())).isTrue();
+        return values;
+    }
+
+    /** The first row: the panel shows what the file says, also when the module could not use it. */
+    @ParameterizedTest
+    @CsvSource({"5m, 5m", "90m, 90m", "5 minutes, 5 minutes", "30, 30s", "0.5, 500ms", "-1, -1"})
+    void aDurationIsShownAsTheTextOfTheFile(String written, String shown) throws Exception {
+        registerDurations("cooldown: " + written + "\nbackup-every: 45\ntiers: {}\n");
+        JsonObject expected = new JsonObject();
+        expected.addProperty("cooldown", shown);
+        expected.addProperty("backup-every", "45");
+        assertThat(shownDurations()).isEqualTo(expected);
+    }
+
+    @Test
+    void anEmptyDurationIsShownWithoutAValueAndCanBeFilledIn() throws Exception {
+        HomeSettings settings = registerDurations("cooldown:\nbackup-every: 1h\ntiers: {}\n");
+        assertThat(shownDurations().get("cooldown").isJsonNull()).isTrue();
+
+        dispatchUpdateOn(HOME, version(), "[{\"key\":\"cooldown\",\"value\":\"2m\"}]");
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(read()).isEqualTo("cooldown: 2m\nbackup-every: 1h\ntiers: {}\n");
+        assertThat(settings.cooldown).isEqualTo(Duration.ofMinutes(2));
+
+        dispatchUpdateOn(HOME, version(), "[{\"key\":\"cooldown\",\"value\":null}]");
+        assertThat(framesOfType("config.update.result").getLast().getAsJsonObject("payload").get("status").getAsString()).isNotEqualTo("ok");
+        JsonObject emptied = new JsonObject();
+        emptied.add("cooldown", com.google.gson.JsonNull.INSTANCE);
+        assertThatThrownBy(() -> settings.validateProposedProperties(emptied)).hasMessageContaining("invalid panel value for Duration");
+        assertThat(read()).startsWith("cooldown: 2m\n");
+    }
+
+    @Test
+    void aDurationThatIsNotOneLineOfTextIsNotShown() throws Exception {
+        registerDurations("cooldown: \"5m\\n\"\nbackup-every: [5m]\ntiers: {}\n");
+        assertThat(shownDurations().keySet()).isEmpty();
+    }
+
+    @Test
+    void aMalformedDurationIsRefusedWithItsRuleAndTheOtherKeysAreWritten() throws Exception {
+        HomeSettings settings = registerDurations("cooldown: 30\nbackup-every: 45\ntiers: {}\n");
+        dispatchUpdateOn(HOME, version(), "[{\"key\":\"cooldown\",\"value\":\"5 minutes\"},"
+                + "{\"key\":\"backup-every\",\"value\":\"2h30m\"}]");
+
+        JsonArray keys = payload("config.update.result").getAsJsonObject("data").getAsJsonArray("keys");
+        assertThat(keys.get(0).getAsJsonObject().get("ok").getAsBoolean()).isFalse();
+        assertThat(keys.get(0).getAsJsonObject().get("message").getAsString()).isEqualTo("write a number before each unit, "
+                + "largest unit first, such as 30s, 5m or 1h30m (units: w, d, h, m, s, ms)");
+        assertThat(keys.get(1).getAsJsonObject().get("ok").getAsBoolean()).isTrue();
+        assertThat(read()).isEqualTo("cooldown: 30\nbackup-every: 2h30m\ntiers: {}\n");
+        assertThat(settings.backupEvery).isEqualTo(Duration.ofMinutes(150));
+        assertThat(settings.cooldown).isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void aDurationBoundToATimingCanBeEditedWithinItsRange() throws Exception {
+        HomeSettings settings = registerDurations("cooldown: 30\nbackup-every: 1h\ntiers: {}\n");
+        settings.addBindingRange("cooldown", "whole seconds from 1 to 3600", seconds -> seconds != null && seconds >= 1 && seconds <= 3600);
+
+        dispatchUpdateOn(HOME, version(), "[{\"key\":\"cooldown\",\"value\":\"5m\"}]");
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(read()).startsWith("cooldown: 5m\n");
+        assertThat(settings.cooldown).isEqualTo(Duration.ofMinutes(5));
+
+        for (String outside : List.of("0s", "2h", "1500ms")) {
+            dispatchUpdateOn(HOME, version(), "[{\"key\":\"cooldown\",\"value\":\"" + outside + "\"}]");
+            assertThat(framesOfType("config.update.result").getLast().getAsJsonObject("payload").get("status").getAsString())
+                    .as(outside).isNotEqualTo("ok");
+            assertThat(read()).startsWith("cooldown: 5m\n");
+        }
     }
 
     private Features registerFeatures() throws Exception {

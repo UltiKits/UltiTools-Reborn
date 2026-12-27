@@ -5,6 +5,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import com.ultikits.ultitools.config.BareNumber;
+
 /**
  * Config entry annotation.
  * <p>
@@ -22,6 +24,18 @@ import java.lang.annotation.Target;
  *   <li>The constraint annotations are checked on components, with the outcome they have on a setting.</li>
  *   <li>A key no component has is reported at each load and reload, and kept with its place and comment when the record
  *       is written. New keys are written in component order, without those that are {@code null}.</li>
+ * </ul>
+ * <p>
+ * As of 7.13.0 a setting, a list element, a map value or a record component can be declared as a
+ * {@link java.time.Duration}; a converter the module or plugin registers for it still comes first. The file holds text
+ * such as {@code 30s}, {@code 5m} or {@code 1h30m}: lower-case {@code w d h m s ms}, each at most once and largest
+ * first. A length is written back in days and smaller units. For a number without a unit see {@link #bareNumber()}.
+ * <ul>
+ *   <li>A setting whose key has no value ({@code cooldown:}) runs on its declared default with a warning. It is
+ *       {@code null} only where the declared default is {@code null}, which makes the setting optional.</li>
+ *   <li>A length must not be negative and must be whole milliseconds. Another one held by a field makes a save or a
+ *       reload of the whole file fail, so shorten a computed length first:
+ *       {@code length.truncatedTo(ChronoUnit.MILLIS)}.</li>
  * </ul>
  *
  * @see <a href="https://dev.ultikits.com/guide/essentials/config-file">Configuration</a>
@@ -76,4 +90,17 @@ public @interface ConfigEntry {
      * @since 6.3.0
      */
     String[] previousComments() default {};
+
+    /**
+     * What a number without a unit means in a {@link java.time.Duration} setting, such as {@code 30} in a file written
+     * while the setting was an {@code int} of seconds. The framework cannot know the old unit, so by default such a
+     * number is not used: the setting runs on its declared default, and one warning says how to write the value.
+     * {@code 0} never needs a unit, and a negative number is never accepted. The number stays in the file until the
+     * setting is changed. Only for a setting declared as {@code Duration} itself, not for one inside a list, a map or a
+     * record; anywhere else it is a declaration error.
+     *
+     * @return the unit such a number counts, or {@link BareNumber#REFUSED}
+     * @since 7.13.0
+     */
+    BareNumber bareNumber() default BareNumber.REFUSED;
 }

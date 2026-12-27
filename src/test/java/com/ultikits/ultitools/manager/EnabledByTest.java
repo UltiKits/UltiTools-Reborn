@@ -23,6 +23,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.TestHelper;
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -128,6 +129,20 @@ class EnabledByTest {
         @Scheduled(config = BindingTimingConfig.class, periodKey = "timer.period", unit = TimeUnit.MINUTES)
         public void tick() {
             // Scheduling is what is asserted.
+        }
+    }
+
+    public static class MinutesAndLengthBean {
+        @Scheduled(config = BindingTimingConfig.class, periodKey = "timer.period", delayKey = "timer.length", unit = TimeUnit.MINUTES)
+        public void tick() {
+            // Scheduling is what is asserted.
+        }
+    }
+
+    public static class UnitOfALengthBean {
+        @Scheduled(config = BindingTimingConfig.class, periodKey = "timer.length", unit = TimeUnit.MINUTES)
+        public void tick() {
+            // Validation is what is asserted.
         }
     }
 
@@ -357,6 +372,22 @@ class EnabledByTest {
 
         config.setPeriodSeconds((int) (ConfigBindings.MAX_TICK_SECONDS / 60) + 1);
         assertRefused(new MinutesBean(), "unit = MINUTES", "from 1 to " + ConfigBindings.MAX_TICK_SECONDS / 60);
+    }
+
+    @Test
+    void aUnitAppliesOnlyToTheNumberBesideADuration() {
+        config.setPeriodSeconds(2);
+        config.setLength(Duration.ofSeconds(45));
+        var task = TaskManager.BoundTask.resolveAtLoad(UltiToolsPlugin.configOwner(module), new MinutesAndLengthBean(),
+                MinutesAndLengthBean.class, method(MinutesAndLengthBean.class),
+                method(MinutesAndLengthBean.class).getAnnotation(Scheduled.class));
+        assertThat(task.periodTicks).isEqualTo(2 * 60 * 20);
+        assertThat(task.delayTicks).isEqualTo(45 * 20);
+
+        // More than the largest number of minutes, but a length is always held to the limit in seconds.
+        config.setLength(Duration.ofSeconds(ConfigBindings.MAX_TICK_SECONDS + 1));
+        assertRefused(new MinutesAndLengthBean(), "timer.length", "whole number of seconds from 1 to " + ConfigBindings.MAX_TICK_SECONDS);
+        assertRefused(new UnitOfALengthBean(), "unit = MINUTES", "binds only Duration settings", "remove unit");
     }
 
     private static Method method(Class<?> type) {

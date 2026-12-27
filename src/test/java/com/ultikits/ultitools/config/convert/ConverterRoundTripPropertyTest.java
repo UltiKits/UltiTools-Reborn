@@ -9,6 +9,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -274,6 +275,8 @@ class ConverterRoundTripPropertyTest {
         scalar(result, BigInteger.class, random -> new BigInteger(160, random).subtract(BigInteger.ONE.shiftLeft(159)));
         scalar(result, BigDecimal.class, random -> new BigDecimal(new BigInteger(100, random), random.nextInt(20) - 10));
         scalar(result, UUID.class, random -> new UUID(random.nextLong(), random.nextLong()));
+        scalar(result, Duration.class, random -> Duration.ofMillis(random.nextInt(4) == 0 ? random.nextInt(1_000)
+                : random.nextLong(Long.MAX_VALUE / 2) >> random.nextInt(63)));
         result.put(Object.class, new Sample(Object.class, random -> Collections.singletonMap("==", "plain" + random.nextInt())));
         result.put(Enum.class, new Sample(Mode.class, random -> Mode.values()[random.nextInt(2)]));
         shape(result, Collection.class, "collection", random -> Arrays.asList("a" + random.nextInt(), "b"));

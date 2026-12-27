@@ -3,6 +3,8 @@ package com.ultikits.ultitools.testutil;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 
+import java.time.Duration;
+
 import lombok.Getter;
 import lombok.Setter;
 
@@ -43,6 +45,10 @@ public class BindingTimingConfig extends AbstractConfigEntity {
     /** A cooldown, seconds. */
     @ConfigEntry(path = "cooldown.wild")
     private int wildCooldown = 60;
+
+    /** A length with its own unit. */
+    @ConfigEntry(path = "timer.length")
+    private Duration length = Duration.ofSeconds(10);
 
     /** An on/off setting. */
     @ConfigEntry(path = "timer.enabled")
