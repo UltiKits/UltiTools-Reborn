@@ -52,7 +52,7 @@ import com.ultikits.ultitools.interfaces.impl.data.AbstractRelationalDataOperato
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.testutil.PoolStateAssertions;
 import com.ultikits.ultitools.interfaces.impl.data.StoredData;
-import com.ultikits.ultitools.manager.DataScope;
+import com.ultikits.ultitools.manager.DataScopes;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -150,12 +150,12 @@ class SQLiteDataStoreTest {
         List<String> announced = new ArrayList<>();
         store.beforeOpening(data -> announced.add(data.plugin() + " " + Files.exists(data.path())));
         try {
-            store.getOperator(newDataScope("wallet", tempDir, TestDataEntity.class), TestDataEntity.class);
-            store.getOperator(newDataScope("MyShop", shop, TestDataEntity.class), TestDataEntity.class);
-            assertThatThrownBy(() -> store.getOperator(newDataScope("broken", tempDir, TestDataEntity.class), TestDataEntity.class))
+            store.getOperator(DataScopes.of("wallet", tempDir, TestDataEntity.class), TestDataEntity.class);
+            store.getOperator(DataScopes.of("MyShop", shop, TestDataEntity.class), TestDataEntity.class);
+            assertThatThrownBy(() -> store.getOperator(DataScopes.of("broken", tempDir, TestDataEntity.class), TestDataEntity.class))
                     .isInstanceOf(RuntimeException.class);
             // Wiring a plugin's transactions resolves its file without opening it.
-            store.transactionManagerFor(newDataScope("OwnFiles", own, TestDataEntity.class));
+            store.transactionManagerFor(DataScopes.of("OwnFiles", own, TestDataEntity.class));
 
             assertThat(store.usedFiles()).containsExactlyInAnyOrder(
                     new StoredData("wallet", null, true, tempDir.toPath().toAbsolutePath().resolve("sqliteDB/wallet.db")),
@@ -167,12 +167,6 @@ class SQLiteDataStoreTest {
         } finally {
             store.destroyAllOperators();
         }
-    }
-
-    private static DataScope newDataScope(String name, File folder, Class<?>... owned) throws ReflectiveOperationException {
-        var constructor = DataScope.class.getDeclaredConstructor(String.class, File.class, Set.class);
-        constructor.setAccessible(true);
-        return constructor.newInstance(name, folder, Set.of(owned));
     }
 
     @Test

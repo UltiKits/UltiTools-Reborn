@@ -3,7 +3,9 @@ How to restore this UltiTools data snapshot ({name})
 
 Before you start: worlds and inventories do not go back with this data. Money that players have since turned into items
 then exists twice. Restore modules that belong together, such as an economy and a shop, from the same snapshot.
-UltiTools.db holds items still owed to players: if you restore it, items already handed over can be handed over again.
+UltiTools.db holds the data of UltiTools itself, for example the items still owed to players and what players switched on
+or off. All of it goes back together: items already handed over can be handed over again, and players find their old
+choices.
 
 Files of this snapshot and where each one belongs, seen from the server folder:
 
@@ -33,7 +35,8 @@ the last good copy, in an older snapshot folder beside this one. "(none)" means 
 ====================================================
 
 开始之前：世界和背包不会跟着一起退。之后被玩家换成物品的钱会变成两份。互相有关系的模块（例如经济和商店），
-要用同一份快照一起退。UltiTools.db 里有还欠玩家的物品：退回它以后，已经发过的可能会再发一次。
+要用同一份快照一起退。UltiTools.db 里是框架自己存的数据，例如还欠玩家的物品、玩家的开关选择。退回它，这些会一起回到
+那时候：已经发过的物品可能会再发一次，玩家后来改过的选择会变回去。
 
 快照里的文件和它们该放回的位置，见上面英文部分的列表，路径从服务器文件夹算起。
 以“../”开头的一行，是这份快照没能存下、或者已经一行都没有的文件，路径指向旁边更早那份快照里最近的一份好的；“(none)”表示没有副本。
