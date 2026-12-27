@@ -11,10 +11,12 @@ import org.jetbrains.annotations.NotNull;
  *
  * <p><b>Decide what happens while a player's choice is unknown.</b> That is so for as long as the database
  * cannot be read. Otherwise the choice is read while the player logs in, so a listener for
- * {@code PlayerJoinEvent} already gets the real answer, unless reading took longer than two seconds. While the
- * choice is unknown, a toggle answers with your default value, which is right for anything that only changes
- * what a player sees. If the wrong answer could cost the player something, say which answer is safe with
- * {@link Builder#whenUnavailable}:
+ * {@code PlayerJoinEvent} already gets the real answer. The choice is unknown for a moment longer, until it was
+ * read after the join, if reading took longer than two seconds, if very many players log in at once, if more
+ * than ten minutes passed between login and join, and for players who were online before the first toggle was
+ * registered. While the choice is unknown, a toggle answers with your default value, which is right for
+ * anything that only changes what a player sees. If the wrong answer could cost the player something, say
+ * which answer is safe with {@link Builder#whenUnavailable}:
  * <pre>{@code
  * // Only looks: the default is fine while the choice is unknown.
  * board = toggles.define("scoreboard", messages.text("toggle.scoreboard"), config::isScoreboardShown)

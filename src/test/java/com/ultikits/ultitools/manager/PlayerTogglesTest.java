@@ -51,6 +51,7 @@ import java.util.function.BooleanSupplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.IntStream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -529,8 +530,10 @@ class PlayerTogglesTest {
         }
 
         /** Only the first half of joining. {@code server.addPlayer} runs both halves, as Paper does. */
-        private Result login(Result before) {
-            var event = new AsyncPlayerPreLoginEvent("Alice", InetAddress.getLoopbackAddress(), ALICE);
+        private Result login(Result before) { return login(before, ALICE); }
+
+        private Result login(Result before, UUID id) {
+            var event = new AsyncPlayerPreLoginEvent("Player", InetAddress.getLoopbackAddress(), id);
             event.setLoginResult(before);
             CompletableFuture.runAsync(() -> Bukkit.getPluginManager().callEvent(event)).join();
             return event.getLoginResult();
@@ -607,11 +610,92 @@ class PlayerTogglesTest {
             awaitUntil(() -> fell.reason(new PlayerMock(server, "Alice", ALICE)) == Reason.CHOSEN);
         }
 
+        private static long readers() {
+            return Thread.getAllStackTraces().keySet().stream().filter(thread -> "UltiTools player data".equals(thread.getName())).count();
+        }
+
+        /** Runs {@code work} and returns how often the log said that choices are not read before the join. */
+        private static int reportsDuring(Runnable work) {
+            AtomicInteger reports = new AtomicInteger();
+            Logger logger = Logger.getLogger("com.ultikits.ultitools.playerdata.internal.StoredPlayerData");
+            Handler counter = new Handler() {
+                @Override public void publish(LogRecord entry) {
+                    if (entry.getMessage().contains("logging in")) { reports.incrementAndGet(); }
+                }
+                @Override public void flush() { /* Nothing is buffered. */ }
+                @Override public void close() { /* Nothing to release. */ }
+            };
+            logger.addHandler(counter);
+            try {
+                work.run();
+            } finally {
+                logger.removeHandler(counter);
+            }
+            return reports.get();
+        }
+
+        @Test
+        void manyLoginsAtOnceShareAFewReadsAndNobodyWaitsForATurn() {
+            PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
+            await(fell.choose(ALICE, false));
+            int before = reads.get();
+            long threads = readers();
+            CountDownLatch answered = new CountDownLatch(1);
+            slowRead = answered;
+            List<CompletableFuture<Result>> logins = new ArrayList<>();
+            int reports = reportsDuring(() -> {
+                for (int player = 0; player < 300; player++) {
+                    UUID id = new UUID(7, player);
+                    CompletableFuture<Result> login = new CompletableFuture<>();
+                    Thread.startVirtualThread(() -> login.complete(login(Result.ALLOWED, id)));
+                    logins.add(login);
+                }
+                assertThat(logins).allSatisfy(login -> assertThat(login.join()).isEqualTo(Result.ALLOWED));
+                assertThat(readers() - threads).isLessThanOrEqualTo(4);
+                assertThat(reads.get() - before).isEqualTo(4);
+
+                long start = System.nanoTime();
+                assertThat(login(Result.ALLOWED)).isEqualTo(Result.ALLOWED);
+                assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(1));
+            });
+            assertThat(reports).isEqualTo(1);
+
+            answered.countDown();
+            awaitUntil(() -> readers() <= threads);
+            assertThat(answerInJoinListener(fell, this::loginAndJoin)).isEqualTo("false CHOSEN");
+        }
+
+        @Test
+        void onlyAThousandPlayersWhoNeverJoinAreKept() {
+            PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
+            for (int player = 0; player < 1100; player++) {
+                assertThat(login(Result.ALLOWED, new UUID(7, player))).isEqualTo(Result.ALLOWED);
+            }
+            assertThat(reads).hasValue(1000);
+            assertThat(answerInJoinListener(fell, this::loginAndJoin)).isEqualTo("true UNAVAILABLE");
+            ((PlayerMock) server.getPlayer(ALICE)).disconnect();
+            clock.advanceTicks(20 * 60 * 20);
+            assertThat(answerInJoinListener(fell, this::loginAndJoin)).isEqualTo("true DEFAULT");
+        }
+
+        private int plannedTasks() { return ((List<?>) ReflectionUtil.getFieldValue(clock, "tasks")).size(); }
+
+        @Test
+        void loggingInAgainAndAgainPlansOneCleanup() {
+            toggle(start(), "Trees", "fell-tree", () -> true);
+            login(Result.ALLOWED);
+            clock.advanceTicks(1);
+            int planned = plannedTasks();
+            for (int again = 0; again < 20; again++) { login(Result.ALLOWED); }
+            clock.advanceTicks(1);
+            assertThat(plannedTasks()).isEqualTo(planned);
+        }
+
         @Test
         void whatWasReadIsDroppedWhenThePlayerNeverJoins() {
             PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
             login(Result.ALLOWED);
-            clock.advanceTicks(20 * 60 * 10);
+            clock.advanceTicks(20 * 60 * 20);
             assertThat(answerInJoinListener(fell, this::joinAfterLogin)).isEqualTo("true UNAVAILABLE");
         }
 
