@@ -942,7 +942,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   many newer snapshots there are.
 - On JSON, a snapshot has one zip file for each module or plugin. Folders with `.json` files that a plugin keeps in its
   `data` folder beside its tables are copied too; if UltiTools has no right to read one of them, this plugin is missing
-  in the snapshot and a warning names the folder. A call of `flush()` waits while the data of this plugin is copied.
+  in the snapshot and a warning names the folder. A call of `flush()` waits while the
+  data of the same module or plugin is copied.
 - MySQL data is not saved. Five minutes after a start with changed versions, the log names them and gives the command
   to export the data by hand.
 - Each folder has a `RESTORE.txt` with the steps to restore by hand. The data of UltiTools itself, for example the items
