@@ -995,10 +995,10 @@ unlisted `server.properties` key.
 |---|---|---|---|---|---|---|---|---|
 | ultitools.config.batch-buffering | Registration batches defer new-file, missing-key and token-comment writes until every entity validates. Refused batches leave disk unchanged; accepted files persist independently, with failed writes protected until reload. As of 6.3.0 the flush goes through the config write gate and writes only while the file still holds the bytes read at registration (an edit made meanwhile is kept, with one warning, and the declared defaults run in memory); a file created meanwhile is never replaced (#602). Standalone registration remains immediate. | gate | ConfigManager#registerAll and directory registration | n/a | n/a | internal | none | ConfigManager#endBatch, AbstractConfigEntity#initForBatch, AbstractConfigEntity#flushInitializationWrite |
 
-Every leaf key in `src/main/resources/config.yml` (62 keys: 60 scalar-valued keys, counted with
+Every leaf key in `src/main/resources/config.yml` (62 keys: 59 scalar-valued keys, counted with
 `grep -nE '^[[:space:]]*[a-zA-Z][a-zA-Z0-9_-]*:[[:space:]]*[^[:space:]#]' src/main/resources/config.yml | wc -l`,
-plus the two list-valued keys `ultipanel.commands.blocklist` and `ultipanel.files.editable-roots`
-that this scalar-only command does not count) plus the two
+plus the two list-valued keys `ultipanel.commands.blocklist` and `ultipanel.files.editable-roots` and
+`player-settings.fixed`, which ships without a value, that this scalar-only command does not count) plus the two
 operator-relevant keys in `src/main/resources/env.yml` (`api-url` and `version`). This section
 catalogues the configuration surface exhaustively at
 key granularity; several of these keys already have a behavioural row elsewhere in this document
@@ -1011,8 +1011,8 @@ shipped `config.yml`, read directly by `Bukkit`'s `FileConfiguration`, not a bou
 against 0, with this sentence as its reason, rather than being omitted.
 
 This section carries 66 `config` rows total (64 `ultitools.config.config.*` rows for `config.yml`, plus
-`ultitools.config.env.api-url` and `ultitools.config.env.version` for `env.yml`), not the 60 scalar keys the
-counting command above measures. The full resource has 62 leaf keys, including the two lists; two more
+`ultitools.config.env.api-url` and `ultitools.config.env.version` for `env.yml`), not the 59 scalar keys the
+counting command above measures. The full resource has 62 leaf keys, including the two lists and `player-settings.fixed`; two more
 keys are recognised but not shipped, and `env.yml` contributes its own two build-time keys.
 Only `ultipanel.logging.levels` and `ultipanel.logging.excluded-loggers` are purely opt-in,
 absent from the resource and read by `SystemLogHandler` with code-level fallbacks; operators add them
@@ -1024,8 +1024,8 @@ in memory. The bundled `config.yml` no longer ships the unused `ultipanel.loggin
 `UltiTools#migrateCapabilitiesConfig` inserts only the advertised panel switches, two list keys and action-log keys;
 it does not add `datasource.allow-json-fallback`, `fallback-language`, `player-settings`, `logging.redact-sensitive-commands`, `snapshots.enabled` or a legacy `batch` block.
 An absent `fallback-language` follows the same automatic resolution path as `auto`.
-The scalar-only reconciliation command reports `keys=60 rows=64` for `config.yml`:
-the 64 rows include the two shipped list keys and the two opt-in keys not counted by the command.
+The scalar-only reconciliation command reports `keys=59 rows=64` for `config.yml`:
+the 64 rows include the two shipped list keys, `player-settings.fixed` and the two opt-in keys not counted by the command.
 Including both `env.yml` keys gives 66 `config` rows.
 
 Retired for 7.7.0: `ultitools.config.config.ultipanel.logging.batch.enabled`,
@@ -1071,7 +1071,7 @@ The framework still ignores these keys if they are present in an existing instal
 | ultitools.config.config.mysql.username | MySQL authentication username | config | `src/main/resources/config.yml: mysql.username (default: root)` | n/a | n/a | admin | brief | MysqlConfig#MysqlConfig |
 | ultitools.config.config.player-settings.enabled | As of 7.14.0: `false` removes the command of the settings page. A value that is neither `true` nor `false`, with or without quotes, logs one WARNING and counts as `true`. Toggles keep following stored choices, defaults and `player-settings.fixed`. Applied at a restart. | config | `src/main/resources/config.yml: player-settings.enabled (default: true)` | n/a | n/a | admin | brief | PlayerSettingsCommand#onCommands |
 | ultitools.config.config.player-settings.command | As of 7.14.0: name of the command that opens the settings page, with or without `/`. A value that cannot be a command name logs one WARNING and `settings` is used. Applied at a restart. | config | `src/main/resources/config.yml: player-settings.command (default: settings)` | n/a | n/a | admin | brief | PlayerSettingsCommand#onCommands |
-| ultitools.config.config.player-settings.fixed | As of 7.14.0: toggles set for all players who may use them, see `ultitools.players.settings-fixed`. Applied at a restart or a full `/ul reload`. | config | `src/main/resources/config.yml: player-settings.fixed (default: {})` | n/a | n/a | admin | brief | PlayerSettingsCommand#fix |
+| ultitools.config.config.player-settings.fixed | As of 7.14.0: toggles set for all players who may use them, see `ultitools.players.settings-fixed`. Applied at a restart or a full `/ul reload`. | config | `src/main/resources/config.yml: player-settings.fixed (default: no toggle)` | n/a | n/a | admin | brief | PlayerSettingsCommand#fix |
 | ultitools.config.config.sqlite.synchronous | As of 7.8.0, choose NORMAL or FULL for WAL commits. Unrecognized values select FULL and trigger one warning per database. Restart to apply. | config | `src/main/resources/config.yml: sqlite.synchronous (default: NORMAL)` | n/a | n/a | admin | brief | SQLiteDataStore#configuredSync, SQLiteDataStore#poolFor, SQLiteBusyDataSource.BusyConnection |
 | ultitools.config.config.ultipanel.capabilities.commands | Whether the panel may execute server commands remotely; ships disabled | config | `src/main/resources/config.yml: ultipanel.capabilities.commands (default: false)` | n/a | n/a | admin | brief | Capability#COMMANDS |
 | ultitools.config.config.ultipanel.capabilities.file-delete | Whether the panel may delete files and symbolic links (never directories, as of v6.3.1) within the editable roots; ships disabled | config | `src/main/resources/config.yml: ultipanel.capabilities.file-delete (default: false)` | n/a | n/a | admin | brief | Capability#FILE_DELETE |

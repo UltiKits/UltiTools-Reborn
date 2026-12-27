@@ -33,6 +33,7 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.TestHelper;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -109,9 +110,11 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         return config;
     }
 
+    private void configure(String yaml) { start(config(yaml)); }
+
     @SuppressWarnings("unchecked")
-    private void configure(String yaml) {
-        command.start(mock(io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager.class), config(yaml));
+    private void start(YamlConfiguration config) {
+        command.start(mock(io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager.class), config);
     }
 
     private PlayerToggle fell() { return toggle(running, "Trees", "fell-tree", () -> true); }
@@ -382,6 +385,47 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         written.setDefaults(config("player-settings:\n  enabled: true\n  command: settings\n  fixed: {}"));
         command.reload(written);
         assertThat(written.saveToString()).isEqualTo("language: en\n");
+    }
+
+    private static String shippedFile() throws IOException {
+        try (var file = PlayerSettingsCommand.class.getResourceAsStream("/config.yml")) {
+            return new String(file.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"#", "# "})
+    void theExampleInTheShippedFileWorksAsSoonAsItIsNoComment(String removed) throws IOException {
+        PlayerToggle fell = toggle(running, "MyTree", "fell-tree", () -> true);
+        PlayerToggle other = toggle(running, "MyTree", "glow", () -> true);
+        PlayerMock alice = join(fell);
+        String shipped = shippedFile();
+        String edited = shipped.replaceFirst(removed + "( *module:MyTree/fell-tree: off)", "$1");
+        assertThat(edited).isNotEqualTo(shipped);
+        configure(edited);
+        command.onCommands(new RecordingCommands());
+        assertThat(fell.reason(alice)).isEqualTo(Reason.FIXED);
+        assertThat(fell.isOn(alice)).isFalse();
+        assertThat(other.reason(alice)).isEqualTo(Reason.DEFAULT);
+        assertThat(command.reload(config(edited))).isEmpty();
+        assertThat(logged(Level.WARNING)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fixed:", "fixed: {}"})
+    void theShippedFileSetsNoToggle(String written) throws IOException {
+        PlayerToggle fell = fell();
+        PlayerMock alice = join(fell);
+        String shipped = shippedFile();
+        assertThat(shipped).contains("\n  fixed:\n");
+        YamlConfiguration defaults = config(shipped);
+        YamlConfiguration file = config(shipped.replace("\n  fixed:\n", "\n  " + written + "\n"));
+        file.setDefaults(defaults);
+        start(file);
+        command.onCommands(new RecordingCommands());
+        assertThat(fell.reason(alice)).isEqualTo(Reason.DEFAULT);
+        assertThat(command.reload(file)).isEmpty();
+        assertThat(logged(Level.WARNING)).isEmpty();
     }
 
     @Test
