@@ -23,6 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -789,8 +790,9 @@ class AgentConnectionLoopbackTest {
         assertThat(recorder.events).doesNotContain("text pong");
     }
 
-    @Test
-    void silentPeerCannotKeepTheTimedOutSocketAliveAfterAgentShutdown() throws Exception {
+    @ParameterizedTest(name = "common pool in use: {0}")
+    @ValueSource(booleans = {false, true})
+    void silentPeerCannotKeepTheTimedOutSocketAliveAfterAgentShutdown(boolean poolInUse) throws Exception {
         var release = new CountDownLatch(1);
         var pingReceived = new CountDownLatch(1);
         var server = startServer(new LoopbackServer() {
@@ -813,6 +815,9 @@ class AgentConnectionLoopbackTest {
                     return socket;
                 }, fastPolicy(), System::currentTimeMillis, fastTiming(5000, 50, 400, 400), this::log);
         try {
+            if (poolInUse) {
+                fillCommonPool(release);
+            }
             connection.start();
             assertThat(pingReceived.await(5, TimeUnit.SECONDS)).isTrue();
             await(() -> first.get().isClosing(), "the graceful close");
@@ -828,6 +833,23 @@ class AgentConnectionLoopbackTest {
         } finally {
             release.countDown();
         }
+    }
+
+    /** Occupies the JVM's common pool until {@code release} opens. */
+    private static void fillCommonPool(CountDownLatch release) throws InterruptedException {
+        int workers = Math.max(1, ForkJoinPool.commonPool().getParallelism());
+        var busy = new CountDownLatch(workers);
+        for (int i = 0; i < workers; i++) {
+            CompletableFuture.runAsync(() -> {
+                busy.countDown();
+                try {
+                    release.await(60, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+        assertThat(busy.await(20, TimeUnit.SECONDS)).as("common pool filled").isTrue();
     }
 
     @ParameterizedTest

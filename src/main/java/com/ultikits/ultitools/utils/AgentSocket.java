@@ -117,7 +117,8 @@ final class AgentSocket extends WebSocketClient implements AgentConnection.Handl
             close(code, reason);
             // A silent peer may never acknowledge the close. The connection scheduler can already
             // be shut down by then, so use the JDK timer and target only this abandoned socket.
-            CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS).execute(() -> {
+            // It runs on a thread of its own, not on the JVM's common pool.
+            CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS, Thread::startVirtualThread).execute(() -> {
                 try {
                     if (!isClosed()) {
                         closeConnection(code, reason);

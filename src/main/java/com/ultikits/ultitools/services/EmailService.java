@@ -73,6 +73,9 @@ public interface EmailService extends BaseService {
 
     /**
      * Send a plain text email asynchronously.
+     * <p>
+     * As of 7.13.1 the default implementation sends on the framework's own threads, at most four emails at the same
+     * time; more wait for their turn. An email that is not finished when the server stops may be lost.
      *
      * @param to      recipient email address
      * @param subject email subject
@@ -83,6 +86,9 @@ public interface EmailService extends BaseService {
 
     /**
      * Send an HTML email asynchronously.
+     * <p>
+     * As of 7.13.1 the default implementation sends on the framework's own threads, at most four emails at the same
+     * time; more wait for their turn. An email that is not finished when the server stops may be lost.
      *
      * @param to          recipient email address
      * @param subject     email subject
@@ -120,6 +126,9 @@ public interface EmailService extends BaseService {
 
     /**
      * Send a verification code email asynchronously.
+     * <p>
+     * As of 7.13.1 the default implementation sends on the framework's own threads, at most four emails at the same
+     * time; more wait for their turn. An email that is not finished when the server stops may be lost.
      *
      * @param to               recipient email address
      * @param verificationCode the verification code to send
