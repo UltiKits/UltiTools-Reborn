@@ -4,6 +4,7 @@ import com.ultikits.ultitools.playerdata.PlayerDataService;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.services.Cooldowns;
 import com.ultikits.ultitools.services.OwedItems;
+import com.ultikits.ultitools.services.PlayerToggles;
 import com.ultikits.ultitools.services.RecipeService;
 import com.ultikits.ultitools.ui.UiService;
 
@@ -339,6 +340,10 @@ final class PluginHostWiring {
         if (manager.recipeManager != null) {
             context.registerType(RecipeService.class, manager.recipeManager.serviceFor(ownerToken, name));
         }
+        // Not lazy: the undo step needs it, and it opens no table before the first toggle is registered.
+        var toggles = manager.playerToggles.serviceFor(ownerToken instanceof UltiToolsPlugin, name);
+        ledger.push("withdraw player toggles", toggles::withdraw);
+        context.registerType(PlayerToggles.class, toggles);
         // Lazy: a server where nobody injects the service gets no table.
         context.registerTypeSupplier(OwedItems.class,
                 () -> manager.owedItems.serviceFor(ownerToken instanceof UltiToolsPlugin, name));

@@ -266,6 +266,20 @@ class UnreadableConfigStartupTest {
         });
     }
 
+    @Test
+    void reloadReadsThePlayerSettingsAgainUnlessTheFileIsBroken() throws Exception {
+        String settings = "player-settings:\n  command: options\n  fixed:\n    module:Nobody/nothing: off\n";
+        boot(target -> Files.writeString(target, "language: en\n"), framework -> {
+            assertThat(reload(framework, "language: en\n")).hasSize(1);
+            assertThat(reload(framework, "language: en\nplayer-settings:\n  fixed:\n")).hasSize(1);
+            assertThat(reload(framework, "language: en\n" + settings)).hasSize(3).satisfies(lines -> {
+                assertThat(lines.get(1)).contains(file.toString(), "module:Nobody/nothing does not match any registered toggle");
+                assertThat(lines.get(2)).contains(file.toString(), "takes effect after a restart");
+            });
+            assertThat(reload(framework, settings + "language: \"en\" x\n")).hasSize(2).last().asString().contains("was not reloaded");
+        });
+    }
+
     /** Every module and external plugin reload looks at the file again, for a changed language. */
     @ParameterizedTest
     @ValueSource(strings = {"language: zh\nmysql:\n  password: !" + SECRET + "\n", "'': " + SECRET + "\n",

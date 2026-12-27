@@ -30,10 +30,13 @@ public final class RecordingCommands implements Commands {
         registrations++;
         // Paper's ApiMirrorRootNode.simpleUnwrap/unwrapArgumentWrapper discard node overrides.
         CommandNode<CommandSourceStack> rebuilt = rebuild(node, new IdentityHashMap<>());
+        // Paper removes whatever has the primary label, but gives way with an alias. Brigadier alone would merge them.
+        dispatcher.getRoot().getChildren().removeIf(child -> child.getName().equals(node.getLiteral()));
         dispatcher.getRoot().addChild(rebuilt);
         Set<String> registered = new LinkedHashSet<>();
         registered.add(node.getLiteral());
         for (String alias : aliases) {
+            if (dispatcher.getRoot().getChild(alias) != null) continue;
             dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal(alias)
                     .requires(rebuilt.getRequirement()).redirect(rebuilt));
             registered.add(alias);
