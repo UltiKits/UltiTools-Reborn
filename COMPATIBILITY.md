@@ -915,6 +915,41 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Placeholders (7.14)
 
+As of 7.14.0, a bean method annotated with `@Placeholder` provides a PlaceholderAPI placeholder, such as `%shop_coins%`
+for `@Placeholder("coins")` in a module named `Shop`. Module authors and developers of external plugins connected with
+`UltiToolsAPI.connect(this)` can use it alike, without a dependency on PlaceholderAPI. Nothing changes for code that does
+not use the annotation, and an expansion of your own can stay. Releases before 7.14.0 ignore the annotation.
+
+Operators write these names into the settings of other plugins, so the following rules are part of the contract:
+
+- **Prefix.** The default is the module or plugin name in lower case, reduced to `a-z` and `0-9`. If nothing is left, a
+  placeholder without a `prefix` of its own is refused at startup. A declared `prefix` consists of ASCII letters, digits,
+  `-` and `.`, and its case is ignored. It cannot contain `_`, where PlaceholderAPI ends the prefix. `player`, `server`,
+  `math`, `vault`, `localtime`, `rel` and `ultitools` are refused, whether declared or taken from the name.
+- **Name.** Fixed text consists of ASCII letters, digits, `_`, `-`, `.` and `:`, and its case is ignored. The word in
+  `{parameter}` consists of ASCII letters, digits and `_`. Two parameters need fixed text between them.
+- **Values of parameters.** An earlier parameter takes the shortest text that lets the rest of the name match:
+  `between_{a}:{b}` takes `x` and `y:z` from `between_x:y:z`, and `{name}_{page}` with an `int` page takes `a_b` and `3`
+  from `a_b_3`. An `int` or `long` accepts digits with an optional `-`, but no `+`. Any other text, or a number out of
+  range, is not this placeholder and stays as written.
+- **Several names match.** One without parameters answers first, then the one with more fixed text, then alphabetical
+  order. Two names of one prefix that differ only in the words or types of their parameters are refused at startup.
+- **Text.** `null`, NaN, infinity, a missing player and a method that throws give empty text. A `double` is rounded half
+  up to at most two decimals, with `.` and without grouping or trailing zeros. A `boolean` becomes the word set in
+  PlaceholderAPI.
+- **Refused declarations.** A declaration that the framework cannot serve refuses the whole module or connection at
+  startup, with or without PlaceholderAPI. The message names the class, the method and the problem.
+- **Taken prefix.** The expansion that has the prefix keeps working, and a warning says that the placeholders were not
+  registered. PlaceholderAPI refuses a file in its own `expansions` folder that has the prefix of a registered
+  placeholder, so remove an old expansion file that the annotation replaces.
+- **Lifetime.** The placeholders stay registered after `/papi reload` and are withdrawn when the module or plugin is
+  unloaded, disconnected or disabled.
+- **Threads.** A method runs on the server thread unless it sets `anyThread = true`. Another thread that asks, which chat,
+  scoreboard and tab-list plugins often do, gets empty text at once.
+
+**Known limitation (7.14.0):** after PlaceholderAPI is installed, replaced or re-enabled while the server runs, the
+placeholders are not registered again. Restart the server.
+
 ### Players (7.14)
 
 ### Storage (7.14)
