@@ -941,7 +941,8 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - While the cooldown that started at the checks still runs, `CooldownValidator#getRemainingCooldown` returns more than
     0 although the body has not ended.
   - For a mapping with an `OfflinePlayer` parameter, a repeated call during the name lookup now gets the cooldown message
-    instead of `command.error.sender_locked`, as long as that cooldown still runs.
+    instead of `command.error.sender_locked`, as long as that cooldown still runs and the mapping has no `@UsageLimit`.
+    With `@UsageLimit`, the lock is checked first, and its message does not change.
 - As of 7.12.2, the periodic clean-up of expired `@CmdCD` cooldowns no longer removes a cooldown that is recorded at the
   same moment (#2116). No action is needed.
 
@@ -959,16 +960,20 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - This depends on what the last load could read. If the world loads later, the command is still refused until
     the configuration is reloaded, because the module's list still lacks the entry.
   - One entry of a map can still be written or removed while another entry is unread. It is refused only if something
-    inside the named entry was not read, for example one location in its list. A map entry that was not read itself can
-    be replaced or removed.
+    inside the named entry was not read, for example one location in its list. A map entry whose key was read but whose
+    value was not can be replaced or removed.
+  - If the key itself could not be read, for example a misspelled material, correct it in the file. For such a key,
+    `putOperatorEntry` and `removeOperatorEntry` throw `IllegalArgumentException`, and `saveOperatorMapEntry` removes the
+    entry from the file.
   - This includes a `@NotEmpty` list or map whose every entry was skipped, so that its declared default is in use. If the
     file holds `[]`, the command still writes the default plus the change.
   - Two writes that succeeded before are refused as well:
     - A list of any type but `Object` has an empty item in the file, a line that holds only `-`. Delete that line or
       give it a value, then reload. Before, the command dropped the empty item.
     - Your code puts a new value for the unread entry into the map in memory and then writes the whole map with
-      `saveOperatorChange` or `changeAndSave`. Name that entry instead, with `putOperatorEntry` or
-      `saveOperatorMapEntry`. This replaces it, and the whole map can then be written again.
+      `saveOperatorChange` or `changeAndSave`. Write that entry with `saveOperatorMapEntry` instead, or do not put the
+      value into the map first and pass it to `putOperatorEntry`. This replaces it, and the whole map can then be
+      written again.
   - A setting whose value could not be read as a whole, such as text where a number or a list belongs, is written as
     before.
   - A plain `save()` and panel edits do not change. `save()` already left such an entry alone. The panel shows and
