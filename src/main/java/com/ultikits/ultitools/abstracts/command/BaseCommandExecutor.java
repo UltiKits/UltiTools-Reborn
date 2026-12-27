@@ -73,7 +73,8 @@ import lombok.SneakyThrows;
  * The default validator chain applies four validators in order: sender type (driven by the
  * class-level {@code @CmdTarget}, overridable per method), permission and operator requirement
  * (driven by {@code @CmdExecutor}), cooldown (applied when the mapped invocation completes,
- * whether it returns normally or throws, but not when dispatch is refused before invocation), and
+ * whether it returns normally or throws, but not when dispatch is refused before invocation; as of
+ * 7.12.2 an asynchronous mapping's cooldown also runs from the moment its checks pass), and
  * usage locking (acquired and released around the call in a try-finally). Brigadier matches
  * and parses the command; the typed invocation then runs this executor's validator chain and
  * its existing synchronous or asynchronous body. {@link #handleHelp} lists the mappings unless a

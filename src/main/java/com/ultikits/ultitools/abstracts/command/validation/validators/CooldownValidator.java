@@ -11,13 +11,14 @@ import com.ultikits.ultitools.abstracts.command.ConfigBoundCooldownState;
 import com.ultikits.ultitools.abstracts.command.validation.CommandValidator;
 import com.ultikits.ultitools.annotations.PlayerCache;
 import com.ultikits.ultitools.annotations.PlayerCacheSaver;
+import com.ultikits.ultitools.annotations.command.AsyncCommand;
 import com.ultikits.ultitools.annotations.command.CmdCD;
+import com.ultikits.ultitools.annotations.command.RunAsync;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.TriggerContext;
 import com.ultikits.ultitools.utils.ReflectionUtil;
-import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.lang.ref.WeakReference;
@@ -26,11 +27,22 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
+import javax.annotation.Nullable;
 
 /**
  * Validates and manages command cooldowns for players.
  * Thread-safe implementation using ConcurrentHashMap.
+ * <p>
+ * <b>Asynchronous mappings (as of 7.12.2):</b> for a mapping with {@link RunAsync} or {@link AsyncCommand},
+ * {@link #validate(CommandContext)} itself starts the cooldown for the call that passes, so further calls
+ * are refused while the body is queued or running. {@link #onComplete(CommandContext, boolean)} starts it
+ * again when the body ends, and {@link #onRefused(CommandContext)} removes it if the body never ran. If
+ * neither is called, it ends by itself after the configured time. The cooldown of a synchronous mapping
+ * starts when its body ends.
  * <p>
  * <b>Player-cache lifecycle (case 48, @since 6.3.0):</b> an instance registers itself with {@link
  * PlayerCacheManager} at its first {@link #validate(CommandContext)}, so quits and the periodic
@@ -51,7 +63,8 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
     private static final Logger LOGGER = Logger.getLogger(CooldownValidator.class.getName());
 
     /**
-     * Map of player UUID -> (cooldown key -> cooldown end timestamp).
+     * Map of player UUID -> (cooldown key -> cooldown). An inner map is only changed inside an atomic
+     * operation on this map, so a sweep cannot drop a cooldown that is being recorded (#2116).
      * <p>
      * The cooldown key is an {@link ExecutorMethodKey} -- the dispatching executor instance, held
      * weakly and compared by identity, plus {@code method.toString()} -- whenever the context
@@ -64,7 +77,24 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      * javadoc for why (GEN-08, D-03).
      */
     @PlayerCache(saveBeforeRemove = true)
-    private final Map<UUID, Map<Object, Long>> cooldowns = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<Object, Cooldown>> cooldowns = new ConcurrentHashMap<>();
+
+    /**
+     * A running cooldown.
+     *
+     * @param endTime when it ends, in milliseconds since the epoch
+     * @param heldBy  the call it was started for before its body ended, which alone may take it back;
+     *                {@code null} once a body has ended
+     */
+    record Cooldown(long endTime, @Nullable Object heldBy) {
+        static Cooldown of(int seconds, @Nullable Object heldBy) {
+            return new Cooldown(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(seconds), heldBy);
+        }
+
+        boolean isHeldBy(Object call) {
+            return call.equals(heldBy);
+        }
+    }
 
     /**
      * True once this instance has registered {@link #cooldowns} with the live {@link
@@ -104,6 +134,13 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
         this.defaultCooldownSeconds = defaultCooldownSeconds;
     }
     
+    /**
+     * Refuses the call while a cooldown runs. As of 7.12.2, a call to an asynchronous mapping that passes
+     * also starts the cooldown, in the same atomic step; see the class description.
+     *
+     * @param context the command context
+     * @return the validation result
+     */
     @Override
     public ValidationResult validate(CommandContext context) {
         ensurePlayerCacheRegistered();
@@ -112,7 +149,6 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
             return ValidationResult.success();
         }
         
-        Player player = context.getPlayer();
         Method method = context.getMatchedMethod();
 
         if (method == null) {
@@ -133,26 +169,78 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
         // is stamped (see applyCooldown), not that running ones are lifted -- they expire on their
         // own. Checking the value first would free every player at once and bring the old stamps
         // back on a later non-zero value.
-        UUID playerId = player.getUniqueId();
-        Object cooldownKey = cooldownKey(context.getExecutor(), method.toString());
-
-        Map<Object, Long> playerCooldowns = cooldowns.get(playerId);
-        if (playerCooldowns != null) {
-            Long endTime = playerCooldowns.get(cooldownKey);
-            if (endTime != null && System.currentTimeMillis() < endTime) {
-                long remainingSeconds = TimeUnit.MILLISECONDS.toSeconds(endTime - System.currentTimeMillis()) + 1;
-                return ValidationResult.failure(
-                        Text.of(CommandKeys.COOLDOWN, Arg.number("seconds", remainingSeconds)),
-                        "command.error.cooldown"
-                );
-            }
+        long remaining = resolvedSeconds > 0 && isAsynchronous(method)
+                ? startUnlessRunning(context, resolvedSeconds)
+                : getRemainingCooldownOfOtherCalls(context);
+        if (remaining > 0) {
+            return ValidationResult.failure(
+                    Text.of(CommandKeys.COOLDOWN, Arg.number("seconds", remaining)),
+                    "command.error.cooldown"
+            );
         }
-        
+
         return ValidationResult.success();
     }
-    
+
+    private static boolean isAsynchronous(Method method) {
+        return method.isAnnotationPresent(RunAsync.class) || method.isAnnotationPresent(AsyncCommand.class);
+    }
+
     /**
-     * Applies cooldown after command execution.
+     * Starts the cooldown for this call unless another one runs.
+     *
+     * @return the seconds another cooldown still runs, or 0 if this call has started its own
+     */
+    private long startUnlessRunning(CommandContext context, int seconds) {
+        Object call = context.callIdentity();
+        AtomicLong remaining = new AtomicLong();
+        update(context, current -> {
+            remaining.set(remainingSeconds(current, call));
+            return remaining.get() > 0 ? current : Cooldown.of(seconds, call);
+        });
+        return remaining.get();
+    }
+
+    /**
+     * Gets the remaining cooldown of the context's player and mapping, without the one started for this call.
+     *
+     * @param context the command context, with a player and a matched method
+     * @return remaining seconds, or 0 if no other call's cooldown runs
+     * @since 7.12.2
+     */
+    @ApiStatus.Internal
+    public final long getRemainingCooldownOfOtherCalls(CommandContext context) {
+        Map<Object, Cooldown> playerCooldowns = cooldowns.get(context.getPlayer().getUniqueId());
+        return playerCooldowns == null ? 0
+                : remainingSeconds(playerCooldowns.get(cooldownKey(context)), context.callIdentity());
+    }
+
+    /** Replaces the cooldown of the context's player and mapping atomically; {@code null} means none. */
+    private void update(CommandContext context, UnaryOperator<Cooldown> change) {
+        update(context.getPlayer().getUniqueId(), cooldownKey(context), change);
+    }
+
+    private void update(UUID playerId, Object key, UnaryOperator<Cooldown> change) {
+        cooldowns.compute(playerId, (id, current) -> {
+            Map<Object, Cooldown> playerCooldowns = current == null ? new ConcurrentHashMap<>() : current;
+            playerCooldowns.compute(key, (sameKey, cooldown) -> change.apply(cooldown));
+            return playerCooldowns.isEmpty() ? null : playerCooldowns;
+        });
+    }
+
+    private void removeIf(UUID playerId, Predicate<Map.Entry<Object, Cooldown>> removed) {
+        cooldowns.computeIfPresent(playerId, (id, playerCooldowns) -> {
+            playerCooldowns.entrySet().removeIf(removed);
+            return playerCooldowns.isEmpty() ? null : playerCooldowns;
+        });
+    }
+
+    private void removeIf(Predicate<Map.Entry<Object, Cooldown>> removed) {
+        cooldowns.keySet().forEach(playerId -> removeIf(playerId, removed));
+    }
+
+    /**
+     * Applies cooldown after command execution, starting now and replacing one that already runs.
      * Should be called after successful command execution.
      *
      * @param context the command context
@@ -162,7 +250,6 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
             return;
         }
         
-        Player player = context.getPlayer();
         Method method = context.getMatchedMethod();
 
         if (method == null) {
@@ -174,11 +261,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
             return;
         }
         
-        UUID playerId = player.getUniqueId();
-        long endTime = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(cooldownSeconds);
-
-        cooldowns.computeIfAbsent(playerId, k -> new ConcurrentHashMap<>())
-                .put(cooldownKey(context.getExecutor(), method.toString()), endTime);
+        update(context, running -> Cooldown.of(cooldownSeconds, null));
     }
 
     /**
@@ -187,6 +270,10 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      */
     private static Object cooldownKey(Object executor, String methodKey) {
         return executor == null ? methodKey : new ExecutorMethodKey(executor, methodKey);
+    }
+
+    private static Object cooldownKey(CommandContext context) {
+        return cooldownKey(context.getExecutor(), context.getMatchedMethod().toString());
     }
 
     /**
@@ -204,6 +291,9 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      * {@link #applyCooldown(CommandContext)} and is invoked only by a chain that actually ran
      * this validator for the current dispatch -- see
      * {@link CommandValidator#onComplete(CommandContext, boolean)}.
+     * <p>
+     * As of 7.12.2 the cooldown that {@link #validate(CommandContext)} started for this call ends here.
+     * If {@code applyCooldown} records none, because a bound value is now 0 or a subclass decides so, none is left.
      *
      * @param context          the command context
      * @param commandSucceeded ignored -- the cooldown applies whether the mapped method
@@ -213,6 +303,24 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
     @Override
     public void onComplete(CommandContext context, boolean commandSucceeded) {
         applyCooldown(context);
+        if (context.isPlayer() && context.getMatchedMethod() != null) {
+            Object call = context.callIdentity();
+            update(context, current -> current != null && current.isHeldBy(call) ? null : current);
+        }
+    }
+
+    /**
+     * Removes the cooldown that {@link #validate(CommandContext)} started for this call, because the mapped
+     * method never ran. The cooldown of any other call stays. Matched by the call alone, because an
+     * executor may have passed on a context with another sender or method.
+     *
+     * @param context the command context
+     * @since 7.12.2
+     */
+    @Override
+    public void onRefused(CommandContext context) {
+        Object call = context.callIdentity();
+        removeIf(entry -> entry.getValue().isHeldBy(call));
     }
 
     /**
@@ -309,10 +417,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      * @param methodKey the method key, {@code method.toString()} of the mapping method
      */
     public void clearCooldown(UUID playerId, String methodKey) {
-        Map<Object, Long> playerCooldowns = cooldowns.get(playerId);
-        if (playerCooldowns != null) {
-            playerCooldowns.keySet().removeIf(key -> isKeyFor(key, methodKey));
-        }
+        removeIf(playerId, entry -> isKeyFor(entry.getKey(), methodKey));
     }
 
     /**
@@ -324,14 +429,12 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      * @since 6.3.0
      */
     public void clearCooldown(UUID playerId, Object executor, String methodKey) {
-        Map<Object, Long> playerCooldowns = cooldowns.get(playerId);
-        if (playerCooldowns != null) {
-            playerCooldowns.remove(cooldownKey(executor, methodKey));
-        }
+        update(playerId, cooldownKey(executor, methodKey), current -> null);
     }
 
     /**
-     * Gets the remaining cooldown time in seconds, on any executor this validator serves.
+     * Gets the remaining cooldown time in seconds, on any executor this validator serves. As of 7.12.2 the
+     * cooldown of an asynchronous mapping already counts while its body is queued or running.
      * <p>
      * With one executor per validator this is that executor's remaining time, as before 6.3.0.
      * When one validator serves several executors it is the longest remaining time among them;
@@ -342,21 +445,22 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      * @return remaining seconds, or 0 if not on cooldown
      */
     public long getRemainingCooldown(UUID playerId, String methodKey) {
-        Map<Object, Long> playerCooldowns = cooldowns.get(playerId);
+        Map<Object, Cooldown> playerCooldowns = cooldowns.get(playerId);
         if (playerCooldowns == null) {
             return 0;
         }
         long latestEnd = 0;
-        for (Map.Entry<Object, Long> entry : playerCooldowns.entrySet()) {
+        for (Map.Entry<Object, Cooldown> entry : playerCooldowns.entrySet()) {
             if (isKeyFor(entry.getKey(), methodKey) && isLive(entry.getKey())) {
-                latestEnd = Math.max(latestEnd, entry.getValue());
+                latestEnd = Math.max(latestEnd, entry.getValue().endTime());
             }
         }
         return remainingSeconds(latestEnd);
     }
 
     /**
-     * Gets one executor's remaining cooldown of a method, in seconds (#539).
+     * Gets one executor's remaining cooldown of a method, in seconds (#539). As of 7.12.2 the cooldown of an
+     * asynchronous mapping already counts while its body is queued or running.
      *
      * @param playerId  the player's UUID
      * @param executor  the executor instance the cooldown was recorded on
@@ -365,12 +469,17 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      * @since 6.3.0
      */
     public long getRemainingCooldown(UUID playerId, Object executor, String methodKey) {
-        Map<Object, Long> playerCooldowns = cooldowns.get(playerId);
+        Map<Object, Cooldown> playerCooldowns = cooldowns.get(playerId);
         if (playerCooldowns == null) {
             return 0;
         }
-        Long endTime = playerCooldowns.get(cooldownKey(executor, methodKey));
-        return endTime == null ? 0 : remainingSeconds(endTime);
+        Cooldown cooldown = playerCooldowns.get(cooldownKey(executor, methodKey));
+        return cooldown == null ? 0 : remainingSeconds(cooldown.endTime());
+    }
+
+    /** The seconds {@code cooldown} still runs for {@code call}; 0 if there is none or it is the call's own. */
+    private static long remainingSeconds(@Nullable Cooldown cooldown, Object call) {
+        return cooldown == null || cooldown.isHeldBy(call) ? 0 : remainingSeconds(cooldown.endTime());
     }
 
     private static long remainingSeconds(long endTime) {
@@ -393,12 +502,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      */
     public void cleanupExpired() {
         long now = System.currentTimeMillis();
-        cooldowns.forEach((playerId, methods) -> {
-            methods.entrySet().removeIf(entry -> entry.getValue() < now || !isLive(entry.getKey()));
-            if (methods.isEmpty()) {
-                cooldowns.remove(playerId);
-            }
-        });
+        removeIf(entry -> entry.getValue().endTime() < now || !isLive(entry.getKey()));
     }
 
     /**

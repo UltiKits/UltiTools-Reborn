@@ -910,6 +910,33 @@ If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
+### Additional changes in 7.12.2
+
+This patch only fixes defects and adds no API for modules or plugins to call.
+
+#### Commands (7.12.2)
+
+- As of 7.12.2, the `@CmdCD` cooldown of a mapping with `@RunAsync` or `@AsyncCommand` runs from the moment a call
+  passes its checks, and starts again when the body ends. Before, it started only when the body ended, so a player could
+  send the command again while it was still running, and every call ran. Now those calls get the usual cooldown message.
+  Mappings that run on the server thread are not changed. Module authors and external plugin developers need no change.
+  - A call that is refused or cancelled before its body runs leaves no cooldown, as before.
+  - The end of the body uses the value that applies then. If a [bound value](#external-plugin-reloads) was reloaded to
+    `0` while the body ran, no cooldown is left.
+  - A body that takes longer than its own cooldown can still overlap with the next call. Add `@UsageLimit` to prevent
+    that. With both annotations, no call passes any more between the release of the lock and the start of the cooldown,
+    unless the body took longer than the cooldown.
+  - `CooldownValidator#getRemainingCooldown` returns more than 0 while such a body is queued or running.
+  - An `executeCommand` override that returns without calling `super.executeCommand`, or passes `null` as the validation
+    result, leaves the cooldown running until it ends by itself. To give up a call without a cooldown, throw an exception.
+  - If you call `CooldownValidator#validate` yourself, a call that passes for such a mapping now starts the cooldown. Call
+    `onRefused` with the same context if the command does not run. A subclass that overrides `onComplete` or
+    `onRefused` should call `super`.
+  - For a mapping with an `OfflinePlayer` parameter, a repeated call during the name lookup now gets the cooldown message
+    instead of `command.error.sender_locked`.
+- As of 7.12.2, the periodic clean-up of expired `@CmdCD` cooldowns no longer removes a cooldown that is recorded at the
+  same moment (#2116). Before, the player could then use the command again at once. No action is needed.
+
 ### Additional changes in 7.12.1
 
 This patch only fixes defects and adds no API for modules or plugins to call.
@@ -3093,8 +3120,9 @@ As of 7.8.0, one sender can have one async player lookup in flight across all co
 The console and panel count as separate senders. The server admits four at once, including
 arrays as one request each. Further attempts receive `command.error.sender_locked` for the
 same sender or `command.error.player_lookup_busy` at capacity. Retry once the lookup ends.
-The framework rechecks the player's cooldown before dispatch. Cooldowns still start when
-the body finishes. Use `@UsageLimit` to prevent overlapping bodies.
+The framework rechecks the player's cooldown before dispatch. Before 7.12.2 the cooldown started
+only when the body finished; [it now runs from the first check](#commands-7122). Use `@UsageLimit` to
+prevent overlapping bodies that take longer than the cooldown.
 
 For these parameters, the installed sender, permission, usage-lock and cooldown validators
 and their subclasses run before lookup with player arguments unset. Implement
