@@ -2,12 +2,17 @@ package com.ultikits.ultitools.testkit.internal;
 
 import static com.ultikits.ultitools.testkit.UltiToolsTestAssertions.assertExternalPluginConnected;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapelessRecipe;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -49,6 +54,29 @@ class ExternalPluginInProcessTest {
         player.assertSaid("Matched Alex");
         assertThat(server.dispatchCommand(player, "kitexternal profile Missing")).isTrue();
         assertThat(player.nextComponentMessage()).isEqualTo(Component.text("Player not found: Missing", NamedTextColor.RED));
+    }
+
+    /** A call that MockBukkit does not implement would abort an author's test, which counts as skipped, not failed. */
+    @Test
+    void recipesChangeWithAPlayerOnline(ServerMock server) {
+        var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
+        var recipes = plugin.probe.recipes;
+        var kept = new NamespacedKey("kitexternal", "kept");
+        var removed = new NamespacedKey("kitexternal", "removed");
+        server.addPlayer();
+
+        assertThatCode(() -> {
+            recipes.register(new ShapelessRecipe(kept, ItemStack.of(Material.COMPASS)).addIngredient(Material.DIRT));
+            recipes.register(new ShapelessRecipe(removed, ItemStack.of(Material.CLOCK)).addIngredient(Material.SAND));
+            recipes.unregister(removed);
+        }).doesNotThrowAnyException();
+        assertThat(server.hasRecipe(kept)).isTrue();
+        assertThat(server.hasRecipe(removed)).isFalse();
+
+        assertThatCode(() -> UltiToolsAPI.disconnect(plugin)).doesNotThrowAnyException();
+        assertThat(server.hasRecipe(kept)).isFalse();
+        // The other tests of this class use the same server.
+        UltiToolsAPI.connect(plugin);
     }
 
     @Test

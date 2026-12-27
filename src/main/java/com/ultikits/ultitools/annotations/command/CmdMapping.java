@@ -31,6 +31,9 @@ public @interface CmdMapping {
      * </ul>
      * A bracketed word is a parameter only if the method has a {@link CmdParam} of that name;
      * otherwise it remains a literal, as before 7.10.0.
+     * <p>
+     * Give every parameter its own name. As of 7.13.1, a required name that appears more than once logs
+     * a warning at registration, and the method receives only the last value.
      */
     String format();
 

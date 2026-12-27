@@ -1,6 +1,10 @@
 package com.ultikits.ultitools.text.internal;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
 import com.ultikits.ultitools.text.AbstractMessagesContractTest;
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import java.util.HashMap;
@@ -13,8 +17,25 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import org.junit.jupiter.api.Test;
 
 class TextEngineMessagesContractTest extends AbstractMessagesContractTest {
+    @Test
+    void render_malformedTemplate_logsOncePerCatalogueLanguage() {
+        try (Fixture fixture = createFixture(Locale.ENGLISH, Optional.empty())) {
+            MessageKey plain = MessageKey.of("sample", "bad_template");
+            MessageKey withArgument = MessageKey.of("sample", "bad_template_with_argument");
+            fixture.put(plain, Locale.ENGLISH, "\u00a7cred");
+            fixture.put(withArgument, Locale.ENGLISH, "\u00a7c<n>");
+            for (Locale locale : List.of(Locale.FRENCH, Locale.GERMAN, Locale.US)) {
+                fixture.messages().render(plain, locale);
+                fixture.messages().render(withArgument, locale, Arg.number("n", 1));
+            }
+            assertThat(fixture.warnings()).extracting(record -> record.getParameters()[0], record -> record.getParameters()[1])
+                    .containsExactly(tuple(plain.translationKey(), "en"), tuple(withArgument.translationKey(), "en"));
+        }
+    }
+
     @Override
     protected Fixture createFixture(Locale fallback, Optional<Locale> forced) {
         Logger logger = Logger.getAnonymousLogger();

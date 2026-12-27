@@ -166,6 +166,7 @@ class UltiCloudUatRowsTest {
             "ultitools.upm.install.neg-sha256-mismatch",
             "ultitools.upm.install.neg-size-mismatch",
             "ultitools.upm.install.neg-license-required",
+            "ultitools.upm.install.neg-untrusted",
             "ultitools.upm.update-check.v2",
             // 6.3.0 rows rewritten for protocol v2 (the 22-28 fix round)
             "ultitools.upm.install.neg-incompatible",

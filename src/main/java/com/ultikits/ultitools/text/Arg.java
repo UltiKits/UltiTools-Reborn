@@ -31,7 +31,7 @@ import net.kyori.adventure.text.ComponentLike;
  * <p>A format the engine cannot apply (a malformed pattern, an unknown keyword, a field the value does
  * not have) never makes rendering throw: the value is shown in its kind's default format for the
  * render locale (or {@code String.valueOf(value)} if even that fails), and one WARNING is logged per
- * (message key, locale, argument name).
+ * (message key, language of the translation, argument name).
  *
  * <p>The set of permitted subtypes may grow in a 7.x minor release. Code outside the framework must
  * not switch over it exhaustively without a {@code default} branch.

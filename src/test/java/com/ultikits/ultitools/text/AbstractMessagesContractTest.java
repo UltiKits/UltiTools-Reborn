@@ -102,7 +102,7 @@ public abstract class AbstractMessagesContractTest {
     }
 
     @Test
-    void render_missingKey_logsOncePerKeyAndLocale() {
+    void render_missingKey_logsOncePerKey() {
         MessageKey missing = MessageKey.of("sample", "missing");
         MessageKey another = MessageKey.of("sample", "another");
         int before = fixture.warnings().size();
@@ -112,12 +112,44 @@ public abstract class AbstractMessagesContractTest {
         messages.render(missing, Locale.GERMAN);
         messages.render(another, Locale.FRENCH);
         List<LogRecord> records = fixture.warnings().subList(before, fixture.warnings().size());
-        assertThat(records).hasSize(3).allSatisfy(record -> {
+        assertThat(records).hasSize(2).allSatisfy(record -> {
             assertThat(record.getLevel()).isEqualTo(Level.WARNING);
             assertThat(text(record)).contains("sample:");
         });
         assertThat(records.stream().filter(record -> text(record).contains(missing.translationKey())))
-                .hasSize(2);
+                .hasSize(1);
+    }
+
+    @Test
+    void render_missingKeyInSeveralLocales_logsOnce() {
+        MessageKey missing = MessageKey.of("sample", "missing_in_several");
+        int before = fixture.warnings().size();
+        for (Locale locale : severalLocales()) {
+            assertThat(plain(messages.render(missing, locale))).isEqualTo(missing.translationKey());
+        }
+        assertThat(fixture.warnings().subList(before, fixture.warnings().size())).hasSize(1);
+    }
+
+    @Test
+    void render_malformedFormat_logsOncePerCatalogueLanguage() {
+        MessageKey key = MessageKey.of("sample", "bad_in_several");
+        fixture.put(key, Locale.ENGLISH, "<n:bogus:'x'>");
+        int before = fixture.warnings().size();
+        for (Locale locale : severalLocales()) {
+            messages.render(key, locale, Arg.number("n", 1));
+        }
+        assertThat(fixture.warnings().subList(before, fixture.warnings().size())).singleElement()
+                .satisfies(record -> assertThat(text(record)).contains(key.translationKey(), " in en,", "argument n"));
+        fixture.put(key, Locale.CHINESE, "<n:bogus:'x'>");
+        messages.render(key, Locale.SIMPLIFIED_CHINESE, Arg.number("n", 1));
+        messages.render(key, Locale.CHINESE, Arg.number("n", 1));
+        messages.render(key, Locale.US, Arg.number("n", 1));
+        assertThat(fixture.warnings().subList(before, fixture.warnings().size())).hasSize(2)
+                .last().satisfies(record -> assertThat(text(record)).contains(key.translationKey(), " in zh,"));
+    }
+
+    private static List<Locale> severalLocales() {
+        return List.of(Locale.FRENCH, Locale.GERMAN, Locale.ITALIAN, Locale.JAPANESE, Locale.KOREAN);
     }
 
     @Test

@@ -51,7 +51,7 @@ public final class MessageRenderer {
     private final Function<String, @Nullable Catalogue> catalogues;
     private final LocaleResolver resolver;
     private final Logger logger;
-    private final Set<Missing> reported = ConcurrentHashMap.newKeySet();
+    private final Set<MessageKey> reported = ConcurrentHashMap.newKeySet();
     private final Set<BadFormat> reportedFormats = ConcurrentHashMap.newKeySet();
     private final Set<BadText> reportedTexts = ConcurrentHashMap.newKeySet();
 
@@ -76,7 +76,7 @@ public final class MessageRenderer {
         Catalogue catalogue = catalogues.apply(translated.key().namespace());
         Catalogue.Match match = catalogue == null ? null : lookup(catalogue, translated.key().path(), locale);
         if (match == null) {
-            if (reported.add(new Missing(translated.key(), locale))) {
+            if (reported.add(translated.key())) {
                 log("Missing message {0} for {1}", translated.key().translationKey(), locale, null, null);
             }
             return Component.text(translated.key().translationKey());
@@ -87,21 +87,21 @@ public final class MessageRenderer {
                 return catalogue.argumentFree(match, entry -> MiniMessage.builder().tags(TagResolver.standard())
                         .build().deserialize(entry.template()));
             } catch (RuntimeException malformed) {
-                reportFormat(translated.key(), locale, "template", malformed);
+                reportFormat(translated.key(), match.locale(), "template", malformed);
                 return Component.text(template);
             }
         }
         List<TagResolver> arguments = new ArrayList<>();
         for (Arg arg : translated.args()) {
             arguments.add(argumentResolver(arg, locale,
-                    malformed -> reportFormat(translated.key(), locale, arg.name(), malformed)));
+                    malformed -> reportFormat(translated.key(), match.locale(), arg.name(), malformed)));
         }
         try {
             // Adventure gives the last-added resolver priority, including over built-in tags.
             return MiniMessage.builder().tags(TagResolver.resolver(TagResolver.standard(), TagResolver.resolver(arguments)))
                     .build().deserialize(template);
         } catch (RuntimeException malformed) {
-            reportFormat(translated.key(), locale, "template", malformed);
+            reportFormat(translated.key(), match.locale(), "template", malformed);
             return Component.text(template);
         }
     }
@@ -135,6 +135,7 @@ public final class MessageRenderer {
         });
     }
 
+    /** One warning for each argument in a catalogue language; the locale names the language file to correct. */
     private void reportFormat(MessageKey key, Locale locale, String argument, RuntimeException malformed) {
         if (reportedFormats.add(new BadFormat(key, locale, argument))) {
             log(INVALID_FORMAT, key.translationKey(), locale, argument, malformed);
@@ -287,7 +288,6 @@ public final class MessageRenderer {
         return match == null ? catalogue.match(path, catalogue.sourceLocale()) : match;
     }
 
-    private record Missing(MessageKey key, Locale locale) { }
     private record BadFormat(MessageKey key, Locale locale, String argument) { }
     private record BadText(String raw, String argument) { }
 }
