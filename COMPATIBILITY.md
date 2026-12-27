@@ -994,6 +994,24 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     `ConfigWriteRefusedException#getReason()` to the sender. If it ignores the exception, the sender does not learn that
     nothing was saved.
 
+#### User interfaces (7.12.2)
+
+- As of 7.12.2, a click outside the window with an empty cursor is cancelled in every chest screen the framework shows.
+  Previously the framework left this click uncancelled. It does nothing in the unmodified game, so players notice no
+  difference. Clicks outside the window with an item on the cursor are unchanged: without a storage binding they still
+  drop the item, and with one they are still cancelled.
+  - An `InventoryClickEvent` listener registered with `ignoreCancelled = true` no longer receives the empty click
+    outside a framework chest screen. A listener that needs it must be registered without `ignoreCancelled = true`.
+  - This applies to the screens of modules and of external plugins connected with `UltiToolsAPI.connect(this)`. Screens
+    that a plugin opens with `Bukkit.createInventory` are not affected. Module authors and external plugin developers
+    need no change for their own screens.
+
+- As of 7.12.2, the class name of the `InventoryHolder` of a framework chest screen contains `Menu`: the internal class
+  `ChestScreen` is now called `ChestMenuScreen`. Inventory plugins that recognise the screens of other plugins by such a
+  name now leave framework screens alone.
+  - The class is internal. To find out whether an inventory is a screen of your own module or plugin, use
+    `UiService#owns` instead of the holder's class or its name.
+
 ### Additional changes in 7.12.1
 
 This patch only fixes defects and adds no API for modules or plugins to call.

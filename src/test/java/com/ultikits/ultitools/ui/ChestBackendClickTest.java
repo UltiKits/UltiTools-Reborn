@@ -9,6 +9,7 @@ import com.ultikits.ultitools.ui.chest.PlayerViewerItems;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -27,6 +28,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 class ChestBackendClickTest extends ChestTestFixture {
@@ -230,6 +233,28 @@ class ChestBackendClickTest extends ChestTestFixture {
         open(grid(template, BindingMode.EDITABLE));
         assertThat(click(-999, ClickType.LEFT, InventoryAction.DROP_ALL_CURSOR).isCancelled()).isFalse();
         assertThat(click(-999, ClickType.RIGHT, InventoryAction.DROP_ONE_CURSOR).isCancelled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LEFT,STORAGE", "RIGHT,STORAGE", "SHIFT_LEFT,STORAGE", "MIDDLE,STORAGE", "DOUBLE_CLICK,STORAGE",
+            "LEFT,TEMPLATE", "RIGHT,TEMPLATE", "LEFT,UNBOUND", "RIGHT,UNBOUND"})
+    void anEmptyClickOutsideTheWindowIsCancelledInEveryGrid(ClickType type, String kind) {
+        open(switch (kind) {
+            case "STORAGE" -> grid(container(1, List.of(stack(Material.STONE, 8))), BindingMode.EDITABLE);
+            case "TEMPLATE" -> grid(service.container(ContainerSpec.template(1).build()), BindingMode.EDITABLE);
+            default -> Grid.builder(Text.plain("Icons"), 1)
+                    .set(0, 0, ItemSpec.builder(Material.DIAMOND).build(), event -> { }).build();
+        });
+        CancellationObserver observer = new CancellationObserver();
+        server.getPluginManager().registerEvents(observer, plugin);
+        assertThat(click(-999, type, InventoryAction.NOTHING).isCancelled()).isTrue();
+        assertThat(observer.cancelled).containsExactly(true);
+    }
+
+    /** Keep {@code Menu} in the holder's class name: other plugins recognise a menu by it. */
+    @Test void theHolderClassNameTellsOtherPluginsThatTheScreenIsAMenu() {
+        open(Grid.builder(Text.plain("Holder"), 1).build());
+        assertThat(top().getHolder(false).getClass().getName().toLowerCase(Locale.ROOT)).contains("menu");
     }
 
     @Test void bottomWhitelistStaysAllowedButCollectAndBundleAreBlocked() {

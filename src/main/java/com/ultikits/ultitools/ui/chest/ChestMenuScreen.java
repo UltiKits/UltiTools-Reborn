@@ -25,9 +25,14 @@ import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 
-/** One session's screen identity and last backend snapshot. The inventory holds display copies only. */
+/**
+ * One session's screen identity and last backend snapshot. The inventory holds display copies only.
+ *
+ * <p>Keep {@code Menu} in the class name: some inventory plugins recognise another plugin's screen only by a holder
+ * class name that contains {@code menu} or {@code gui}.
+ */
 @ApiStatus.Internal
-public final class ChestScreen implements SessionScreen {
+public final class ChestMenuScreen implements SessionScreen {
     private static final long DOUBLE_CLICK_NANOS = 250_000_000L;
     private final GridSession session;
     private final BackendCallbacks<?> callbacks;
@@ -45,7 +50,7 @@ public final class ChestScreen implements SessionScreen {
     private boolean reopening;
     private boolean closed;
 
-    ChestScreen(GridSession session, BackendCallbacks<?> callbacks, Scheduler scheduler, Grid grid, Component title) {
+    ChestMenuScreen(GridSession session, BackendCallbacks<?> callbacks, Scheduler scheduler, Grid grid, Component title) {
         this.session = session;
         this.callbacks = callbacks;
         this.scheduler = scheduler;
