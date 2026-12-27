@@ -34,6 +34,10 @@ final class ConfigTextRules {
     private static final List<String> TOKENS = Stream.of(COLOR_CODES.keySet(), FORMAT_CODES.keySet(), TAGS.keySet(), TEXTS.keySet(), PLAIN,
             ENDS, RESETS, List.of("&a", "&l", "x", "<bold>", "</bold>", "<red>", "</red>")).flatMap(tokens -> tokens.stream().sorted()).toList();
 
+    private final Deque<Scope> scopes = new ArrayDeque<>(List.of(new Scope("")));
+    private final List<Scope> ended = new ArrayList<>();
+    private final List<String[]> runs = new ArrayList<>();
+
     private static final class Scope {
         private final String tag;
         private final Set<String> formats = new TreeSet<>();
@@ -48,10 +52,6 @@ final class ConfigTextRules {
             return inner.equals(name()) || tag.equals("<" + inner + ">");
         }
     }
-
-    private final Deque<Scope> scopes = new ArrayDeque<>(List.of(new Scope("")));
-    private final List<Scope> ended = new ArrayList<>();
-    private final List<String[]> runs = new ArrayList<>();
 
     static void forEachRandomText(long seed, int count, BiConsumer<String, String> check) {
         Random random = new Random(seed);

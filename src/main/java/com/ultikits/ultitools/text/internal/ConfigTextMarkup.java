@@ -41,18 +41,6 @@ final class ConfigTextMarkup {
             Pattern.compile("[&\u00A7](?:#([0-9a-f]{6})|x((?:[&\u00A7][0-9a-f]){6})|([0-9a-fk-or]))", Pattern.CASE_INSENSITIVE);
     private static final Pattern SECTION_CODE = Pattern.compile("\u00A7[0-9a-fk-orx]?", Pattern.CASE_INSENSITIVE);
 
-    /** What the codes between one tag and its end add up to; the outermost scope has no tag. */
-    private static final class Scope {
-        private final String tag;
-        private final Set<TextDecoration> tagFormats = EnumSet.noneOf(TextDecoration.class);
-        private final Set<TextDecoration> formats = EnumSet.noneOf(TextDecoration.class);
-        private @Nullable TextColor color;
-        private boolean changed;
-        private boolean written;
-
-        private Scope(String tag) { this.tag = tag; }
-    }
-
     private final String raw;
     private final Set<String> names;
     private final TagResolver tags;
@@ -64,6 +52,18 @@ final class ConfigTextMarkup {
     /** Tags that a reset ended before the operator did. */
     private final List<String> endedTags = new ArrayList<>();
     private final List<Style> styles = new ArrayList<>();
+
+    /** What the codes between one tag and its end add up to; the outermost scope has no tag. */
+    private static final class Scope {
+        private final String tag;
+        private final Set<TextDecoration> tagFormats = EnumSet.noneOf(TextDecoration.class);
+        private final Set<TextDecoration> formats = EnumSet.noneOf(TextDecoration.class);
+        private @Nullable TextColor color;
+        private boolean changed;
+        private boolean written;
+
+        private Scope(String tag) { this.tag = tag; }
+    }
 
     private ConfigTextMarkup(String raw, Set<String> names, TagResolver tags) {
         this.raw = raw;
