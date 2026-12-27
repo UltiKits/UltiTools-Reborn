@@ -976,6 +976,9 @@ addresses from an error in the start-up log before you send it to an author.
 - As of 7.13.0, `Messages.shared` accepts a `ConfigText` and returns it in the forced language, or in the server's fallback
   language in automatic mode. Unlike a message of the language files, it does not change to each viewer's language: numbers
   and lengths of time in it are the same for everyone. To show them in each viewer's language, send the text to each player.
+- As of 7.13.0, a `BigDecimal` given to `Arg.number` or `Arg.of` is shown in scientific notation, such as `1E+400`, when
+  it has more than 309 digits before the decimal point. At most 309 significant digits are shown, and a number pattern in
+  the translation is not applied to it. Every other number looks the same as before. No action is needed.
 
 ### Configuration (7.13)
 

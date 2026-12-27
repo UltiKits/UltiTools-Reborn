@@ -49,6 +49,10 @@ public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.S
      * Returns a number formatted with the target locale unless the translation specifies a pattern.
      * The value must be immutable (use Integer, Long, Double, BigDecimal ...); a mutable Number such as
      * AtomicInteger makes equal texts unequal later and changes what renders.
+     * <p>
+     * As of 7.13.0, a {@link java.math.BigDecimal} with more than 309 digits before the decimal point is
+     * shown in scientific notation, such as {@code 1E+400}, with at most 309 significant digits, also when
+     * the translation specifies a pattern.
      */
     static Arg number(String name, Number value) {
         return new Numeric(name, value);

@@ -5,6 +5,8 @@ import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.LocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.text.ChoiceFormat;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -44,6 +46,8 @@ import org.jetbrains.annotations.Nullable;
 public final class MessageRenderer {
     private static final String INVALID_FORMAT = "Invalid format for {0} in {1}, argument {2}";
     private static final int REPORTED_TEXTS_MAX = 500;
+    /** The most digits a {@code double} has before the decimal point. */
+    private static final int MAX_INTEGER_DIGITS = 309;
     private final Function<String, @Nullable Catalogue> catalogues;
     private final LocaleResolver resolver;
     private final Logger logger;
@@ -191,7 +195,17 @@ public final class MessageRenderer {
         if (arguments.hasNext() || (!pattern.contains("#") && !pattern.contains("0"))) {
             throw new IllegalArgumentException("Number pattern expected");
         }
-        return Component.text(new DecimalFormat(pattern, DecimalFormatSymbols.getInstance(symbols)).format(numeric.value()));
+        return Component.text(format(new DecimalFormat(pattern, DecimalFormatSymbols.getInstance(symbols)), numeric.value()));
+    }
+
+    /** Formats a number; a decimal with more than 309 digits before the point uses scientific notation. */
+    private static String format(NumberFormat format, Number value) {
+        if (value instanceof BigDecimal decimal && decimal.signum() != 0
+                && (long) decimal.precision() - decimal.scale() > MAX_INTEGER_DIGITS) {
+            // Rounding leaves a negative scale, for which toString always writes an exponent.
+            return decimal.round(new MathContext(MAX_INTEGER_DIGITS)).toString();
+        }
+        return format.format(value);
     }
 
     private static Component choice(Arg.Numeric numeric, ArgumentQueue arguments, Context context) {
@@ -223,7 +237,7 @@ public final class MessageRenderer {
     private Component defaultValue(Arg arg, Locale locale) {
         return switch (arg) {
             case Arg.Unparsed unparsed -> Component.text(unparsed.value());
-            case Arg.Numeric numeric -> Component.text(NumberFormat.getNumberInstance(locale).format(numeric.value()));
+            case Arg.Numeric numeric -> Component.text(format(NumberFormat.getNumberInstance(locale), numeric.value()));
             case Arg.Moment moment -> Component.text(defaultTimeFormat(temporal(moment)).withLocale(locale).format(temporal(moment)));
             case Arg.Span span -> duration(span.value(), locale);
             case Arg.Localized localized -> render(localized.value(), locale);
