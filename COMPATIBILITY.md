@@ -918,6 +918,18 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Commands (7.13.1)
 
+- As of 7.13.1, a `@CmdMapping` format that uses the name of a required parameter more than once, such as
+  `swap <key> <count> <key>`, logs one warning at registration for each repeated name. It names the module or external
+  plugin, the method and the format. Before, nothing was logged. The command still registers and runs, and the method
+  still receives only the last value; the earlier ones are lost. `transfer <player> <amount> <player>` therefore acts on
+  the second player only. If you see the warning, give each placeholder its own name and its own `@CmdParam`.
+- As of 7.13.1, two arguments on one path of a `@CmdMapping` command never share a name in the command tree that players
+  receive. Before, typing such a command could close the player's game. The input hint shows the later one with a trailing
+  underscore, such as `<key_>`. The `args` entry that the framework adds for surplus text is renamed in the same way after
+  a parameter named `args`, also in a correct format such as `over <args> <count>`. Usage replies, generated help and the
+  values that methods receive do not change. No action is needed. Trees that you build yourself in a `BrigadierCommand`
+  are sent as you wrote them.
+
 #### User interfaces and messages (7.13.1)
 
 #### Recipes (7.13.1)
