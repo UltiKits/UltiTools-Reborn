@@ -921,11 +921,11 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 #### Data snapshots (7.14)
 
-- As of 7.14.0, on `datasource.type: sqlite` UltiTools saves a checked copy of the data it manages in
+- As of 7.14.0, on `datasource.type: sqlite` or `json` UltiTools saves a checked copy of the data it manages in
   `plugins/UltiTools/snapshots`: once a day, and before a changed version of UltiTools, a module or an external plugin
   opens its data. Before, it kept no copy. A daily snapshot has the data of UltiTools itself, of modules and of external
   plugins, as far as the framework has opened it since the start; data that is first used after the daily snapshot is in
-  the next one. A `data.db` that a plugin opens itself is not included and not touched. JSON data is not saved.
+  the next one. A `data.db` that a plugin opens itself is not included and not touched.
 - Module authors and external plugin developers have nothing to do. A version change is noticed by the `version` in the
   descriptor, so two different builds with the same version, for example of a `-SNAPSHOT`, count as the same. A plugin
   should not open its framework-managed file a second time with its own connection.
@@ -938,6 +938,11 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   ones failed or are empty, and folders you renamed, come on top of that. UltiTools checks the free space of the disk,
   but it cannot see a limit that a hosting panel sets for one server. Data over 1 GB is not saved. A database near 1 GB
   that is written to all the time can pause for up to about a second once a day.
+- After a change of `datasource.type`, the last good copy of the data in the old type stays until you delete it, however
+  many newer snapshots there are.
+- On JSON, a snapshot has one zip file for each module or plugin. Folders with `.json` files that a plugin keeps in its
+  `data` folder beside its tables are copied too; if UltiTools has no right to read one of them, this plugin is missing
+  in the snapshot and a warning names the folder. A call of `flush()` waits while the data of this plugin is copied.
 - MySQL data is not saved. Five minutes after a start with changed versions, the log names them and gives the command
   to export the data by hand.
 - Each folder has a `RESTORE.txt` with the steps to restore by hand. The data of UltiTools itself, for example the items
