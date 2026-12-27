@@ -116,7 +116,7 @@ class PlayerJoinListenerTest {
                 return transfer;
             }
         };
-        server.getCommandMap().register("test", new Command("papi") {
+        server.getCommandMap().register("test", new Command("placeholderapi") {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {
                 commands.add(String.join(" ", args));
@@ -127,7 +127,7 @@ class PlayerJoinListenerTest {
     }
 
     @Test
-    void failedDownloadDoesNotReload() {
+    void failedDownloadDoesNotRegister() {
         var commands = recordActions();
         try (var api = mockStatic(PlaceholderAPI.class)) {
             api.when(() -> PlaceholderAPI.isRegistered(anyString()))
@@ -161,7 +161,7 @@ class PlayerJoinListenerTest {
     }
 
     @Test
-    void reloadsOnceForCompletedDownloadsAndLeavesExistingFilesAlone() throws IOException {
+    void registersEachCompletedDownloadOnceAndLeavesExistingFilesAlone() throws IOException {
         var commands = recordActions();
         var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
         Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
@@ -182,12 +182,13 @@ class PlayerJoinListenerTest {
             server.getScheduler().performTicks(100);
             listener.onPlayerJoin(event);
             server.getScheduler().performTicks(200);
-            assertThat(commands).containsExactly("download math", "download localtime", "reload");
+            assertThat(commands).containsExactly("download math", "download localtime",
+                    "register Expansion-math.jar", "register Expansion-localtime.jar");
         }
     }
 
     @Test
-    void staggeredDownloadsReloadOnceAfterBothFinish() throws IOException {
+    void completedDownloadsNeverReloadPlaceholderApi() throws IOException {
         var commands = recordActions();
         var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
         Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
@@ -197,11 +198,101 @@ class PlayerJoinListenerTest {
             listener.onPlayerJoin(event);
             server.getScheduler().performTicks(100);
             writeExpansion(folder.resolve("Expansion-math.jar"));
-            server.getScheduler().performTicks(60);
-            assertThat(commands).doesNotContain("reload");
             writeExpansion(folder.resolve("Expansion-localtime.jar"));
             server.getScheduler().performTicks(1400);
-            assertThat(commands).containsExactly("download math", "download localtime", "reload");
+            assertThat(commands).contains("download math", "download localtime").doesNotContain("reload");
+        }
+    }
+
+    @Test
+    void registersEachFinishedDownloadWithoutWaitingForTheOthers() throws IOException {
+        var commands = recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !List.of("math", "localtime").contains(call.getArgument(0)));
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            writeExpansion(folder.resolve("Expansion-math.jar"));
+            server.getScheduler().performTicks(2);
+            assertThat(commands).containsExactly("download math", "download localtime",
+                    "register Expansion-math.jar");
+            writeExpansion(folder.resolve("Expansion-localtime.jar"));
+            server.getScheduler().performTicks(1400);
+            assertThat(commands).containsExactly("download math", "download localtime",
+                    "register Expansion-math.jar", "register Expansion-localtime.jar");
+        }
+    }
+
+    @Test
+    void downloadFinishingAfterTheRetryDelayStillRegisters() throws IOException {
+        var commands = recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !"math".equals(call.getArgument(0)));
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(1400);
+            // The unfinished transfer still holds its reservation.
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            assertThat(commands).containsExactly("download math");
+            writeExpansion(folder.resolve("Expansion-math.jar"));
+            server.getScheduler().performTicks(2);
+            assertThat(commands).containsExactly("download math", "register Expansion-math.jar");
+        }
+    }
+
+    @Test
+    void registersOnTheServerThread() throws Exception {
+        var commands = recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !"math".equals(call.getArgument(0)));
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            CompletableFuture.runAsync(() -> {
+                try {
+                    writeExpansion(folder.resolve("Expansion-math.jar"));
+                } catch (IOException error) {
+                    throw new java.io.UncheckedIOException(error);
+                }
+            }).get(10, TimeUnit.SECONDS);
+            assertThat(commands).containsExactly("download math");
+            server.getScheduler().performTicks(2);
+            assertThat(commands).containsExactly("download math", "register Expansion-math.jar");
+        }
+    }
+
+    @Test
+    void skipsRegistrationWhenAlreadyRegisteredOrPlaceholderApiIsDisabled() throws IOException {
+        var commands = recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        List<String> missing = new ArrayList<>(List.of("server", "math", "localtime"));
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !missing.contains(call.getArgument(0)));
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(130);
+            writeExpansion(folder.resolve("Expansion-server.jar"));
+            server.getScheduler().performTicks(2);
+            assertThat(commands).contains("register Expansion-server.jar");
+            commands.clear();
+
+            missing.remove("math");
+            writeExpansion(folder.resolve("Expansion-math.jar"));
+            server.getScheduler().performTicks(2);
+            assertThat(commands).isEmpty();
+
+            server.getPluginManager().disablePlugin(placeholderApi);
+            writeExpansion(folder.resolve("Expansion-localtime.jar"));
+            server.getScheduler().performTicks(1400);
+            assertThat(commands).isEmpty();
         }
     }
 
@@ -221,7 +312,8 @@ class PlayerJoinListenerTest {
             server.getScheduler().performTicks(1400);
             listener.onPlayerJoin(event);
             server.getScheduler().performTicks(100);
-            assertThat(commands).containsExactly("download math", "download localtime", "reload");
+            assertThat(commands).containsExactly("download math", "download localtime",
+                    "register Expansion-localtime.jar");
         }
     }
 
@@ -268,6 +360,55 @@ class PlayerJoinListenerTest {
                 assertThat(files.filter(path -> !path.equals(existing)).toList())
                         .singleElement().satisfies(path -> assertThat(path).hasContent("incomplete"));
             }
+        }
+    }
+
+    @Test
+    void truncatedFileReportedAsCompleteIsSetAsideAndNotRegistered() throws IOException {
+        var commands = recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !"math".equals(call.getArgument(0)));
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            Path math = Files.writeString(folder.resolve("Expansion-math.jar"), "incomplete");
+            transfers.get("math").complete(math.toFile());
+            server.getScheduler().performTicks(1400);
+            assertThat(commands).containsExactly("download math");
+            assertThat(math).doesNotExist();
+            try (var files = Files.list(folder)) {
+                assertThat(files.toList()).singleElement().satisfies(path -> assertThat(path).hasContent("incomplete"));
+            }
+        }
+    }
+
+    @Test
+    void registeringKeepsSettingsEditedSinceStartup() throws IOException {
+        recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        Path config = Files.writeString(placeholderApi.getDataFolder().toPath().resolve("config.yml"), "date_format: startup\n");
+        placeholderApi.reloadConfig();
+        // PlaceholderAPI saves its settings in memory when an expansion adds a missing default.
+        server.getCommandMap().getKnownCommands().put("placeholderapi", new Command("placeholderapi") {
+            @Override
+            public boolean execute(CommandSender sender, String label, String[] args) {
+                placeholderApi.getConfig().set("expansions.math.decimals", 3);
+                placeholderApi.saveConfig();
+                return true;
+            }
+        });
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !"math".equals(call.getArgument(0)));
+            Files.writeString(config, "date_format: operator\n");
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            writeExpansion(folder.resolve("Expansion-math.jar"));
+            server.getScheduler().performTicks(2);
+            assertThat(config).content().contains("decimals: 3").contains("date_format: operator");
         }
     }
 
@@ -460,7 +601,7 @@ class PlayerJoinListenerTest {
                 // Act
                 listener.onPlayerJoin(event);
 
-                // Five downloads and one shared installation check.
+                // Five downloads and one shared release of their reservations.
                 // 每个未注册的 placeholder 会调度一个下载任务
                 assertThat(server.getScheduler().getPendingTasks().size()).isGreaterThanOrEqualTo(5);
             }
@@ -524,8 +665,8 @@ class PlayerJoinListenerTest {
         }
 
         @Test
-        @DisplayName("Check installation after the scheduled downloads")
-        void installationCheckShouldBeScheduledAfterDownloads() {
+        @DisplayName("Release the reservations after the scheduled downloads")
+        void reservationReleaseShouldBeScheduledAfterDownloads() {
             // Arrange
             PlayerMock player = server.addPlayer("TestPlayer");
             PlayerJoinEvent event = new PlayerJoinEvent(player, "TestPlayer joined");
@@ -541,7 +682,7 @@ class PlayerJoinListenerTest {
                 // Act
                 listener.onPlayerJoin(event);
 
-                // Two downloads and one shared installation check.
+                // Two downloads and one shared release of their reservations.
                 assertThat(server.getScheduler().getPendingTasks().size()).isGreaterThanOrEqualTo(3);
             }
         }

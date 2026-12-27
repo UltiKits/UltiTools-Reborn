@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadFactory;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -27,6 +30,7 @@ import javax.mail.internet.MimeMessage;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.services.EmailService;
+import com.ultikits.ultitools.utils.FrameworkTls;
 
 /**
  * Default implementation of EmailService using JavaMail.
@@ -52,13 +56,20 @@ public class DefaultEmailService implements EmailService {
     private static final String HOST_MISMATCH = "the server's certificate is not valid for the name in "
             + "email.smtp.host. Set email.smtp.host to a DNS name that the certificate covers, then run /ul reload.";
 
+    /** One thread for each email of the asynchronous methods, which keeps them off the JVM's common pool. */
+    private static final ThreadFactory MAIL_THREADS = Thread.ofVirtual().name("UltiTools-Mail-", 0)
+            .inheritInheritableThreadLocals(false).factory();
+
+    /** The asynchronous emails that can be sent at the same time; the others wait. */
+    private final Semaphore mailSlots = new Semaphore(4, true);
+
     private volatile String lastError;
 
     /**
      * Creates a session with the settings in {@code config}. Every email and every connection test gets its own, so
      * each uses the settings of the last {@code /ul reload}. A session holds settings only, no connection or thread.
      */
-    private static Session createSession(FileConfiguration config) {
+    private static Session createSession(FileConfiguration config) throws MessagingException {
         Properties props = new Properties();
         String host = config.getString("email.smtp.host", "");
         int port = config.getInt("email.smtp.port", 587);
@@ -82,6 +93,16 @@ public class DefaultEmailService implements EmailService {
         if (starttls) {
             props.put("mail.smtp.starttls.enable", "true");
             props.put("mail.smtp.starttls.required", "true");
+        }
+
+        if (ssl || starttls) {
+            try {
+                props.put("mail.smtp.ssl.socketFactory", FrameworkTls.socketFactory());
+            } catch (IOException e) {
+                throw new MessagingException(e.getMessage(), e);
+            }
+            // Use only this factory; JavaMail would otherwise fall back to the process-wide default one.
+            props.put("mail.smtp.socketFactory.fallback", "false");
         }
 
         final String username = config.getString("email.smtp.username", "");
@@ -169,12 +190,12 @@ public class DefaultEmailService implements EmailService {
 
     @Override
     public CompletableFuture<Boolean> sendEmailAsync(String to, String subject, String content) {
-        return CompletableFuture.supplyAsync(() -> sendEmail(to, subject, content));
+        return sendAsync(() -> sendEmail(to, subject, content));
     }
 
     @Override
     public CompletableFuture<Boolean> sendHtmlEmailAsync(String to, String subject, String htmlContent) {
-        return CompletableFuture.supplyAsync(() -> sendHtmlEmail(to, subject, htmlContent));
+        return sendAsync(() -> sendHtmlEmail(to, subject, htmlContent));
     }
 
     @Override
@@ -211,8 +232,19 @@ public class DefaultEmailService implements EmailService {
     @Override
     public CompletableFuture<Boolean> sendVerificationCodeEmailAsync(String to, String verificationCode,
                                                                       String serverName, int expiryMinutes) {
-        return CompletableFuture.supplyAsync(() -> 
-            sendVerificationCodeEmail(to, verificationCode, serverName, expiryMinutes));
+        return sendAsync(() -> sendVerificationCodeEmail(to, verificationCode, serverName, expiryMinutes));
+    }
+
+    /** Gives the slot back before the result is published, so a callback can wait for another email. */
+    private CompletableFuture<Boolean> sendAsync(BooleanSupplier send) {
+        return CompletableFuture.supplyAsync(() -> {
+            mailSlots.acquireUninterruptibly();
+            try {
+                return send.getAsBoolean();
+            } finally {
+                mailSlots.release();
+            }
+        }, task -> MAIL_THREADS.newThread(task).start());
     }
 
     @Override
