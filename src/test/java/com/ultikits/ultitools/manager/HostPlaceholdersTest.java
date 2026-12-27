@@ -390,6 +390,28 @@ class HostPlaceholdersTest {
         assertThat(registry.getExpansions()).singleElement().isSameAs(foreign);
     }
 
+    /** An expansion that PlaceholderAPI loads from a file, as {@code placeholderapi register <file name>} does. */
+    public static class Downloaded extends PlaceholderExpansion {
+        @Override public String getIdentifier() { return "math"; }
+        @Override public String getAuthor() { return "clip"; }
+        @Override public String getVersion() { return "2.0.2"; }
+        @Override public String onRequest(OfflinePlayer viewer, String requested) { return "downloaded " + requested; }
+    }
+
+    public static class DownloadedShop extends Downloaded {
+        @Override public String getIdentifier() { return "shop"; }
+    }
+
+    @Test
+    void registeringADownloadedExpansionLeavesOursAlone() {
+        of("Shop", new Coins()).register(ledger);
+        assertThat(registry.register(Downloaded.class)).isPresent();
+        assertThat(registry.register(DownloadedShop.class)).isEmpty();
+        assertThat(show(null, "%shop_coins% %math_1%")).isEqualTo("7 downloaded 1");
+        ledger.unwind(new IllegalStateException());
+        assertThat(show(null, "%shop_coins% %math_1%")).isEqualTo("%shop_coins% downloaded 1");
+    }
+
     @Test
     void withdrawingRemovesOnlyItsOwnObject() {
         of("Shop", new Coins(), new Kept()).register(ledger);
