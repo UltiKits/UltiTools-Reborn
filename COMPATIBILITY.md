@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712) and [7.13](#713).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712), [7.13](#713) and [7.14](#714).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -43,7 +43,8 @@ As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Centr
 As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
 As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
 As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
-As of `7.13.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
+As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
+As of `7.14.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -905,6 +906,44 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.14
+
+If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Placeholders (7.14)
+
+### Players (7.14)
+
+### Storage (7.14)
+
+#### Data snapshots (7.14)
+
+- As of 7.14.0, on `datasource.type: sqlite` UltiTools saves a checked copy of the data it manages once a day in
+  `plugins/UltiTools/snapshots`. Before, it kept no copy. A snapshot has the data of UltiTools itself, of modules and
+  of external plugins, as far as the framework has opened it since the start; data that is first used after the daily
+  snapshot is in the next one. A `data.db` that a plugin opens itself is not included and not touched. JSON and MySQL
+  data is not saved.
+- Module authors and external plugin developers have nothing to do. A plugin should not open its framework-managed file
+  a second time with its own connection.
+- Server owners: the 3 newest snapshots stay. They take up to 4 times the size of the data, for example about 400 MB for
+  100 MB. Good copies that stay longer because newer ones failed or are empty, and folders you renamed, come on top of
+  that. UltiTools checks the free space of the disk, but it cannot see a limit that a hosting panel sets for one server.
+  Data over 1 GB is not saved. A database near 1 GB that is written to all the time can pause for up to about a second
+  once a day.
+- Each folder has a `RESTORE.txt` with the steps to restore by hand. The data of UltiTools itself, for example the items
+  still owed to players and what players switched on or off, goes back as a whole. Rename a folder to keep it for good.
+- To turn the feature off, add `snapshots.enabled: false` to `plugins/UltiTools/config.yml` and run `/ul reload`. An
+  existing file does not get the new key.
+
+### User interfaces and messages (7.14)
+
+### Module loading and components (7.14)
+
+### Test kit (7.14)
+
 ## 7.13
 
 If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
@@ -1034,8 +1073,6 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   code and give it its own settings.
 - As of 7.13.1, with `-DsocksProxyHost` the panel connection goes through that proxy, as the framework's other requests
   already did. Previously it connected directly. Without that option nothing changes.
-
-#### Logging (7.13.1)
 
 ### Commands (7.13)
 
@@ -2980,7 +3017,8 @@ existing changes, and code that already does the same can stay.
   can call it on the server thread without their own dependency on PlaceholderAPI, and an external plugin does not have
   to be connected. Insert the result as a value, never into a MiniMessage template. A hook of your own can stay.
 - As of 7.10.0, modules and connected external plugins can inject `RecipeService`. Recipes registered with it are
-  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. Recipes added with
+  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. As of 7.13.1, they are
+  not removed when the server stops with players online (see [Recipes (7.13.1)](#recipes-7131)). Recipes added with
   `Bukkit.addRecipe` behave as before.
 
 As of 7.10.0, `TeleportService#teleportNow` and `TeleportService#startWarmup` report whether a teleport
@@ -3204,6 +3242,8 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.12.1 | `71201` |
 | 7.12.2 | `71202` |
 | 7.13.0 | `71300` |
+| 7.13.1 | `71301` |
+| 7.14.0 | `71400` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
