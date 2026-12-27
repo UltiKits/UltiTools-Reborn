@@ -11,18 +11,18 @@ import org.bukkit.plugin.java.JavaPlugin;
 @CmdExecutor(alias = "testkitrestartfixture")
 public class RestartFixtureCommand extends BaseCommandExecutor {
     @CmdMapping(format = "store <label>")
-    public void store(@CmdSender CommandSender sender, @CmdParam("label") String label) {
+    public void store(@CmdParam("label") String label) {
         plugin().stored().insert(new StoredNote(label));
     }
 
     /** The control: nothing ever saves this one. */
     @CmdMapping(format = "remember <label>")
-    public void remember(@CmdSender CommandSender sender, @CmdParam("label") String label) {
+    public void remember(@CmdParam("label") String label) {
         plugin().unsaved.add(label);
     }
 
     @CmdMapping(format = "crash-before-commit <label>")
-    public void crashBeforeCommit(@CmdSender CommandSender sender, @CmdParam("label") String label) throws Exception {
+    public void crashBeforeCommit(@CmdParam("label") String label) throws Exception {
         plugin().stored().transaction(() -> {
             plugin().stored().insert(new StoredNote(label));
             Runtime.getRuntime().halt(1);
@@ -31,7 +31,7 @@ public class RestartFixtureCommand extends BaseCommandExecutor {
     }
 
     @CmdMapping(format = "fail-on-disable")
-    public void failOnDisable(@CmdSender CommandSender sender) {
+    public void failOnDisable() {
         plugin().failOnDisable = true;
     }
 

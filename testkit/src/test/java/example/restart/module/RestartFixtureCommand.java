@@ -14,18 +14,18 @@ public class RestartFixtureCommand extends BaseCommandExecutor {
     private RestartFixtureModule module;
 
     @CmdMapping(format = "store <label>")
-    public void store(@CmdSender CommandSender sender, @CmdParam("label") String label) {
+    public void store(@CmdParam("label") String label) {
         module.getDataOperator(StoredNote.class).insert(new StoredNote(label));
     }
 
     /** The control: nothing ever saves this one. */
     @CmdMapping(format = "remember <label>")
-    public void remember(@CmdSender CommandSender sender, @CmdParam("label") String label) {
+    public void remember(@CmdParam("label") String label) {
         module.unsaved.add(label);
     }
 
     @CmdMapping(format = "fail-on-unregister")
-    public void failOnUnregister(@CmdSender CommandSender sender) {
+    public void failOnUnregister() {
         module.failOnUnregister = true;
     }
 
