@@ -976,6 +976,22 @@ placeholders are not registered again. Restart the server.
     permission that it needs. An existing `config.yml` is not changed; without these keys the defaults apply.
   - **Module authors and external plugin developers:** toggles appear on the page without further code. A toggle that an
     operator has set answers with that value, whatever the player chose, and `PlayerToggle.reason` returns `FIXED`.
+- As of 7.14.0, modules and connected external plugins can inject `PlayerHolds` to keep a player's inventory and
+  experience for the length of a game. Nothing changes on a server where nobody calls `take`: no table, no command and
+  no stored data are added.
+  - What you do not take stays the player's own, also when they die during the game. In the death event, clear only what
+    belongs to your game: leave the dropped items alone if you took only the experience, and the dropped experience if
+    you took only the inventory.
+  - While one module or plugin holds a player's inventory, deliveries of every other owner count as undelivered, because
+    anything given now would be lost with the inventory of the game. `UiService.canDeliver` returns false, and
+    `UiService.deliver` reports every item in `Delivery.undelivered()`: handle this as for a full inventory. A
+    `SlotContainer` passes the items it returns to its undelivered handler. `OwedItems` keeps items `WAITING` until the
+    player has their own inventory again, and then hands them over; you need not do anything.
+  - **Operators:** end every game before you downgrade below 7.14.0, or let all players leave, and stop the server
+    normally. An older version does not know the record `ultitools:player_hold` in the player's data. A player who is
+    still held then keeps the inventory of the game and does not get their own things back while the older version runs.
+    When 7.14.0 or later runs again and the player joins, their own things replace everything they have by then, so all
+    items, and the experience if it was held, that they gained under the older version are lost.
 
 ### Storage (7.14)
 

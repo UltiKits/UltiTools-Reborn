@@ -199,6 +199,11 @@ public final class OwedItemManager implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onRespawn(PlayerPostRespawnEvent event) { deliverAll(event.getPlayer()); }
 
+    /** The player has their own inventory again. Opens nothing on a server that owes no items. */
+    void handOverTo(Player player) {
+        if (opened.get() && !stopping) { deliverAll(player); }
+    }
+
     private void deliverAll(Player player) {
         deliver(player, null).whenComplete((outcome, failure) -> {
             if (failure != null) { log(Level.WARNING, "Could not deliver the items owed to " + player.getUniqueId(), failure); }
@@ -300,7 +305,7 @@ public final class OwedItemManager implements Listener {
 
     /** Runs on the player's thread. Returns what the player did not receive. */
     private static List<ItemStack> insert(Player player, List<ItemStack> items) {
-        if (!player.isOnline() || player.isDead()) { return items; }
+        if (!player.isOnline() || player.isDead() || PlayerHoldRecord.coversInventory(player)) { return items; }
         List<ItemStack> left = new ArrayList<>();
         for (ItemStack item : items) { left.addAll(player.getInventory().addItem(item.clone()).values()); }
         if (!left.equals(items)) {

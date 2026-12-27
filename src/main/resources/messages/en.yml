@@ -194,6 +194,14 @@ install:
   reason:
     licence_required: "Cannot install <module> <version>: this version requires a licence and is not offered for public download. Nothing was written to the modules folder."
     integrity_failed: "Refused to install <module> <version>: the file did not pass its integrity check against the catalogue (its SHA-256 or size does not match, or the catalogue gave no usable hash or size). Nothing was written to the modules folder."
+hold:
+  refused:
+    busy: "<red>Not possible now: <owner> is still keeping your things. Leave there first."
+    dead: "<red>Not possible while you are dead."
+    full: "<red>Your inventory has no room for what you are holding or have in an open screen. Make room first."
+    item: "<red>The item in slot <slot:'0'> of your inventory cannot be kept safely. Put it into a chest first."
+    not_saved: "<red>Not possible now: this server is not saving your inventory. Tell an administrator."
+  unreadable: "<red>Your things are being kept, but could not be given back. They are not lost. Tell an administrator."
 snapshot:
   saved: "Data snapshot saved and checked: <folder> (<count:'0'> data file(s), <rows:'#,##0'> rows, <size>, <seconds:'0.0'> s)."
   damaged: "The data snapshot does not contain <name>, because <file> is damaged (<error>). <hint>"

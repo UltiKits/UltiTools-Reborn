@@ -1,0 +1,5 @@
+name: TestKitHoldsPlugin
+main: example.holds.plugin.HoldsFixturePlugin
+version: '1.0'
+api-version: '26.3'
+depend: [UltiTools]

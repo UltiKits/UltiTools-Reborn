@@ -497,7 +497,8 @@ jobs:
           failsafe:integration-test@also-install-module failsafe:verify@also-install-module \
           failsafe:integration-test@test-player failsafe:verify@test-player \
           failsafe:integration-test@restart-plugin failsafe:verify@restart-plugin \
-          failsafe:integration-test@restart-module failsafe:verify@restart-module
+          failsafe:integration-test@restart-module failsafe:verify@restart-module \
+          failsafe:integration-test@player-holds failsafe:verify@player-holds
 
     - name: Check the real-server test passed and print startup/shutdown milliseconds
       if: steps.changes.outputs.build == 'true'
@@ -514,7 +515,8 @@ jobs:
           --require-executed also-install-module "$package.ModuleAServerIT" \
           --require-executed test-player "$package.TestPlayerServerIT" \
           --require-executed restart-plugin "$package.RestartServerIT" \
-          --require-executed restart-module "$package.RestartModuleServerIT"
+          --require-executed restart-module "$package.RestartModuleServerIT" \
+          --require-executed player-holds "$package.PlayerHoldsServerIT"
 
     - name: Check installed JARs after demo verification
       if: steps.changes.outputs.build == 'true'

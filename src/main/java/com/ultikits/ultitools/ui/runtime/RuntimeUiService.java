@@ -21,7 +21,9 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.LogRecord;
 import org.bukkit.Bukkit;
@@ -44,13 +46,21 @@ final class RuntimeUiService implements UiService, ContainerHost {
     /** When a restored screen was last reported, on the runtime's monotonic clock. */
     @Nullable Long restoredWarningAt;
     private final List<PendingDelivery> pendingDeliveries = new ArrayList<>();
+    private final Function<Player, InventoryHold> holds;
 
-    RuntimeUiService(UiRuntime runtime, UiOwner owner, boolean unloaded) {
+    RuntimeUiService(UiRuntime runtime, UiOwner owner, boolean unloaded, Function<Player, InventoryHold> holds) {
+        this.holds = holds;
         this.runtime = runtime;
         ownerIdentity = owner;
         this.unloaded = unloaded;
     }
     @Override public String owner() { return ownerIdentity.name(); }
+    /** Whether this owner took the player's own inventory. */
+    boolean holds(Player player) { return holds.apply(player) == InventoryHold.OWN; }
+    @Override public boolean holds(UUID id) {
+        Player player = Bukkit.getPlayer(id);
+        return player != null && holds(player);
+    }
     @Override public <R> UiSession<R> show(Player viewer, UiIntent<R> intent) {
         return show(viewer, intent, ShowOptions.defaults());
     }
@@ -146,7 +156,8 @@ final class RuntimeUiService implements UiService, ContainerHost {
             immediate = unloading; // This is the unloading thread, where deliver does not wait for an entity task.
             earlier = pendingDeliveries.stream().filter(delivery -> delivery.lane.equals(lane)).toList();
         }
-        if (!player.isOnline() || lane.isRetired() || (!immediate && lane.isOutOfWorld())) { return false; }
+        if (!player.isOnline() || lane.isRetired() || (!immediate && lane.isOutOfWorld())
+                || holds.apply(player) == InventoryHold.FOREIGN) { return false; }
         ItemStack[] storage = player.getInventory().getStorageContents();
         earlier.forEach(delivery -> new DeliveryWork(player, delivery.items).fits(storage));
         return new DeliveryWork(player, stacks).fits(storage);
@@ -166,15 +177,24 @@ final class RuntimeUiService implements UiService, ContainerHost {
     }
 
     /** Settles this player's opted-in returns now. A settled return may start another, so look again each time. */
-    void settleQuitReturns(UUID player) {
+    void settleQuitReturns(Player player) {
+        boolean all = holds(player);
+        settleReturns(player, false, delivery -> delivery.duringQuit || all);
+    }
+
+    /** See {@link UiRuntime#settleReturns}. */
+    boolean settleReturns(Player player, boolean keep) { return settleReturns(player, keep, delivery -> true); }
+
+    private boolean settleReturns(Player player, boolean keep, Predicate<PendingDelivery> which) {
         while (true) {
             Optional<PendingDelivery> next;
             synchronized (runtime.lock) {
-                next = pendingDeliveries.stream().filter(delivery -> delivery.duringQuit
-                        && delivery.player.getUniqueId().equals(player)).findFirst();
+                next = pendingDeliveries.stream().filter(which.and(delivery ->
+                        delivery.player.getUniqueId().equals(player.getUniqueId()))).findFirst();
             }
-            if (next.isEmpty()) { return; }
-            next.get().settle(true);
+            if (next.isEmpty()) { return true; }
+            if (keep && !new DeliveryWork(player, next.get().items).fits(player.getInventory().getStorageContents())) { return false; }
+            next.get().settle(!keep);
         }
     }
 
@@ -219,7 +239,8 @@ final class RuntimeUiService implements UiService, ContainerHost {
             lane = runtime.lane(player);
         }
         @Override public void run() { settle(false); }
-        private void settle(boolean quitting) {
+        /** @param last whether the server or the framework replaces the player's inventory right after this */
+        private void settle(boolean last) {
             synchronized (runtime.lock) {
                 if (started) { return; }
                 started = true;
@@ -228,7 +249,13 @@ final class RuntimeUiService implements UiService, ContainerHost {
             DeliveryWork work = new DeliveryWork(player, items);
             try {
                 // As ContainerSpec.Builder#returnDuringQuit documents, a dead player's quit returns go to the handler.
-                if (player.isOnline() && !lane.isRetired() && !(quitting && player.isDead())) { work.give(!quitting); }
+                InventoryHold hold = holds.apply(player);
+                if (last && hold == InventoryHold.OWN) {
+                    work.discard();
+                } else if (hold != InventoryHold.FOREIGN && player.isOnline() && !lane.isRetired()
+                        && !(last && player.isDead())) {
+                    work.give(!last);
+                }
             } catch (Throwable failure) {
                 runtime.warn(owner(), "Item delivery failed", failure);
                 UiRuntime.rethrowFatal(failure);
@@ -252,6 +279,13 @@ final class RuntimeUiService implements UiService, ContainerHost {
             given = new ArrayList<>(items.stream().map(ignored -> ItemStack.empty()).toList());
             dropped = new ArrayList<>(given);
             remaining = new ArrayList<>(items);
+        }
+        /** Counts everything as given to an inventory that is void: whoever took the player's own one put it there. */
+        void discard() {
+            for (int index = 0; index < items.size(); index++) {
+                given.set(index, items.get(index));
+                remaining.set(index, ItemStack.empty());
+            }
         }
         void give(boolean dropOverflow) {
             PlayerInventory inventory = player.getInventory();

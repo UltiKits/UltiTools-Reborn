@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BiConsumer;
@@ -98,6 +99,12 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
     }
     @Override public GestureEngine engine() { return engine; }
     boolean deferEnd(Runnable end) { return engine.deferEnd(end); }
+
+    @Override public void endGame(UiOwner owner, UUID player) {
+        checkThread();
+        OwnerContainers group = owners.get(owner);
+        if (group != null) { group.containers.forEach(container -> container.endGame(player)); }
+    }
 
     /** Shortens only the test budget, without replacing the service's absolute deadline. */
     void unloadWaitOverride(Duration wait) {

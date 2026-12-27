@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.container;
 import com.ultikits.ultitools.ui.ContainerChanges;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,9 +19,24 @@ final class ContributionLedger {
     // Per player, put-ins minus take-outs: a similar item is in one of the two lists, never in both.
     private final List<Contribution> surpluses = new ArrayList<>();
     private final List<Contribution> deficits = new ArrayList<>();
+    /** The accounts of {@link #gameAccount}: whose each is, the nil UUID after {@link #endGame}. */
+    private final Map<UUID, UUID> games = new HashMap<>();
+
+    /** A second account for what a player moves while the container's owner holds their own inventory. */
+    UUID gameAccount(UUID player) {
+        for (Map.Entry<UUID, UUID> game : games.entrySet()) {
+            if (game.getValue().equals(player)) { return game.getKey(); }
+        }
+        UUID account = UUID.randomUUID();
+        games.put(account, player);
+        return account;
+    }
+    /** The player has their own inventory again: what they put in from the other one is nobody's now. */
+    void endGame(UUID player) { games.replaceAll((account, owner) -> owner.equals(player) ? new UUID(0, 0) : owner); }
 
     ContributionLedger copy() {
         ContributionLedger copy = new ContributionLedger();
+        copy.games.putAll(games);
         copy.entries.addAll(copies(entries));
         copy.taken.addAll(StackMath.copies(taken));
         copy.surpluses.addAll(copies(surpluses));
@@ -78,10 +94,10 @@ final class ContributionLedger {
         deficits.forEach(entry -> takePass(credits, entry.player, entry.item, StackMath.count(entry.item), false));
         Map<UUID, List<ItemStack>> by = new LinkedHashMap<>();
         credits.stream().filter(entry -> !entry.item.isEmpty())
-                .forEach(entry -> by.computeIfAbsent(entry.player, ignored -> new ArrayList<>()).add(entry.item));
+                .forEach(entry -> by.computeIfAbsent(games.getOrDefault(entry.player, entry.player), ignored -> new ArrayList<>()).add(entry.item));
         return new Changes(entries.stream().map(entry -> entry.item).toList(), taken, by);
     }
-    void clear() { entries.clear(); taken.clear(); surpluses.clear(); deficits.clear(); }
+    void clear() { entries.clear(); taken.clear(); surpluses.clear(); deficits.clear(); games.clear(); }
 
     private static final class Contribution {
         final UUID player;
