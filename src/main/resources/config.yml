@@ -81,11 +81,11 @@ player-settings:
   command: settings
   # Sets a toggle for all players who may use it; they cannot change it. If a toggle needs a permission, it stays
   # off for players without that permission, also when it is set to on here. The server log lists the IDs at
-  # start-up. Example:
+  # start-up. Write one line for each toggle directly below fixed, like the example.
   # 替所有有权限用它的玩家固定某一项，玩家改不了。需要权限的项，没有权限的玩家仍然是关，这里写 on 也一样。
-  # 编号在启动日志里。例如：
+  # 编号在启动日志里。紧接在 fixed 下面，每项写一行，写法照例子。
+  fixed:
   #   module:MyTree/fell-tree: off
-  fixed: {}
 
 # 邮件服务配置 (Email Service Configuration)
 # 此服务为可选功能，仅在enable为true且配置正确时启用
