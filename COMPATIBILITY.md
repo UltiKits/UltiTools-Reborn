@@ -969,6 +969,13 @@ addresses from an error in the start-up log before you send it to an author.
 - As of 7.13.0, the action of a chest icon can throw `Refusal.of(text)` to say no. The viewer reads the text in chat in
   their own language, the screen stays open and no error is logged. Other exceptions are logged as before, and the
   viewer sees nothing. No action is needed.
+- As of 7.13.0, the sealed `Text` interface has a new kind, `ConfigText`, for a text that the operator writes in a
+  configuration file. Everything in the framework that takes a `Text` takes it. Code that switches over `Text` without a
+  `default` branch no longer compiles, and an already compiled switch throws `MatchException` when it meets the new kind;
+  add a `default` branch. An existing module or plugin meets one only when it is passed a `ConfigText`.
+- As of 7.13.0, `Messages.shared` accepts a `ConfigText` and returns it in the forced language, or in the server's fallback
+  language in automatic mode. Unlike a message of the language files, it does not change to each viewer's language: numbers
+  and lengths of time in it are the same for everyone. To show them in each viewer's language, send the text to each player.
 
 ### Configuration (7.13)
 
@@ -993,15 +1000,36 @@ addresses from an error in the start-up log before you send it to an author.
   length first, with `truncatedTo(ChronoUnit.MILLIS)`.
 - As of 7.13.0, `bareNumber` is refused at load on anything but a setting declared as `Duration` itself, and together with
   a converter of the author's own for `Duration`.
-- As of 7.13.0, the panel's settings editor lists a module's `Duration` settings as text. A setting that uses an author's
-  own converter for `Duration` is still not listed.
+- As of 7.13.0, the panel's settings editor lists a module's `Duration` settings as text, and a `List<Duration>` as a
+  list of text. A setting that uses an author's own converter for `Duration` is still not listed.
+- As of 7.13.0, `@ConfigEntry` has the element `bareNumber`. Annotated settings need no change. If your code has a class
+  that implements the annotation interface `ConfigEntry` itself, it no longer compiles until you add the method
+  `bareNumber()`.
+- As of 7.13.0, a `@ConfigEntry` setting, list element, map value or record component can be declared as
+  `com.ultikits.ultitools.text.ConfigText`, a text that the operator writes
+  ([#2157](https://github.com/UltiKits/UltiTools-Reborn/issues/2157)). The file holds the same text as for a `String`
+  setting, so an author can change a `String` setting to `ConfigText` without a change to existing files. Authors who do
+  not change a declaration have nothing to do. An author who does should know these differences:
+  - Color codes, tags and `{name}` in existing files now take effect when the text is sent.
+  - A key without a value (`join-message:`) is an empty text, where a `String` setting is `null`. A setting whose declared
+    default is `null` also starts as an empty text, and a new file holds `''`.
+  - An item without a value (`-`) in a list of `ConfigText` is an empty text. The rule of 7.12.2 that an operator change
+    to a list with such an item is refused does not apply to these lists, because nothing in them is unread.
+  - The panel does not show a `ConfigText` that contains a line break, while it does show such a `String`. This includes
+    a text written with `|`, even with one line, because YAML ends it with a line break. For a text of several lines,
+    declare a `List<ConfigText>`; the panel shows it as a list of text when every item is one line of text.
+  - `@Size`, `@Pattern` and `@NotEmpty` cannot be declared on a single `ConfigText`; the configuration is then refused at
+    load. On a list, `@Size` and `@NotEmpty` count the items.
+- As of 7.13.0, `changeAndSave` accepts a `Duration` object that the configuration already holds, also when that setting
+  has a change that is not saved yet. No action is needed.
 
 ### Scheduling (7.13)
 
 - As of 7.13.0, `periodKey` and `delayKey` of `@Scheduled` and `key` of `@CmdCD` can name a `Duration` setting of whole
   seconds. Previously only `int`, `long`, `Integer` and `Long` were accepted. The ranges are unchanged.
-- As of 7.13.0, `@Scheduled(unit = ...)` is refused at load when every bound timing is a `Duration`, which has its own
-  unit. Remove `unit`. Existing declarations are not affected, because none could bind a `Duration` before.
+- As of 7.13.0, a `@Scheduled` whose `unit` is not `SECONDS` is refused at load when every bound timing is a `Duration`,
+  which has its own unit. Remove `unit`. Existing declarations are not affected, because none could bind a `Duration`
+  before.
 
 ### Module loading and components (7.13)
 
@@ -7436,8 +7464,9 @@ take.
   official panel never sends a key twice; a custom client should send each key once.
 - **Map-valued settings are not shown in the panel's configuration view.** `config.entries` lists only settings
   of a type the contract can carry (text, whole number, number, true/false, a list of text, an enum). A setting
-  declared as a map, an object, a Bukkit value or a list of anything but text is left out and cannot be edited from
-  the panel. Edit it in the module's file and run `/ul reload`.
+  declared as a map, an object, a Bukkit value or any other list is left out and cannot be edited from
+  the panel. Edit it in the module's file and run `/ul reload`. As of 7.13.0, `Duration` and `ConfigText` count as text,
+  alone and in a list.
 - **Configuration values are visible to the panel under the file-read switch, secrets included.** Reading a
   module's configuration through the panel (`config:read`) is governed by `ultipanel.capabilities.file-read`, the
   same switch as reading files, and the values are sent as the file holds them: a password or token kept in a

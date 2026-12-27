@@ -535,8 +535,9 @@ final class RemoteConfigEntries {
 
     /**
      * Checks one panel change against its entry: the JSON value's shape for that entry type and, for a
-     * bounded number, the declared range; for a type stored as one text and each item of a list of one, the converter's rule. Constraints the entity declares for a whole field (a size, a
-     * pattern, the module's own converter) are checked by the entity itself, not here.
+     * bounded number, the declared range; for a type stored as one text, also in a list, the converter's rule.
+     * Constraints the entity declares for a whole field (a size, a pattern, the module's own converter) are
+     * checked by the entity itself, not here.
      *
      * @param value the JSON value the panel sent
      * @param entry the entry the change names, or null when the key is not an editable entry

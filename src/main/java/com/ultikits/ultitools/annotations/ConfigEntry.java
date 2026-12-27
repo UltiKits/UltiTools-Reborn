@@ -16,7 +16,8 @@ import com.ultikits.ultitools.config.BareNumber;
  *   <li>A component's key is its name. Write {@code @ConfigEntry(path = "display-name")} on the component for another
  *       key; it is one key without dots, and a component takes no {@link #comment()}.</li>
  *   <li>Every key is required and may not be empty ({@code key: ~}), unless the component is annotated with a
- *       {@code @Nullable} from any package; it is then {@code null}.</li>
+ *       {@code @Nullable} from any package; it is then {@code null}. A key declared as a
+ *       {@link com.ultikits.ultitools.text.ConfigText} may be empty as well, and is then an empty text.</li>
  *   <li>A record that cannot be read is refused whole, never filled in: a missing key, a value of another type
  *       ({@code 2.5} for an {@code int}), an unreadable element of a list inside it, or a constructor that throws. A list
  *       element or map value is left out, and a setting that is itself a record runs on its declared default. One warning
@@ -37,6 +38,12 @@ import com.ultikits.ultitools.config.BareNumber;
  *       reload of the whole file fail, so shorten a computed length first:
  *       {@code length.truncatedTo(ChronoUnit.MILLIS)}.</li>
  * </ul>
+ * <p>
+ * As of 7.13.0 the same places can be declared as a {@link com.ultikits.ultitools.text.ConfigText}, a text that the
+ * operator writes with colors and placeholders. The file holds the text itself, so a {@code String} setting can become
+ * one. A place without a value ({@code join-message:}) is an empty text, without a warning, and so is a setting whose
+ * declared default is {@code null}. A text that begins with a placeholder needs quotes ({@code '{player} joined'}): without
+ * them YAML reads a map, and the setting runs on its declared default with a warning.
  *
  * @see <a href="https://dev.ultikits.com/guide/essentials/config-file">Configuration</a>
  */
