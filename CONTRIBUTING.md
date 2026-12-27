@@ -55,14 +55,18 @@ PR actually closes on merge.
 
 ### Large features
 
-Only maintainers and long-term contributors invited by the project owner can send
-a pull request for a large feature, and its design must be accepted first. The owner
-says in the issue whether a feature is large.
+Only long-term contributors invited by the project owner can send a pull request
+for a large feature, and its design must be accepted first. The owner says in the
+issue whether a feature is large.
 
-Anyone can still propose one. If it is accepted, a maintainer or an invited
+Anyone can still propose one. If it is accepted, the project owner or an invited
 contributor writes it and credits you for the idea.
 
-Pull requests that skip these steps will be closed with a link to this guide.
+### When a pull request is closed
+
+A pull request for a new feature, a new public API or a large feature without an
+accepted design will be closed with a link to this guide. If a pull request for a
+bug fix or documentation has no issue to close, we will ask you to add one.
 
 ## What belongs in the framework
 
@@ -168,7 +172,8 @@ You can use AI tools. The same rules apply to everyone:
 - Include tests when you change code.
 - Be ready to answer review comments.
 
-A pull request that does not meet these rules will be closed.
+If something is missing, we will ask you to add it. If you cannot, the pull
+request will be closed.
 
 ## After you open it
 

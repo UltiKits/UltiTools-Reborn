@@ -54,8 +54,8 @@ Evidence rules:
   A change, its documentation and its error messages must work for both, or say which one they cover.
 - **Design-first rule.** A new core feature or public API needs an issue labelled
   `design:accepted`, named in the PR's **Accepted issue** section. Only the project owner is
-  exempt. A large feature must also come from a maintainer or a contributor the owner has
-  invited ([CONTRIBUTING.md](CONTRIBUTING.md#design-first-for-core-additions)).
+  exempt. A large feature must also come from a long-term contributor the owner
+  has invited ([CONTRIBUTING.md](CONTRIBUTING.md#design-first-for-core-additions)).
 - **Threat model.** The PR body states what the change protects against. Check that the stated
   model matches the change; P2 severity is judged against it.
 - **Feature inventories.** A feature change updates `FEATURES.md` and `UAT-CHECKLIST.md`, or the PR

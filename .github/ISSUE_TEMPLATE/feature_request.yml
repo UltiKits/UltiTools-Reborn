@@ -6,7 +6,7 @@ body:
       value: |
         Suggestions for new features and improvements are welcome.
         For a new core feature or public API (`src/main/**` or `pom.xml`), discuss the design in this issue first and wait for the `design:accepted` label before writing code. Only the project owner can skip this step.
-        Anyone can propose a large feature, but only maintainers and long-term contributors invited by the project owner can send the pull request for it.
+        Anyone can propose a large feature, but only long-term contributors invited by the project owner can send the pull request for it.
         See the [contribution guide](https://github.com/UltiKits/UltiTools-Reborn/blob/main/CONTRIBUTING.md) for details.
   - type: textarea
     id: the-feature-request
