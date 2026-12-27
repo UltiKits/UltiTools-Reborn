@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import com.ultikits.testfixtures.durationconfig.HomeSettings;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.BareNumber;
+import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.convert.ConfigConverter;
 import com.ultikits.ultitools.config.convert.ConversionContext;
 import com.ultikits.ultitools.config.convert.ConversionException;
@@ -16,6 +17,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -96,6 +98,33 @@ class ConfigDurationTest {
         settings.save();
 
         assertThat(Files.readString(file)).isEqualTo("cooldown: 2m\nbackup-every: 1h\ntiers: {}\n");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-PT1S", "PT0.0000015S"})
+    void aLengthTheFileCannotHoldFailsTheSaveAndTheReloadAndKeepsTheFile(Duration length) throws IOException {
+        String text = "cooldown: 30s\nbackup-every: 1h\ntiers: {}\n";
+        HomeSettings settings = load(text);
+        settings.cooldown = length;
+
+        assertThatThrownBy(settings::save).hasMessageContainingAll("ULTI-5009", "cooldown");
+        assertThatThrownBy(settings::reload).hasMessageContainingAll("ULTI-5009", "cooldown");
+        assertThat(Files.readString(file)).isEqualTo(text);
+
+        settings.cooldown = Duration.ofNanos(1_500_000).truncatedTo(ChronoUnit.MILLIS);
+        settings.save();
+        assertThat(Files.readString(file)).isEqualTo("cooldown: 1ms\nbackup-every: 1h\ntiers: {}\n");
+    }
+
+    @Test
+    void aCommandDoesNotWriteOverALengthTheLoadCouldNotRead() throws IOException {
+        String text = "cooldown: 30s\nbackup-every: 1h\ntiers: {vip: 5 minutes, mvp: 1s}\n";
+        HomeSettings settings = load(text);
+        settings.tiers.put("mvp", Duration.ofSeconds(2));
+
+        assertThatThrownBy(() -> settings.saveOperatorChange("tiers"))
+                .isInstanceOf(ConfigWriteRefusedException.class).hasMessageContaining("tiers.vip");
+        assertThat(Files.readString(file)).isEqualTo(text);
     }
 
     @ParameterizedTest
