@@ -167,10 +167,11 @@ class ConfigTextMarkupTest {
         "<hover:nothing:x>x</hover>", "<click:open_file:/x>x</click>", "<CLICK:OPEN_FILE:/x>x</click>", "<click:open_url:''>x</click>",
         "<click:open_url>x</click>", "<click:open_url:'ftp://x.com'>x</click>", "<click:open_url:'https://x.com/a b'>x</click>",
         "<click:run_command:'/a\n/b'>x</click>", "<click:copy_to_clipboard:'a\tb'>x</click>", "<click:change_page:0>x</click>",
-        "<click:change_page:x>x</click>", "<click:nothing:x>x</click>", "<sprite:'A B'>", "<font:'A B'>x</font>"})
+        "<click:change_page:x>x</click>", "<click:nothing:x>x</click>", "<click:custom:'a:b':'{x:1}'>x</click>", "<click:run_command>x</click>",
+        "<sprite:'A B'>", "<font:'A B'>x</font>"})
     void showsATagThatCannotBeSentAsWritten(String raw) {
-        assertThat(ComponentRuns.of(render(raw))).isEqualTo("[" + raw.replace("\n", "⏎") + "|-]");
-        assertThat(ComponentRuns.of(render("&a" + raw + "&cy"))).isEqualTo("[" + raw.replace("\n", "⏎") + "|green][y|red]");
+        assertThat(ComponentRuns.of(renderWithNumber(raw))).isEqualTo("[" + raw.replace("\n", "⏎") + "|-]");
+        assertThat(ComponentRuns.of(renderWithNumber("&a" + raw + "&cy"))).isEqualTo("[" + raw.replace("\n", "⏎") + "|green][y|red]");
         assertThat(warnings).isEmpty();
     }
 
@@ -182,7 +183,7 @@ class ConfigTextMarkupTest {
         "<hover:show_text:\"<lang:some.key:'<nbt:block:1 2 3:x>'>\">x</hover>"})
     void showsATagInsideAnArgumentAsWrittenWhenItCannotBeSent(String raw) {
         List<Component> all = new ArrayList<>();
-        ComponentRuns.visit(render(raw), all::add);
+        ComponentRuns.visit(renderWithNumber(raw), all::add);
 
         assertThat(all).hasSizeGreaterThan(raw.startsWith("<n:") ? 0 : 1)
                 .noneMatch(part -> part instanceof SelectorComponent || part instanceof ScoreComponent || part instanceof NBTComponent)
@@ -214,4 +215,8 @@ class ConfigTextMarkupTest {
     }
 
     private Component render(String raw) { return messages.render(ConfigText.of(raw).with(ARGS), Locale.ENGLISH); }
+
+    private Component renderWithNumber(String raw) {
+        return messages.render(ConfigText.of(raw).with(Arg.number("n", 3)), Locale.ENGLISH);
+    }
 }

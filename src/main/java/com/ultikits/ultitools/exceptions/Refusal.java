@@ -53,7 +53,8 @@ public final class Refusal extends RuntimeException {
      * {@link Text#plain(String)} gives a fixed sentence.
      *
      * @param text the sentence for whoever asked
-     * @return a new refusal, whose message is the plain text of a literal or the key of a translated text
+     * @return a new refusal, whose message is the plain text of a literal, the key of a translated text, or the text of a
+     *         {@link com.ultikits.ultitools.text.ConfigText} as the operator wrote it
      * @since 7.13.0
      */
     public static Refusal of(Text text) {

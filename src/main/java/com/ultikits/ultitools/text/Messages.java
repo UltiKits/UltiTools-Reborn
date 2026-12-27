@@ -158,6 +158,10 @@ public interface Messages {
      * overrides cannot apply to shared objects. Literal text remains literal.
      * In auto mode the translatable component's fallback is the plain text rendered under
      * {@link LocaleResolver#fallback()}, with arguments formatted in that fallback locale.
+     * <p>
+     * A {@link ConfigText} is rendered once, in the forced locale or else in {@link LocaleResolver#fallback()}: numbers,
+     * lengths of time and nested messages in it do not follow each client. To have them follow it, pass the text as an
+     * argument of a message of the language files.
      */
     Component shared(Text text);
 

@@ -10,7 +10,8 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentLike;
 
 /**
- * Text rendered only when the viewer's locale is known: a fixed component or a key and arguments.
+ * Text rendered only when the viewer's locale is known: a fixed component, a key and arguments, or, as of 7.13.0, a
+ * {@link ConfigText} that the operator wrote.
  * Used for names, titles, labels and lore stored before delivery.
  * The set of permitted subtypes may grow in a 7.x minor release. Code outside the framework
  * must not switch over it exhaustively without a {@code default} branch.
@@ -58,6 +59,10 @@ public sealed interface Text permits Text.Literal, Text.Translated, ConfigText {
         /** @throws IllegalArgumentException if argument names repeat */
         public Translated {
             Objects.requireNonNull(key, "key");
+            args = uniquelyNamed(args);
+        }
+
+        static List<Arg> uniquelyNamed(List<Arg> args) {
             Objects.requireNonNull(args, "args");
             Set<String> names = new HashSet<>();
             for (Arg arg : args) {
@@ -66,7 +71,7 @@ public sealed interface Text permits Text.Literal, Text.Translated, ConfigText {
                     throw new IllegalArgumentException("Duplicate argument name: " + arg.name());
                 }
             }
-            args = List.copyOf(args);
+            return List.copyOf(args);
         }
     }
 }

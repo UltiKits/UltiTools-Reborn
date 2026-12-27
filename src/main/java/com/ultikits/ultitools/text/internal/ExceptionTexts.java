@@ -9,7 +9,7 @@ import org.jetbrains.annotations.ApiStatus;
 public final class ExceptionTexts {
     private ExceptionTexts() { /* Static helper only. */ }
 
-    /** The plain text of a literal, the key of a translated text, the string form of any kind added later. */
+    /** The plain text of a literal, the key of a translated text, the string form of any other kind. */
     public static String message(Text text) {
         if (text instanceof Text.Literal literal) {
             return PlainTextComponentSerializer.plainText().serialize(literal.component());
