@@ -3258,8 +3258,10 @@ If WAL is unavailable or the configured value is unrecognized, the framework use
 An invalid setting also triggers one warning per database when its pool opens.
 
 Back up SQLite files with the server stopped, or with a file system snapshot that captures the whole data folder at one
-instant. If a `<name>.db-wal` file exists, keep it with `<name>.db`. In WAL mode, recent commits can be only in that
-file, and a copy of the `.db` file alone opens without an error but lacks them.
+instant. If a `<name>.db-wal` or, without WAL, a `<name>.db-journal` file exists, keep it with `<name>.db`. In WAL
+mode, recent commits can be only in the `-wal` file, and a copy of the `.db` file alone opens without an error but
+lacks them. To restore, stop the server and first move the present `<name>.db` away together with its `-wal`, `-shm`
+and `-journal` files. A file of these left beside the restored database can change or damage it.
 
 As of 7.8.0, retryable SQLite lock waits start at 1 ms, double to 2, 4 and 8 ms, then
 use the previous 10 ms interval. As of 7.12.1, they are always 1 ms.
@@ -6867,6 +6869,9 @@ the failure is thrown out of the scheduled flush task and appears in the server 
   start-up does not report it (#2107). Earlier versions of this guide allowed that copy.
 - Keep the `.ultitools-journal` folder with the table folders in every backup. A copy such as `cp dir/*` skips
   folders whose name starts with a dot.
+- To restore, stop the server and replace the plugin's whole data folder (`plugins/UltiTools/data/<plugin name>`, or
+  `<that plugin's data folder>/data`), with its `.ultitools-journal`. Do not copy the backup over the present files: a
+  journal that stays behind is replayed at the next start and puts newer changes into the restored data.
 - Never delete `.ultitools-journal`, not even after a crash: it holds commits that are not yet in the table files.
 - After a crash, start the server once before you edit any JSON data file by hand: the start replays the journal
   and would overwrite the edit.
