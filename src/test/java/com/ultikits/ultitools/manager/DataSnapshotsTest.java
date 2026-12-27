@@ -748,6 +748,20 @@ class DataSnapshotsTest {
     }
 
     @Test
+    @DisplayName("an incomplete snapshot is not called a good copy")
+    void onlyIncompleteJson() throws Exception {
+        Files.writeString(json(jsonWallet().path(), "alice").resolve("bob.json"), "{ half");
+        jsonStore(jsonWallet());
+        DataSnapshots snapshots = snapshots();
+        snapshots.saveDaily();
+        nextDay();
+        snapshots.saveDaily();
+
+        assertThat(lines(Level.WARNING)).hasSize(2)
+                .allSatisfy(line -> assertThat(line).endsWith("There is no earlier good copy in the snapshots folder."));
+    }
+
+    @Test
     @DisplayName("a changed version saves JSON data too, and more than 1 GB is not saved")
     void jsonBeforeAnUpgrade() throws Exception {
         Path table = json(jsonWallet().path(), "alice");
