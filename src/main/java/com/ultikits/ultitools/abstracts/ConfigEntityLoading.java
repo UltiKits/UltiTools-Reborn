@@ -549,7 +549,7 @@ final class ConfigEntityLoading {
         String because = reason == null ? "" : " (reason: " + (redacted ? "<redacted>" : reason) + ")";
         return new Fallback(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED,
                 "File '" + entity.configFilePath + "', key '" + key + "', declared as " + ConfigEntityValidation.typeName(failure.declaredType())
-                        + ": " + (holdsRecords && specimen == null ? "no value" : "found " + found + " " + value) + because, outcome);
+                        + ": " + (specimen == null && (holdsRecords || ConfigEntityPaths.isText(entity, field)) ? "no value" : "found " + found + " " + value) + because, outcome);
     }
 
     static String conversionReason(ConversionException failure) {
@@ -584,8 +584,7 @@ final class ConfigEntityLoading {
     private List<Fallback> bindLoadedValue(Field field, Object raw) {
         List<Fallback> fallbacks = new ArrayList<>();
         try {
-            ConversionResult<Object> converted = entity.configSettings().registry().fromPlainResult(raw, entity.configSettings().declaredType(field),
-                    entity.configFilePath, entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class));
+            ConversionResult<Object> converted = entity.configSettings().read(field, raw);
             ReflectionUtil.setFieldValue(entity, field, converted.value());
             entity.recordLocations.putAll(converted.records());
             for (ConversionFailure failure : converted.failures()) {

@@ -30,6 +30,13 @@ import com.ultikits.ultitools.config.BareNumber;
  * {@link java.time.Duration}; a converter the module or plugin registers for it still comes first. The file holds text
  * such as {@code 30s}, {@code 5m} or {@code 1h30m}: lower-case {@code w d h m s ms}, each at most once and largest
  * first. A length is written back in days and smaller units. For a number without a unit see {@link #bareNumber()}.
+ * <ul>
+ *   <li>A setting whose key has no value ({@code cooldown:}) runs on its declared default with a warning. It is
+ *       {@code null} only where the declared default is {@code null}, which makes the setting optional.</li>
+ *   <li>A length must not be negative and must be whole milliseconds. Another one held by a field makes a save or a
+ *       reload of the whole file fail, so shorten a computed length first:
+ *       {@code length.truncatedTo(ChronoUnit.MILLIS)}.</li>
+ * </ul>
  *
  * @see <a href="https://dev.ultikits.com/guide/essentials/config-file">Configuration</a>
  */

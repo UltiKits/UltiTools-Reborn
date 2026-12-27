@@ -107,7 +107,7 @@ class ConfigDurationTest {
         "1h30 | text 1h30 | write a number before each unit, largest unit first, such as 30s, 5m or 1h30m (units: w, d, h, m, s, ms)",
         "1M | text 1M | write a number before each unit, largest unit first, such as 30s, 5m or 1h30m (units: w, d, h, m, s, ms)",
         "99999999999w | text 99999999999w | the duration is too long",
-        "[5m] | a list [5m] | expected one text, not a list or a map"})
+        "[5m] | a list [5m] | expected one text, such as 30s or 5m"})
     void anUnusableValueRunsOnTheDefaultAndTheWarningSaysHowToWriteIt(String written, String found, String reason) throws IOException {
         String text = "cooldown: 5m\nbackup-every: " + written + "\ntiers: {}\n";
         HomeSettings settings = load(text);
@@ -124,6 +124,61 @@ class ConfigDurationTest {
         Files.writeString(file, text);
         settings.reload();
         assertThat(settings.backupEvery).isEqualTo(Duration.ofMinutes(90));
+        assertThat(Files.readString(file)).isEqualTo(text);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ~", " null"})
+    void anEmptyValueRunsOnTheDefaultAndTheWarningSaysHowToWriteOne(String written) throws IOException {
+        String text = "cooldown:" + written + "\nbackup-every: 2h\ntiers: {}\n";
+        HomeSettings settings = load(text);
+
+        assertThat(settings.cooldown).isEqualTo(Duration.ofMinutes(5));
+        assertThat(log.messages()).singleElement().asString().contains("ULTI-5024", "File 'home.yml', key 'cooldown', "
+                + "declared as Duration: no value (reason: write one, such as 30s or 5m)", "using the declared default");
+        settings.save();
+        assertThat(Files.readString(file)).isEqualTo(text);
+
+        String emptied = "cooldown: 1h\nbackup-every:" + written + "\ntiers: {}\n";
+        Files.writeString(file, emptied);
+        settings.reload();
+        settings.save();
+        assertThat(settings.cooldown).isEqualTo(Duration.ofHours(1));
+        assertThat(settings.backupEvery).isEqualTo(Duration.ofMinutes(90));
+        assertThat(log.messages()).hasSize(2).last().asString().contains("key 'backup-every'", "no value");
+        assertThat(Files.readString(file)).isEqualTo(emptied);
+    }
+
+    @Test
+    void anEmptyValueStaysNullWhereTheDefaultIsNullAndForOtherTypes() throws IOException {
+        String text = "expires:\nlimit:\n";
+        Files.writeString(file, text);
+        Optional settings = new Optional();
+        settings.init(plugin);
+        settings.reload();
+        settings.save();
+
+        assertThat(settings.expires).isNull();
+        assertThat(settings.limit).isNull();
+        assertThat(log.messages()).isEmpty();
+        assertThat(Files.readString(file)).isEqualTo(text);
+        Files.writeString(file, "expires: 30\nlimit: 1\n");
+        settings.reload();
+        assertThat(settings.expires).isNull();
+        assertThat(log.messages()).singleElement().asString().contains("expires", "a number needs a unit");
+    }
+
+    @Test
+    void anOlderNumberCanCountTicksOrMilliseconds() throws IOException {
+        String text = "ticks: 30\nmillis: 1500\n";
+        Files.writeString(file, text);
+        SmallUnits settings = new SmallUnits();
+        settings.init(plugin);
+        settings.save();
+
+        assertThat(settings.ticks).isEqualTo(Duration.ofMillis(1500));
+        assertThat(settings.millis).isEqualTo(Duration.ofMillis(1500));
+        assertThat(log.messages()).isEmpty();
         assertThat(Files.readString(file)).isEqualTo(text);
     }
 
@@ -176,6 +231,18 @@ class ConfigDurationTest {
     static final class SecretLife extends AbstractConfigEntity {
         @ConfigEntry(path = "token-life") Duration value = Duration.ofHours(1);
         SecretLife() { super("home.yml"); }
+    }
+
+    static final class Optional extends AbstractConfigEntity {
+        @ConfigEntry Duration expires;
+        @ConfigEntry Integer limit = 3;
+        Optional() { super("home.yml"); }
+    }
+
+    static final class SmallUnits extends AbstractConfigEntity {
+        @ConfigEntry(bareNumber = BareNumber.TICKS) Duration ticks = Duration.ofSeconds(1);
+        @ConfigEntry(bareNumber = BareNumber.MILLISECONDS) Duration millis = Duration.ofSeconds(1);
+        SmallUnits() { super("home.yml"); }
     }
 
     static final class OnANumber extends AbstractConfigEntity {

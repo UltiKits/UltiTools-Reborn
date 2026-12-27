@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
@@ -186,6 +187,24 @@ class RemoteConfigUpdateTest {
         expected.addProperty("cooldown", shown);
         expected.addProperty("backup-every", "45");
         assertThat(shownDurations()).isEqualTo(expected);
+    }
+
+    @Test
+    void anEmptyDurationIsShownWithoutAValueAndCanBeFilledIn() throws Exception {
+        HomeSettings settings = registerDurations("cooldown:\nbackup-every: 1h\ntiers: {}\n");
+        assertThat(shownDurations().get("cooldown").isJsonNull()).isTrue();
+
+        dispatchUpdateOn(HOME, version(), "[{\"key\":\"cooldown\",\"value\":\"2m\"}]");
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(read()).isEqualTo("cooldown: 2m\nbackup-every: 1h\ntiers: {}\n");
+        assertThat(settings.cooldown).isEqualTo(Duration.ofMinutes(2));
+
+        dispatchUpdateOn(HOME, version(), "[{\"key\":\"cooldown\",\"value\":null}]");
+        assertThat(framesOfType("config.update.result").getLast().getAsJsonObject("payload").get("status").getAsString()).isNotEqualTo("ok");
+        JsonObject emptied = new JsonObject();
+        emptied.add("cooldown", com.google.gson.JsonNull.INSTANCE);
+        assertThatThrownBy(() -> settings.validateProposedProperties(emptied)).hasMessageContaining("invalid panel value for Duration");
+        assertThat(read()).startsWith("cooldown: 2m\n");
     }
 
     @Test

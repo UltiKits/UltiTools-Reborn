@@ -289,6 +289,16 @@ class ExternalTypedConfigTest {
         UltiToolsAPI.disconnect(plugin);
         Files.writeString(file, "cooldown: 2m\nevery: 1500ms\n");
         assertThatThrownBy(() -> UltiToolsAPI.connect(plugin)).hasMessageContainingAll("ULTI-5004", "every", "value 1s500ms");
+
+        String empty = "cooldown:\nevery:\n";
+        Files.writeString(file, empty);
+        clearInvocations(commands);
+        UltiToolsAPI.connect(plugin);
+        assertThat(ConfigBoundCooldownState.seconds((BaseCommandExecutor) probeBean(DurationProbe.class))).containsValue(300);
+        var defaulted = probeBean(DurationProbe.Task.class);
+        server.getScheduler().performTicks(101);
+        assertThat(runs(defaulted)).isEqualTo(2);
+        assertThat(Files.readString(file)).isEqualTo(empty);
     }
 
     @Test

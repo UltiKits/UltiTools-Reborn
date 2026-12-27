@@ -11,6 +11,10 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 public enum BareNumber {
     /** It is not accepted: the setting runs on its declared default, and one warning says how to write the value. */
     REFUSED,
+    /** Milliseconds. */
+    MILLISECONDS,
+    /** Server ticks, always counted as 50 milliseconds each. */
+    TICKS,
     /** Seconds. */
     SECONDS,
     /** Minutes. */

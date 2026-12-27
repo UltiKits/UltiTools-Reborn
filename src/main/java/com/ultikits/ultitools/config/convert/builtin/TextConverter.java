@@ -9,8 +9,12 @@ import org.jetbrains.annotations.ApiStatus;
 
 /**
  * A value the file holds as one text. Registering a subclass is enough for the panel to list and edit settings of its
- * type: the panel shows the file's own text, also when it is invalid, and refuses an edit with the reason
- * {@link #parse} gives. Text with line breaks is not listed, because the panel edits one line.
+ * type: the panel shows the text in the file, also when it is invalid, or for a number the text the value is written as,
+ * and refuses an edit with the reason {@link #parse} gives. Text with line breaks is not listed, because the panel edits
+ * one line.
+ * <p>
+ * A key without a value does not reach {@link #parse}. The setting runs on its declared default with a warning that gives
+ * {@link #example}, or is {@code null} where the declared default is.
  * <p>
  * A number or a boolean in the file reaches {@link #parse} as its text, because YAML decides which plain texts are
  * numbers ({@code 30}, {@code 0.5}) and the operator cannot see the difference.
@@ -37,6 +41,9 @@ public abstract class TextConverter<T> implements ConfigConverter<T> {
      */
     protected abstract String format(T value);
 
+    /** @return what a valid text looks like, to follow "such as" in a diagnostic */
+    public abstract String example();
+
     @Override
     public final Object toPlain(T value, ConversionContext context) { return format(value); }
 
@@ -44,7 +51,7 @@ public abstract class TextConverter<T> implements ConfigConverter<T> {
     public final T fromPlain(Object plain, ConversionContext context) throws ConversionException {
         Context ctx = (Context) context;
         if (!(plain instanceof String || plain instanceof Number || plain instanceof Boolean)) {
-            throw ctx.failure("expected one text, not a list or a map", null);
+            throw ctx.failure("expected one text, such as " + example(), null);
         }
         return parse(plain.toString(), ctx.bareNumber());
     }

@@ -210,8 +210,7 @@ final class ConfigEntityPanel {
                 // floating-point number there, for the conversion only (#609, R4-I1): Bukkit's Vector reads its
                 // coordinates as Double without widening; the bytes the operator wrote are not changed by this.
                 Object candidate = ConfigEntitySettings.widenLike(proposal.getValue(), entity.configSettings().plainValue(field), false);
-                ConversionResult<Object> result = entity.configSettings().registry().fromPlainResult(candidate, entity.configSettings().declaredType(field),
-                        entity.configFilePath, entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class));
+                ConversionResult<Object> result = entity.configSettings().read(field, candidate);
                 if (!result.failures().isEmpty()) {
                     for (ConversionFailure failure : result.failures()) {
                         refused.add(describeFailure(field, failure.path()) + ": invalid panel value for "
