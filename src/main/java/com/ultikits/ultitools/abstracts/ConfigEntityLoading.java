@@ -133,6 +133,7 @@ final class ConfigEntityLoading {
         entity.warnedCommentKeys.clear();
         entity.loadWarnings.clear();
         entity.invalidInFile.clear();
+        entity.unreadEntries.clear();
         entity.commentWriteNotAppliedAtLoad = false;
         var path = entity.configOwner.configFile(entity.configFilePath).toPath();
         ConfigLoadResult loaded = initialize ? startupReader.apply(entity.configOwner, path) : ConfigDocument.load(path);
@@ -590,6 +591,7 @@ final class ConfigEntityLoading {
             entity.recordLocations.putAll(converted.records());
             for (ConversionFailure failure : converted.failures()) {
                 fallbacks.add(conversionFallback(field, failure.cause(), failure.raw(), raw, failure.omitted()));
+                entity.unreadEntries.computeIfAbsent(field, ignored -> new ArrayList<>()).add(failure.omitted());
             }
         } catch (ConversionException failure) {
             fallbacks.add(conversionFallback(field, failure, raw, raw, entity.configSettings().keys(field)));
