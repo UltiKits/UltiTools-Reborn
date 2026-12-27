@@ -24,6 +24,12 @@ class AdditionalPluginServerIT {
     }
 
     @Test
+    void aPluginReadsTheVersionOfOneThatPaperHasNotEnabledYet(RealServer server) {
+        assertThat(server.consoleLog()).content().contains("also-install: later plugin 1.0 enabled=false"
+                + " depends=[UltiTools, AlsoInstallPlainFixture] folder=AlsoInstallDependentFixture");
+    }
+
+    @Test
     void pluginReadsSeededDataDuringStartup(RealServer server) {
         assertThat(server.consoleLog()).content().contains("also-install: found data saved by version 1");
     }
