@@ -42,7 +42,7 @@ public final class InMemoryMessages implements Messages {
     private final LocaleResolver resolver;
     private final Map<MessageKey, Map<Locale, String>> catalogues = new ConcurrentHashMap<>();
     private final Map<String, Locale> sources = new ConcurrentHashMap<>();
-    private final Set<Missing> reported = ConcurrentHashMap.newKeySet();
+    private final Set<MessageKey> reported = ConcurrentHashMap.newKeySet();
     private final Set<BadFormat> reportedFormats = ConcurrentHashMap.newKeySet();
     private final List<LogRecord> warnings = new CopyOnWriteArrayList<>();
     private final Logger logger = Logger.getAnonymousLogger();
@@ -92,9 +92,9 @@ public final class InMemoryMessages implements Messages {
             return literal.component();
         }
         Text.Translated translated = (Text.Translated) text;
-        String template = lookup(translated.key(), locale);
-        if (template == null) {
-            if (reported.add(new Missing(translated.key(), locale))) {
+        Map.Entry<Locale, String> match = lookup(translated.key(), locale);
+        if (match == null) {
+            if (reported.add(translated.key())) {
                 LogRecord record = new LogRecord(Level.WARNING, "Missing message {0} for {1}");
                 record.setParameters(new Object[] {translated.key().translationKey(), locale.toLanguageTag()});
                 logger.log(record);
@@ -103,21 +103,21 @@ public final class InMemoryMessages implements Messages {
         }
         List<TagResolver> arguments = new ArrayList<>();
         for (Arg arg : translated.args()) {
-            arguments.add(argumentResolver(arg, locale, translated.key()));
+            arguments.add(argumentResolver(arg, locale, translated.key(), match.getKey()));
         }
         // The resolver builder gives the last added resolver priority, ahead of built-in tags.
         return MiniMessage.builder().tags(TagResolver.resolver(TagResolver.standard(), TagResolver.resolver(arguments)))
-                .build().deserialize(template);
+                .build().deserialize(match.getValue());
     }
 
-    private TagResolver argumentResolver(Arg arg, Locale locale, MessageKey key) {
+    private TagResolver argumentResolver(Arg arg, Locale locale, MessageKey key, Locale catalogueLocale) {
         return TagResolver.resolver(arg.name(), (arguments, context) -> {
             try {
                 return Tag.selfClosingInserting(formatArgument(arg, locale, arguments, context));
             } catch (RuntimeException malformed) {
-                if (reportedFormats.add(new BadFormat(key, locale, arg.name()))) {
+                if (reportedFormats.add(new BadFormat(key, catalogueLocale, arg.name()))) {
                     LogRecord record = new LogRecord(Level.WARNING, "Invalid format for {0} in {1}, argument {2}");
-                    record.setParameters(new Object[] {key.translationKey(), locale.toLanguageTag(), arg.name()});
+                    record.setParameters(new Object[] {key.translationKey(), catalogueLocale.toLanguageTag(), arg.name()});
                     record.setThrown(malformed);
                     logger.log(record);
                 }
@@ -208,7 +208,7 @@ public final class InMemoryMessages implements Messages {
                 ? ZonedDateTime.ofInstant(instant, ZoneId.systemDefault()) : moment.value();
     }
 
-    private String lookup(MessageKey key, Locale locale) {
+    private Map.Entry<Locale, String> lookup(MessageKey key, Locale locale) {
         Map<Locale, String> values = catalogues.getOrDefault(key, Map.of());
         Set<Locale> candidates = new LinkedHashSet<>();
         addCandidate(candidates, locale);
@@ -220,7 +220,7 @@ public final class InMemoryMessages implements Messages {
         for (Locale candidate : candidates) {
             String value = values.get(candidate);
             if (value != null) {
-                return value;
+                return Map.entry(candidate, value);
             }
         }
         return null;
@@ -261,8 +261,8 @@ public final class InMemoryMessages implements Messages {
             arguments.add(switch (arg) {
                 case Arg.Unparsed unparsed -> Argument.string(unparsed.name(), unparsed.value());
                 case Arg.Numeric numeric -> Argument.numeric(numeric.name(), numeric.value());
-                case Arg.Moment moment -> Argument.tagResolver(argumentResolver(moment, resolver.fallback(), translated.key()));
-                case Arg.Span span -> Argument.tagResolver(argumentResolver(span, resolver.fallback(), translated.key()));
+                case Arg.Moment moment -> Argument.tagResolver(argumentResolver(moment, resolver.fallback(), translated.key(), resolver.fallback()));
+                case Arg.Span span -> Argument.tagResolver(argumentResolver(span, resolver.fallback(), translated.key(), resolver.fallback()));
                 case Arg.Localized localized -> Argument.component(localized.name(), shared(localized.value()));
             });
         }
@@ -278,6 +278,5 @@ public final class InMemoryMessages implements Messages {
         return values.containsKey(locale) || values.containsKey(Locale.forLanguageTag(locale.getLanguage()));
     }
 
-    private record Missing(MessageKey key, Locale locale) { }
     private record BadFormat(MessageKey key, Locale locale, String argument) { }
 }

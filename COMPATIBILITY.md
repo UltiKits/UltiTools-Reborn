@@ -358,7 +358,7 @@ Additional 6.x migration differences:
 - Unmatched input retains the framework's existing unknown-command / usage wording.
   Unknown first tokens retain the gated help fallthrough; deeper failures list usages from the
   typed tree. Every intermediate node and non-greedy path has an `args` fallback (or `args_` if
-  that name is already used). Such fallbacks can make otherwise-invalid input appear valid to
+  a sibling or, as of 7.13.1, an argument before it already uses that name). Such fallbacks can make otherwise-invalid input appear valid to
   the client. They have no custom suggestions and do not ask the server for completion.
   An exact-case unavailable literal is rejected by Brigadier before a framework callback runs;
   the framework handles that syntax event through the same reply path. Through 7.2, unavailable
@@ -831,7 +831,7 @@ Only `.yml` is read (`.yaml` warns), files must be UTF-8, and a UTF-8 BOM is acc
 - **Lookup:** requested locale → fallback locale → module source locale → namespaced key;
   regional locales also try their language-only catalogue. Parameters use the requested
   rendering locale, even if the message text came from a fallback catalogue. Missing keys
-  warn once per key and requested locale. Ship a base catalogue such as `zh.yml` when supplying
+  warn once per key (before 7.13.1, once per key and requested locale). Ship a base catalogue such as `zh.yml` when supplying
   `zh_CN.yml` or other regional variants; a regional-only language warns on load but is not selected
   for other regions or language-only requests.
 - **TPS diagnostic rounding:** in 7.0, `monitor.tps_update` intentionally uses the catalogue renderer's
@@ -911,6 +911,131 @@ If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
 (see [how levels are numbered](#module-loading-79)).
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Additional changes in 7.13.1
+
+This patch only fixes defects and adds no API for modules or plugins to call.
+
+#### Commands (7.13.1)
+
+- As of 7.13.1, a `@CmdMapping` format that uses the name of a required parameter more than once, such as
+  `swap <key> <count> <key>`, logs one warning at registration for each repeated name. It names the module or external
+  plugin, the method and the format. Before, nothing was logged. The command still registers and runs, and the method
+  still receives only the last value; the earlier ones are lost. `transfer <player> <amount> <player>` therefore acts on
+  the second player only. If you see the warning, give each placeholder its own name and its own `@CmdParam`.
+- As of 7.13.1, two arguments on one path of a `@CmdMapping` command never share a name in the command tree that players
+  receive. Before, typing such a command could close the player's game. In that tree, and in the output of
+  `minecraft:help`, the later one has a trailing underscore, such as `<key_>`. A client that shows the argument name shows
+  this one. The `args` entry that the framework adds for surplus text is renamed in the same way after
+  a parameter named `args`, also in a correct format such as `over <args> <count>`. Usage replies, generated help and the
+  values that methods receive do not change. No action is needed. Trees that you build yourself in a `BrigadierCommand`
+  are sent as you wrote them.
+- As of 7.13.1, tab completion of a command input that contains a control character returns no suggestions, and your
+  suggestion code is not called. This holds for annotation commands and hand-written Brigadier commands, of modules and
+  of connected external plugins, but not for a redirect into another command tree. All other completions are unchanged.
+  No action is needed.
+
+#### User interfaces and messages (7.13.1)
+
+- As of 7.13.1, a chest screen is drawn once more right after it opens, also when it opens again under a new title.
+  Icons and bound slots then show in their own slots, even if another plugin moved them while the screen opened.
+
+- As of 7.13.1, when a slot of an open chest screen was changed by something other than the framework, the framework
+  restores that slot before the next redraw and when the screen closes. It logs one warning that names the module or
+  plugin the screen belongs to, the player and the number of slots. Each module or plugin gets at most one such warning
+  in ten minutes. Previously the slot was overwritten at some later redraw, and nothing was logged.
+  - **Operators:** if you see this warning, look for a plugin that sorts or moves items in open inventories, and make
+    it skip the screens of the module or plugin that the warning names.
+  - **Module authors and external plugin developers:** nothing to do, unless your code writes to the inventory of a
+    framework screen directly. Such a change no longer survives the next redraw and now logs this warning. Use
+    `GridSession.update` or the bound `SlotContainer` instead.
+  - This applies to the screens of modules and of external plugins connected with `UltiToolsAPI.connect(this)`. Screens
+    that a plugin opens with `Bukkit.createInventory` are not affected.
+
+- As of 7.13.1, a message key that has no text in the requested, the fallback or the source language logs one warning per
+  key, which names the first language in which it was missing. Before, it logged one for each requested language. The
+  rendered text is unchanged. No action is needed.
+- As of 7.13.1, a message with a malformed format or template logs one warning per key, argument and language file, and
+  the warning names the language of that file. Before, it logged one for each language in which it was requested and
+  named that language. The rendered text is unchanged. No action is needed, unless you search the log for the requested
+  language.
+- As of 7.13.1, the answer to a `ChoiceInput` of a `Form` is compared with each option ID that the framework sent.
+  The accepted answers are the same as before. An unknown ID still ends the form with `CloseReason.PLAYER`.
+  No action is needed.
+
+#### Recipes (7.13.1)
+
+- As of 7.13.1, players keep recently earned advancements when a module or a connected external plugin has registered
+  a recipe with `RecipeService`. On Paper 26.3, adding or removing a recipe makes the server reread the advancements of
+  all online players from disk without storing them first. Before 7.13.1, a normal server stop, and every recipe change
+  while players were online, therefore discarded the advancements earned since the last player save. Authors do not have
+  to change anything.
+  - When the server stops with players online, the framework no longer removes the recipes; they end with the process.
+    During such a stop, `Bukkit.hasRecipe` still returns `true` for the owner's recipe in `@PreDestroy`. Before 7.13.1
+    it returned `false`.
+  - While the server runs, the framework stores all online players before each recipe it adds or removes. Register
+    recipes while the module or plugin loads where possible: with nobody online, nothing is stored. The first such save
+    logs Paper's own warning `A manual (plugin-induced) save has been detected while server is configured to auto-save.
+    This may affect performance.`, once per server start. With `settings.deprecated-verbose: true` in
+    `bukkit.yml` it comes with a stack trace. Server owners can ignore both.
+  - Advancements are still lost on a recipe change if the server does not store them, that is with
+    `advancements.disable-saving: true` in `spigot.yml` or for a player on whom a plugin called `setPersistent(false)`.
+  - Known limitation: if the disk is full when a recipe changes with players online, an online player's advancement file
+    can be cut short and the advancements in it lost. The server only logs the failed write, so the framework cannot
+    notice it. The server's own player saves have the same limit.
+  - The framework does not cover a plugin that calls `Bukkit.addRecipe` or `Bukkit.removeRecipe` itself. Use
+    `RecipeService`, or call `Bukkit.savePlayers()` first and do not remove recipes while the server stops.
+
+#### Placeholders (7.13.1)
+
+- As of 7.13.1, UltiTools no longer runs `papi reload` after it downloads a missing `player`, `server`, `math`, `vault` or
+  `localtime` expansion when a player joins. It reads PlaceholderAPI's `config.yml` again and runs
+  `placeholderapi register <file name>` for each new file as soon as that file has finished. Before, one reload per group of
+  downloads also removed the expansions that other plugins had registered in code without overriding `persist()`, and with
+  PlaceholderAPI 2.12.1 or later it contacted a website on the server thread. Module authors and external plugin developers
+  do not have to change code. Still override `persist()` to return `true`, because an operator's own `/papi reload` removes
+  the other expansions as before.
+- As of 7.13.1, an expansion file that an operator puts into the `expansions` folder by hand is no longer loaded by these
+  downloads. Run `/papi reload` or restart the server. Edited PlaceholderAPI settings are still read when a downloaded
+  expansion is registered, as before.
+- As of 7.13.1, PlaceholderAPI's `ExpansionsLoadedEvent` is no longer fired after these downloads. Code that waits for an
+  expansion can listen to `ExpansionRegisterEvent`, which PlaceholderAPI fires for each one.
+- As of 7.13.1, a server without Vault shows one more console line the first time the `vault` expansion has been
+  downloaded: PlaceholderAPI's own `Failed to register expansion from Expansion-vault.jar`. It follows the line
+  `Cannot load expansion vault due to a missing plugin: Vault`, which was there before. It is not a fault, and nothing
+  needs to be done.
+
+#### UltiCloud and mail (7.13.1)
+
+- As of 7.13.1, `sendEmailAsync`, `sendHtmlEmailAsync` and `sendVerificationCodeEmailAsync` of the default
+  `EmailService` send on the framework's own threads, at most four emails at the same time. Further emails wait. Before,
+  they ran on the JVM's common pool, `ForkJoinPool.commonPool()`. An email that is not finished when the server stops
+  may be lost, as before. Module authors and connected external plugins need no code change. A replacement
+  `EmailService` implementation is not affected.
+  - A waiting email reads the settings when its turn comes. If `email.enable` is `false` by then, it returns `false`.
+  - Known limitation: when the mail server stops receiving in the middle of a very large email, that send ends only
+    when the connection does. An asynchronous email uses one of the four places until then.
+- As of 7.13.1, the delayed close of an UltiCloud connection runs on a thread of its own instead of the JVM's common
+  pool. Nothing needs to change.
+- As of 7.13.1, email over SSL or STARTTLS uses Java's default certificate settings, as they were fixed when the server
+  process first used them. Previously it followed the process-wide settings, which other
+  plugins can replace while the server runs. If your mail server uses a certificate that Java does not trust, such as a
+  self-signed one, sending and `EmailService#testConnection()` return `false`. Import the certificate into Java's trust
+  store, or start the server with `-Djavax.net.ssl.trustStore` naming a store that contains it. That store replaces
+  Java's own, so start from a copy of Java's `cacerts`. Module authors and connected external plugins that use
+  `EmailService` need no code change. A replacement `EmailService` implementation is not affected.
+- As of 7.13.1, the same settings apply to the framework's other encrypted connections: UltiCloud sign-in and the panel
+  connection, the module catalogue and module downloads, `HttpDownloadUtils`, and bStats. Most servers need no change.
+  Certificates imported into Java's trust store, `-Djavax.net.ssl.trustStore`, `-Djavax.net.ssl.keyStore` and
+  `-Dhttps.proxyHost` work as before. A `javax.net.ssl.*` system property that a plugin sets before the process first
+  uses Java's default certificate settings still counts.
+- As of 7.13.1, `HttpDownloadUtils` no longer follows process-wide certificate settings that your module or external
+  plugin replaced. To download from a server whose certificate Java does not trust, open the connection in your own
+  code and give it its own settings.
+- As of 7.13.1, with `-DsocksProxyHost` the panel connection goes through that proxy, as the framework's other requests
+  already did. Previously it connected directly. Without that option nothing changes.
+
+#### Logging (7.13.1)
 
 ### Commands (7.13)
 
@@ -3240,6 +3365,12 @@ operating system crash can lose the last few commits without corrupting the data
 To restore per-commit synchronization, set `sqlite.synchronous` to `FULL` and restart.
 If WAL is unavailable or the configured value is unrecognized, the framework uses `FULL`.
 An invalid setting also triggers one warning per database when its pool opens.
+
+Back up SQLite files with the server stopped, or with a file system snapshot that captures the whole data folder at one
+instant. If a `<name>.db-wal` or, without WAL, a `<name>.db-journal` file exists, keep it with `<name>.db`. In WAL
+mode, recent commits can be only in the `-wal` file, and a copy of the `.db` file alone opens without an error but
+lacks them. To restore, stop the server and first move the present `<name>.db` away together with its `-wal`, `-shm`
+and `-journal` files. A file of these left beside the restored database can change or damage it.
 
 As of 7.8.0, retryable SQLite lock waits start at 1 ms, double to 2, 4 and 8 ms, then
 use the previous 10 ms interval. As of 7.12.1, they are always 1 ms.
@@ -6821,7 +6952,7 @@ the failure is thrown out of the scheduled flush task and appears in the server 
 - "Durable once `commit` returns" depends on the file system and hardware honoring force operations. On Windows and macOS it holds against a server crash, but
   a power loss or operating-system crash can lose the last whole commits: Windows does not force a rename or its
   directory to disk, and macOS's file force is not a full flush to the platter. A lost commit is lost whole,
-  never half. Keep backups that include the journal; if the last acknowledged commit must survive
+  never half. Keep backups made as described below for server operators; if the last acknowledged commit must survive
   power loss, do not rely on the Windows/macOS JSON guarantee as equivalent to Linux's.
 - On Windows, a journal file move that another program (an antivirus scanner, an indexer, a backup tool) briefly
   holds is retried for at most 150 ms before the commit fails.
@@ -6841,8 +6972,15 @@ the failure is thrown out of the scheduled flush task and appears in the server 
 
 - Run one server process per data folder. Two servers must never use the same `plugins` data folder at the same
   time.
-- Back up the `.ultitools-journal` folder together with the table folders, or back up with the server stopped.
-  A copy such as `cp dir/*` skips folders whose name starts with a dot.
+- Back up with the server stopped, or with a file system snapshot that captures the whole data folder at one instant
+  (for example with ZFS, Btrfs or LVM). Do not copy the files one after another while the server runs, even with the
+  journal included: a commit and a flush during the copy can leave half of a transaction in the backup, and
+  start-up does not report it (#2107). Earlier versions of this guide allowed that copy.
+- Keep the `.ultitools-journal` folder with the table folders in every backup. A copy such as `cp dir/*` skips
+  folders whose name starts with a dot.
+- To restore, stop the server and replace the plugin's whole data folder (`plugins/UltiTools/data/<plugin name>`, or
+  `<that plugin's data folder>/data`), with its `.ultitools-journal`. Do not copy the backup over the present files: a
+  journal that stays behind is replayed at the next start and puts newer changes into the restored data.
 - Never delete `.ultitools-journal`, not even after a crash: it holds commits that are not yet in the table files.
 - After a crash, start the server once before you edit any JSON data file by hand: the start replays the journal
   and would overwrite the edit.

@@ -112,7 +112,8 @@ class RawCommandArgumentsTest {
                             rawWarning("mode", "mode", "org.bukkit.GameMode"),
                             rawWarning("player", "target", "org.bukkit.entity.Player"),
                             rawWarning("text", "tail", "greedy"),
-                            rawWarning("words", "tail", "greedy"));
+                            rawWarning("words", "tail", "greedy"),
+                            message -> assertThat(message).contains("#integer [integer <count> <count>]", "'count' more than once"));
         }
     }
 

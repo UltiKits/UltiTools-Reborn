@@ -30,6 +30,12 @@ public class FixtureRecipeCommand extends BaseCommandExecutor {
         list(sender);
     }
 
+    @CmdMapping(format = "register-owned")
+    public void registerOwned(@CmdSender CommandSender sender) {
+        recipes.register(recipe(OWNED));
+        list(sender);
+    }
+
     @CmdMapping(format = "unregister")
     public void unregister(@CmdSender CommandSender sender) {
         recipes.unregister(OWNED);
@@ -43,7 +49,7 @@ public class FixtureRecipeCommand extends BaseCommandExecutor {
 
     @Override
     protected void handleHelp(CommandSender sender) {
-        sender.sendMessage("Usage: /testkitexternalrecipes register|unregister|list");
+        sender.sendMessage("Usage: /testkitexternalrecipes register|register-owned|unregister|list");
     }
 
     private static ShapelessRecipe recipe(NamespacedKey key) {

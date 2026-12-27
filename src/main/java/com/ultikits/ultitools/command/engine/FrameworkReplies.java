@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -49,15 +50,17 @@ final class FrameworkReplies {
     }
 
     LiteralCommandNode<CommandSourceStack> tree() {
-        return (LiteralCommandNode<CommandSourceStack>) decorate(original, null);
+        return (LiteralCommandNode<CommandSourceStack>) decorate(original, null, Set.of());
     }
 
     private CommandNode<CommandSourceStack> decorate(CommandNode<CommandSourceStack> node,
-            CommandNode<CommandSourceStack> parent) {
+            CommandNode<CommandSourceStack> parent, Set<String> above) {
         Command<CommandSourceStack> body = node.getCommand();
         boolean replyOnly = body == null || (parent == null && !(body instanceof CommandTreeCompiler.MappingCommand));
         ArgumentBuilder<CommandSourceStack, ?> builder;
+        Set<String> path = new HashSet<>(above);
         if (node instanceof ArgumentCommandNode<CommandSourceStack, ?> argument) {
+            path.add(node.getName());
             builder = argument.createBuilder().suggests(this::suggestFromTree);
             // Case recovery can dispatch a matching literal even when an argument parsed first.
             if (parent.getChildren().stream().anyMatch(child ->
@@ -68,8 +71,8 @@ final class FrameworkReplies {
             builder = node.createBuilder();
         }
         builder.executes(context -> execute(context, body, replyOnly));
-        node.getChildren().forEach(child -> builder.then(decorate(child, node)));
-        addFallback(node, builder);
+        node.getChildren().forEach(child -> builder.then(decorate(child, node, path)));
+        addFallback(node, builder, path);
         return builder.build();
     }
 
@@ -79,10 +82,10 @@ final class FrameworkReplies {
     }
 
     private void addFallback(CommandNode<CommandSourceStack> node,
-            ArgumentBuilder<CommandSourceStack, ?> builder) {
+            ArgumentBuilder<CommandSourceStack, ?> builder, Set<String> path) {
         if (greedy(node)) return;
         String name = "args";
-        while (node.getChild(name) != null) name += "_";
+        while (node.getChild(name) != null || path.contains(name)) name += "_";
         // No custom suggestions: a fallback must not create an ask-server completion node.
         var fallback = RequiredArgumentBuilder.<CommandSourceStack, String>argument(name, StringArgumentType.greedyString())
                 .executes(this::reply);
