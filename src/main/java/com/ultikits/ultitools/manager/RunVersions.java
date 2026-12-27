@@ -54,7 +54,7 @@ final class RunVersions {
         if (before == null || !Objects.equals(before.own(), now.own())) {
             changes.add(new Upgrade(owner, before == null ? null : before.own(), now.own()));
         }
-        if (before != null && !SnapshotFolder.FRAMEWORK.equals(owner) && !before.framework().equals(now.framework())) {
+        if (before != null && !SnapshotFolder.FRAMEWORK.equals(owner) && !Objects.equals(before.framework(), now.framework())) {
             changes.add(new Upgrade(SnapshotFolder.FRAMEWORK, before.framework(), now.framework()));
         }
         return changes;
@@ -69,6 +69,16 @@ final class RunVersions {
             write();
         }
         return now.equals(saved.get(owner));
+    }
+
+    /** Whether what is marked now will be known at the next start. */
+    synchronized boolean isWritable() {
+        try {
+            write();
+            return true;
+        } catch (IOException blocked) {
+            return false;
+        }
     }
 
     synchronized void markSaved(String owner, Versions now) throws IOException {

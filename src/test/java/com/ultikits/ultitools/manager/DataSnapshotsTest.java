@@ -809,9 +809,14 @@ class DataSnapshotsTest {
         assertThat(upgrades()).hasSize(1);
         assertThat(list(upgrades().getFirst()).get("upgrades")).isEqualTo(upgrade("module:wallet", null, "1.2.0"));
         assertThat(lines(Level.INFO).getFirst()).contains("(wallet ? -> 1.2.0)");
-        Files.writeString(data.resolve("snapshots/versions.json"), "{ damaged");
-        start("1.2.0");
+        Path record = data.resolve("snapshots/versions-sqlite.json");
+        Files.writeString(record, "{ damaged");
+        start("1.2.0").check();
         assertThat(upgrades()).hasSize(2);
+        String old = upgrades().getFirst();
+        Files.writeString(record, "{\"ranWell\": {\"module:wallet\": {\"own\": \"1.2.0\"}}, \"saved\": {}}");
+        start("1.2.0");
+        assertThat(upgrades()).as("a record without the framework's version").hasSize(2).doesNotContain(old);
     }
 
     @Test
@@ -873,11 +878,102 @@ class DataSnapshotsTest {
         assertThat(upgrades()).hasSize(1);
         assertThat(lines(Level.INFO)).isEmpty();
         assertThat(lines(Level.WARNING)).singleElement().asString()
-                .contains(" The new version starts without a copy of the data from before the change. ")
+                .contains(" wallet starts without a copy of its data from before the change. ")
                 .doesNotContain("every 30 minutes");
         free = PLENTY;
         start("1.3.0");
         assertThat(upgrades()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("each module that starts without a copy is named, also when its data is over 1 GB and that was reported before")
+    void upgradesWithoutACopy() throws Exception {
+        stoppedModule("wallet", 5);
+        stoppedModule("guilds", 5);
+        DataSnapshots snapshots = snapshots();
+        free = 0;
+        for (String name : List.of("wallet", "guilds", "wallet")) {
+            snapshots.saveBeforeUpgrade(new StoredData(name, "2", true, module(name)));
+        }
+        assertThat(lines(Level.WARNING)).hasSize(2).allMatch(line -> line.contains(" is free. "))
+                .anyMatch(line -> line.contains(" wallet starts without a copy"))
+                .anyMatch(line -> line.contains(" guilds starts without a copy"));
+
+        free = PLENTY;
+        log.clear();
+        try (var large = new RandomAccessFile(module("wallet").toFile(), "rw")) {
+            large.setLength(DataSnapshots.MAX_BYTES + 1);
+        }
+        snapshots.saveDaily();
+        assertThat(lines(Level.WARNING)).as("control: the mark is set").hasSize(1);
+        snapshots().saveBeforeUpgrade(new StoredData("wallet", "2", true, module("wallet")));
+        assertThat(lines(Level.WARNING)).hasSize(2).last().asString()
+                .startsWith("wallet has 1.0 GB of data, more than 1 GB").contains(" wallet starts without a copy");
+    }
+
+    @Test
+    @DisplayName("crashes after an update do not push out the snapshot from before it when the record cannot be written")
+    void recordNotWritable() throws Exception {
+        stoppedModule("wallet", 5);
+        start("1.2.0").check();
+        Files.createDirectories(data.resolve("snapshots/versions-sqlite.json.new/in the way"));
+        log.clear();
+
+        for (int crash = 0; crash < 4; crash++) {
+            start("1.3.0");
+            addRow("written by 1.3.0, " + crash);
+        }
+
+        assertThat(upgrades()).hasSize(2);
+        assertThat(rowsIn(upgrades().getLast())).isEqualTo(5);
+        assertThat(lines(Level.WARNING)).singleElement().asString().startsWith("The snapshots folder could not be updated: ");
+        start("1.4.0");
+        assertThat(rowsIn(upgrades().getLast())).as("another update is saved").isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("an old snapshot that cannot be deleted does not make the new one count as failed")
+    void cleanupFails() throws Exception {
+        stoppedModule("wallet", 5);
+        start("1.0").check();
+        start("1.1").check();
+        Path old = data.resolve("snapshots").resolve(upgrades().getFirst());
+        Path locked = Files.createDirectories(old.resolve("locked"));
+        Files.writeString(locked.resolve("file"), "");
+        assumeTrue(locked.toFile().setWritable(false) && !locked.toFile().canWrite(), "needs a user without all rights");
+        try {
+            log.clear();
+            start("1.2");
+            start("1.2");
+
+            assertThat(upgrades()).hasSize(2);
+            assertThat(lines(Level.INFO)).hasSize(1);
+            assertThat(lines(Level.WARNING)).allSatisfy(line ->
+                    assertThat(line).startsWith("The snapshots folder could not be updated: "));
+        } finally {
+            try (Stream<Path> all = Files.walk(data.resolve("snapshots"))) {
+                all.filter(path -> path.endsWith("locked")).forEach(path -> path.toFile().setWritable(true));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("data in one storage type keeps its own record while the server uses another one")
+    void otherStorage() throws Exception {
+        stoppedModule("wallet", 5);
+        start("1.2.0").check();
+        DataStore sqlite = store;
+        var mysql = mock(MysqlDataStore.class);
+        when(mysql.usedBy()).thenAnswer(call -> List.of(new StoredData("wallet", wallet, true, null)));
+        store = mysql;
+        wallet = "1.3.0";
+        snapshots().check();
+        store = sqlite;
+
+        start("1.3.0");
+
+        assertThat(upgrades()).hasSize(2);
+        assertThat(list(upgrades().getLast()).get("upgrades")).isEqualTo(upgrade("module:wallet", "1.2.0", "1.3.0"));
     }
 
     @Test
@@ -911,7 +1007,7 @@ class DataSnapshotsTest {
         assertThat(lines(Level.INFO)).singleElement().asString()
                 .startsWith("wallet 1.2.0 -> 1.3.0: the data is in MySQL, so UltiTools saved no snapshot before this change.")
                 .endsWith("mysqldump --single-transaction -h HOST -P PORT -u USER -p DATABASE > backup.sql");
-        assertThat(folders()).containsExactly("versions.json");
+        assertThat(folders()).containsExactly("versions-mysql.json");
     }
 
     @Test

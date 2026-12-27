@@ -205,10 +205,12 @@ snapshot:
   no_space: "没有存数据快照：需要约 <needed> 空闲磁盘空间，现在只有 <free>。<then>旧快照没有动。"
   too_large: "UltiTools 管理的数据有 <size>，超过 1 GB，不会存数据快照。请定期停服，备份 plugins/UltiTools/sqliteDB，以及每个使用 UltiTools 的插件目录里的 data.db 和 data.db-wal。用 JSON 存储时，改为备份 plugins/UltiTools/data 和这些插件目录里的 data 文件夹。"
   failed: "没有存数据快照：<error>。<then>数据本身没有改动。"
+  upgrade_too_large: "<name> 的数据有 <size>，超过 1 GB，没有存数据快照。<then>"
+  not_updated: "快照文件夹没能更新：<error>。已经存好的快照不受影响，但可能会多留或多存几份。"
   before_upgrade: "打开 <name> 的数据之前（<changes>），已存好并核对一份数据快照：<folder>（<rows:'#,##0'> 行，<size>，<seconds:'0.0'> 秒）。"
   mysql: "<changes>：数据在 MySQL，换版本前 UltiTools 没有存快照。更新前请自己导出，各项的值见 config.yml 的 mysql 一节：mysqldump --single-transaction -h HOST -P PORT -u USER -p DATABASE > backup.sql"
   retry: "每 30 分钟会再试一次。"
-  start_anyway: "新版本照常启动，但没有留下换版本之前的数据副本。"
+  start_anyway: "<name> 照常启动，但没有留下换版本之前的数据副本。"
 schedule:
   restart_in: "<yellow>服务器将在 <time> 后重启。"
   restart_cancelled: "<green>定时重启已取消。"
