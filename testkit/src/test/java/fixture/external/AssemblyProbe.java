@@ -13,6 +13,7 @@ import com.ultikits.ultitools.annotations.ExceptionCatch;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.services.RecipeService;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
@@ -24,6 +25,7 @@ public class AssemblyProbe {
     @Autowired public Plugin fieldOwner;
     @Autowired public CloudPlayerLinks playerLinks;
     @Autowired public SensitiveCommandRegistry sensitiveCommands;
+    @Autowired public RecipeService recipes;
 
     public AssemblyProbe(Plugin owner, Operations operations, ExternalFixturePlugin main) {
         this.constructorOwner = owner;
