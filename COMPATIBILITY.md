@@ -910,6 +910,37 @@ If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
+### Additional changes in 7.12.2
+
+This patch only fixes defects and adds no API for modules or plugins to call.
+
+#### Configuration (7.12.2)
+
+- As of 7.12.2, an operator command no longer deletes entries of a setting that the last load could not read
+  ([#2094](https://github.com/UltiKits/UltiTools-Reborn/issues/2094)).
+  - When it applies: a list, set, map or array in the file holds an entry that the load skipped with a warning, for
+    example a misspelled material or a location in a world that was not loaded yet. A command then calls
+    `saveOperatorChange`, `changeAndSave`, `saveOperatorMapEntry`, `putOperatorEntry` or `removeOperatorEntry`.
+  - Before, the setting was written as the module held it, so the skipped entry disappeared from the file and nothing
+    reported it. Only a setting that holds records was protected.
+  - Now the call throws `ConfigWriteRefusedException` and the file keeps its bytes. The reason names the setting and the
+    entry, never a value. A list entry is named by its position, counted from 0, such as `warps.1`.
+  - This depends on what the last load could read. If the world loads later, the command is still refused until
+    the configuration is reloaded, because the module's list still lacks the entry.
+  - One entry of a map can still be written or removed while another entry is unread. It is refused only if something
+    inside the named entry was not read, for example one location in its list. A map entry that was not read itself can
+    be replaced or removed.
+  - This includes a `@NotEmpty` list or map whose every entry was skipped, so that its declared default is in use. If the
+    file holds `[]`, the command still writes the default plus the change.
+  - A setting whose value could not be read as a whole, such as text where a number or a list belongs, is written as
+    before.
+  - A plain `save()` and panel edits do not change. `save()` already left such a setting alone. The panel shows and
+    writes what the file holds, so it removes only what the operator takes out.
+  - **Operators:** correct the entry in the file, or load its world, then run `/ul reload` and repeat the command.
+  - **Module authors and external plugin developers:** no code change is needed if your command shows
+    `ConfigWriteRefusedException#getReason()` to the sender. If it ignores the exception, the sender does not learn that
+    nothing was saved.
+
 ### Additional changes in 7.12.1
 
 This patch only fixes defects and adds no API for modules or plugins to call.
@@ -2225,7 +2256,8 @@ written over it. `saveOperatorChange`, `saveOperatorMapEntry`, `changeAndSave`, 
 `removeOperatorEntry` throw `ConfigWriteRefusedException`, whose reason names the key, and `save()` leaves the setting out and logs that. Show the reason in your
 command: the operator corrects the file and reloads, or sets the whole setting to a valid value in
 the panel. A setting without `USE_DEFAULT` is written as before, including one whose value could not
-be read or whose `@NotEmpty` container is empty.
+be read or whose `@NotEmpty` container is empty. As of 7.12.2, a setting that holds single entries that could not be
+read is refused; see [Configuration (7.12.2)](#configuration-7122).
 
 Known limitation: the fallback applies to what the file holds, not to the result of merging it with
 unsaved changes. If the file holds a valid map and your code added entries in memory that exceed its
@@ -2329,7 +2361,8 @@ While the file holds a record that could not be read, `save()` keeps it, and `sa
 `changeAndSave` on that setting throw `ConfigWriteRefusedException`, because writing the setting would
 delete it. `saveOperatorMapEntry`, `putOperatorEntry` and `removeOperatorEntry` still write the other
 entries of a map, and refuse an entry that itself holds
-such a record, for example in a list. Show the reason in your command: the operator corrects the file
+such a record, for example in a list. As of 7.12.2, the same rule covers entries of every other type
+(see [Configuration (7.12.2)](#configuration-7122)). Show the reason in your command: the operator corrects the file
 and reloads. A `null` in a component that is not `@Nullable` is refused when
 your code saves it.
 
@@ -5079,7 +5112,8 @@ module's value replaces what the file holds at the named keys, including a value
 named setting the file lacks is inserted with its comment. Nothing else is written - not even another setting the module
 changed - and the write goes through the write gate owning only those keys. Naming a setting declared as a map with
 `saveOperatorChange` writes the whole map and drops entries the operator added by hand; use `saveOperatorMapEntry` for a
-command that changes one entry. A refusal (a file that cannot be read or
+command that changes one entry. As of 7.12.2, an entry that the last load could not read is not replaced or dropped this
+way: a write that would delete it is refused. A refusal (a file that cannot be read or
 parsed, uses anchors, has a layout the write cannot keep byte for byte, or changed while the write was being prepared)
 throws `com.ultikits.ultitools.config.ConfigWriteRefusedException`, an `IOException` whose message and
 `getReason()` name the reason without any value; the file keeps its bytes and the in-memory value stays, unsaved. A path
@@ -6089,7 +6123,8 @@ Each such change must identify the affected version, explain the risk and tell c
   file's value (`[]`) while the module runs on the default. A panel write that would empty the value is refused like any
   other violation, and nothing is written. An operator command that writes that setting with `saveOperatorChange` writes
   the running value - the default plus the operator's change - in place of `[]`: that is the operator's explicit request
-  for that key. The declared default must itself satisfy the field's constraints - be non-empty, and inside the field's
+  for that key. As of 7.12.2, it is refused if the file holds entries there and none of them could be read, because writing
+  would delete them. The declared default must itself satisfy the field's constraints - be non-empty, and inside the field's
   `@Size` if it has one (UltiSideBar's `lines` is `@NotEmpty @Size(min = 1, max = 15)`): a default that does not meet them refuses
   the module at load as a declaration error naming the field and the constraint, whatever the file holds. `@NotEmpty` on text refuses
   the module at load, naming the field, like every other constraint violation. An `@NotEmpty`

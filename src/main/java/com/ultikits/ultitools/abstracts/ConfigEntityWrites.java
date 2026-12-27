@@ -850,7 +850,7 @@ final class ConfigEntityWrites {
             if (entity.document != null) { refuseSeveralSpellings(entity.document, field); }
             throw refused(entity.configPanel().describeFailure(field, unread) + " in the file could not be read when it was last"
                     + " loaded, and writing " + (leaf.isEmpty() ? "setting " : "entry ") + entity.configValidation().describeKey(field, leaf)
-                    + " would delete it; correct the file, or load the world it needs, then run /ul reload first");
+                    + " would delete it; correct the file (or load the world it names), then run /ul reload and try again");
         }
     }
 

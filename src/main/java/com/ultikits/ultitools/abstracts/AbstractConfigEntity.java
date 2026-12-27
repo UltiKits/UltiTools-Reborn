@@ -310,6 +310,10 @@ public abstract class AbstractConfigEntity {
      * As of 7.10.0 it also refuses while a named setting runs on its declared default because the file holds an invalid
      * value ({@link com.ultikits.ultitools.annotations.config.OnViolation#USE_DEFAULT}): the module never read that
      * value, so writing would lose it. The operator corrects the file and reloads first.
+     * <p>
+     * As of 7.12.2 it also refuses while a named setting holds an entry in the file that the last load could not read, such
+     * as a misspelled name or a location in a world that was not loaded: the running value lacks that entry, so writing
+     * would delete it. The operator corrects the file, or loads the world, and reloads first.
      *
      * @param entryPaths the {@link ConfigEntry#path()} of each setting to write (the field name for an entry declared
      *                   without a path), at least one
