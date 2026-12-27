@@ -946,6 +946,17 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 - As of 7.12.2, the periodic clean-up of expired `@CmdCD` cooldowns no longer removes a cooldown that is recorded at the
   same moment (#2116). No action is needed.
 
+#### Module loading (7.12.2)
+
+- As of 7.12.2, build metadata in a module version, the first `+` and everything after it, no longer affects which
+  version is newer ([#2119](https://github.com/UltiKits/UltiTools-Reborn/issues/2119)). Before, `1.2.1+paper` counted as
+  older than `1.2.0`: the update check and `/upm update` offered `1.2.1` or even `1.2.0`, and `PluginManager#register`
+  refused to replace a running `1.2.0` with `1.2.1+paper`.
+  - Versions that differ only in build metadata are now equal, so `PluginManager#register` refuses to replace `1.2.1+a`
+    with `1.2.1+b`, or `1.2.1+paper` with `1.2.1`, and logs `ULTI-6021`. Before, both were accepted. **Module authors:**
+    raise the version number itself for a build that must replace a running one.
+  - Versions without a `+` compare as before.
+
 #### Configuration (7.12.2)
 
 - As of 7.12.2, an operator command no longer deletes entries of a setting that the last load could not read

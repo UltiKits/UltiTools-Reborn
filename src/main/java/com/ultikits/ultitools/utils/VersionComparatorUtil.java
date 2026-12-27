@@ -8,6 +8,8 @@ import java.util.Comparator;
  * The full ordering contract, since several build-gate checks in this repository depend on it:
  * <ol>
  *   <li>A leading version-prefix letter ({@code v} or {@code V}) is stripped before comparison.</li>
+ *   <li>Build metadata, everything from the first {@code +} on, is ignored, so {@code 1.2.1+a} and
+ *   {@code 1.2.1+b} compare equal.</li>
  *   <li>The remaining string is split into segments on both {@code .} and {@code -}.</li>
  *   <li>When both segments at a position parse as integers, they compare numerically.</li>
  *   <li>When exactly one segment parses as an integer, the numeric segment sorts higher (a numeric

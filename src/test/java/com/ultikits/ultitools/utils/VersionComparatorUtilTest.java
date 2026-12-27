@@ -284,6 +284,9 @@ class VersionComparatorUtilTest {
             assertThat(VersionComparatorUtil.compare("1.2.1+paper", "1.2.2")).isLessThan(0);
             assertThat(VersionComparatorUtil.compare("1.2.1+a", "1.2.1+b")).isEqualTo(0);
             assertThat(VersionComparatorUtil.compare("v1.2.1+paper", "1.2.0")).isGreaterThan(0);
+            assertThat(VersionComparatorUtil.compare("1.2.1+build.5-x", "1.2.1")).isEqualTo(0);
+            assertThat(VersionComparatorUtil.compare("1.2.1-beta+x", "1.2.1-beta")).isEqualTo(0);
+            assertThat(VersionComparatorUtil.compare("1.2.1-beta+x", "1.2.1")).isLessThan(0);
         }
     }
 }
