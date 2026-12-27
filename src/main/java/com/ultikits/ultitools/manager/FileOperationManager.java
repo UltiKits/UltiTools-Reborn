@@ -38,7 +38,7 @@ import org.jetbrains.annotations.ApiStatus;
  * Handles file operation requests received over the WebSocket connection.
  *
  * <p>The remote file API is confined to two layers (D-14): an unconditional, non-configurable
- * deny layer for credential-bearing files and the framework's own action-log directory, and an
+ * deny layer for credential-bearing files, the framework's own action-log directory and the data snapshots, and an
  * operator-configured editable-root set (D-15) that answers "where" once the deny layer has
  * already answered "not this, ever". See {@link #isPathAllowed(String)} for the ordering
  * rationale.
@@ -135,6 +135,12 @@ public class FileOperationManager {
      */
     private static final Path STATE_DIR_RELATIVE = Paths.get(".ultikits");
 
+    /**
+     * The data snapshots ({@code SnapshotFolder}). They hold copies of files that other rules here refuse by their name
+     * or real location, so the whole directory is protected like {@link #SECURITY_DIR_RELATIVE}.
+     */
+    private static final Path SNAPSHOTS_DIR_RELATIVE = Paths.get("plugins", "UltiTools", "snapshots");
+
     /** The longest file name common file systems hold. */
     private static final int MAX_NAME_BYTES = 255;
 
@@ -162,6 +168,10 @@ public class FileOperationManager {
     /** The refusal for a path inside the framework's own state directory (T-22-28). */
     private static final String STATE_DIR_REFUSAL = "path is inside the framework's own state directory "
             + "(.ultikits), which holds the UltiCloud credential and the reliable-delivery state file";
+
+    /** The refusal for a path inside the data snapshots. */
+    private static final String SNAPSHOTS_DIR_REFUSAL = "path is inside the data snapshots directory "
+            + "(plugins/UltiTools/snapshots), which holds copies of the server's data";
 
     /** D-15's config key for the operator-configured editable-root set. */
     private static final String EDITABLE_ROOTS_CONFIG_KEY = "ultipanel.files.editable-roots";
@@ -342,6 +352,9 @@ public class FileOperationManager {
         if (isUnderStateDirectory(normalizedPath)) {
             return AccessDecision.deniedNonConfigurable(STATE_DIR_REFUSAL);
         }
+        if (Paths.get(normalizedPath).normalize().startsWith(SNAPSHOTS_DIR_RELATIVE)) {
+            return AccessDecision.deniedNonConfigurable(SNAPSHOTS_DIR_REFUSAL);
+        }
         return null;
     }
 
@@ -438,19 +451,20 @@ public class FileOperationManager {
     }
 
     /**
-     * The real locations of the protected directory {@code plugins/UltiTools/security} under
-     * {@link #serverRoot}: the location of the directory entry itself (its parent's real path
-     * plus {@code security}) and, when that entry exists and resolves elsewhere, its real target
-     * too. A part of the path that does not exist yet is appended by name to the deepest existing
-     * ancestor's real path, so the rule holds before the action log has been created.
+     * The real locations of the protected directories under {@link #serverRoot}, such as
+     * {@code plugins/UltiTools/security}: for each, the location of the directory entry itself (its
+     * parent's real path plus its name) and, when that entry exists and resolves elsewhere, its real
+     * target too. A part of the path that does not exist yet is appended by name to the deepest existing
+     * ancestor's real path, so the rule holds before the directory has been created.
      *
-     * @return one or two absolute real paths; empty only if the server root itself cannot be
+     * @return one or two absolute real paths for each; empty only if the server root itself cannot be
      *         resolved, in which case no request can be resolved either
      */
     private List<ProtectedLocation> protectedRealLocations() {
         List<ProtectedLocation> locations = new ArrayList<>();
         addProtectedDirectory(locations, SECURITY_DIR_RELATIVE, ACTION_LOG_DIR_REFUSAL);
         addProtectedDirectory(locations, STATE_DIR_RELATIVE, STATE_DIR_REFUSAL);
+        addProtectedDirectory(locations, SNAPSHOTS_DIR_RELATIVE, SNAPSHOTS_DIR_REFUSAL);
         return locations;
     }
 

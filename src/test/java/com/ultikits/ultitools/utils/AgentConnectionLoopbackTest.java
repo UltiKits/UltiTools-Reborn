@@ -307,6 +307,7 @@ class AgentConnectionLoopbackTest {
             while (!server.isClosed()) {
                 try {
                     Socket s = server.accept();
+                    open.add(s);
                     acceptedAt.add(System.currentTimeMillis());
                     Thread t = new Thread(() -> serve(s), "raw-gateway-conn");
                     t.setDaemon(true);
@@ -318,7 +319,6 @@ class AgentConnectionLoopbackTest {
         }
 
         private void serve(Socket s) {
-            open.add(s);
             try {
                 s.setSoTimeout(3000);
                 String head = readHead(s.getInputStream());
@@ -377,8 +377,9 @@ class AgentConnectionLoopbackTest {
         }
 
         @Override
-        public void close() throws IOException {
+        public void close() throws IOException, InterruptedException {
             server.close();
+            thread.join(); // It can still accept one more connection after the listener is closed.
             for (Socket s : open) {
                 s.close();
             }

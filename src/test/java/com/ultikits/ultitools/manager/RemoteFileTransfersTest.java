@@ -449,6 +449,19 @@ class RemoteFileTransfersTest {
         assertThat(open()).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"plugins/X.json.zip", "modules/wallet.db.snapshot", "snapshot.json"})
+    @DisplayName("no file of a data snapshot is downloaded, and no setting changes that")
+    void dataSnapshotsAreNotDownloaded(String file) throws IOException {
+        String snapshot = "plugins/UltiTools/snapshots/2026-12-28_040512-daily/";
+        write(snapshot + file, "copy");
+        write("plugins/UltiTools/snapshots-old/" + file, "own");
+        assertThat(assertError(openDownload(snapshot + file), "path_not_allowed"))
+                .contains("data snapshots directory", "cannot be changed through configuration");
+        assertThat(open()).isEmpty();
+        ok(openDownload("plugins/UltiTools/snapshots-old/" + file));
+    }
+
     @Test
     @DisplayName("directories, missing files, protected files, outside links and pipes are not downloaded")
     void whatIsNotDownloaded() throws Exception {

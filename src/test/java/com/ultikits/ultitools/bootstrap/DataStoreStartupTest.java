@@ -403,10 +403,11 @@ class DataStoreStartupTest {
         private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
         private final AtomicInteger connections = new AtomicInteger();
         private final Reply[] replies;
+        private final Thread acceptor;
 
         FakeMysql(Reply... replies) throws IOException {
             this.replies = replies.clone();
-            Thread.ofVirtual().start(this::accept);
+            acceptor = Thread.ofVirtual().start(this::accept);
         }
 
         int port() {
@@ -422,6 +423,10 @@ class DataStoreStartupTest {
                 while (true) {
                     Socket client = listener.accept();
                     sockets.add(client);
+                    if (listener.isClosed()) { // Accepted while close() ran, which may have missed it.
+                        client.close();
+                        return;
+                    }
                     answer(client, replies[Math.min(connections.getAndIncrement(), replies.length - 1)]);
                 }
             } catch (IOException closed) {
@@ -469,11 +474,12 @@ class DataStoreStartupTest {
         }
 
         @Override
-        public void close() throws IOException {
+        public void close() throws IOException, InterruptedException {
             listener.close();
             for (Socket socket : sockets) {
                 socket.close();
             }
+            acceptor.join(); // Until it ends, the listener can still take connections.
         }
     }
 }

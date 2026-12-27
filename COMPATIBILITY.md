@@ -915,6 +915,45 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Placeholders (7.14)
 
+As of 7.14.0, a bean method annotated with `@Placeholder` provides a PlaceholderAPI placeholder, such as `%shop_coins%`
+for `@Placeholder("coins")` in a module named `Shop`. Module authors and developers of external plugins connected with
+`UltiToolsAPI.connect(this)` can use it alike, without a dependency on PlaceholderAPI. Nothing changes for code that does
+not use the annotation, and an expansion of your own can stay. Releases before 7.14.0 ignore the annotation.
+
+Operators write these names into the settings of other plugins, so the following rules are part of the contract:
+
+- **Prefix.** The default is the module or plugin name in lower case, reduced to `a-z` and `0-9`. If nothing is left, a
+  placeholder without a `prefix` of its own is refused at startup. A declared `prefix` consists of ASCII letters, digits,
+  `-` and `.`, and its case is ignored. It cannot contain `_`, where PlaceholderAPI ends the prefix. `player`, `server`,
+  `math`, `vault`, `localtime`, `rel` and `ultitools` are refused, whether declared or taken from the name.
+- **Name.** Fixed text consists of ASCII letters, digits, `_`, `-`, `.` and `:`, and its case is ignored. The word in
+  `{parameter}` consists of ASCII letters, digits and `_`. Two parameters need fixed text between them.
+- **Values of parameters.** An earlier parameter takes the shortest text that lets the rest of the name match:
+  `between_{a}:{b}` takes `x` and `y:z` from `between_x:y:z`, and `{name}_{page}` with an `int` page takes `a_b` and `3`
+  from `a_b_3`. An `int` or `long` accepts digits with an optional `-`, but no `+`. Any other text, or a number out of
+  range, is not this placeholder and stays as written.
+- **Several names match.** One without parameters answers first, then the one with more fixed text, then alphabetical
+  order. Two names of one prefix that differ only in the words or types of their parameters are refused at startup.
+- **Text.** `null`, NaN, infinity, a missing player and a method that throws give empty text. A `double` is rounded half
+  up to at most two decimals, with `.` and without grouping or trailing zeros. A `boolean` becomes the word set in
+  PlaceholderAPI.
+- **Refused declarations.** A declaration that the framework cannot serve refuses the whole module or connection at
+  startup, with or without PlaceholderAPI. The message names the class, the method and the problem.
+- **Taken prefix.** The expansion that has the prefix keeps working, and a warning says that the placeholders were not
+  registered. PlaceholderAPI refuses a file in its own `expansions` folder that has the prefix of a registered
+  placeholder, so remove an old expansion file that the annotation replaces.
+- **Lifetime.** The placeholders stay registered after `/papi reload` and are withdrawn when the module or plugin is
+  unloaded, disconnected or disabled.
+- **Threads.** A method runs on the server thread unless it sets `anyThread = true`. Another thread that asks, which chat,
+  scoreboard and tab-list plugins often do, never waits. It gets the text computed when the same placeholder was last
+  asked for with the same player, or empty text the first time, and the server thread computes the text again on the next
+  tick. A chat prefix, which is asked for once per message, is therefore always the text of the message before, however
+  long ago that was. Set `anyThread = true` for titles and chat prefixes, and only read memory in such a method. Each
+  module or plugin keeps at most 10,000 of these texts and drops the least recently used first.
+
+**Known limitation (7.14.0):** after PlaceholderAPI is installed, replaced or re-enabled while the server runs, the
+placeholders are not registered again. Restart the server.
+
 ### Players (7.14)
 
 - As of 7.14.0, modules and connected external plugins can register on/off switches that each player sets for
@@ -967,8 +1006,12 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   descriptor, so two different builds with the same version, for example of a `-SNAPSHOT`, count as the same. A plugin
   should not open its framework-managed file a second time with its own connection.
 - The first start with 7.14.0 saves a snapshot of all data that it opens, because no earlier version is on record. A
-  module or plugin whose version changed waits for its snapshot before its data is opened. A plugin that is replaced
-  while the server runs gets no snapshot.
+  module or plugin whose version changed waits for its snapshot before its data is opened. That start takes about 0.1
+  seconds longer for each data file, measured as 4.5 seconds for 40 files, and more on a slow disk. The same happens
+  with every new version of UltiTools.
+- No snapshot is saved before a version change if a plugin is replaced while the server runs, or if a module opens its
+  data for the first time while the server stops. The same goes for a return from 7.14.0 to 7.13.1 and back with the
+  same module versions, because 7.13.1 does not record versions. Daily snapshots are saved as usual.
 - Server owners: 3 daily snapshots stay, and 2 from before a version change for each module or plugin. Of three version
   changes of one module in a row, only the snapshots of the last two stay. All together take 5 times the size of the
   data, for example about 500 MB for 100 MB, and 6 times while one is saved. Good copies that stay longer because newer
@@ -985,6 +1028,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   to export the data by hand.
 - Each folder has a `RESTORE.txt` with the steps to restore by hand. The data of UltiTools itself, for example the items
   still owed to players and what players switched on or off, goes back as a whole. Rename a folder to keep it for good.
+- The file pages of the panel cannot open the snapshots folder. Copy a snapshot directly on the server.
 - To turn the feature off, add `snapshots.enabled: false` to `plugins/UltiTools/config.yml` and run `/ul reload`. An
   existing file does not get the new key. This also turns off the line for MySQL.
 
