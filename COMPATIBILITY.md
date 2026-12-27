@@ -932,9 +932,15 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     be replaced or removed.
   - This includes a `@NotEmpty` list or map whose every entry was skipped, so that its declared default is in use. If the
     file holds `[]`, the command still writes the default plus the change.
+  - Two writes that succeeded before are refused as well:
+    - A list of any type but `Object` has an empty item in the file, a line that holds only `-`. Delete that line or
+      give it a value, then reload. Before, the command dropped the empty item.
+    - Your code puts a new value for the unread entry into the map in memory and then writes the whole map with
+      `saveOperatorChange` or `changeAndSave`. Name that entry instead, with `putOperatorEntry` or
+      `saveOperatorMapEntry`. This replaces it, and the whole map can then be written again.
   - A setting whose value could not be read as a whole, such as text where a number or a list belongs, is written as
     before.
-  - A plain `save()` and panel edits do not change. `save()` already left such a setting alone. The panel shows and
+  - A plain `save()` and panel edits do not change. `save()` already left such an entry alone. The panel shows and
     writes what the file holds, so it removes only what the operator takes out.
   - **Operators:** correct the entry in the file, or load its world, then run `/ul reload` and repeat the command.
   - **Module authors and external plugin developers:** no code change is needed if your command shows

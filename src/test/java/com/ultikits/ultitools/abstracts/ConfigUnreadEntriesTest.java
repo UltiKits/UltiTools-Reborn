@@ -9,6 +9,7 @@ import com.google.gson.JsonParser;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.NotEmpty;
+import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
@@ -62,6 +63,14 @@ class ConfigUnreadEntriesTest {
         @NotEmpty @ConfigEntry(path = "levels") public List<Integer> levels = new ArrayList<>(List.of(9));
 
         public Required() { super(FILE); }
+    }
+
+    @ConfigEntity(FILE)
+    public static class Ranged extends AbstractConfigEntity {
+        @ConfigEntry(path = "levels") public List<Integer> levels = new ArrayList<>();
+        @Range(min = 0, max = 10) @ConfigEntry(path = "limit") public int limit = 1;
+
+        public Ranged() { super(FILE); }
     }
 
     @ConfigEntity(FILE)
@@ -195,14 +204,20 @@ class ConfigUnreadEntriesTest {
     }
 
     @Test
-    @DisplayName("a refused reload and a panel edit that is rolled back keep the refusal")
-    void theRefusalSurvivesWhatPutsTheConfigurationBack() throws IOException {
+    @DisplayName("a refused reload keeps the refusal, although that reload could read every entry")
+    void theRefusalSurvivesARefusedReload() throws IOException {
+        Ranged settings = load(new Ranged(), "levels: [1, abc]\nlimit: 3\n");
+        put("levels: [1, 2]\nlimit: 99\n");
+        assertThatThrownBy(settings::reload).isInstanceOf(ConfigurationException.class).hasMessageContaining("limit");
+        assertThat(settings.levels).containsExactly(1);
+        assertRefused("levels.1", "setting 'levels'", () -> settings.saveOperatorChange("levels"));
+    }
+
+    @Test
+    @DisplayName("a panel edit that is rolled back keeps the refusal")
+    void theRefusalSurvivesARolledBackPanelEdit() throws IOException {
         String original = file("levels", "levels: [1, abc]\n");
         Settings settings = load(new Settings(), original);
-        put("levels: [1\n");
-        assertThatThrownBy(settings::reload).isInstanceOf(ConfigurationException.class);
-        put(original);
-        settings.reload();
         AbstractConfigEntity.PanelWrite edit = settings.preparePanelWrite(json("{\"levels\":[1,2]}"));
         edit.commit();
         edit.acknowledge();

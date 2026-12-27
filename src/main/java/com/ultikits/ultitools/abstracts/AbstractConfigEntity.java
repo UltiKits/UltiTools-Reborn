@@ -352,6 +352,10 @@ public abstract class AbstractConfigEntity {
      * <p>
      * As of 7.10.0 it is also refused while the map runs on its declared default because the file holds an invalid one,
      * as {@link #saveOperatorChange(String...)} is.
+     * <p>
+     * As of 7.12.2 it is also refused while the named entry holds something in the file that the last load could not read,
+     * for example one location in its list: writing or removing the entry would delete it. An entry that could not be read
+     * itself can be replaced or removed, and an unread entry elsewhere in the map does not refuse the write.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKeys   the keys from that map down to the entry, one whole key each; usually just the entry's key
