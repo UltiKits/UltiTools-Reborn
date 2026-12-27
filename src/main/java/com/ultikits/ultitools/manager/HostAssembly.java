@@ -156,7 +156,7 @@ final class HostAssembly {
             }
             if (context != null) {
                 // Released with the host services, so nobody asks for a value whose player data or tasks are gone.
-                new HostPlaceholders(host, context.getSingletonValues()).register(hostServices);
+                new HostPlaceholders(host, context.getSingletonValues()).register(host, hostServices);
             }
             checkpoint.accept(Step.PLACEHOLDERS);
             checkpoint.accept(Step.PUBLISH);

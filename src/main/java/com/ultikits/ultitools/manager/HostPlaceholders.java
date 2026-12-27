@@ -4,6 +4,7 @@ import com.ultikits.ultitools.annotations.Placeholder;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -29,11 +30,15 @@ final class HostPlaceholders {
     /** The expansions that the framework downloads, PlaceholderAPI's relational prefix, and the framework's own name. */
     private static final Set<String> RESERVED =
             Set.of("player", "server", "math", "vault", "localtime", "rel", "ultitools");
+    /** Texts kept for other threads. */
+    private static final int MAX_TEXTS = 10_000;
 
     private final String hostName;
     private final String hostVersion;
     /** By prefix, in the order in which names are tried. Empty once closed, which releases the beans. */
     private volatile Map<String, List<PlaceholderMethod>> methods;
+    /** Set before PlaceholderAPI can ask. */
+    private volatile PlaceholderTexts texts;
 
     /** Refuses a host with a declaration that the framework could not serve, whether or not PlaceholderAPI is there. */
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // The owner token is the main-class instance itself.
@@ -100,7 +105,7 @@ final class HostPlaceholders {
     }
 
     /** Registers with PlaceholderAPI if it is enabled, and records the inverse. A failure is only logged. */
-    void register(RegistrationLedger ledger) {
+    void register(PluginHost host, RegistrationLedger ledger) {
         if (methods.isEmpty()) {
             return;
         }
@@ -108,6 +113,9 @@ final class HostPlaceholders {
         if (placeholderApi == null || !placeholderApi.isEnabled()) {
             return;
         }
+        // The host is not kept: another plugin may hold the expansion for longer than the host is loaded.
+        texts = new PlaceholderTexts(host.manager().getTaskManager().schedulerFor(host.ownerToken(), host.name())
+                .global(), MAX_TEXTS);
         for (String prefix : methods.keySet()) {
             try {
                 PlaceholderApiExpansion.register(this, prefix, ledger.forStep("withdraw placeholders"));
@@ -146,11 +154,27 @@ final class HostPlaceholders {
         for (PlaceholderMethod placeholder : methods.getOrDefault(prefix, List.of())) {
             Object[] arguments = placeholder.match(requested);
             if (arguments != null) {
-                return placeholder.anyThread() || Bukkit.isPrimaryThread()
-                        ? call(prefix, placeholder, player, arguments, words) : "";
+                return placeholder.accepts(player) ? answer(prefix, placeholder, player, arguments, words) : "";
             }
         }
         return null;
+    }
+
+    private String answer(String prefix, PlaceholderMethod placeholder, @Nullable OfflinePlayer player,
+            Object[] arguments, Function<Boolean, String> words) {
+        if (placeholder.anyThread()) {
+            return call(prefix, placeholder, player, arguments, words);
+        }
+        var request = new PlaceholderTexts.Request(placeholder,
+                placeholder.needsPlayer() ? player.getUniqueId() : null, Arrays.asList(arguments));
+        if (Bukkit.isPrimaryThread()) {
+            String text = call(prefix, placeholder, player, arguments, words);
+            texts.update(request, text);
+            return text;
+        }
+        // The player may leave before the next tick. Then the last text stays, for when they come back.
+        return texts.lastAndRefresh(request, () -> methods.isEmpty() || !placeholder.accepts(player) ? null
+                : call(prefix, placeholder, player, arguments, words));
     }
 
     private String call(String prefix, PlaceholderMethod placeholder, @Nullable OfflinePlayer player, Object[] arguments,
@@ -178,5 +202,6 @@ final class HostPlaceholders {
 
     private void close() {
         methods = Map.of();
+        texts.close();
     }
 }
