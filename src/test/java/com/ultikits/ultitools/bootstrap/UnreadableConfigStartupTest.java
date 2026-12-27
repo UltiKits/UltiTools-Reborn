@@ -271,6 +271,7 @@ class UnreadableConfigStartupTest {
         String settings = "player-settings:\n  command: options\n  fixed:\n    module:Nobody/nothing: off\n";
         boot(target -> Files.writeString(target, "language: en\n"), framework -> {
             assertThat(reload(framework, "language: en\n")).hasSize(1);
+            assertThat(reload(framework, "language: en\nplayer-settings:\n  fixed:\n")).hasSize(1);
             assertThat(reload(framework, "language: en\n" + settings)).hasSize(3).satisfies(lines -> {
                 assertThat(lines.get(1)).contains(file.toString(), "module:Nobody/nothing does not match any registered toggle");
                 assertThat(lines.get(2)).contains(file.toString(), "takes effect after a restart");
