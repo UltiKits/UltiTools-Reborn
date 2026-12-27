@@ -21,6 +21,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -40,7 +41,6 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
-import javax.net.ssl.HttpsURLConnection;
 import org.bukkit.Bukkit;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -330,7 +330,7 @@ public class Metrics {
             }
             String url = String.format(REPORT_URL, platform);
             // codacy:ignore - REPORT_URL is a hardcoded constant (bStats), not user-controlled (no SSRF risk)
-            HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
+            HttpURLConnection connection = FrameworkTls.open(new URL(url));
             // Compress the data to save bandwidth
             byte[] compressedData = compress(data.toString());
             connection.setRequestMethod("POST");
