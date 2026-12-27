@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 import com.ultikits.testfixtures.externalconfig.BoundCooldownProbe;
 import com.ultikits.testfixtures.externalconfig.BoundScheduleProbe;
 import com.ultikits.testfixtures.externalconfig.DirectoryConfigProbe;
+import com.ultikits.testfixtures.externalconfig.DurationProbe;
 import com.ultikits.testfixtures.externalconfig.EndpointConverter;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.ConditionalBean;
@@ -33,6 +34,7 @@ import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
 import com.ultikits.testfixtures.externalconfig.InvalidReloadHookProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
+import com.ultikits.testfixtures.externalconfig.ProbeDurations;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
 import com.ultikits.testfixtures.externalconfig.ProbeRecords;
 import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
@@ -47,6 +49,7 @@ import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.abstracts.command.ConfigBoundCooldownState;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
@@ -253,6 +256,39 @@ class ExternalTypedConfigTest {
             CommandTestSupport.dispatch(executor, newPlayer, null, "boundprobe", new String[]{"go"});
         }
         assertThat(runs(executor)).isEqualTo(3);
+    }
+
+    @Test
+    void anExternalPluginReadsBindsAndReloadsDurations() throws Exception {
+        var server = startScheduler();
+        commandScheduler = manager.getTaskManager().schedulerFor(this, "framework command test");
+        FrameworkScheduling.install(commandScheduler);
+        loadProbe(List.of(DurationProbe.class, DurationProbe.Task.class, ProbeDurations.class));
+        Files.createDirectories(folder);
+        Path file = folder.resolve("durations.yml");
+        String older = "# from an older version\r\ncooldown: 30\r\nevery: 1s\r\n";
+        Files.writeString(file, older);
+        UltiToolsAPI.connect(plugin);
+        var executor = (BaseCommandExecutor) probeBean(DurationProbe.class);
+        var task = probeBean(DurationProbe.Task.class);
+
+        assertThat(Files.readString(file)).isEqualTo(older);
+        assertThat(ConfigBoundCooldownState.seconds(executor)).containsValue(30);
+        server.getScheduler().performTicks(41);
+        assertThat(runs(task)).isEqualTo(3);
+
+        Files.writeString(file, "cooldown: 2m\nevery: 1500ms\n");
+        assertThat(UltiToolsAPI.reload(plugin).getPartialReasons()).singleElement().asString().contains("every", "1s500ms");
+        assertThat(ConfigBoundCooldownState.seconds(executor)).containsValue(120);
+        var player = server.addPlayer();
+        for (int invocation = 0; invocation < 2; invocation++) {
+            CommandTestSupport.dispatch(executor, player, null, "durationprobe", new String[]{"go"});
+        }
+        assertThat(runs(executor)).isEqualTo(1);
+
+        UltiToolsAPI.disconnect(plugin);
+        Files.writeString(file, "cooldown: 2m\nevery: 1500ms\n");
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin)).hasMessageContainingAll("ULTI-5004", "every", "value 1s500ms");
     }
 
     @Test

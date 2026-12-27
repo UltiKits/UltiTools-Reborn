@@ -5,6 +5,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import com.ultikits.ultitools.config.BareNumber;
+
 /**
  * Config entry annotation.
  * <p>
@@ -23,6 +25,11 @@ import java.lang.annotation.Target;
  *   <li>A key no component has is reported at each load and reload, and kept with its place and comment when the record
  *       is written. New keys are written in component order, without those that are {@code null}.</li>
  * </ul>
+ * <p>
+ * As of 7.13.0 a setting, a list element, a map value or a record component can be declared as a
+ * {@link java.time.Duration}; a converter the module or plugin registers for it still comes first. The file holds text
+ * such as {@code 30s}, {@code 5m} or {@code 1h30m}: lower-case {@code w d h m s ms}, each at most once and largest
+ * first. A length is written back in days and smaller units. For a number without a unit see {@link #bareNumber()}.
  *
  * @see <a href="https://dev.ultikits.com/guide/essentials/config-file">Configuration</a>
  */
@@ -76,4 +83,17 @@ public @interface ConfigEntry {
      * @since 6.3.0
      */
     String[] previousComments() default {};
+
+    /**
+     * What a number without a unit means in a {@link java.time.Duration} setting, such as {@code 30} in a file written
+     * while the setting was an {@code int} of seconds. The framework cannot know the old unit, so by default such a
+     * number is not used: the setting runs on its declared default, and one warning says how to write the value.
+     * {@code 0} never needs a unit, and a negative number is never accepted. The number stays in the file until the
+     * setting is changed. Only for a setting declared as {@code Duration} itself, not for one inside a list, a map or a
+     * record; anywhere else it is a declaration error.
+     *
+     * @return the unit such a number counts, or {@link BareNumber#REFUSED}
+     * @since 7.13.0
+     */
+    BareNumber bareNumber() default BareNumber.REFUSED;
 }

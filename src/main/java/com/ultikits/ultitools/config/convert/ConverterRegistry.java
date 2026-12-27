@@ -11,6 +11,7 @@ import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,9 +41,11 @@ import org.jetbrains.annotations.ApiStatus;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.config.BareNumber;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
+import com.ultikits.ultitools.config.convert.builtin.DurationConverter;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.config.convert.builtin.RecordConverter;
 import com.ultikits.ultitools.config.convert.builtin.ScalarConverter;
@@ -89,6 +92,7 @@ public final class ConverterRegistry {
                 double.class, Double.class, char.class, Character.class, BigInteger.class, BigDecimal.class, UUID.class)) {
             registry.register(type, new ScalarConverter(type), true);
         }
+        registry.register(Duration.class, DurationConverter.INSTANCE, true);
         registry.register(World.class, BukkitConverters.WORLD, false);
         RegistryConverter.all().forEach((type, converter) -> registry.register(type, converter, false));
         registry.sealed = true;
@@ -355,6 +359,9 @@ public final class ConverterRegistry {
                 String problem = missing != null ? "no config converter for " + rawClass(missing).getName()
                         : String.join("; ", recordTypes(declared).stream().map(RecordConverter::declarationProblems)
                                 .flatMap(List::stream).toList());
+                if (problem.isEmpty() && entry.bareNumber() != BareNumber.REFUSED && resolve(declared) != DurationConverter.INSTANCE) {
+                    problem = "bareNumber applies only to a Duration setting without a converter of its own";
+                }
                 if (problem.isEmpty()) { continue; }
                 String key = entry.path().isEmpty() ? field.getName() : entry.path();
                 ErrorCode code = missing != null ? ErrorCode.CONFIG_CONVERTER_MISSING : ErrorCode.CONFIG_VALIDATION_FAILED;
@@ -624,14 +631,14 @@ public final class ConverterRegistry {
      * @param type declared type
      * @param file configuration file
      * @param path whole keys
-     * @param entry annotation, or null; registry conversion either way
+     * @param entry the setting's annotation, or null; it says what a number without a unit means
      * @param <T> result type
      * @return converted value and failures
      * @throws ConversionException on conversion failure
      */
     public <T> ConversionResult<T> fromPlainResult(Object plain, Type type, String file, List<String> path, ConfigEntry entry)
             throws ConversionException {
-        Trace trace = new Trace();
+        Trace trace = new Trace(entry == null ? BareNumber.REFUSED : entry.bareNumber());
         T value = read(plain, new Context(this, file, path, type, trace, null));
         return new ConversionResult<>(value, trace.failures, trace.records);
     }
@@ -738,9 +745,18 @@ public final class ConverterRegistry {
         private final List<ConversionFailure> failures = new ArrayList<>();
         /** Where each record this conversion built was read from, by identity. */
         private final Map<Object, List<String>> records;
-        private Trace() { records = new IdentityHashMap<>(); }
+        /** What the setting being read declares for a number without a unit. */
+        private final BareNumber bareNumber;
+        private Trace() { this(BareNumber.REFUSED); }
+        private Trace(BareNumber bareNumber) {
+            records = new IdentityHashMap<>();
+            this.bareNumber = bareNumber;
+        }
         /** A trace of its own failures inside {@code outer}. */
-        private Trace(Trace outer) { records = outer.records; }
+        private Trace(Trace outer) {
+            records = outer.records;
+            bareNumber = outer.bareNumber;
+        }
     }
 
     @ApiStatus.Internal
@@ -785,6 +801,8 @@ public final class ConverterRegistry {
         @Override public String file() { return file; }
         @Override public List<String> path() { return path; }
         @Override public Type declaredType() { return type; }
+        /** @return what the setting being read declares for a number without a unit */
+        public BareNumber bareNumber() { return trace.bareNumber; }
         @Override public Object toPlain(Object nested) throws ConversionException {
             return registry.write(nested, new Context(registry, file, path,
                     nested == null ? Object.class : nested.getClass(), trace, fileValue));

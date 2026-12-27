@@ -607,7 +607,7 @@ public class TaskManager {
             }
             return currentTicks;
         }
-        TimeUnit unit = handle.scheduled.unit();
+        TimeUnit unit = source.unit(handle.scheduled.unit());
         Long value = source.readSeconds();
         if (ConfigBindings.isValidTimerValue(value, unit)) {
             return unit.toSeconds(value) * ConfigBindings.TICKS_PER_SECOND;
@@ -618,11 +618,11 @@ public class TaskManager {
                     CONFIG_BINDING_SCHEDULED_INVALID_WARNING,
                     Arg.string("module", String.valueOf(owner.name())), Arg.string("task", handle.owner),
                     Arg.string("config", source.configName()), Arg.string("config_key", source.key),
-                    Arg.string("value", String.valueOf(value)), Arg.text("rule", rule),
+                    Arg.string("value", source.describeValue()), Arg.text("rule", rule),
                     Arg.number("seconds", currentTicks / ConfigBindings.TICKS_PER_SECOND)));
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_SCHEDULED_KEPT,
                     Arg.string("task", handle.owner), Arg.string("config", source.configName()),
-                    Arg.string("config_key", source.key), Arg.string("value", String.valueOf(value)),
+                    Arg.string("config_key", source.key), Arg.string("value", source.describeValue()),
                     Arg.text("rule", rule), Arg.number("seconds", currentTicks / ConfigBindings.TICKS_PER_SECOND)));
         }
         return currentTicks;
@@ -789,6 +789,7 @@ public class TaskManager {
                     : ConfigBindings.resolve(configOwner, owner, scheduled.config(), scheduled.delayKey());
             ConfigSwitch enabled = scheduled.enabledKey().isEmpty() ? null
                     : ConfigSwitch.resolve(configOwner, owner, scheduled.config(), scheduled.enabledKey());
+            ConfigBindings.checkUnitIsUsed(owner, scheduled, period, delay);
             TimeUnit unit = scheduled.unit();
             long periodTicks = period == null ? scheduled.period() : ticksAtLoad(configOwner, owner, period, unit);
             long delayTicks = delay == null ? scheduled.delay() : ticksAtLoad(configOwner, owner, delay, unit);
@@ -796,11 +797,12 @@ public class TaskManager {
         }
 
         private static long ticksAtLoad(ConfigOwner configOwner, String owner, ConfigBindings.Source source,
-                                        TimeUnit unit) {
+                                        TimeUnit declared) {
+            TimeUnit unit = source.unit(declared);
             Long value = source.readSeconds();
             String rule = ConfigBindings.timerRule(unit);
             if (!ConfigBindings.isValidTimerValue(value, unit)) {
-                throw ConfigBindings.invalidValueAtLoad(configOwner, owner, source, value, rule);
+                throw ConfigBindings.invalidValueAtLoad(configOwner, owner, source, rule);
             }
             source.enforceOnPanelWrites(rule, candidate -> ConfigBindings.isValidTimerValue(candidate, unit));
             return unit.toSeconds(value) * ConfigBindings.TICKS_PER_SECOND;

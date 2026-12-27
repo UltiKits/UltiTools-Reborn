@@ -20,6 +20,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /**
  * The typed entry model of one module configuration file, and the per-key check of a panel change.
@@ -28,7 +29,9 @@ import java.util.List;
  * {@code String} ({@code string}), an {@code int}/{@code long}/{@code short}/{@code byte} and their boxed
  * forms ({@code integer}), a {@code float}/{@code double} and their boxed forms ({@code number}), a
  * {@code boolean} ({@code boolean}), a {@code List<String>} ({@code string_list}) or an enum
- * ({@code enum}, whose constant names are the allowed options). Every other declared type - a map, an
+ * ({@code enum}, whose constant names are the allowed options). As of 7.13.0 a type whose converter stores
+ * one text, such as a {@code Duration}, is a {@code string} as well: the panel shows the file's own text, and
+ * the converter checks an edit. Every other declared type - a map, an
  * object, a Bukkit value, a list of anything but strings - is not editable through the panel and is not
  * listed, so a panel change can only ever name a value the contract has a shape for.</p>
  *
@@ -102,9 +105,11 @@ final class RemoteConfigEntries {
         private final JsonElement value;
         private final JsonObject constraints;
         private final List<String> options;
+        /** Gives the reason to refuse a text, or null for none; null itself when any text will do. */
+        private final UnaryOperator<String> textRefusal;
 
         private Entry(String key, List<String> path, String label, Kind kind, String comment, JsonElement value,
-                JsonObject constraints, List<String> options) {
+                JsonObject constraints, List<String> options, UnaryOperator<String> textRefusal) {
             this.key = key;
             this.path = path;
             this.label = label;
@@ -113,6 +118,7 @@ final class RemoteConfigEntries {
             this.value = value;
             this.constraints = constraints;
             this.options = options;
+            this.textRefusal = textRefusal;
         }
 
         String key() {
@@ -233,7 +239,8 @@ final class RemoteConfigEntries {
             if (field.getAnnotation(ConfigEntry.class) == null) {
                 continue;
             }
-            Kind kind = kindOf(field);
+            boolean converted = ConfigEntityPaths.isText(entity, field);
+            Kind kind = converted ? Kind.STRING : kindOf(field);
             if (kind == null) {
                 continue;
             }
@@ -250,9 +257,15 @@ final class RemoteConfigEntries {
                 continue;
             }
             Object raw = document.get(path);
+            if (converted && raw != null) {
+                raw = lineOf(entity, field, raw);
+                if (raw == null) {
+                    continue;
+                }
+            }
             // An enum name the file spells in another case is shown as the constant the module runs with. A setting whose
             // converter stores other text is not offered: the panel writes constant names.
-            if (raw != null && kind != Kind.STRING_LIST && !(kind == Kind.ENUM && options.contains(raw))) {
+            if (raw != null && !converted && kind != Kind.STRING_LIST && !(kind == Kind.ENUM && options.contains(raw))) {
                 try {
                     raw = ConfigEntityPaths.bindScalar(entity, field, raw);
                     if (raw instanceof Enum<?> constant) {
@@ -272,12 +285,50 @@ final class RemoteConfigEntries {
             String comment = commentOf(comments, key);
             String label = label(key);
             entries.add(new Entry(key, path, label, kind, comment, value,
-                    constraints(field, kind, options), options));
+                    constraints(field, kind, options), options,
+                    converted ? text -> refusal(entity, field, text) : null));
             if (entries.size() >= ENTRIES_MAX) {
                 break;
             }
         }
         return entries;
+    }
+
+    /**
+     * What the panel shows for a setting a converter stores as one text: the file's own text, also when it is invalid
+     * so that it can be corrected, and for a number the text that means the same, such as {@code 30s} for {@code 30}.
+     *
+     * @return the line, or null for a value that is not one line of text
+     */
+    private static String lineOf(AbstractConfigEntity entity, Field field, Object raw) {
+        String text;
+        if (raw instanceof Number || raw instanceof Boolean) {
+            try {
+                text = ConfigEntityPaths.storedText(entity, field, raw);
+            } catch (ConversionException invalid) {
+                text = raw.toString();
+            }
+        } else {
+            text = raw instanceof String ? (String) raw : null;
+        }
+        return text == null || hasLineBreak(text) ? null : text;
+    }
+
+    /** The converter's reason to refuse a text, which names the rule and never the text, or null when it is valid. */
+    private static String refusal(AbstractConfigEntity entity, Field field, String text) {
+        if (hasLineBreak(text)) {
+            return "expected one line of text";
+        }
+        try {
+            ConfigEntityPaths.bindScalar(entity, field, text);
+            return null;
+        } catch (ConversionException refused) {
+            return refused.reason();
+        }
+    }
+
+    private static boolean hasLineBreak(String text) {
+        return text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0;
     }
 
     private static String label(String key) {
@@ -455,7 +506,7 @@ final class RemoteConfigEntries {
 
     /**
      * Checks one panel change against its entry: the JSON value's shape for that entry type and, for a
-     * bounded number, the declared range. Constraints the entity declares for a whole field (a size, a
+     * bounded number, the declared range; for a type stored as one text, the converter's rule. Constraints the entity declares for a whole field (a size, a
      * pattern, the module's own converter) are checked by the entity itself, not here.
      *
      * @param value the JSON value the panel sent
@@ -468,7 +519,10 @@ final class RemoteConfigEntries {
         }
         switch (entry.kind) {
             case STRING:
-                return value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? null : "expected a text value";
+                if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+                    return "expected a text value";
+                }
+                return entry.textRefusal == null ? null : entry.textRefusal.apply(value.getAsString());
             case INTEGER:
                 return checkInteger(value, entry);
             case NUMBER:

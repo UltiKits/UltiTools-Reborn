@@ -7,6 +7,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
 import java.lang.reflect.Field;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -16,6 +17,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
@@ -27,6 +29,7 @@ import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.scheduling.internal.DurationText;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 /**
@@ -34,7 +37,8 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  * module config key (#531). One place for the shape rules, the key lookup and the value range, so
  * the load-time check, the scheduler and the reload step cannot disagree about what a binding is.
  * <p>
- * A bound timing is a whole number of <b>seconds</b>, or of the annotation's {@code unit}, read from the {@code @ConfigEntry}
+ * A bound timing is a whole number of <b>seconds</b>, or of the annotation's {@code unit}, or a {@link Duration} of whole
+ * seconds, which has its own unit, read from the {@code @ConfigEntry}
  * field of the module's own registered config entity -- the same instance {@code /ul reload}
  * reloads in place, resolved once at load and kept, so there is one source of truth. A reload
  * that {@code validateFields()} refused never reaches the binding step, and neither does one that
@@ -97,8 +101,8 @@ final class ConfigBindings {
             + "from 0 (no cooldown) to " + Integer.MAX_VALUE;
 
     /** The field types a binding may read. */
-    private static final Set<Class<?>> INTEGRAL_FIELD_TYPES = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.<Class<?>>asList(int.class, long.class, Integer.class, Long.class)));
+    private static final Set<Class<?>> TIMING_FIELD_TYPES = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.<Class<?>>asList(int.class, long.class, Integer.class, Long.class, Duration.class)));
 
     private ConfigBindings() {
         // Static rules only.
@@ -168,6 +172,20 @@ final class ConfigBindings {
         if (scheduled.unit() != TimeUnit.SECONDS && scheduled.periodKey().isEmpty() && scheduled.delayKey().isEmpty()) {
             throw shapeError(owner, "@Scheduled sets unit = " + scheduled.unit() + " but neither periodKey nor delayKey; "
                     + "unit applies only to bound values, and a literal period or delay is always in ticks");
+        }
+    }
+
+    /**
+     * A unit that would change nothing, because every bound timing is a {@link Duration}.
+     *
+     * @param owner     {@code Class.method}, for the message
+     * @param scheduled the bound annotation
+     * @param bound     its resolved timings, {@code null} for one that is a literal
+     */
+    static void checkUnitIsUsed(String owner, Scheduled scheduled, Source... bound) {
+        if (scheduled.unit() != TimeUnit.SECONDS && Stream.of(bound).allMatch(source -> source == null || source.isDuration())) {
+            throw shapeError(owner, "@Scheduled sets unit = " + scheduled.unit()
+                    + " but binds only Duration settings, which have their own unit; remove unit");
         }
     }
 
@@ -251,10 +269,26 @@ final class ConfigBindings {
             this.key = key;
         }
 
-        /** @return the current field value as seconds, or {@code null} for a {@code null} boxed field */
+        /**
+         * @return the current field value in seconds, or in the annotation's unit for an integral field
+         *         ({@link #unit}); {@code null} for a {@code null} field or a length that is not whole seconds
+         */
         Long readSeconds() {
-            Object value = ReflectionUtil.getFieldValue(entity, field);
-            return value == null ? null : ((Number) value).longValue();
+            return DurationText.boundNumber(ReflectionUtil.getFieldValue(entity, field));
+        }
+
+        /** @return the current field value as messages show it */
+        String describeValue() {
+            return DurationText.describe(ReflectionUtil.getFieldValue(entity, field));
+        }
+
+        boolean isDuration() {
+            return field.getType() == Duration.class;
+        }
+
+        /** @return the unit of {@link #readSeconds}: {@code declared}, or seconds for a {@link Duration} */
+        TimeUnit unit(TimeUnit declared) {
+            return isDuration() ? TimeUnit.SECONDS : declared;
         }
 
         /** @return the current value of a field accepted by {@link ConfigBindings#resolveSwitch} */
@@ -297,13 +331,19 @@ final class ConfigBindings {
          *
          * @return the source
          */
-        Supplier<Long> reloadSource() {
-            return () -> {
-                if (lastReloadFailed()) {
-                    throw new ReloadFailedException(entity.getConfigFilePath());
-                }
-                return readSeconds();
-            };
+        ReloadSource reloadSource() {
+            return new ReloadSource(this);
+        }
+    }
+
+    /** What {@link Source#reloadSource()} returns: the seconds of the binding, and the binding for messages. */
+    record ReloadSource(Source binding) implements Supplier<Long> {
+        @Override
+        public Long get() {
+            if (binding.lastReloadFailed()) {
+                throw new ReloadFailedException(binding.entity.getConfigFilePath());
+            }
+            return binding.readSeconds();
         }
     }
 
@@ -338,14 +378,14 @@ final class ConfigBindings {
      * @param key         the {@code @ConfigEntry} path
      * @return the resolved source
      * @throws PluginModuleException when the class is not registered exactly once, the key names
-     *                               no {@code @ConfigEntry} field, or the field is not integral
+     *                               no {@code @ConfigEntry} field, or the field is neither integral nor a Duration
      * @throws ConfigurationException when the entity's load failed with an {@code IOException} that
      *                                {@code ConfigManager} caught, so its values were never validated
      */
     static Source resolve(ConfigOwner configOwner, String owner,
                           Class<? extends AbstractConfigEntity> configClass, String key) {
-        return resolve(configOwner, owner, configClass, key, INTEGRAL_FIELD_TYPES,
-                "a bound value must be an int, long, Integer or Long number");
+        return resolve(configOwner, owner, configClass, key, TIMING_FIELD_TYPES,
+                "a bound value must be an int, long, Integer or Long number, or a Duration");
     }
 
     /**
@@ -493,20 +533,19 @@ final class ConfigBindings {
      *
      * @param configOwner the host refusing to load
      * @param owner  {@code Class.method} or the executor class
-     * @param source the binding
-     * @param value  the refused value
+     * @param source the binding, which still holds the refused value
      * @param rule   the rule it broke
      * @return the exception to throw
      */
     static ConfigurationException invalidValueAtLoad(ConfigOwner configOwner, String owner, Source source,
-                                                     Long value, String rule) {
+                                                     String rule) {
         String recovery = configOwner.key() instanceof UltiToolsPlugin
                 ? "The file was not modified - fix the value and restart."
                 : "The bound value was not changed - fix the value and connect again.";
         return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, String.format(
                 "%s refused to load: %s is bound to %s key '%s' (%s), which has value %s; %s. %s",
                 configOwner.diagnosticLabel(), owner, source.configName(), source.key,
-                source.entity.getConfigFilePath(), value, rule, recovery));
+                source.entity.getConfigFilePath(), source.describeValue(), rule, recovery));
     }
 
     private static PluginModuleException shapeError(String owner, String detail) {

@@ -24,6 +24,7 @@ import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import org.junit.jupiter.api.io.TempDir;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -70,6 +71,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.ConfigBoundCooldownState;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.annotations.command.CmdCD;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
@@ -128,6 +130,29 @@ class ConfigBindingReloadReportTest {
 
         @CmdMapping(format = "go")
         @CmdCD(config = BindingTimingConfig.class, key = "cooldown.wild")
+        public void doGo(Player player) {
+            // Test stub - not exercised
+        }
+    }
+
+    /** Bound to a length. */
+    public static class LengthPeriodBean {
+        @Scheduled(config = BindingTimingConfig.class, periodKey = "timer.length")
+        public void tick() {
+            // Test stub - scheduling is what is asserted
+        }
+    }
+
+    @CmdTarget(CmdTarget.CmdTargetType.BOTH)
+    @CmdExecutor(alias = {"reportlength"})
+    static class LengthCooldownExecutor extends BaseCommandExecutor {
+        @Override
+        protected void handleHelp(CommandSender sender) {
+            // Test stub - not exercised
+        }
+
+        @CmdMapping(format = "go")
+        @CmdCD(config = BindingTimingConfig.class, key = "timer.length")
         public void doGo(Player player) {
             // Test stub - not exercised
         }
@@ -470,6 +495,28 @@ class ConfigBindingReloadReportTest {
 
         assertThat(report.getPartialReasons()).hasSize(1).allSatisfy(reason -> assertThat(reason)
                 .contains("timer.period").contains("0").contains("5").doesNotContain("%s").doesNotContain("%d"));
+    }
+
+    @Test
+    @DisplayName("a refused length keeps the running value of both annotations and is reported as the file spells it")
+    void refusedLengthIsReportedForBothAnnotations() throws Exception {
+        SimpleContainer container = new SimpleContainer();
+        LengthCooldownExecutor executor = new LengthCooldownExecutor();
+        container.registerSingleton("executor", executor);
+        lenient().when(module.getContext()).thenReturn(container);
+        PluginManager.validateConfigBindings(module, container);
+        TaskManager taskManager = new TaskManager(host);
+        useTaskManager(taskManager);
+        taskManager.registerScheduledMethods(module, new LengthPeriodBean());
+
+        config.setLength(Duration.ofMillis(1500));
+        assertThat(module.reloadWithReport().getPartialReasons()).hasSize(2).allSatisfy(reason -> assertThat(reason)
+                .contains("timer.length", "1s500ms", "10").doesNotContain("null"));
+        assertThat(ConfigBoundCooldownState.seconds(executor)).containsValue(10);
+
+        config.setLength(Duration.ofMinutes(1));
+        assertThat(module.reloadWithReport().isPartial()).isFalse();
+        assertThat(ConfigBoundCooldownState.seconds(executor)).containsValue(60);
     }
 
     @Test

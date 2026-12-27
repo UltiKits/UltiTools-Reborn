@@ -23,6 +23,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.logging.Handler;
@@ -172,6 +173,13 @@ class ConfigBindingValidationTest {
         @Scheduled(config = BindingTimingConfig.class, periodKey = "timer.boxed")
         public void tick() {
             // Validation is what is asserted.
+        }
+    }
+
+    public static class LengthBean {
+        @Scheduled(config = BindingTimingConfig.class, periodKey = "timer.length", delayKey = "timer.length")
+        public void tick() {
+            // Test stub - validation is what is asserted
         }
     }
 
@@ -773,6 +781,16 @@ class ConfigBindingValidationTest {
             config.setHugeSeconds(Long.MAX_VALUE);
 
             assertMentions(refusalOf(new HugeBean()), "timer.huge", "value " + Long.MAX_VALUE);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"PT0S", "PT1.5S"})
+        @DisplayName("a bound length of zero or with a fraction of a second is refused as the file spells it")
+        void unusableLengthIsRefused(Duration length) {
+            config.setLength(length);
+
+            assertMentions(refusalOf(new LengthBean()), "TimingModule", "timer.length",
+                    length.isZero() ? "value 0s;" : "value 1s500ms;", "a whole number of seconds from 1 to");
         }
 
         @Test

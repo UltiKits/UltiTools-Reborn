@@ -20,6 +20,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.scheduling.internal.DurationText;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 
@@ -322,11 +323,11 @@ final class ConfigEntityPanel {
                 continue;
             }
             Object value = ReflectionUtil.getFieldValue(entity, field);
-            Long seconds = value instanceof Number ? ((Number) value).longValue() : null;
+            Long number = DurationText.boundNumber(value);
             for (Map.Entry<String, Predicate<Long>> range : ranges.entrySet()) {
-                if (!range.getValue().test(seconds)) {
+                if (!range.getValue().test(number)) {
                     violations.add(String.format("key '%s' value %s is out of its binding's range: %s",
-                            path, entity.configValidation().secretSetting(field) ? "<redacted>" : value, range.getKey()));
+                            path, entity.configValidation().secretSetting(field) ? "<redacted>" : DurationText.describe(value), range.getKey()));
                 }
             }
         }

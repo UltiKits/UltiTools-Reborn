@@ -160,7 +160,8 @@ final class HostConfigBindings {
         }
         if (!ConfigBindings.isValidCooldownSeconds(seconds)) {
             keepRunning(owner, report, bindingKey, before, next, reported,
-                    reloadReason.render(CONFIG_BINDING_COOLDOWN_INVALID, Arg.string("value", String.valueOf(seconds)),
+                    reloadReason.render(CONFIG_BINDING_COOLDOWN_INVALID, Arg.string("value",
+                            source instanceof ConfigBindings.ReloadSource bound ? bound.binding().describeValue() : String.valueOf(seconds)),
                             Arg.text("rule", Text.of(CONFIG_BINDING_COOLDOWN_RULE, Arg.number("max", Integer.MAX_VALUE)))),
                     ErrorCode.CONFIG_VALIDATION_FAILED);
             return;
@@ -207,7 +208,7 @@ final class HostConfigBindings {
      * Refuses the module when it uses any binding while declaring a {@code plugin.yml}
      * {@code api-version} below 630; when a binding names a config class not registered exactly
      * once for it, a key that matches no {@code @ConfigEntry} path, a field that is not an
-     * {@code int}, {@code long}, {@code Integer} or {@code Long}, a key without a config class or a
+     * {@code int}, {@code long}, {@code Integer}, {@code Long} or {@code Duration}, a key without a config class or a
      * config class without a key, or sets the annotation literal as well as the key; when a bound
      * value is out of range (a period or delay below 1 second or above the ceiling, a cooldown
      * below 0 or above {@link Integer#MAX_VALUE}, or {@code null}); when the bound config's own load
@@ -379,7 +380,7 @@ final class HostConfigBindings {
             ConfigBindings.Source source = ConfigBindings.resolve(configOwner, owner, cmdCD.config(), cmdCD.key());
             Long seconds = source.readSeconds();
             if (!ConfigBindings.isValidCooldownSeconds(seconds)) {
-                throw ConfigBindings.invalidValueAtLoad(configOwner, owner, source, seconds, ConfigBindings.COOLDOWN_RULE);
+                throw ConfigBindings.invalidValueAtLoad(configOwner, owner, source, ConfigBindings.COOLDOWN_RULE);
             }
             source.enforceOnPanelWrites(ConfigBindings.COOLDOWN_RULE, ConfigBindings::isValidCooldownSeconds);
             resolved.put(bindingKey, seconds.intValue());
