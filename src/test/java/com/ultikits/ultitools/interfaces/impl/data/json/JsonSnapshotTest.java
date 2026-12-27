@@ -12,8 +12,8 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.impl.data.StoredData;
 import com.ultikits.ultitools.manager.DataScope;
+import com.ultikits.ultitools.manager.DataScopes;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -97,11 +96,8 @@ class JsonSnapshotTest {
         JsonIdentity.resetStepHook();
     }
 
-    private DataScope scope(String plugin) throws Exception {
-        var constructor = DataScope.class.getDeclaredConstructor(String.class, File.class, Set.class);
-        constructor.setAccessible(true);
-        return constructor.newInstance(plugin, Files.createDirectories(folder.resolve(plugin)).toFile(),
-                Set.of(Wallet.class, Bank.class));
+    private DataScope scope(String plugin) throws IOException {
+        return DataScopes.of(plugin, Files.createDirectories(folder.resolve(plugin)).toFile(), Wallet.class, Bank.class);
     }
 
     /** A new store without a last flush, as after a crash. */

@@ -60,6 +60,8 @@ import org.sqlite.SQLiteException;
 class DataSnapshotsTest {
     private static final Instant START = Instant.parse("2026-12-27T17:05:12Z");
     private static final long PLENTY = 1L << 40;
+    private static final String EMPTIED = "The last data snapshots had 200 rows of wallet, but plugins/UltiTools/sqliteDB/wallet.db"
+            + " is now empty or missing. ";
 
     @RegisterExtension
     final FrameworkMessagesExtension language = new FrameworkMessagesExtension();
@@ -402,9 +404,6 @@ class DataSnapshotsTest {
             statement.execute("CREATE TABLE wallets (id TEXT PRIMARY KEY, money INTEGER, note TEXT)");
         }
     }
-
-    private static final String EMPTIED = "The last data snapshots had 200 rows of wallet, but plugins/UltiTools/sqliteDB/wallet.db"
-            + " is now empty or missing. ";
 
     @Test
     @DisplayName("an empty database in place of a damaged one does not push out the last good copy; three newer good ones do")
