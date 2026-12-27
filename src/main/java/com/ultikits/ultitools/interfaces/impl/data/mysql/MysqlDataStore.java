@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data.mysql;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
+import com.ultikits.ultitools.interfaces.impl.data.StoredData;
 
 import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.UltiTools;
@@ -21,6 +22,7 @@ import lombok.Getter;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,6 +31,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * MySQL-backed {@link DataStore}.
@@ -60,6 +63,8 @@ public class MysqlDataStore implements DataStore {
     @Getter
     private HikariDataSource dataSource;
     private javax.sql.DataSource guardedPool;
+    /** Whose data was opened, by identity; the newest scope wins. */
+    private final Map<String, StoredData> used = new ConcurrentHashMap<>();
 
     /**
      * {@link JdbcTransactionManager} cache, keyed by requesting identity -- one manager per
@@ -127,7 +132,16 @@ public class MysqlDataStore implements DataStore {
      */
     @Override
     public <T extends BaseDataEntity<String>> DataOperator<T> getOperatorUnchecked(DataScope scope, Class<T> dataEntity) {
-        return getOperatorForIdentity(identityFor(scope), dataEntity);
+        String identity = identityFor(scope);
+        used.put(identity, new StoredData(scope.getPluginName(), scope.getVersion(),
+                identity.equals(scope.getPluginName()), null));
+        return getOperatorForIdentity(identity, dataEntity);
+    }
+
+    /** Whose data this store has opened since the server started. */
+    @ApiStatus.Internal
+    public List<StoredData> usedBy() {
+        return List.copyOf(used.values());
     }
 
     /**
