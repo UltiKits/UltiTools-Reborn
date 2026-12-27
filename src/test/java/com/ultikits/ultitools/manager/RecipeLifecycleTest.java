@@ -39,6 +39,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MerchantRecipe;
+import org.bukkit.inventory.Recipe;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -66,13 +67,13 @@ class RecipeLifecycleTest {
         @Override public void flush() { /* Records are stored directly. */ }
         @Override public void close() { /* Nothing to release. */ }
     };
-    private ServerMock server;
+    private RecordingServer server;
     private PluginManager plugins;
     private MockedStatic<UltiTools> singleton;
 
     @BeforeEach
     void setUp() {
-        server = MockBukkit.mock();
+        server = MockBukkit.mock(new RecordingServer());
         UltiTools framework = mock(UltiTools.class);
         DependenceManagers dependencies = mock(DependenceManagers.class);
         when(dependencies.getContext()).thenReturn(new SimpleContainer());
@@ -103,6 +104,39 @@ class RecipeLifecycleTest {
         RecipeRegistrar.failAfterRegistering = false;
         singleton.close();
         MockBukkit.unmock();
+    }
+
+    /** Records the order of player saves and recipe changes. MockBukkit implements neither of the first two methods. */
+    private static final class RecordingServer extends ServerMock {
+        private final List<String> calls = new ArrayList<>();
+        private boolean stopping;
+        private boolean savingFails;
+
+        @Override public boolean isStopping() { return stopping; }
+        @Override public void savePlayers() {
+            if (savingFails) { throw new IllegalStateException("save failed"); }
+            calls.add("save");
+        }
+        @Override public boolean addRecipe(Recipe recipe) {
+            calls.add("add");
+            return super.addRecipe(recipe);
+        }
+        @Override public boolean addRecipes(Iterable<Recipe> recipes) {
+            calls.add("add");
+            return super.addRecipes(recipes);
+        }
+        /** Also receives every removeRecipe call. */
+        @Override public boolean removeRecipes(Iterable<NamespacedKey> keys) {
+            calls.add("remove");
+            return super.removeRecipes(keys);
+        }
+
+        /** The calls that the action caused. */
+        private List<String> during(Runnable action) {
+            calls.clear();
+            action.run();
+            return List.copyOf(calls);
+        }
     }
 
     /** What a data reload leaves behind: a new table without the recipes added at runtime. */
@@ -336,5 +370,117 @@ class RecipeLifecycleTest {
         assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(expected);
         plugins.unregister(newerLoads ? newer : older);
         assertThat(server.hasRecipe(CLOCK)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("a stop with players online leaves the recipes, because removing them discards unsaved advancements (#2127)")
+    void aStopWithPlayersOnlineLeavesTheRecipes(boolean moduleHost) {
+        Runnable detach = attach(moduleHost);
+        server.addPlayer();
+        server.stopping = true;
+
+        assertThat(server.during(detach)).isEmpty();
+
+        assertThat(server.hasRecipe(COMPASS)).isTrue();
+        assertThat(RecipeRegistrar.presentAtDestroy).isTrue();
+        var retired = RecipeRegistrar.service;
+        assertThatThrownBy(() -> retired.register(recipe(CLOCK, Material.CLOCK)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("was unloaded");
+    }
+
+    @Test
+    void aStopWithoutPlayersRemovesTheRecipes() {
+        Runnable detach = attach(true);
+        server.stopping = true;
+        assertThat(server.during(detach)).containsExactly("remove");
+        assertThat(server.hasRecipe(COMPASS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("every change with players online stores the players first (#2127)")
+    void everyChangeStoresThePlayersFirst() {
+        var manager = plugins.recipeManager;
+        var owner = new Object();
+        var recipes = service(owner, "Alpha");
+        server.addPlayer();
+
+        assertThat(server.during(() -> recipes.register(recipe(CLOCK, Material.CLOCK)))).containsExactly("save", "add");
+        assertThat(server.during(() -> recipes.unregister(CLOCK))).containsExactly("save", "remove");
+        recipes.register(recipe(CLOCK, Material.CLOCK));
+        recipes.register(recipe(SPYGLASS, Material.SPYGLASS));
+        var takeBack = new Runnable[1];
+        assertThat(server.during(() -> takeBack[0] = manager.releaseForSupersede(owner))).containsExactly("save", "remove");
+        assertThat(server.during(takeBack[0])).containsExactly("save", "add");
+        assertThat(server.during(() -> manager.unload(owner))).containsExactly("save", "remove");
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a failed player save changes neither the server's recipes nor their registration")
+    void aFailedSaveLeavesTheRecipesRegistered() {
+        var manager = plugins.recipeManager;
+        var owner = new Object();
+        var recipes = service(owner, "Alpha");
+        recipes.register(recipe(CLOCK, Material.CLOCK));
+        recipes.register(recipe(SPYGLASS, Material.SPYGLASS));
+        server.addPlayer();
+
+        for (Runnable change : List.<Runnable>of(() -> recipes.register(recipe(COMPASS, Material.COMPASS)),
+                () -> recipes.unregister(CLOCK), () -> manager.releaseForSupersede(owner), () -> manager.unload(owner))) {
+            server.savingFails = true;
+            assertThatThrownBy(change::run).hasMessage("save failed");
+            assertThat(server.hasRecipe(CLOCK)).isTrue();
+            assertThat(server.hasRecipe(COMPASS)).isFalse();
+            server.savingFails = false;
+        }
+
+        // The owner can still remove what is left on the server.
+        assertThat(recipes.unregister(CLOCK)).isTrue();
+        assertThat(recipes.unregister(SPYGLASS)).isTrue();
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(server.hasRecipe(SPYGLASS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("an owner whose recipes could not be handed over gets them back after a data reload")
+    void aFailedHandoverKeepsTheOwnersClaim() {
+        var owner = new Object();
+        service(owner, "Alpha").register(recipe(CLOCK, Material.CLOCK));
+        server.addPlayer();
+        server.savingFails = true;
+        assertThatThrownBy(() -> plugins.recipeManager.releaseForSupersede(owner)).hasMessage("save failed");
+
+        reloadData();
+        assertThat(server.hasRecipe(CLOCK)).isTrue();
+    }
+
+    @Test
+    void aRegistrationDuringAStopStoresThePlayersFirst() {
+        var recipes = service(new Object(), "Alpha");
+        server.addPlayer();
+        server.stopping = true;
+        assertThat(server.during(() -> recipes.register(recipe(CLOCK, Material.CLOCK)))).containsExactly("save", "add");
+    }
+
+    @Test
+    @DisplayName("nothing is stored when no recipe changes, nobody is online, or the server has just stored the players")
+    void nothingIsStoredWithoutNeed() {
+        var manager = plugins.recipeManager;
+        var owner = new Object();
+        var recipes = service(owner, "Alpha");
+        assertThat(server.during(() -> recipes.register(recipe(CLOCK, Material.CLOCK)))).containsExactly("add");
+        assertThat(server.during(() -> recipes.unregister(CLOCK))).containsExactly("remove");
+
+        server.addPlayer();
+        assertThat(server.during(() -> {
+            recipes.unregister(CLOCK);
+            manager.releaseForSupersede(owner).run();
+            manager.unload(owner);
+        })).isEmpty();
+
+        service(owner, "Alpha").register(recipe(CLOCK, Material.CLOCK));
+        assertThat(server.during(this::reloadData)).doesNotContain("save").contains("add");
+        assertThat(server.hasRecipe(CLOCK)).isTrue();
     }
 }

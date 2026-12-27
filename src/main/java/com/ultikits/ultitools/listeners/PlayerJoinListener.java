@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Future;
 import java.util.jar.JarFile;
 
 import org.bukkit.Bukkit;
@@ -30,7 +29,6 @@ public class PlayerJoinListener implements Listener {
     private final List<String> placeholderList = Arrays.asList("player", "server", "math", "vault", "localtime");
 
     private static final int MAX_ATTEMPTS = 3;
-    private static final int MAX_CHECKS = 20;
     private final Set<String> pending = ConcurrentHashMap.newKeySet();
     private final Map<String, Integer> attempts = new ConcurrentHashMap<>();
 
@@ -46,12 +44,13 @@ public class PlayerJoinListener implements Listener {
         return PlaceholderApiBridge.download(name);
     }
 
-    /**
-     * Execute a command to reload PlaceholderAPI.
-     * This method is extracted from the scheduled task for testability.
-     */
-    static void executeReloadCommand() {
-        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "papi reload");
+    /** Loads one downloaded expansion. A PlaceholderAPI reload would also drop other plugins' expansions. */
+    private static void register(Plugin plugin, String name, File file) {
+        if (plugin.isEnabled() && !PlaceholderApiBridge.isRegistered(name)) {
+            // Registering can save PlaceholderAPI's settings; read them first to keep an operator's edits.
+            plugin.reloadConfig();
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "placeholderapi register " + file.getName());
+        }
     }
 
     @EventHandler
@@ -75,8 +74,8 @@ public class PlayerJoinListener implements Listener {
                 time += 30L;
             }
             if (!batch.isEmpty()) {
-                FrameworkScheduling.scheduler().global().runLater(
-                        Ticks.of(time + 30L), () -> checkDownloads(placeholderApi, batch, MAX_CHECKS));
+                // Space the attempts out: eCloud may still be loading its list right after startup.
+                FrameworkScheduling.scheduler().global().runLater(Ticks.of(time + 1200L), () -> release(batch));
             }
         } catch (LinkageError error) {
             Bukkit.getLogger().warning("PlaceholderAPI became unavailable while handling player join: " + error.getClass().getSimpleName());
@@ -100,8 +99,12 @@ public class PlayerJoinListener implements Listener {
         batch.put(name, transfer);
         // Only inspect a destination absent at dispatch, once its writer has finished.
         transfer.whenComplete((file, failure) -> {
-            if (!transfer.isCancelled() && (failure != null || file != null)) {
-                quarantineIncomplete(destination);
+            if (transfer.isCancelled() || failure == null && file == null) {
+                return;
+            }
+            quarantineIncomplete(destination);
+            if (failure == null && installed(file)) {
+                FrameworkScheduling.scheduler().global().run(() -> register(plugin, name, file));
             }
         });
     }
@@ -115,33 +118,6 @@ public class PlayerJoinListener implements Listener {
             Files.move(path, path.resolveSibling(path.getFileName() + ".partial-" + UUID.randomUUID()));
         } catch (IOException error) {
             Bukkit.getLogger().warning("Could not set aside incomplete expansion " + path + ": " + error.getMessage());
-        }
-    }
-
-    private void checkDownloads(Plugin plugin, Map<String, CompletableFuture<File>> batch, int remaining) {
-        if (!plugin.isEnabled()) {
-            release(batch);
-            return;
-        }
-        boolean reload = false;
-        for (String name : batch.keySet()) {
-            if (PlaceholderApiBridge.isRegistered(name)) {
-                continue;
-            }
-            var transfer = batch.get(name);
-            if (Future.State.SUCCESS.equals(transfer.state())
-                    && transfer.resultNow() != null && installed(transfer.resultNow())) {
-                reload = true;
-            } else if (remaining > 1) {
-                // Wait for the whole batch so a slow sibling does not cause a second reload.
-                FrameworkScheduling.scheduler().global().runLater(
-                        Ticks.of(60L), () -> checkDownloads(plugin, batch, remaining - 1));
-                return;
-            }
-        }
-        release(batch);
-        if (reload) {
-            executeReloadCommand();
         }
     }
 

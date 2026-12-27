@@ -32,8 +32,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.utils.FrameworkTls;
 
 @DisplayName("Encrypted mail goes only to the server named in email.smtp.host")
 @Timeout(value = 90, unit = TimeUnit.SECONDS)
@@ -65,17 +68,69 @@ class DefaultEmailTlsTest {
         client.init(null, trustManagers.getTrustManagers(), null);
         boolean matches = certificateName.equals("localhost");
 
-        SSLContext previous = SSLContext.getDefault();
-        SSLContext.setDefault(client);
-        try {
+        try (var tls = mockStatic(FrameworkTls.class)) {
+            tls.when(FrameworkTls::socketFactory).thenReturn(client.getSocketFactory());
             // A new service each time, so that neither check can pass on the other's error text.
             check(server, implicit, trusted, matches, "Failed to send email: ",
                     service -> service.sendVerificationCodeEmail("user@example.invalid", "123456", "Test", 5));
             check(server, implicit, trusted, matches, "SMTP connection test failed: ",
                     DefaultEmailService::testConnection);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"STARTTLS", "SSL"})
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The check helper asserts the result, the login and the error text.
+    void theProcessWideDefaultContextDoesNotChangeTheResult(String mode, @TempDir Path dir) throws Exception {
+        boolean implicit = mode.equals("SSL");
+        KeyStore keys = certificate(dir, "localhost");
+        var keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagers.init(keys, STORE_PASSWORD.toCharArray());
+        var trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trustManagers.init(keys);
+        var accepting = SSLContext.getInstance("TLSv1.3");
+        accepting.init(keyManagers.getKeyManagers(), trustManagers.getTrustManagers(), null);
+
+        SSLContext previous = SSLContext.getDefault();
+        SSLContext.setDefault(accepting);
+        try {
+            check(accepting, implicit, false, true, "Failed to send email: ",
+                    service -> service.sendEmail("user@example.invalid", "Subject", "Text"));
+            check(accepting, implicit, false, true, "SMTP connection test failed: ",
+                    DefaultEmailService::testConnection);
         } finally {
             SSLContext.setDefault(previous);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"STARTTLS", "SSL"})
+    void settingsThatCannotBeLoadedAreReportedAsAFailure(String mode) throws Exception {
+        try (var framework = mockStatic(UltiTools.class);
+             var tls = mockStatic(FrameworkTls.class)) {
+            tls.when(FrameworkTls::socketFactory).thenThrow(new IOException("unreadable key store"));
+            configure(framework, 1, mode.equals("SSL"));
+            var service = new DefaultEmailService();
+
+            assertThat(service.testConnection()).isFalse();
+            assertThat(service.getLastError()).isEqualTo("SMTP connection test failed: unreadable key store");
+            assertThat(service.sendEmail("user@example.invalid", "Subject", "Text")).isFalse();
+            assertThat(service.getLastError()).isEqualTo("Failed to send email: unreadable key store");
+        }
+    }
+
+    private static void configure(MockedStatic<UltiTools> framework, int port, boolean implicit) {
+        var config = new YamlConfiguration();
+        config.set("email.enable", true);
+        config.set("email.smtp.host", "localhost");
+        config.set("email.smtp.port", port);
+        config.set("email.smtp.ssl", implicit);
+        config.set("email.smtp.starttls", !implicit);
+        config.set("email.smtp.username", "sender@example.invalid");
+        config.set("email.smtp.password", "test-password");
+        var plugin = mock(UltiTools.class);
+        framework.when(UltiTools::getInstance).thenReturn(plugin);
+        when(plugin.getConfig()).thenReturn(config);
     }
 
     private static void check(SSLContext context, boolean implicit, boolean trusted, boolean matches,
@@ -85,21 +140,12 @@ class DefaultEmailTlsTest {
              var executor = Executors.newVirtualThreadPerTaskExecutor();
              var framework = mockStatic(UltiTools.class)) {
             listener.setSoTimeout(10_000);
-            var config = new YamlConfiguration();
-            config.set("email.enable", true);
-            config.set("email.smtp.host", "localhost");
-            config.set("email.smtp.port", listener.getLocalPort());
-            config.set("email.smtp.ssl", implicit);
-            config.set("email.smtp.starttls", !implicit);
-            config.set("email.smtp.username", "sender@example.invalid");
-            config.set("email.smtp.password", "test-password");
-            var plugin = mock(UltiTools.class);
-            framework.when(UltiTools::getInstance).thenReturn(plugin);
-            when(plugin.getConfig()).thenReturn(config);
+            configure(framework, listener.getLocalPort(), implicit);
 
             var service = new DefaultEmailService();
-            var loginSeen = executor.submit(() -> serve(listener, context, implicit));
+            var loginSeen = executor.submit(() -> serveAll(listener, context, implicit));
             boolean done = action.test(service);
+            listener.close();
 
             boolean valid = trusted && matches;
             assertThat(done).as("result, last error: %s", service.getLastError()).isEqualTo(valid);
@@ -135,9 +181,23 @@ class DefaultEmailTlsTest {
         return new BufferedReader(new InputStreamReader(socket.getInputStream(), US_ASCII));
     }
 
+    /** Serves connections until the listener is closed, so that a second attempt of the client is seen as well. */
+    private static boolean serveAll(ServerSocket listener, SSLContext context, boolean implicit) throws IOException {
+        boolean started = false;
+        while (true) {
+            Socket socket;
+            try {
+                socket = listener.accept();
+            } catch (SocketException closed) {
+                return started;
+            }
+            started |= serve(socket, context, implicit);
+        }
+    }
+
     /** Serves one connection and returns whether the client began to log in or to submit a message. */
-    private static boolean serve(ServerSocket listener, SSLContext context, boolean implicit) throws IOException {
-        try (Socket socket = listener.accept()) {
+    private static boolean serve(Socket accepted, SSLContext context, boolean implicit) throws IOException {
+        try (Socket socket = accepted) {
             socket.setSoTimeout(10_000);
             if (!implicit) {
                 var in = reader(socket);
