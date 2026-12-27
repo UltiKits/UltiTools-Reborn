@@ -255,7 +255,7 @@ public final class GenericConverters implements ConfigConverter<Object> {
             Object nested = plain.get(index);
             Context child = ctx.child(Integer.toString(index), element);
             try {
-                if (nested == null && ConversionTypes.raw(element) != Object.class) {
+                if (nested == null && ConversionTypes.raw(element) != Object.class && !child.takesEmpty()) {
                     throw child.failure("Null is not a typed collection element", null);
                 }
                 Object converted = child.readTyped(nested, element);

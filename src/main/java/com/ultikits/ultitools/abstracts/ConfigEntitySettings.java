@@ -293,11 +293,12 @@ final class ConfigEntitySettings {
 
     /**
      * Converts what the file or an edit holds for {@code field}. A setting stored as one text has no value to give for an
-     * empty key, so that fails like an unusable text unless the declared default is {@code null} as well.
+     * empty key, unless its type has one, so that fails like an unusable text unless the declared default is {@code null}.
      */
     ConversionResult<Object> read(Field field, Object plain) throws ConversionException {
         Type type = declaredType(field);
-        if (plain == null && entity.declaredDefaults.get(field) != null && registry().resolve(type) instanceof TextConverter<?> text) {
+        if (plain == null && entity.declaredDefaults.get(field) != null && registry().resolve(type) instanceof TextConverter<?> text
+                && text.whenEmpty() == null) {
             throw new ConversionException("write one, such as " + text.example(), entity.configFilePath, keys(field), type, null);
         }
         return registry().fromPlainResult(plain, type, entity.configFilePath, keys(field), field.getAnnotation(ConfigEntry.class));
@@ -313,6 +314,11 @@ final class ConfigEntitySettings {
 
     void captureDefaults() {
         if (!entity.defaultsCaptured) {
+            // A setting without a default holds from the start what a key without a value holds.
+            for (Field field : configEntryFields()) {
+                Object empty = ReflectionUtil.getFieldValue(entity, field) == null ? registry().whenEmpty(declaredType(field)) : null;
+                if (empty != null) { ReflectionUtil.setFieldValue(entity, field, empty); }
+            }
             // Canonical key text: the defaults belong to no file.
             for (Field field : configEntryFields()) { entity.declaredDefaults.put(field, plainValue(field, false, null)); }
             for (Field field : configEntryFields()) {

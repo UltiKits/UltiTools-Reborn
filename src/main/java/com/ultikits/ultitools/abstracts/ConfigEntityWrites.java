@@ -6,6 +6,7 @@ import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -42,6 +43,7 @@ import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.config.convert.builtin.RegistryConverter;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import org.bukkit.World;
 
@@ -584,7 +586,8 @@ final class ConfigEntityWrites {
      * could reach it. The type of any other object may allow changing it in place.
      */
     private static boolean isImmutable(Object value) {
-        return value instanceof String || value instanceof Enum || value instanceof UUID || value instanceof BigDecimal
+        return value instanceof String || value instanceof ConfigText || value instanceof Enum || value instanceof UUID
+                || value instanceof Duration || value instanceof BigDecimal
                 || value instanceof BigInteger || Primitives.isWrapperType(value.getClass()) || value instanceof World
                 || RegistryConverter.all().keySet().stream().anyMatch(type -> type.isInstance(value));
     }

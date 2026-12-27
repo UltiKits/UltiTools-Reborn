@@ -174,7 +174,7 @@ public final class RecordConverter implements ConfigConverter<Object> {
             unknown.remove(component.key());
             Context child = ctx.child(component.key(), component.type());
             Object value = given.get(component.key());
-            if (value != null) { values[index] = child.readWhole(value); }
+            if (value != null || given.containsKey(component.key()) && child.takesEmpty()) { values[index] = child.readWhole(value); }
             else if (!nullableFields(raw).contains(component.field().getName())) {
                 throw child.failure(given.containsKey(component.key()) ? "a value is required here" : "this key is required", null);
             }
@@ -225,7 +225,7 @@ public final class RecordConverter implements ConfigConverter<Object> {
             if (held != null) { written.put(component.key(), child.writeWhole(held)); }
             else if (!nullableFields(raw).contains(component.field().getName())) {
                 throw child.failure("the component is null but not @Nullable", null);
-            } else if (written.get(component.key()) != null) { written.remove(component.key()); }
+            } else if (written.get(component.key()) != null || child.takesEmpty()) { written.remove(component.key()); }
         }
         return written;
     }

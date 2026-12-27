@@ -1,9 +1,11 @@
 package com.ultikits.ultitools.abstracts;
 
 import com.ultikits.ultitools.config.convert.ConversionException;
+import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.TextConverter;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import java.lang.reflect.Field;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
 import org.jetbrains.annotations.ApiStatus;
@@ -40,6 +42,30 @@ public final class ConfigEntityPaths {
         ConfigEntitySettings settings = entity.configSettings();
         return (String) settings.registry().toPlain(bindScalar(entity, field, raw), settings.declaredType(field),
                 entity.configFilePath, settings.keys(field));
+    }
+
+    /** Whether this setting is a list whose items each fit {@link #isText}, so that the panel can edit it as a list of texts. */
+    public static boolean isTextList(AbstractConfigEntity entity, Field field) {
+        var registry = entity.configSettings().registry();
+        return field.getType() == List.class && !registry.hasRegisteredConverter(List.class)
+                && registry.resolve(itemType(entity, field)) instanceof TextConverter;
+    }
+
+    /** Converts one item of a list for which {@link #isTextList} holds. */
+    public static Object bindItem(AbstractConfigEntity entity, Field field, Object raw) throws ConversionException {
+        ConfigEntitySettings settings = entity.configSettings();
+        return settings.registry().fromPlain(raw, itemType(entity, field), entity.configFilePath, settings.keys(field));
+    }
+
+    /** The text such an item is stored as once it is written, for the item the file holds. */
+    public static String storedItem(AbstractConfigEntity entity, Field field, Object raw) throws ConversionException {
+        ConfigEntitySettings settings = entity.configSettings();
+        return (String) settings.registry().toPlain(bindItem(entity, field, raw), itemType(entity, field),
+                entity.configFilePath, settings.keys(field));
+    }
+
+    private static Type itemType(AbstractConfigEntity entity, Field field) {
+        return ConversionTypes.argument(entity.configSettings().declaredType(field), List.class, 0);
     }
 
     /** Whether the owner's converter writes this constant as its name, so that text naming a constant is what it reads. */
