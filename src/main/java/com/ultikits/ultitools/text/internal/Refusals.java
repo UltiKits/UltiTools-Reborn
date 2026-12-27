@@ -3,11 +3,13 @@ package com.ultikits.ultitools.text.internal;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.text.Messages;
 import java.lang.reflect.InvocationTargetException;
+import java.util.Objects;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import net.kyori.adventure.audience.Audience;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -37,10 +39,9 @@ public final class Refusals {
         Refusal refusal = find(failure);
         if (refusal == null) return false;
         // A cleanup may have attached its own failure to the refusal or to a wrapper; it must not be lost.
-        for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (current.getSuppressed().length == 0) continue;
+        if (Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
+                .anyMatch(layer -> layer.getSuppressed().length > 0)) {
             LOGGER.log(Level.WARNING, "Another failure happened while a request was refused", failure);
-            break;
         }
         try {
             messages.get().send(asker, refusal.getText());
