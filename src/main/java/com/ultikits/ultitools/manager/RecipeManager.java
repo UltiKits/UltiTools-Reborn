@@ -67,6 +67,7 @@ final class RecipeManager implements Listener {
         }
     }
 
+    /** Storing the players can fail, so update the bookkeeping only after this returns. */
     private static void removeFromServer(Collection<NamespacedKey> keys) {
         // Recipes end with the process. During a stop the server stores the players only after disabling the plugins.
         if (keys.isEmpty() || playersCanLoseProgress() && Bukkit.isStopping()) {
@@ -118,24 +119,26 @@ final class RecipeManager implements Listener {
         @Override
         public boolean unregister(NamespacedKey key) {
             requireServerThread();
-            if (recipes.remove(Objects.requireNonNull(key, "key")) == null) {
+            if (!recipes.containsKey(Objects.requireNonNull(key, "key"))) {
                 return false;
             }
-            if (live.remove(key)) {
+            if (live.contains(key)) {
                 removeFromServer(List.of(key));
+                live.remove(key);
             }
+            recipes.remove(key);
             return true;
         }
 
         void retire() {
             retired = true;
-            recipes.clear();
             removeLive();
+            recipes.clear();
         }
 
         void release() {
-            released = true;
             removeLive();
+            released = true;
         }
 
         void reclaim() {

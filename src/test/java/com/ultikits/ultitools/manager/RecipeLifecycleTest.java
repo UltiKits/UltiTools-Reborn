@@ -110,9 +110,13 @@ class RecipeLifecycleTest {
     private static final class RecordingServer extends ServerMock {
         private final List<String> calls = new ArrayList<>();
         private boolean stopping;
+        private boolean savingFails;
 
         @Override public boolean isStopping() { return stopping; }
-        @Override public void savePlayers() { calls.add("save"); }
+        @Override public void savePlayers() {
+            if (savingFails) { throw new IllegalStateException("save failed"); }
+            calls.add("save");
+        }
         @Override public boolean addRecipe(Recipe recipe) {
             calls.add("add");
             return super.addRecipe(recipe);
@@ -410,6 +414,45 @@ class RecipeLifecycleTest {
         assertThat(server.during(takeBack[0])).containsExactly("save", "add");
         assertThat(server.during(() -> manager.unload(owner))).containsExactly("save", "remove");
         assertThat(server.hasRecipe(CLOCK)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a failed player save changes neither the server's recipes nor their registration")
+    void aFailedSaveLeavesTheRecipesRegistered() {
+        var manager = plugins.recipeManager;
+        var owner = new Object();
+        var recipes = service(owner, "Alpha");
+        recipes.register(recipe(CLOCK, Material.CLOCK));
+        recipes.register(recipe(SPYGLASS, Material.SPYGLASS));
+        server.addPlayer();
+
+        for (Runnable change : List.<Runnable>of(() -> recipes.register(recipe(COMPASS, Material.COMPASS)),
+                () -> recipes.unregister(CLOCK), () -> manager.releaseForSupersede(owner), () -> manager.unload(owner))) {
+            server.savingFails = true;
+            assertThatThrownBy(change::run).hasMessage("save failed");
+            assertThat(server.hasRecipe(CLOCK)).isTrue();
+            assertThat(server.hasRecipe(COMPASS)).isFalse();
+            server.savingFails = false;
+        }
+
+        // The owner can still remove what is left on the server.
+        assertThat(recipes.unregister(CLOCK)).isTrue();
+        assertThat(recipes.unregister(SPYGLASS)).isTrue();
+        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(server.hasRecipe(SPYGLASS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("an owner whose recipes could not be handed over gets them back after a data reload")
+    void aFailedHandoverKeepsTheOwnersClaim() {
+        var owner = new Object();
+        service(owner, "Alpha").register(recipe(CLOCK, Material.CLOCK));
+        server.addPlayer();
+        server.savingFails = true;
+        assertThatThrownBy(() -> plugins.recipeManager.releaseForSupersede(owner)).hasMessage("save failed");
+
+        reloadData();
+        assertThat(server.hasRecipe(CLOCK)).isTrue();
     }
 
     @Test
