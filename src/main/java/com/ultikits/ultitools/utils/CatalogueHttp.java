@@ -277,7 +277,7 @@ final class CatalogueHttp {
         // The host is the framework's own build-time api-url; a catalogue-supplied path is joined to
         // it by CatalogueClient only when it stays on that same origin.
         // nosemgrep: java_ssrf_rule-SSRF
-        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection connection = FrameworkTls.open(new URL(url));
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
         connection.setReadTimeout(READ_TIMEOUT_MS);
