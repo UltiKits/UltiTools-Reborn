@@ -75,6 +75,8 @@ class ExternalPluginInProcessTest {
 
         assertThatCode(() -> UltiToolsAPI.disconnect(plugin)).doesNotThrowAnyException();
         assertThat(server.hasRecipe(kept)).isFalse();
+        // The other tests of this class use the same server.
+        UltiToolsAPI.connect(plugin);
     }
 
     @Test
