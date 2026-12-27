@@ -781,7 +781,8 @@ class RemoteFileChangesTest {
     @ValueSource(strings = {"plugins/sub/config.yml.tmp-0123456789abcdef", "plugins/UltiTools/plugins/Mod-1.0.jar.part",
             "plugins/UltiTools/bootstrap/.contributions-1.tmp", "plugins/UltiTools/bootstrap/datapacks/m.a.zip",
             "plugins/UltiTools/messages/reference/xx.yml", "plugins/sub/data/.ultitools-journal/5.tmp",
-            "plugins/sub/data/table.ultitools-journal/tmp/x.part"})
+            "plugins/sub/data/table.ultitools-journal/tmp/x.part",
+            "plugins/UltiTools/snapshots/2026-12-28_040512-daily/notes.txt"})
     @DisplayName("nothing new gets a name, or a place, whose files the framework deletes by itself")
     void namesTheFrameworkCleansUpAreRefused(String target) throws IOException {
         write("plugins/a.txt", "source\n");

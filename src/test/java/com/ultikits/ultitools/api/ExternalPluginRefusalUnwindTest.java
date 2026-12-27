@@ -159,6 +159,7 @@ class ExternalPluginRefusalUnwindTest {
         assertThat(ownershipRecordsOf(pluginManager, name))
                 .isEqualTo(corrected.getDataScope().getOwnedEntities().size());
         assertThat(corrected.getContext()).isNotNull();
+        assertThat(corrected.getDataScope().getVersion()).isEqualTo(plugin.getPluginMeta().getVersion()).isNotNull();
     }
 
     @Test

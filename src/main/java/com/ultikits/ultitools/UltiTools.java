@@ -71,6 +71,7 @@ import com.ultikits.ultitools.listeners.PlayerJoinListener;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.manager.DataSnapshots;
 import com.ultikits.ultitools.manager.DataStoreManager;
 import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
@@ -170,6 +171,7 @@ public class UltiTools extends JavaPlugin {
     private @Nullable BootstrapResult testModuleBoot;
     /** The bStats instance started by this enable; shut down on disable so its scheduler thread ends. */
     private @Nullable Metrics metrics;
+    private @Nullable DataSnapshots dataSnapshots;
     /**
      * The module update and removal transactions of this start (#505): applied before the module
      * class loader is built, decided after the modules load.
@@ -572,6 +574,9 @@ public class UltiTools extends JavaPlugin {
         if (!initDataStore()) {
             getServer().getPluginManager().disablePlugin(this);
             return;
+        }
+        if (!isTestBoot()) {
+            dataSnapshots = DataSnapshots.start(this);
         }
         // The panel responder registry must exist before any module loads, because a module
         // may claim a responder while it loads. Created after the dependency check, so an early
@@ -1180,6 +1185,10 @@ public class UltiTools extends JavaPlugin {
         if (metrics != null) {
             steps.run("shut down metrics", metrics::shutdown);
             metrics = null;
+        }
+        if (dataSnapshots != null) {
+            steps.run("stop the data snapshots", dataSnapshots::close);
+            dataSnapshots = null;
         }
         shutdownFrameworkServices(steps);
 
