@@ -51,7 +51,7 @@ class StatusCapturingDraftSegmentationTest {
     private AgentSocket socket;
 
     @AfterEach
-    void tearDown() throws IOException {
+    void tearDown() throws IOException, InterruptedException {
         if (socket != null) {
             socket.closeAttempt(AgentConnection.CLOSE_NORMAL, "test over");
         }
@@ -294,13 +294,14 @@ class StatusCapturingDraftSegmentationTest {
         final CountDownLatch headWritten = new CountDownLatch(1);
         private final Script script;
         private volatile Socket accepted;
+        private final Thread acceptor;
 
         ScriptedServer(Script script) throws IOException {
             this.script = script;
             this.listener = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
-            Thread t = new Thread(this::serve, "scripted-refusal-server");
-            t.setDaemon(true);
-            t.start();
+            acceptor = new Thread(this::serve, "scripted-refusal-server");
+            acceptor.setDaemon(true);
+            acceptor.start();
         }
 
         int port() {
@@ -310,6 +311,9 @@ class StatusCapturingDraftSegmentationTest {
         private void serve() {
             try (Socket s = listener.accept()) {
                 accepted = s;
+                if (listener.isClosed()) {
+                    return; // Accepted while close() ran, which may have missed it.
+                }
                 s.setSoTimeout(10000);
                 readHead(s.getInputStream());
                 OutputStream out = s.getOutputStream();
@@ -348,12 +352,13 @@ class StatusCapturingDraftSegmentationTest {
         }
 
         @Override
-        public void close() throws IOException {
+        public void close() throws IOException, InterruptedException {
             listener.close();
             Socket s = accepted;
             if (s != null) {
                 s.close();
             }
+            acceptor.join(); // Until it ends, the listener can still take connections.
         }
     }
 }

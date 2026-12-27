@@ -221,13 +221,14 @@ class MysqlOutageTest {
         private final AtomicInteger cuts = new AtomicInteger();
         private final String url;
         private final URI server;
+        private final Thread acceptor;
 
         private record Cut(Predicate<String> statement, boolean reachesServer) {}
 
         CuttingRelay(String jdbcUrl) throws IOException {
             server = URI.create(jdbcUrl.substring("jdbc:".length()));
             url = jdbcUrl.replace(server.getRawAuthority(), "127.0.0.1:" + listener.getLocalPort());
-            Thread.ofVirtual().start(this::accept);
+            acceptor = Thread.ofVirtual().start(this::accept);
         }
 
         String jdbcUrl() {
@@ -285,8 +286,9 @@ class MysqlOutageTest {
         }
 
         @Override
-        public void close() throws IOException {
+        public void close() throws IOException, InterruptedException {
             listener.close();
+            acceptor.join(); // It can still accept one more connection after the listener is closed.
             for (Socket socket : sockets) {
                 socket.close();
             }
