@@ -969,6 +969,9 @@ addresses from an error in the start-up log before you send it to an author.
 - As of 7.13.0, the action of a chest icon can throw `Refusal.of(text)` to say no. The viewer reads the text in chat in
   their own language, the screen stays open and no error is logged. Other exceptions are logged as before, and the
   viewer sees nothing. No action is needed.
+- As of 7.13.0, a `BigDecimal` given to `Arg.number` or `Arg.of` is shown in scientific notation, such as `1E+400`, when
+  it has more than 309 digits before the decimal point. At most 309 significant digits are shown, and a number pattern in
+  the translation is not applied to it. Every other number looks the same as before. No action is needed.
 
 ### Configuration (7.13)
 
