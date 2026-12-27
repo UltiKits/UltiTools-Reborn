@@ -110,9 +110,7 @@ final class PlayerSettingsPage {
             boolean on = response.get(entry.input);
             if (on == entry.input.initial()) { return; }
             Toggle toggle = current.get(entry.toggle.id());
-            MessageKey refusal = toggle == null ? ManagerKeys.SETTINGS_REFUSED_GONE
-                    : toggle.reason(player) == PlayerToggle.Reason.NO_PERMISSION ? ManagerKeys.SETTINGS_REFUSED_PERMISSION
-                    : toggle.isFixed() ? ManagerKeys.SETTINGS_REFUSED_FIXED : null;
+            MessageKey refusal = refusal(toggle, player);
             if (refusal == null) { choices.put(toggle.id(), on); }
             replies.add(Text.of(refusal == null ? ManagerKeys.SETTINGS_SAVED : refusal,
                     Arg.text("name", entry.name), Arg.text("state", state(on))));
@@ -128,6 +126,12 @@ final class PlayerSettingsPage {
                 send(player, ManagerKeys.SETTINGS_FAILED);
             }
         });
+    }
+
+    private static @Nullable MessageKey refusal(@Nullable Toggle toggle, Player player) {
+        if (toggle == null) { return ManagerKeys.SETTINGS_REFUSED_GONE; }
+        if (toggle.reason(player) == PlayerToggle.Reason.NO_PERMISSION) { return ManagerKeys.SETTINGS_REFUSED_PERMISSION; }
+        return toggle.isFixed() ? ManagerKeys.SETTINGS_REFUSED_FIXED : null;
     }
 
     private static Text state(boolean on) {
