@@ -492,7 +492,7 @@ final class ModuleEntityDiscovery {
                 entities.add(entity);
             }
         }
-        return new DataScope(adapter.getPluginName(), adapter.getDataFolder(), entities, directory);
+        return new DataScope(adapter.getPluginName(), adapter.getDataFolder(), entities, directory, adapter.getVersion());
     }
 
     /** Restricts discovery to the plugin's package even when plugins share one class directory. */

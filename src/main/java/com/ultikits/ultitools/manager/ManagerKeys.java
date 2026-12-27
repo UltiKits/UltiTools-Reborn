@@ -55,12 +55,12 @@ public final class ManagerKeys {
     static final MessageKey SNAPSHOT_SAVED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.saved");
     static final MessageKey SNAPSHOT_DAMAGED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.damaged");
     static final MessageKey SNAPSHOT_NOT_COPIED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.not_copied");
+    static final MessageKey SNAPSHOT_EMPTIED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.emptied");
     static final MessageKey SNAPSHOT_GOOD_COPY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.good_copy");
     static final MessageKey SNAPSHOT_NO_GOOD_COPY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.no_good_copy");
     static final MessageKey SNAPSHOT_NO_SPACE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.no_space");
     static final MessageKey SNAPSHOT_TOO_LARGE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.too_large");
     static final MessageKey SNAPSHOT_BEFORE_UPGRADE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.before_upgrade");
-    static final MessageKey SNAPSHOT_BEFORE_UNKNOWN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.before_unknown");
     static final MessageKey SNAPSHOT_MYSQL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.mysql");
     static final MessageKey SNAPSHOT_RETRY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.retry");
     static final MessageKey SNAPSHOT_START_ANYWAY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.start_anyway");

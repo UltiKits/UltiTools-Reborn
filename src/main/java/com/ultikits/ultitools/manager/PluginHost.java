@@ -164,7 +164,7 @@ final class ModuleHost implements PluginHost {
     @Override
     public DataScope createDataScope(PluginCodeSource source) {
         var discovery = manager.scanPluginEntities(name(), sourceType, source, additionalEntities());
-        return new DataScope(name(), dataFolder(), discovery.entities(), discovery.directory());
+        return new DataScope(name(), dataFolder(), discovery.entities(), discovery.directory(), version());
     }
 
     @Override
