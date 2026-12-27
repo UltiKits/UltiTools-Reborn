@@ -54,6 +54,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.IntStream;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -488,6 +489,34 @@ class PlayerHoldsTest {
         assertThat(alice.getWorld().getEntitiesByClass(Item.class)).isEmpty();
     }
 
+    /** The server drops the crafting grid of a screen that is closed now, after it has let go of the player. */
+    @Test
+    void aQuitClosesNoScreen() {
+        PlayerHolds holds = attach(true).holds;
+        holds.take(alice, Part.INVENTORY);
+        Inventory workbench = server.createInventory(null, InventoryType.WORKBENCH);
+        alice.openInventory(workbench);
+        server.getPluginManager().callEvent(new PlayerQuitEvent(alice, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED));
+        assertOriginals(alice);
+        assertThat(alice.getOpenInventory().getTopInventory()).isSameAs(workbench);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unloadingOneOwnerEndsOnlyItsGames(boolean unloadModule) {
+        ArenaModule module = attachModule("1.0.0");
+        ArenaPlugin plugin = attachPlugin();
+        TestPlayer bob = join("Bob");
+        fill(bob);
+        module.arena().holds.take(unloadModule ? alice : bob, Part.values());
+        plugin.arena.holds.take(unloadModule ? bob : alice, Part.values());
+        if (unloadModule) { plugins.unregister(module); } else { disable(plugin); }
+        clock.advanceTicks(1);
+        assertOriginals(alice);
+        assertThat((unloadModule ? plugin.arena : module.arena()).holds.isHeld(bob)).isTrue();
+        assertThat(isEmpty(bob)).isTrue();
+    }
+
     /** Red if the framework gives back with the host's services, before the module's own hook. */
     @ParameterizedTest
     @CsvSource({"true,true", "true,false", "false,true", "false,false"})
@@ -719,6 +748,8 @@ class PlayerHoldsTest {
         clock.advanceTicks(2);
         assertThat(count(alice, Material.DIAMOND)).as("back into the game").isEqualTo(5);
         show(arena, alice, arena.ui.container(box(alice, Material.DIAMOND, 5, owed.handler("team chest"))));
+        // Red if a full inventory of the game sends them to the undelivered handler, which owes them for later.
+        IntStream.range(0, 36).forEach(slot -> alice.getInventory().setItem(slot, new ItemStack(Material.STONE, 64)));
         alice.closeInventory(InventoryCloseEvent.Reason.DISCONNECT);
         alice.disconnect();
         clock.advanceTicks(3);
