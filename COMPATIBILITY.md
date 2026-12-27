@@ -358,7 +358,7 @@ Additional 6.x migration differences:
 - Unmatched input retains the framework's existing unknown-command / usage wording.
   Unknown first tokens retain the gated help fallthrough; deeper failures list usages from the
   typed tree. Every intermediate node and non-greedy path has an `args` fallback (or `args_` if
-  that name is already used). Such fallbacks can make otherwise-invalid input appear valid to
+  a sibling or, as of 7.13.1, an argument before it already uses that name). Such fallbacks can make otherwise-invalid input appear valid to
   the client. They have no custom suggestions and do not ask the server for completion.
   An exact-case unavailable literal is rejected by Brigadier before a framework callback runs;
   the framework handles that syntax event through the same reply path. Through 7.2, unavailable
@@ -918,6 +918,18 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Commands (7.13.1)
 
+- As of 7.13.1, a `@CmdMapping` format that uses the name of a required parameter more than once, such as
+  `swap <key> <count> <key>`, logs one warning at registration for each repeated name. It names the module or external
+  plugin, the method and the format. Before, nothing was logged. The command still registers and runs, and the method
+  still receives only the last value; the earlier ones are lost. `transfer <player> <amount> <player>` therefore acts on
+  the second player only. If you see the warning, give each placeholder its own name and its own `@CmdParam`.
+- As of 7.13.1, two arguments on one path of a `@CmdMapping` command never share a name in the command tree that players
+  receive. Before, typing such a command could close the player's game. In that tree, and in the output of
+  `minecraft:help`, the later one has a trailing underscore, such as `<key_>`. A client that shows the argument name shows
+  this one. The `args` entry that the framework adds for surplus text is renamed in the same way after
+  a parameter named `args`, also in a correct format such as `over <args> <count>`. Usage replies, generated help and the
+  values that methods receive do not change. No action is needed. Trees that you build yourself in a `BrigadierCommand`
+  are sent as you wrote them.
 - As of 7.13.1, tab completion of a command input that contains a control character returns no suggestions, and your
   suggestion code is not called. This holds for annotation commands and hand-written Brigadier commands, of modules and
   of connected external plugins, but not for a redirect into another command tree. All other completions are unchanged.
