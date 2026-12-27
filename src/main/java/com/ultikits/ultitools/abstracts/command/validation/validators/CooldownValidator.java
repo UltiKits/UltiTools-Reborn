@@ -40,9 +40,10 @@ import javax.annotation.Nullable;
  * <b>Asynchronous mappings (as of 7.12.2):</b> for a mapping with {@link RunAsync} or {@link AsyncCommand},
  * {@link #validate(CommandContext)} itself starts the cooldown for the call that passes, so further calls are
  * refused while it runs, even before the body ends. {@link #onComplete(CommandContext, boolean)} starts it
- * again when the body ends, and {@link #onRefused(CommandContext)} removes it if the body never ran. If
+ * again when the body ends, and {@link #onRefused(CommandContext)} removes it if the body never ran or refused. If
  * neither is called, it ends by itself after the configured time. The cooldown of a synchronous mapping
- * starts when its body ends.
+ * starts when its body ends. A body refuses by throwing a {@link com.ultikits.ultitools.exceptions.Refusal},
+ * and then leaves no cooldown (as of 7.13.0).
  * <p>
  * <b>Player-cache lifecycle (case 48, @since 6.3.0):</b> an instance registers itself with {@link
  * PlayerCacheManager} at its first {@link #validate(CommandContext)}, so quits and the periodic
@@ -297,7 +298,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      *
      * @param context          the command context
      * @param commandSucceeded ignored -- the cooldown applies whether the mapped method
-     *                         succeeded or threw
+     *                         succeeded or threw; a method that refuses reaches {@link #onRefused} instead
      * @since 6.3.0
      */
     @Override
@@ -311,7 +312,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
 
     /**
      * Removes the cooldown that {@link #validate(CommandContext)} started for this call, because the mapped
-     * method never ran. The cooldown of any other call stays. Matched by the call alone, because an
+     * method never ran, or ran and refused with a {@link com.ultikits.ultitools.exceptions.Refusal}. The cooldown of any other call stays. Matched by the call alone, because an
      * executor may have passed on a context with another sender or method.
      * <p>
      * A subclass calls this for a call that must leave no cooldown, for example when it refuses the call

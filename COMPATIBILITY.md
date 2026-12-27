@@ -913,13 +913,47 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.13)
 
+- As of 7.13.0, a command can say no by throwing `Refusal.of(text)`, from the command method, a service it calls or a
+  hand-written Brigadier command. The sender reads the text in their own language, without an error prefix. No error is
+  logged or reported, and a refused command leaves no `@CmdCD` cooldown. Existing code does not throw it, so nothing
+  changes until you do.
+- As of 7.13.0, a `CommandValidator` can receive `onRefused` after the command method has run. Before, `onRefused`
+  meant that the method had not run. This happens only when the method, or anything it calls, throws a `Refusal`; the
+  validator then does not receive `onComplete`. No action is needed if your `onRefused` only undoes what `validate` did.
+  Otherwise, check your validator before a command that uses it throws a `Refusal`:
+  - If `onRefused` assumes that the method never ran, for example because it gives back an item the method may have
+    used, change it.
+  - If your validator takes something in `validate` and gives it back only in `onComplete`, override `onRefused` too and
+    give it back there. Otherwise a refused command keeps it.
+- Known limitations of a `Refusal`:
+  - In a callback of a future it is lost, without a message or a log entry, unless the command calls `join()`. Do that
+    in an asynchronous command, or send the text in the callback. Returning the future from the command method is not
+    enough.
+  - It is not answered when one hand-written Brigadier command redirects into the tree of another.
+  - In scheduled tasks, event listeners and the other places that the Javadoc of `Refusal` lists, it is an ordinary
+    exception.
+  - An `executeCommand` override that throws it after calling `super.executeCommand` is answered, but the method runs
+    and its cooldown stays. Refuse before that call, or in the method itself.
+  - A refused command can be sent again at once. If the check behind it is expensive, limit it yourself, for example
+    with `Cooldowns`.
+  - If an asynchronous method refuses only after the unload of its module or plugin has finished, the sender may read
+    the key of the text instead of the sentence.
+
 ### User interfaces and messages (7.13)
+
+- As of 7.13.0, the action of a chest icon can throw `Refusal.of(text)` to say no. The viewer reads the text in chat in
+  their own language, the screen stays open and no error is logged. Other exceptions are logged as before, and the
+  viewer sees nothing. No action is needed.
 
 ### Configuration (7.13)
 
 ### Scheduling (7.13)
 
 ### Module loading and components (7.13)
+
+- As of 7.13.0, `@ExceptionCatch` lets a `Refusal` pass to the caller unless its `value` names `Refusal.class`. If a
+  future passed the refusal on, `value` must also name `CompletionException` to catch it. The class is new, so no action
+  is needed.
 
 ## 7.12
 

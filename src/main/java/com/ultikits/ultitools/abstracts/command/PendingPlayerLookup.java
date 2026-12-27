@@ -71,7 +71,7 @@ final class PendingPlayerLookup {
         var remaining = new ValidatorChain(custom);
         var admission = new ValidatorChain(gates).validate(context);
         if (!admission.isValid()) {
-            executor.invokeValidated(context, admission, origin);
+            executor.invokeValidated(context, () -> admission, origin);
             return;
         }
         var lookup = new PendingPlayerLookup(executor, context, names, origin, remaining, admission);
@@ -196,7 +196,7 @@ final class PendingPlayerLookup {
         }
         var resolved = context.withParsedParams(result.players);
         if (take()) {
-            executor.invokeValidated(resolved, remaining.validateAfter(resolved, admission), origin);
+            executor.invokeValidated(resolved, () -> remaining.validateAfter(resolved, admission), origin);
         }
     }
 

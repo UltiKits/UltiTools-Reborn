@@ -1,8 +1,8 @@
 package com.ultikits.ultitools.abstracts.command.parser;
 
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.ExceptionTexts;
 import java.util.Objects;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -76,9 +76,7 @@ public class TypeParseException extends RuntimeException {
     }
 
     private TypeParseException(Text text) {
-        super(text instanceof Text.Literal literal
-                ? PlainTextComponentSerializer.plainText().serialize(literal.component())
-                : ((Text.Translated) text).key().toString());
+        super(ExceptionTexts.message(text));
         this.inputValue = null;
         this.targetType = null;
         this.text = text;

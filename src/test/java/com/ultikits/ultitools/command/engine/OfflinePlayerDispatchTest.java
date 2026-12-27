@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +46,7 @@ import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.abstracts.command.validation.CommandValidator.ValidationResult;
+import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
 import com.ultikits.ultitools.abstracts.command.validation.validators.PermissionValidator;
 import com.ultikits.ultitools.annotations.command.AsyncCommand;
 import com.ultikits.ultitools.annotations.command.CmdCD;
@@ -53,6 +55,7 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.RunAsync;
 import com.ultikits.ultitools.annotations.command.UsageLimit;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.text.Arg;
@@ -183,6 +186,25 @@ class OfflinePlayerDispatchTest {
         dispatch("reward Cooling");
         assertThat(workers).isEmpty();
         assertThat(requests).containsExactly("Remote");
+        assertThat(fixture.calls).isOne();
+    }
+
+    /** After the lookup no dispatcher is left, so the executor itself must deliver what an override refuses. */
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void aRefusalAfterTheLookupReachesTheSenderAndLeavesNoCooldown(boolean fromTheOverride) throws Exception {
+        Text no = Text.plain("This player hides their profile");
+        if (fromTheOverride) fixture.overrideRefusal = Refusal.of(no);
+        else fixture.validatorRefusal = Refusal.of(no);
+        dispatch("find Remote");
+        finish();
+        verify(CommandRuntime.messages()).send(sender, no);
+        assertThat(fixture.calls).isZero();
+        assertUnlocked();
+
+        fixture.overrideRefusal = null;
+        fixture.validatorRefusal = null;
+        dispatch("find Remote");
+        finish();
         assertThat(fixture.calls).isOne();
     }
 
@@ -486,6 +508,21 @@ class OfflinePlayerDispatchTest {
         Thread bodyThread;
         int calls;
         int number;
+        Refusal overrideRefusal;
+        Refusal validatorRefusal;
+
+        Fixture() {
+            addValidator(context -> {
+                if (validatorRefusal != null) throw validatorRefusal;
+                return ValidationResult.success();
+            });
+        }
+
+        @Override protected void executeCommand(CommandContext context, Method method, Object[] params,
+                ValidatorChain.ChainValidationResult validationResult) {
+            if (overrideRefusal != null) throw overrideRefusal;
+            super.executeCommand(context, method, params, validationResult);
+        }
 
         @CmdMapping(format = "show <name>")
         public void show(@CmdParam("name") OfflinePlayer name) { record(name); }
