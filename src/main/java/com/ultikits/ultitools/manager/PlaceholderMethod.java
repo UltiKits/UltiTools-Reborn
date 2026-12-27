@@ -10,6 +10,7 @@ import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -36,6 +37,7 @@ final class PlaceholderMethod {
     private static final Pattern NAME_PART = Pattern.compile("\\{\\w+}|[^{}]+");
     private static final Set<Class<?>> RETURN_TYPES = Set.of(String.class, int.class, Integer.class, long.class,
             Long.class, double.class, Double.class, boolean.class, Boolean.class);
+    private static final Set<Class<?>> VALUE_TYPES = Set.of(String.class, int.class, long.class);
     private static final long QUIET_NANOS = TimeUnit.MINUTES.toNanos(1);
 
     /** When the next failure may be logged. */
@@ -57,6 +59,23 @@ final class PlaceholderMethod {
         this.anyThread = declared.anyThread();
         this.types = method.getParameterTypes();
         this.needsPlayer = types.length > 0 && OfflinePlayer.class.isAssignableFrom(types[0]);
+        requireNameAndReturnType();
+        List<Class<?>> values = List.of(types).subList(needsPlayer ? 1 : 0, types.length);
+        if (!hasSupportedPlayer() || !VALUE_TYPES.containsAll(values)
+                || values.size() != name.chars().filter(character -> character == '{').count()) {
+            throw refusal(method, "must take an optional OfflinePlayer or Player and then one String, int or long for each "
+                    + "{parameter} of the name \"" + name + "\"");
+        }
+        this.pattern = patternOf(name, values);
+        this.shape = name.toLowerCase(Locale.ROOT).replaceAll("\\{\\w+}", "{}");
+        method.setAccessible(true); // NOPMD - placeholder methods may have any visibility
+    }
+
+    private boolean hasSupportedPlayer() {
+        return !needsPlayer || types[0] == OfflinePlayer.class || types[0] == Player.class;
+    }
+
+    private void requireNameAndReturnType() {
         if (Modifier.isStatic(method.getModifiers())) {
             throw refusal(method, "must not be static");
         }
@@ -67,34 +86,16 @@ final class PlaceholderMethod {
             throw refusal(method, "has the name \"" + name + "\"; use letters, digits, _, -, ., : and {parameters}, "
                     + "with fixed text between two parameters");
         }
-        StringBuilder regex = new StringBuilder();
-        StringBuilder outline = new StringBuilder();
-        int next = needsPlayer ? 1 : 0;
-        for (Matcher part = NAME_PART.matcher(name); part.find();) {
-            boolean parameter = part.group().startsWith("{");
-            if (!parameter) {
-                regex.append(Pattern.quote(part.group()));
-            } else if (next < types.length) {
-                regex.append(types[next] == String.class ? "(.+?)" : "(-?[0-9]+?)");
-            }
-            next += parameter ? 1 : 0;
-            outline.append(parameter ? "{}" : part.group().toLowerCase(Locale.ROOT));
-        }
-        this.pattern = Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-        this.shape = outline.toString();
-        if (next != types.length || !hasOnlySupportedParameters()) {
-            throw refusal(method, "must take an optional OfflinePlayer or Player and then one String, int or long for each "
-                    + "{parameter} of the name \"" + name + "\"");
-        }
-        method.setAccessible(true); // NOPMD - placeholder methods may have any visibility
     }
 
-    private boolean hasOnlySupportedParameters() {
-        if (needsPlayer && types[0] != OfflinePlayer.class && types[0] != Player.class) {
-            return false;
+    private static Pattern patternOf(String name, List<Class<?>> values) {
+        StringBuilder regex = new StringBuilder();
+        Iterator<Class<?>> types = values.iterator();
+        for (Matcher part = NAME_PART.matcher(name); part.find();) {
+            regex.append(!part.group().startsWith("{") ? Pattern.quote(part.group())
+                    : types.next() == String.class ? "(.+?)" : "(-?[0-9]+?)");
         }
-        return List.of(types).subList(needsPlayer ? 1 : 0, types.length).stream()
-                .allMatch(Set.of(String.class, int.class, long.class)::contains);
+        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     }
 
     static PluginModuleException refusal(Method method, String problem) {
@@ -102,7 +103,6 @@ final class PlaceholderMethod {
                 + "' on " + ProxyFactory.unwrap(method.getDeclaringClass()).getName() + " " + problem);
     }
 
-    Method method() { return method; }
     String name() { return name; }
     boolean anyThread() { return anyThread; }
     /** The name without what operators cannot tell apart: letter case, and the words and types of its parameters. */

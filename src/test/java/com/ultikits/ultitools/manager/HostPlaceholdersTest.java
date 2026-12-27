@@ -113,7 +113,9 @@ class HostPlaceholdersTest {
         @Placeholder("list_{name}_{page}") String list(String name, int page) { return "<" + name + "><" + page + ">"; }
         @Placeholder("big_{n}") long big(long n) { return n; }
         @Placeholder("{currency}_cash") String cash(String currency) { return "cash of " + currency; }
-        @Placeholder("of_{player}") private String of(OfflinePlayer viewer, String name) { return viewer.getName() + " asks " + name; }
+        @Placeholder("of_{player}") private String of(OfflinePlayer viewer, String name) { // NOPMD - called by reflection
+            return viewer.getName() + " asks " + name;
+        }
     }
 
     @ParameterizedTest
