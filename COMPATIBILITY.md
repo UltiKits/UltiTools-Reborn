@@ -945,7 +945,11 @@ Operators write these names into the settings of other plugins, so the following
 - **Lifetime.** The placeholders stay registered after `/papi reload` and are withdrawn when the module or plugin is
   unloaded, disconnected or disabled.
 - **Threads.** A method runs on the server thread unless it sets `anyThread = true`. Another thread that asks, which chat,
-  scoreboard and tab-list plugins often do, gets empty text at once.
+  scoreboard and tab-list plugins often do, never waits. It gets the text computed when the same placeholder was last
+  asked for with the same player, or empty text the first time, and the server thread computes the text again on the next
+  tick. A chat prefix, which is asked for once per message, is therefore always the text of the message before, however
+  long ago that was. Set `anyThread = true` for titles and chat prefixes, and only read memory in such a method. Each
+  module or plugin keeps at most 10,000 of these texts and drops the least recently used first.
 
 **Known limitation (7.14.0):** after PlaceholderAPI is installed, replaced or re-enabled while the server runs, the
 placeholders are not registered again. Restart the server.
