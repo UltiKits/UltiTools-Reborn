@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -43,6 +44,7 @@ final class AgentSocket extends WebSocketClient implements AgentConnection.Handl
      * @param connectTimeoutMs the TCP connect timeout
      * @param events           this attempt's event sink
      * @param log              the panel-connection log sink
+     * @throws UncheckedIOException if the TLS settings for a {@code wss} endpoint cannot be loaded
      */
     AgentSocket(URI uri, Map<String, String> headers, int connectTimeoutMs,
                 AgentConnection.SocketEvents events, BiConsumer<Level, String> log) {
@@ -58,6 +60,15 @@ final class AgentSocket extends WebSocketClient implements AgentConnection.Handl
         this.log = log;
         setConnectionLostTimeout(0);
         setDaemon(true);
+        // Only for wss: given an SSL socket factory, the library encrypts an unencrypted endpoint as well.
+        if ("wss".equals(uri.getScheme())) {
+            try {
+                setSocketFactory(FrameworkTls.socketFactory());
+            } catch (IOException e) {
+                log.accept(Level.WARNING, "UltiCloud: connection error: " + describe(e));
+                throw new UncheckedIOException(e);
+            }
+        }
     }
 
     /** @return the upgrade response the draft recorded, or {@code null} before one arrived */

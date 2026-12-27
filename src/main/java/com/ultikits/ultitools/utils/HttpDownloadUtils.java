@@ -51,7 +51,7 @@ public class HttpDownloadUtils {
         }
 
         URL url = URI.create(urlString).toURL();
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        HttpURLConnection conn = FrameworkTls.open(url);
         
         try {
             // Set the timeouts
@@ -121,7 +121,7 @@ public class HttpDownloadUtils {
         }
 
         URL url = URI.create(urlString).toURL();
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        HttpURLConnection conn = FrameworkTls.open(url);
         
         try {
             // Set the timeouts
@@ -192,7 +192,7 @@ public class HttpDownloadUtils {
         }
 
         URL url = URI.create(urlString).toURL();
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        HttpURLConnection conn = FrameworkTls.open(url);
         
         try {
             // Set the timeouts
