@@ -1186,6 +1186,7 @@ public class UltiTools extends JavaPlugin {
         steps.run("stop the WebSocket", () -> stopWebsocket());
         if (pluginManager != null) {
             steps.run("close the plugin manager", pluginManager::close);
+            steps.run("store player settings", pluginManager::finishPlayerToggles);
         }
         // Plan 22-21: after the modules unloaded (each releases its player-link handler); the field is kept, so a late
         // call still reaches a stopped API that answers NOT_CONNECTED.

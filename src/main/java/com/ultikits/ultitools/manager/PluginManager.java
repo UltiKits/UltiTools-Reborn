@@ -149,6 +149,7 @@ public class PluginManager {
     RecipeManager recipeManager;
     final OwedItemManager owedItems = new OwedItemManager();
     final PlayerDataManager playerData = new PlayerDataManager();
+    final PlayerToggleManager playerToggles = new PlayerToggleManager(playerData);
     @Getter
     PlayerCacheManager playerCacheManager;
 
@@ -570,6 +571,13 @@ public class PluginManager {
     public void close() {
         runBulkUnload(() -> moduleLifecycle().close(this));
     }
+
+    /**
+     * Waits a bounded time until the choices of players are stored. Called after the last module and external
+     * plugin ended, because they can still store some, and before the data stores close.
+     */
+    @ApiStatus.Internal
+    public void finishPlayerToggles() { playerToggles.close(); }
 
     /**
      * Waits a bounded time until items owed to players are stored. Called after the last module and

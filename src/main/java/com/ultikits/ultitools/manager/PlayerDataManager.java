@@ -29,7 +29,12 @@ final class PlayerDataManager implements Listener {
     private final Map<Object, HostPlayerData> hosts = new IdentityHashMap<>();
 
     synchronized PlayerDataService serviceFor(Object ownerToken, Scheduler scheduler) {
-        return hosts.computeIfAbsent(ownerToken, owner -> new HostPlayerData(scheduler, operatorsOf(owner)));
+        return serviceFor(ownerToken, scheduler, operatorsOf(ownerToken));
+    }
+
+    /** For rows of the framework itself, which are no entity of a module or external plugin. */
+    synchronized PlayerDataService serviceFor(Object ownerToken, Scheduler scheduler, HostPlayerData.Operators operators) {
+        return hosts.computeIfAbsent(ownerToken, owner -> new HostPlayerData(scheduler, operators));
     }
 
     private static HostPlayerData.Operators operatorsOf(Object ownerToken) {
