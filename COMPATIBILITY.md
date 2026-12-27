@@ -42,6 +42,7 @@ As of `7.11.0`, `mvn -B clean verify` compares against `7.10.1` from Maven Centr
 As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Central.
 As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
 As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
+As of `7.12.3-SNAPSHOT`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -923,13 +924,17 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - **If you override `executeCommand`:** an override that returns without calling `super.executeCommand`, for example
     after a check of its own, now leaves the player waiting for one cooldown. Before, it left none. Move the check into a
     `CommandValidator`, or throw an exception instead of returning; both leave no cooldown. If you pass `null` as the
-    validation result, the cooldown also runs from the checks and ends by itself.
+    validation result, the cooldown also runs from the checks and ends by itself. If the context you pass to
+    `super.executeCommand` has another player as its sender, the original sender is also left with one cooldown, which
+    ends by itself.
   - **If you extend, wrap or directly call `CooldownValidator`:** `validate` starts the cooldown when it passes, and
     `onRefused` with the same context removes it. Call it, as `super.onRefused(context)` in a subclass, whenever a call
     must leave no cooldown:
     - in an `onComplete` that calls `super.onComplete` only for successful commands, when the command has failed;
     - in a `validate` that refuses the call itself after `super.validate` has passed;
-    - after your own call to `validate`, if the command does not run.
+    - after your own call to `validate`, if the command does not run;
+    - after `getValidatorChain().validate(context)`, if you call it only to ask whether a command may run: call
+      `onRefused(context)` on each validator in `getPassedValidators()` of the result.
 
     A class that wraps the validator must pass on `onRefused` as well as `validate` and `onComplete`. An override of
     `onRefused` should call `super.onRefused`.
@@ -3221,7 +3226,7 @@ after lookup on the dispatch thread, even at order 0, formerly ahead of the defa
 This may change the first refusal shown. Each group retains its own order.
 
 A cache miss, null result or thrown lookup exception releases any acquired lock, skips
-the body and starts no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
+the body and leaves no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
 **Even in online mode**, an unknown name or network failure can make Paper return an
 `OfflinePlayer` with an offline UUID. The async body then runs and the usual cooldown
 applies. Before transferring money or banning a player, check `hasPlayedBefore()` for a
