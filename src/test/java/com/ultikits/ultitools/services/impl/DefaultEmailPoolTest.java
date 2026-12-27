@@ -1,22 +1,19 @@
 package com.ultikits.ultitools.services.impl;
 
-import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.logging.Handler;
@@ -36,7 +33,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.utils.TestHelper;
 
-/** The threads, the number and the time limits of asynchronous mail, with a local mail server that holds it. */
+/** The threads and the number of asynchronous emails, with a local server that keeps connections open. */
 @DisplayName("Asynchronous mail runs on the framework's own threads")
 @Timeout(value = 90, unit = TimeUnit.SECONDS)
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
@@ -89,26 +86,21 @@ class DefaultEmailPoolTest {
 
     @ParameterizedTest
     @EnumSource
-    void asynchronousMailDoesNotUseTheCommonPool(AsyncSend method) throws Exception {
-        List<CompletableFuture<Boolean>> mails = new ArrayList<>();
-        try (var server = new HoldingServer(false)) {
-            configure(server, 6_000);
-            int mailCount = 2 * Math.max(1, ForkJoinPool.commonPool().getParallelism());
-            for (int i = 0; i < mailCount; i++) {
-                mails.add(method.call.apply(service));
-            }
-
-            var other = CompletableFuture.supplyAsync(() -> "done");
-
-            assertThat(other).succeedsWithin(3, TimeUnit.SECONDS).isEqualTo("done");
+    void eachMethodSendsOnAMailThread(AsyncSend method) throws Exception {
+        CompletableFuture<Boolean> mail;
+        try (var server = new HoldingServer()) {
+            configure(server, 60_000);
+            mail = method.call.apply(service);
+            server.awaitConnections(1);
         }
-        assertAllFail(mails);
+        assertAllFail(List.of(mail));
+        assertSentOnMailThreads(1);
     }
 
     @Test
     void atMostFourMailsAreSentAtOnce() throws Exception {
         List<CompletableFuture<Boolean>> mails = new ArrayList<>();
-        try (var server = new HoldingServer(false)) {
+        try (var server = new HoldingServer()) {
             configure(server, 60_000);
             for (int i = 0; i < 4; i++) {
                 for (AsyncSend method : AsyncSend.values()) {
@@ -121,8 +113,12 @@ class DefaultEmailPoolTest {
             assertThat(server.connections).hasSize(4);
         }
         assertAllFail(mails);
-        // Each failed email logs one line on the thread that sent it.
-        assertThat(senders).hasSize(mails.size()).allSatisfy(thread -> {
+        assertSentOnMailThreads(mails.size());
+    }
+
+    /** Each failed email logs one line on the thread that sent it. */
+    private void assertSentOnMailThreads(int mails) {
+        assertThat(senders).hasSize(mails).allSatisfy(thread -> {
             assertThat(thread.getName()).startsWith("UltiTools-Mail-");
             assertThat(thread.isDaemon()).isTrue();
             assertThat(thread.getContextClassLoader()).isSameAs(ClassLoader.getSystemClassLoader());
@@ -133,7 +129,7 @@ class DefaultEmailPoolTest {
     void aCallbackCanSendAnotherMailAndWaitForIt() throws Exception {
         List<CompletableFuture<Boolean>> chains = new ArrayList<>();
         var callbacks = new CountDownLatch(4);
-        try (var server = new HoldingServer(false)) {
+        try (var server = new HoldingServer()) {
             configure(server, 60_000);
             for (int i = 0; i < 4; i++) {
                 chains.add(service.sendEmailAsync(RECIPIENT, "First", "Text").thenApply(sent -> {
@@ -159,16 +155,21 @@ class DefaultEmailPoolTest {
     }
 
     @Test
-    void aWriteEndsAfterTheReadTimeout() throws Exception {
-        try (var server = new HoldingServer(true)) {
-            configure(server, 1_000);
-
-            var mail = service.sendEmailAsync(RECIPIENT, "Subject", "x".repeat(20_000_000));
-
-            assertThat(mail).succeedsWithin(20, TimeUnit.SECONDS).isEqualTo(false);
-            assertThat(server.dataStarted).as("the message itself was being written").isCompleted();
-            assertThat(service.getLastError()).startsWith("Failed to send email: ");
+    void anEndedConnectionLeavesNoThreadBehind() throws Exception {
+        Set<Thread> before = Thread.getAllStackTraces().keySet();
+        try (var server = new HoldingServer()) {
+            configure(server, 300);
+            plugin.getConfig().set("email.smtp.ssl", true);
+            for (int i = 0; i < 3; i++) {
+                assertThat(service.sendEmail(RECIPIENT, "Subject", "Text")).isFalse();
+                assertAllFail(List.of(service.sendEmailAsync(RECIPIENT, "Subject", "Text")));
+                assertThat(service.testConnection()).isFalse();
+            }
+            assertThat(server.connections).as("connections that ended").hasSizeGreaterThanOrEqualTo(9);
         }
+        assertThat(Thread.getAllStackTraces().keySet())
+                .filteredOn(thread -> !before.contains(thread) && !thread.isDaemon())
+                .extracting(Thread::getName).noneMatch(name -> name.startsWith("pool-"));
     }
 
     private static void assertAllFail(List<CompletableFuture<Boolean>> mails) {
@@ -187,22 +188,17 @@ class DefaultEmailPoolTest {
         when(plugin.getConfig()).thenReturn(config);
     }
 
-    /** Holds a connection from its start, or from the DATA command on, until it is closed. */
+    /** Accepts connections and keeps them open until it is closed. */
     private static final class HoldingServer implements AutoCloseable {
         final List<Socket> connections = new CopyOnWriteArrayList<>();
-        final CompletableFuture<Void> dataStarted = new CompletableFuture<>();
         // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- loopback test server.
         final ServerSocket listener = new ServerSocket(0, 500, InetAddress.getByName("localhost"));
 
-        HoldingServer(boolean answersUpToData) throws IOException {
+        HoldingServer() throws IOException {
             Thread.ofVirtual().start(() -> {
                 while (!listener.isClosed()) {
                     try {
-                        Socket client = listener.accept();
-                        connections.add(client);
-                        if (answersUpToData) {
-                            answerUpToData(client);
-                        }
+                        connections.add(listener.accept());
                     } catch (SocketException closed) {
                         // The test ended; the loop condition sees it.
                     } catch (IOException failure) {
@@ -218,27 +214,6 @@ class DefaultEmailPoolTest {
                 assertThat(System.nanoTime() - end).as("waiting for %s connections", count).isNegative();
                 Thread.sleep(10);
             }
-        }
-
-        private void answerUpToData(Socket client) throws IOException {
-            var in = new BufferedReader(new InputStreamReader(client.getInputStream(), US_ASCII));
-            reply(client, "220 localhost");
-            for (String line = in.readLine(); line != null; line = in.readLine()) {
-                switch (line.split(" ")[0]) {
-                    case "EHLO" -> reply(client, "250-localhost\r\n250 AUTH PLAIN");
-                    case "AUTH" -> reply(client, "235 OK");
-                    case "DATA" -> {
-                        reply(client, "354 Continue");
-                        dataStarted.complete(null);
-                        return;
-                    }
-                    default -> reply(client, "250 OK");
-                }
-            }
-        }
-
-        private static void reply(Socket client, String line) throws IOException {
-            client.getOutputStream().write((line + "\r\n").getBytes(US_ASCII));
         }
 
         @Override

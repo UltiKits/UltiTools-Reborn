@@ -931,9 +931,9 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   they ran on the JVM's common pool, `ForkJoinPool.commonPool()`. An email that is not finished when the server stops
   may be lost, as before. Module authors and connected external plugins need no code change. A replacement
   `EmailService` implementation is not affected.
-- As of 7.13.1, `email.smtp.readTimeout` also limits each single write to the mail server, for synchronous and
-  asynchronous sending and for the connection test. An email whose write takes longer returns `false`. Before, the
-  setting covered only reading. `0` still means no limit. Operators need to do nothing, unless they set a very low value.
+  - A waiting email reads the settings when its turn comes. If `email.enable` is `false` by then, it returns `false`.
+  - Known limitation: when the mail server stops receiving in the middle of a very large email, that send ends only
+    when the connection does. An asynchronous email uses one of the four places until then.
 - As of 7.13.1, the delayed close of an UltiCloud connection runs on a thread of its own instead of the JVM's common
   pool. Nothing needs to change.
 

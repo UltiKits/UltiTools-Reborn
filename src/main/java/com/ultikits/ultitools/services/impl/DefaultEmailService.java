@@ -84,7 +84,6 @@ public class DefaultEmailService implements EmailService {
         props.put("mail.smtp.ssl.checkserveridentity", "true");
         props.put("mail.smtp.connectiontimeout", String.valueOf(connectionTimeout));
         props.put("mail.smtp.timeout", String.valueOf(readTimeout));
-        props.put("mail.smtp.writetimeout", String.valueOf(readTimeout));
 
         if (ssl) {
             props.put("mail.smtp.ssl.enable", "true");

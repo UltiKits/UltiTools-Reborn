@@ -790,9 +790,9 @@ class AgentConnectionLoopbackTest {
         assertThat(recorder.events).doesNotContain("text pong");
     }
 
-    @ParameterizedTest(name = "common pool in use: {0}")
+    @ParameterizedTest(name = "busy executor: {0}")
     @ValueSource(booleans = {false, true})
-    void silentPeerCannotKeepTheTimedOutSocketAliveAfterAgentShutdown(boolean poolInUse) throws Exception {
+    void silentPeerCannotKeepTheTimedOutSocketAliveAfterAgentShutdown(boolean busyExecutor) throws Exception {
         var release = new CountDownLatch(1);
         var pingReceived = new CountDownLatch(1);
         var server = startServer(new LoopbackServer() {
@@ -815,8 +815,8 @@ class AgentConnectionLoopbackTest {
                     return socket;
                 }, fastPolicy(), System::currentTimeMillis, fastTiming(5000, 50, 400, 400), this::log);
         try {
-            if (poolInUse) {
-                fillCommonPool(release);
+            if (busyExecutor) {
+                occupyExecutor(release);
             }
             connection.start();
             assertThat(pingReceived.await(5, TimeUnit.SECONDS)).isTrue();
@@ -835,8 +835,8 @@ class AgentConnectionLoopbackTest {
         }
     }
 
-    /** Occupies the JVM's common pool until {@code release} opens. */
-    private static void fillCommonPool(CountDownLatch release) throws InterruptedException {
+    /** Occupies the executor that asynchronous stages use by default, until {@code release} opens. */
+    private static void occupyExecutor(CountDownLatch release) throws InterruptedException {
         int workers = Math.max(1, ForkJoinPool.commonPool().getParallelism());
         var busy = new CountDownLatch(workers);
         for (int i = 0; i < workers; i++) {
@@ -849,7 +849,7 @@ class AgentConnectionLoopbackTest {
                 }
             });
         }
-        assertThat(busy.await(20, TimeUnit.SECONDS)).as("common pool filled").isTrue();
+        assertThat(busy.await(20, TimeUnit.SECONDS)).as("executor occupied").isTrue();
     }
 
     @ParameterizedTest
