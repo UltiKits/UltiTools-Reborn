@@ -14,8 +14,11 @@ import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.services.PlayerToggle;
 import com.ultikits.ultitools.services.PlayerToggle.Reason;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.Catalogue;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.FormInput;
@@ -26,8 +29,11 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.TestHelper;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,11 +97,13 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         support.close();
     }
 
-    private static YamlConfiguration config(String yaml) {
+    /** The administrator's file and what Bukkit reads from it. */
+    private YamlConfiguration config(String yaml) {
         YamlConfiguration config = new YamlConfiguration();
         try {
+            Files.writeString(temporary.resolve("config.yml"), yaml);
             config.loadFromString(yaml);
-        } catch (InvalidConfigurationException invalid) {
+        } catch (InvalidConfigurationException | IOException invalid) {
             throw new IllegalArgumentException(invalid);
         }
         return config;
@@ -184,6 +192,30 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         toggle(running, "Trees", "glow", () -> true);
         assertThat(logged(Level.INFO)).containsExactly("[UltiTools-API] The first toggle was registered after the server had "
                 + "started, so /settings appears after the next restart.");
+        clock.advanceTicks(1);
+        assertThat(logged(Level.INFO)).hasSize(2).last().asString().contains(FELL + ", module:Trees/glow");
+    }
+
+    @Test
+    void theIdsAreListedOnceAlsoWithoutAPageAndForTogglesThatComeLater() {
+        configure("player-settings:\n  enabled: false");
+        PlayerToggleManager.Owned trees = toggles.serviceFor(true, "Trees");
+        trees.define("fell-tree", Text.plain("Fell"), () -> true).register();
+        command.onCommands(new RecordingCommands());
+        String file = new java.io.File(temporary.toFile(), "config.yml").getPath();
+        assertThat(logged(Level.INFO)).containsExactly("[UltiTools-API] To set a toggle for all players, add a line with its ID and on or "
+                + "off to player-settings.fixed in " + file + ", for example " + FELL + ": off. IDs: " + FELL);
+
+        trees.withdraw();
+        fell();
+        command.onCommands(new RecordingCommands());
+        clock.advanceTicks(1);
+        assertThat(logged(Level.INFO)).hasSize(1);
+
+        toggle(running, "Glow", "glow", () -> true);
+        toggle(running, "Glow", "shine", () -> true);
+        clock.advanceTicks(1);
+        assertThat(logged(Level.INFO)).hasSize(2).last().asString().endsWith("IDs: module:Glow/glow, module:Glow/shine");
     }
 
     @Test
@@ -197,15 +229,17 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         PlayerMock alice = server.addPlayer();
         assertThat(requirement.test(source(alice))).isTrue();
         assertThat(requirement.test(source(server.getConsoleSender()))).isFalse();
-        assertThat(logged(Level.INFO)).singleElement().asString()
-                .contains("change 1 toggle(s) with /settings", "player-settings.fixed", "config.yml", FELL);
+        assertThat(logged(Level.INFO)).satisfiesExactly(
+                line -> assertThat(line).endsWith("Players change 1 toggle(s) with /settings."),
+                line -> assertThat(line).endsWith("IDs: " + FELL));
 
         owned.withdraw();
         assertThat(requirement.test(source(alice))).isFalse();
         // The command is only hidden, so nothing needs a restart.
         fell();
         assertThat(requirement.test(source(alice))).isTrue();
-        assertThat(logged(Level.INFO)).hasSize(1);
+        clock.advanceTicks(1);
+        assertThat(logged(Level.INFO)).hasSize(2);
     }
 
     @Test
@@ -220,7 +254,7 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         assertThat(commands.getDispatcher().execute("settings", source(server.addPlayer()))).isEqualTo(42);
         assertThat(logged(Level.WARNING)).singleElement().asString()
                 .contains("/settings is already used (essentials:settings)", "player-settings.command", "config.yml");
-        assertThat(logged(Level.INFO)).isEmpty();
+        assertThat(logged(Level.INFO)).singleElement().asString().endsWith("IDs: " + FELL);
 
         // Data packs are reloaded after the other plugin gave the name up.
         RecordingCommands again = new RecordingCommands();
@@ -238,19 +272,20 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
             assertThat(node(commands, "settings")).isNotNull();
         }
         assertThat(logged(Level.WARNING)).isEmpty();
-        assertThat(logged(Level.INFO)).hasSize(1);
+        assertThat(logged(Level.INFO)).hasSize(2);
     }
 
     @ParameterizedTest
     @CsvSource({"/MySettings, mysettings, false", "设置, 设置, false", "my settings, settings, true", "a:b, settings, true",
-        "off, settings, true", "'\"\"', settings, true"})
+        "off, settings, true", "No, settings, true", "'\"off\"', off, false", "'\"\"', settings, true", "'', settings, true"})
     void theAdministratorNamesTheCommand(String written, String registered, boolean refused) {
         configure("player-settings:\n  command: " + written);
         fell();
         RecordingCommands commands = new RecordingCommands();
         command.onCommands(commands);
         assertThat(commands.getDispatcher().getRoot().getChildren()).extracting(CommandNode::getName).containsExactly(registered);
-        assertThat(logged(Level.WARNING)).hasSize(refused ? 1 : 0).allMatch(line -> line.contains("cannot be a command name"));
+        assertThat(logged(Level.WARNING)).hasSize(refused ? 1 : 0).allMatch(line -> line.contains("cannot be a command name")
+                && line.contains("is \"" + written.replace("\"", "") + "\",") && line.contains("in quotes"));
     }
 
     @Test
@@ -260,14 +295,27 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         RecordingCommands commands = new RecordingCommands();
         command.onCommands(commands);
         assertThat(commands.getDispatcher().getRoot().getChildren()).isEmpty();
-        assertThat(logged(Level.INFO)).isEmpty();
         PlayerMock alice = server.addPlayer();
         assertThat(fell.isOn(alice)).isFalse();
         assertThat(fell.reason(alice)).isEqualTo(Reason.FIXED);
     }
 
     @ParameterizedTest
-    @CsvSource({"off, false", "on, true", "'\"on\"', true", "'\"OFF\"', false", "false, false"})
+    @CsvSource({"'\"false\"', false, false", "'\"OFF\"', false, false", "no, false, false", "'\"true\"', true, false",
+        "nope, true, true", "'', true, true"})
+    void whetherThereIsAPageCanBeWrittenInQuotesAndAnUnusableValueIsReported(String written, boolean page, boolean refused) {
+        configure("player-settings:\n  enabled: " + written);
+        fell();
+        RecordingCommands commands = new RecordingCommands();
+        command.onCommands(commands);
+        assertThat(node(commands, "settings") != null).isEqualTo(page);
+        assertThat(logged(Level.WARNING)).hasSize(refused ? 1 : 0).allMatch(line -> line.contains("player-settings.enabled in ")
+                && line.contains("is \"" + written + "\". Write true or false"));
+        assertThat(command.reload(config("player-settings:\n  enabled: " + written))).hasSize(refused ? 1 : 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"off, false", "on, true", "'\"on\"', true", "'\"OFF\"', false", "false, false", "'\"true\"', true"})
     void aFixedToggleIgnoresWhatThePlayerChose(String written, boolean on) {
         PlayerToggle fell = toggle(running, "My Trees 1.2", "fell-tree", () -> !on);
         PlayerMock alice = join(fell);
@@ -294,22 +342,24 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {"|true|its default value", "false|false|off", "true|true|on"})
-    void aFixedValueThatIsNeitherOnNorOffIsReportedAndCountsAsUnknown(Boolean whenUnavailable, boolean on, String answer) {
+    @CsvSource(delimiter = '|', value = {"of|of||true|its default value", "of|of|false|false|off", "of|of|true|true|on",
+        "''|''|false|false|off", "~|~||true|its default value", "null|null|false|false|off"}, nullValues = "")
+    void aFixedValueThatIsNeitherOnNorOffIsReportedAndCountsAsUnknown(String written, String reported, Boolean whenUnavailable,
+            boolean on, String answer) {
         var definition = toggles.serviceFor(true, "Trees").define("fell-tree", Text.plain("Fell"), () -> true);
         if (whenUnavailable != null) { definition.whenUnavailable(whenUnavailable); }
         PlayerToggle fell = definition.register();
         PlayerMock alice = join(fell);
         await(fell.choose(alice.getUniqueId(), !on));
-        configure("player-settings:\n  fixed:\n    " + FELL + ": of\n    module:Tree/fell-tree: off");
+        configure("player-settings:\n  fixed:\n    " + FELL + ": " + written + "\n    module:Tree/fell-tree: off");
         command.onCommands(new RecordingCommands());
         command.onCommands(new RecordingCommands());
 
         assertThat(fell.reason(alice)).isEqualTo(Reason.UNAVAILABLE);
         assertThat(fell.isOn(alice)).isEqualTo(on);
         String file = new java.io.File(temporary.toFile(), "config.yml").getPath();
-        assertThat(logged(Level.WARNING)).containsExactly(
-                "[UltiTools-API] In player-settings.fixed of " + file + ", " + FELL + " is \"of\". Write on or off. Until that is "
+        assertThat(logged(Level.WARNING)).containsExactlyInAnyOrder(
+                "[UltiTools-API] In player-settings.fixed of " + file + ", " + FELL + " is \"" + reported + "\". Write on or off. Until that is "
                         + "corrected and /ul reload was run, this toggle uses " + answer + " for all players.",
                 "[UltiTools-API] In player-settings.fixed of " + file + ", module:Tree/fell-tree does not match any registered toggle, "
                         + "so it has no effect.");
@@ -407,6 +457,24 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
     }
 
     @Test
+    void aModuleThatWasUnloadedMeanwhileIsStillCalledByItsName() throws Exception {
+        configure("");
+        TextEngine texts = (TextEngine) ReflectionUtil.getFieldValue(support, "engine");
+        texts.publish(new Catalogue.Builder("trees", Locale.ENGLISH).put(Locale.ENGLISH, "toggle.fell", "Fell whole trees").build(), this);
+        PlayerToggleManager.Owned trees = toggles.serviceFor(true, "Trees");
+        PlayerToggle fell = trees.define("fell-tree", Text.of(MessageKey.of("trees", "toggle.fell")), () -> true).register();
+        PlayerMock alice = join(fell);
+        open(alice);
+        assertThat(labels()).containsExactly("[Trees] Fell whole trees");
+
+        trees.withdraw();
+        texts.withdraw("trees", this);
+        submit(0);
+        assertThat(awaitReplies(alice))
+                .containsExactly("Fell whole trees: not changed, because this setting is no longer available.");
+    }
+
+    @Test
     void ofTwoCopiesOfAModuleThePageShowsTheNewOne() throws Exception {
         configure("");
         PlayerToggle old = fell();
@@ -458,9 +526,12 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         PlayerMock alice = join(fell);
         if (beforeOpening) {
             write(running, 2, "{}");
-            open(alice);
-            assertThat(shown).isEmpty();
-            assertThat(received(alice)).containsExactly("Your settings cannot be read right now. Please try again later.");
+            for (int attempt = 0; attempt < 3; attempt++) {
+                open(alice);
+                assertThat(shown).isEmpty();
+                assertThat(received(alice)).containsExactly("Your settings cannot be read right now. Please try again later.");
+            }
+            assertThat(logged(Level.WARNING)).filteredOn(line -> line.contains("Could not open the settings")).hasSize(1);
         } else {
             open(alice);
             write(running, 2, "{}");

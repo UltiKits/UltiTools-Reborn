@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
@@ -35,6 +36,11 @@ final class PlayerSettingsPage {
     private final Supplier<UiService> ui;
     /** Ids whose default value threw, each logged once. */
     private final Set<String> failed = ConcurrentHashMap.newKeySet();
+    /** Players whose choices could not be read when they last tried, so that trying again does not fill the log. */
+    private final Set<UUID> unreadable = ConcurrentHashMap.newKeySet();
+
+    /** A toggle the player can change, with its name as shown: an unloaded owner takes its texts with it. */
+    private record Entry(Toggle toggle, Text name, ToggleInput input) { }
 
     PlayerSettingsPage(PlayerToggleManager toggles, Supplier<UiService> ui) {
         this.toggles = toggles;
@@ -45,9 +51,13 @@ final class PlayerSettingsPage {
     void open(Player player) {
         thenOnPlayer(player, toggles.reread(player.getUniqueId()), failure -> {
             if (failure == null) {
+                unreadable.remove(player.getUniqueId());
                 show(player);
             } else {
-                Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] Could not open the settings of " + player.getUniqueId(), failure);
+                if (unreadable.add(player.getUniqueId())) {
+                    Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] Could not open the settings of " + player.getUniqueId()
+                            + ". Further attempts are not logged until one succeeds", failure);
+                }
                 send(player, ManagerKeys.SETTINGS_UNREADABLE);
             }
         });
@@ -55,7 +65,7 @@ final class PlayerSettingsPage {
 
     private void show(Player player) {
         List<Text> set = new ArrayList<>();
-        Map<Toggle, ToggleInput> inputs = new LinkedHashMap<>();
+        List<Entry> entries = new ArrayList<>();
         for (Toggle toggle : toggles.current().values()) {
             if (toggle.reason(player) == PlayerToggle.Reason.NO_PERMISSION) { continue; }
             boolean on;
@@ -68,19 +78,21 @@ final class PlayerSettingsPage {
                 }
                 continue;
             }
-            Arg[] args = {Arg.string("owner", toggle.ownerName()), Arg.text("name", toggle.name()), Arg.text("state", state(on))};
+            Text name = Text.literal(FrameworkMessages.messages().render(toggle.name(), player));
+            Arg[] args = {Arg.string("owner", toggle.ownerName()), Arg.text("name", name), Arg.text("state", state(on))};
             if (toggle.isFixed()) {
                 set.add(Text.of(ManagerKeys.SETTINGS_FIXED, args));
             } else {
-                inputs.put(toggle, ToggleInput.of("toggle_" + inputs.size(), Text.of(ManagerKeys.SETTINGS_LABEL, args), on));
+                entries.add(new Entry(toggle, name,
+                        ToggleInput.of("toggle_" + entries.size(), Text.of(ManagerKeys.SETTINGS_LABEL, args), on)));
             }
         }
         Text title = Text.of(ManagerKeys.SETTINGS_TITLE);
-        if (!inputs.isEmpty()) {
+        if (!entries.isEmpty()) {
             Form.Builder form = Form.builder(title).body(set).submit(Text.of(ManagerKeys.SETTINGS_SAVE));
-            inputs.values().forEach(form::input);
+            entries.forEach(entry -> form.input(entry.input));
             ui.get().show(player, form.build()).result().thenAccept(result -> {
-                if (result instanceof UiResult.Completed<FormResponse> submitted) { save(player, inputs, submitted.value()); }
+                if (result instanceof UiResult.Completed<FormResponse> submitted) { save(player, entries, submitted.value()); }
             });
         } else if (set.isEmpty()) {
             send(player, ManagerKeys.SETTINGS_NONE);
@@ -90,20 +102,20 @@ final class PlayerSettingsPage {
     }
 
     /** Checks everything again, because the page can have been open for a long time. */
-    private void save(Player player, Map<Toggle, ToggleInput> inputs, FormResponse response) {
+    private void save(Player player, List<Entry> entries, FormResponse response) {
         Map<String, Toggle> current = toggles.current();
         Map<String, Boolean> choices = new LinkedHashMap<>();
         List<Text> replies = new ArrayList<>();
-        inputs.forEach((shown, input) -> {
-            boolean on = response.get(input);
-            if (on == input.initial()) { return; }
-            Toggle toggle = current.get(shown.id());
+        entries.forEach(entry -> {
+            boolean on = response.get(entry.input);
+            if (on == entry.input.initial()) { return; }
+            Toggle toggle = current.get(entry.toggle.id());
             MessageKey refusal = toggle == null ? ManagerKeys.SETTINGS_REFUSED_GONE
                     : toggle.reason(player) == PlayerToggle.Reason.NO_PERMISSION ? ManagerKeys.SETTINGS_REFUSED_PERMISSION
                     : toggle.isFixed() ? ManagerKeys.SETTINGS_REFUSED_FIXED : null;
             if (refusal == null) { choices.put(toggle.id(), on); }
             replies.add(Text.of(refusal == null ? ManagerKeys.SETTINGS_SAVED : refusal,
-                    Arg.text("name", shown.name()), Arg.text("state", state(on))));
+                    Arg.text("name", entry.name), Arg.text("state", state(on))));
         });
         if (replies.isEmpty()) { replies.add(Text.of(ManagerKeys.SETTINGS_UNCHANGED)); }
         CompletableFuture<Void> stored = choices.isEmpty() ? CompletableFuture.completedFuture(null)
@@ -112,7 +124,7 @@ final class PlayerSettingsPage {
             if (failure == null) {
                 replies.forEach(reply -> FrameworkMessages.messages().send(player, reply));
             } else {
-                Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] Could not store the settings of " + player.getUniqueId(), failure);
+                // PlayerData has logged the failure.
                 send(player, ManagerKeys.SETTINGS_FAILED);
             }
         });

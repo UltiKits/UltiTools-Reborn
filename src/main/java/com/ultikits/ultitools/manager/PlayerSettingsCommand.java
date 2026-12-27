@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.CommandNode;
+import com.ultikits.ultitools.FrameworkConfigFile;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.manager.PlayerToggleManager.Toggle;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
@@ -16,11 +17,13 @@ import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
@@ -41,12 +44,13 @@ final class PlayerSettingsCommand {
     private static final String COMMAND = "player-settings.command";
     private static final String FIXED = "player-settings.fixed";
     private static final String DEFAULT_NAME = "settings";
+    private static final Map<String, Object> DEFAULTS = Map.of(ENABLED, true, COMMAND, DEFAULT_NAME);
     private static final Pattern NAME = Pattern.compile("[^\\s:/]+");
 
     private final PlayerToggleManager toggles;
     private final PlayerSettingsPage page;
     /** What the running server uses, and the file had at start-up. */
-    private Settings settings = new Settings(false, DEFAULT_NAME);
+    private Settings settings = new Settings(false, "false", DEFAULT_NAME, DEFAULT_NAME);
     /** The entries of {@code fixed} as they are written, or {@code null} if it is no section. */
     private @Nullable Map<String, Object> fixed = Map.of();
     private boolean started;
@@ -55,22 +59,39 @@ final class PlayerSettingsCommand {
     private boolean offered;
     /** Whether a first toggle would come too late for the command. */
     private boolean tooLate;
+    /** The IDs that the log has named. */
+    private final Set<String> listed = new HashSet<>();
 
-    private record Settings(boolean enabled, @Nullable Object command) {
+    /** Both as written, and {@code enabled} and {@code name} are {@code null} if that cannot be used. */
+    private record Settings(@Nullable Boolean enabled, String enabledText, @Nullable String name, String nameText) {
         static Settings of(ConfigurationSection config) {
-            return new Settings(config.getBoolean(ENABLED, true), config.get(COMMAND, DEFAULT_NAME));
-        }
-
-        /** Returns {@code null} if the value cannot be a command name. An unquoted {@code off} is a boolean. */
-        @Nullable String name() {
+            Map<String, String> written = FrameworkConfigFile.written(file(), "player-settings");
+            Object enabled = value(config, ENABLED, written.get("enabled"));
+            Object command = value(config, COMMAND, written.get("command"));
             String name = String.valueOf(command).strip().toLowerCase(Locale.ROOT);
             if (name.startsWith("/")) { name = name.substring(1); }
-            return command instanceof Boolean || !NAME.matcher(name).matches() ? null : name;
+            return new Settings(state(enabled).orElse(null), written.getOrDefault("enabled", String.valueOf(enabled)),
+                    command instanceof Boolean || !NAME.matcher(name).matches() ? null : name,
+                    written.getOrDefault("command", String.valueOf(command)));
         }
 
-        String nameOrDefault() {
-            String name = name();
-            return name == null ? DEFAULT_NAME : name;
+        /** Bukkit gives a key without a value its default, so that is only noticed in the file. */
+        private static @Nullable Object value(ConfigurationSection config, String path, @Nullable String written) {
+            return written != null && !config.isSet(path) ? written : config.get(path, DEFAULTS.get(path));
+        }
+
+        boolean hasPage() { return enabled == null || enabled; }
+
+        String nameOrDefault() { return name == null ? DEFAULT_NAME : name; }
+
+        List<String> problems() {
+            List<String> lines = new ArrayList<>();
+            if (enabled == null) { lines.add(line(ManagerKeys.SETTINGS_ENABLED_INVALID, Arg.string("value", enabledText))); }
+            if (hasPage() && name == null) {
+                lines.add(line(ManagerKeys.SETTINGS_COMMAND_INVALID, Arg.string("value", nameText),
+                        Arg.string("command", DEFAULT_NAME)));
+            }
+            return lines;
         }
     }
 
@@ -90,7 +111,9 @@ final class PlayerSettingsCommand {
     synchronized List<String> reload(ConfigurationSection config) {
         fix(config);
         List<String> lines = fixedProblems();
-        if (!Settings.of(config).equals(settings)) { lines.add(line(ManagerKeys.SETTINGS_AFTER_RESTART)); }
+        Settings written = Settings.of(config);
+        lines.addAll(written.problems());
+        if (!written.equals(settings)) { lines.add(line(ManagerKeys.SETTINGS_AFTER_RESTART)); }
         lines.forEach(line -> log(Level.WARNING, line));
         return lines;
     }
@@ -108,17 +131,26 @@ final class PlayerSettingsCommand {
                     usable.put(id, state(entry));
                 }
             });
+            FrameworkConfigFile.written(file(), "player-settings", "fixed").forEach((id, text) -> {
+                // Bukkit leaves out an entry without a value.
+                if (!section.isSet(id)) {
+                    fixed.put(id, text);
+                    usable.put(id, Optional.empty());
+                }
+            });
         } else {
             fixed = value == null ? Map.of() : null;
         }
         toggles.fix(usable);
     }
 
-    /** YAML reads an unquoted {@code on} or {@code off} as a boolean. */
-    private static Optional<Boolean> state(Object value) {
-        if (value instanceof Boolean on) { return Optional.of(on); }
-        String text = String.valueOf(value).strip().toLowerCase(Locale.ROOT);
-        return "on".equals(text) ? Optional.of(true) : "off".equals(text) ? Optional.of(false) : Optional.empty();
+    /** YAML reads the unquoted words as booleans, and leaves them text in quotes. */
+    private static Optional<Boolean> state(@Nullable Object value) {
+        return switch (String.valueOf(value).strip().toLowerCase(Locale.ROOT)) {
+            case "true", "on" -> Optional.of(true);
+            case "false", "off" -> Optional.of(false);
+            default -> Optional.empty();
+        };
     }
 
     private List<String> fixedProblems() {
@@ -149,13 +181,15 @@ final class PlayerSettingsCommand {
         registered = false;
         offered = !toggles.registered().isEmpty();
         if (first) { fixedProblems().forEach(line -> log(Level.WARNING, line)); }
-        tooLate = settings.enabled && !offered;
-        if (!settings.enabled || !offered) { return; }
+        tooLate = settings.hasPage() && !offered;
+        if (!offered) { return; }
+        if (first) { settings.problems().forEach(line -> log(Level.WARNING, line)); }
+        if (settings.hasPage()) { register(commands, first); }
+        listIds();
+    }
+
+    private void register(Commands commands, boolean first) {
         String name = settings.nameOrDefault();
-        if (first && settings.name() == null) {
-            log(Level.WARNING, line(ManagerKeys.SETTINGS_COMMAND_INVALID, Arg.string("value", String.valueOf(settings.command)),
-                    Arg.string("command", name)));
-        }
         var root = commands.getDispatcher().getRoot();
         if (root.getChild(name) != null) {
             String holders = root.getChildren().stream().map(CommandNode::getName).filter(label -> label.endsWith(":" + name))
@@ -174,30 +208,48 @@ final class PlayerSettingsCommand {
         registered = true;
         if (first) {
             log(Level.INFO, line(ManagerKeys.SETTINGS_READY, Arg.string("command", name),
-                    Arg.number("count", toggles.current().size()), Arg.string("ids", String.join(", ", toggles.current().keySet()))));
+                    Arg.number("count", toggles.current().size())));
+        }
+    }
+
+    /** Names the IDs that the administrator can write under {@code fixed}, each once, also if there is no page. */
+    private synchronized void listIds() {
+        List<String> ids = toggles.current().keySet().stream().filter(listed::add).toList();
+        if (!ids.isEmpty()) {
+            log(Level.INFO, line(ManagerKeys.SETTINGS_IDS, Arg.string("example", ids.getFirst()),
+                    Arg.string("ids", String.join(", ", ids))));
         }
     }
 
     /** Offers the command to players, or takes it from them, when the first toggle comes or the last one goes. */
     private synchronized void registrationChanged() {
+        if (!started) { return; }
+        // On the next tick, because an owner registers its toggles one after another.
+        if (!listed.containsAll(toggles.current().keySet())) { onNextTick(this::listIds); }
         boolean any = !toggles.registered().isEmpty();
-        if (!started || any == offered) { return; }
+        if (any == offered) { return; }
         offered = any;
         if (registered) {
-            try {
-                FrameworkScheduling.scheduler().global().run(() -> Bukkit.getOnlinePlayers().forEach(Player::updateCommands));
-            } catch (RejectedExecutionException | IllegalPluginAccessException stopping) {
-                Bukkit.getLogger().log(Level.FINE, "Players keep their commands while the server stops", stopping);
-            }
+            onNextTick(() -> Bukkit.getOnlinePlayers().forEach(Player::updateCommands));
         } else if (tooLate) {
             tooLate = false;
             log(Level.INFO, line(ManagerKeys.SETTINGS_LATE, Arg.string("command", settings.nameOrDefault())));
         }
     }
 
+    private static void onNextTick(Runnable work) {
+        try {
+            FrameworkScheduling.scheduler().global().run(work);
+        } catch (RejectedExecutionException | IllegalPluginAccessException stopping) {
+            Bukkit.getLogger().log(Level.FINE, "Nobody needs this while the server stops", stopping);
+        }
+    }
+
+    private static File file() { return new File(UltiTools.getInstance().getDataFolder(), "config.yml"); }
+
     private static String line(MessageKey key, Arg... args) {
         List<Arg> all = new ArrayList<>(List.of(args));
-        all.add(Arg.string("file", new File(UltiTools.getInstance().getDataFolder(), "config.yml").getPath()));
+        all.add(Arg.string("file", file().getPath()));
         return FrameworkMessages.plain(key, all.toArray(Arg[]::new));
     }
 

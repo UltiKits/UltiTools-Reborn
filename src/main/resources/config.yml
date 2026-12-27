@@ -76,7 +76,8 @@ player-settings:
   # 设为 false 就不提供这个页面，各开关照玩家以前选过的来，没选过的按默认值。
   enabled: true
   # The command that opens the page. If another plugin uses the name, that plugin keeps it.
-  # 打开设置页的命令。名字被别的插件用了，就让给它。
+  # Put words like on, off, yes and no in quotes.
+  # 打开设置页的命令。名字被别的插件用了，就让给它。on、off、yes、no 这样的词要加引号。
   command: settings
   # Sets a toggle for all players; they cannot change it. The server log lists the IDs at start-up. Example:
   # 替所有玩家固定某一项，玩家改不了。编号在启动日志里。例如：

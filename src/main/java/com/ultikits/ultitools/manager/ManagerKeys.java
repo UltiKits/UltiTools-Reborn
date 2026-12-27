@@ -88,6 +88,8 @@ public final class ManagerKeys {
     static final MessageKey SETTINGS_REFUSED_PERMISSION = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.refused.permission");
     static final MessageKey SETTINGS_REFUSED_FIXED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.refused.fixed");
     static final MessageKey SETTINGS_READY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.ready");
+    static final MessageKey SETTINGS_IDS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.ids");
+    static final MessageKey SETTINGS_ENABLED_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.enabled_invalid");
     static final MessageKey SETTINGS_COMMAND_TAKEN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.command_taken");
     static final MessageKey SETTINGS_COMMAND_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.command_invalid");
     static final MessageKey SETTINGS_AFTER_RESTART = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.after_restart");
