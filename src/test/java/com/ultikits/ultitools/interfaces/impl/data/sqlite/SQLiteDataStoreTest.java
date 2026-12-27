@@ -161,7 +161,7 @@ class SQLiteDataStoreTest {
                     new StoredData("wallet", null, true, tempDir.toPath().toAbsolutePath().resolve("sqliteDB/wallet.db")),
                     new StoredData("broken", null, true, tempDir.toPath().toAbsolutePath().resolve("sqliteDB/broken.db")),
                     new StoredData("MyShop", null, false, shop.toPath().toAbsolutePath().resolve("data.db")));
-            store.getOperator(newDataScope("wallet", tempDir, ThirdDataEntity.class), ThirdDataEntity.class);
+            store.getOperator(DataScopes.of("wallet", tempDir, ThirdDataEntity.class), ThirdDataEntity.class);
             assertThat(announced).as("once each, before the file is opened or created")
                     .containsExactly("wallet false", "MyShop false", "broken true");
         } finally {
