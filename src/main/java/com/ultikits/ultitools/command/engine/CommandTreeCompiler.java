@@ -144,7 +144,8 @@ final class CommandTreeCompiler {
         String free = name + suffix;
         warn.accept(method.getDeclaringClass().getName() + "#" + method.getName() + " [" + format
                 + "] uses the parameter name '" + name + "' more than once. The command still runs, but the method"
-                + " receives only the last value. Rename the repeated placeholder, for example <" + free
+                + " receives only the last value. The earlier ones are lost, so the command can act on the wrong"
+                + " target. Rename the repeated placeholder, for example <" + free
                 + (greedy ? "...>" : ">") + ", and add a @CmdParam(\"" + free + "\") parameter for it.");
     }
 

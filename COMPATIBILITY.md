@@ -358,7 +358,7 @@ Additional 6.x migration differences:
 - Unmatched input retains the framework's existing unknown-command / usage wording.
   Unknown first tokens retain the gated help fallthrough; deeper failures list usages from the
   typed tree. Every intermediate node and non-greedy path has an `args` fallback (or `args_` if
-  that name is already used). Such fallbacks can make otherwise-invalid input appear valid to
+  a sibling or, as of 7.13.1, an argument before it already uses that name). Such fallbacks can make otherwise-invalid input appear valid to
   the client. They have no custom suggestions and do not ask the server for completion.
   An exact-case unavailable literal is rejected by Brigadier before a framework callback runs;
   the framework handles that syntax event through the same reply path. Through 7.2, unavailable
