@@ -158,7 +158,9 @@ class DataSnapshotsTest {
 
     private static long count(Path file, String sql) throws SQLException {
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file);
-             var result = connection.createStatement().executeQuery(sql)) {
+             var statement = connection.createStatement();
+             // nosemgrep: java_inject_rule-SqlInjection, java.lang.security.audit.formatted-sql-string.formatted-sql-string -- fixed test queries.
+             var result = statement.executeQuery(sql)) {
             return result.getLong(1);
         }
     }
@@ -288,8 +290,9 @@ class DataSnapshotsTest {
     void manualRestore() throws Exception {
         stoppedModule("wallet", 3);
         snapshots().saveDaily();
-        try (Connection newer = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"))) {
-            newer.createStatement().execute("DELETE FROM wallets");
+        try (Connection newer = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"));
+             var delete = newer.prepareStatement("DELETE FROM wallets")) {
+            delete.executeUpdate();
         }
         assertThat(count(module("wallet"), "SELECT COUNT(*) FROM wallets")).as("control").isZero();
 
@@ -483,8 +486,9 @@ class DataSnapshotsTest {
     @DisplayName("without WAL, a file the server has open is left out, and one it has not opened is copied")
     void withoutWal(boolean inUse) throws Exception {
         stoppedModule("guilds", 1);
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"))) {
-            connection.createStatement().execute("CREATE TABLE wallets (id TEXT)");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"));
+             var create = connection.prepareStatement("CREATE TABLE wallets (id TEXT)")) {
+            create.execute();
         }
         when(((SQLiteDataStore) store).isOpen(module("wallet").toFile())).thenReturn(inUse);
 

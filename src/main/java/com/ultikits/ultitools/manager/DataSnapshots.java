@@ -154,10 +154,10 @@ public final class DataSnapshots implements AutoCloseable {
         }
         Stream.of(plugins).sorted(Comparator.comparing(Plugin::getName)).forEach(plugin -> {
             var meta = plugin.getPluginMeta();
-            File file = new File(plugin.getDataFolder(), "data.db");
+            Path file = plugin.getDataFolder().toPath().toAbsolutePath().normalize().resolve("data.db");
             if ((meta.getPluginDependencies().contains("UltiTools") || meta.getPluginSoftDependencies().contains("UltiTools"))
-                    && file.isFile()) {
-                sources.add(new Source("plugin:" + plugin.getName(), meta.getVersion(), file.toPath().toAbsolutePath().normalize(),
+                    && Files.isRegularFile(file)) {
+                sources.add(new Source("plugin:" + plugin.getName(), meta.getVersion(), file,
                         "plugins/" + plugin.getName() + ".db.snapshot"));
             }
         });
@@ -195,20 +195,28 @@ public final class DataSnapshots implements AutoCloseable {
         }
     }
 
-    private void save(OffsetDateTime now, String kind) throws IOException {
-        long started = System.nanoTime();
-        List<Source> sources = setup.sources().get();
+    /** Whether there is data, not too much of it, and the disk has room for a copy; logs what is in the way. */
+    private boolean canSave(List<Source> sources) throws IOException {
         long size = 0;
         for (Source source : sources) {
             size += sizeOf(source.path()) + sizeOf(source.path().resolveSibling(source.path().getFileName() + "-wal"));
         }
         if (sources.isEmpty() || tooLarge(size)) {
-            return;
+            return false;
         }
         Files.createDirectories(snapshots);
         long free = setup.space().at(snapshots);
         if (free < 2 * size) {
             warnOnce("space", SNAPSHOT_NO_SPACE, Arg.string("needed", readable(2 * size)), Arg.string("free", readable(free)));
+            return false;
+        }
+        return true;
+    }
+
+    private void save(OffsetDateTime now, String kind) throws IOException {
+        long started = System.nanoTime();
+        List<Source> sources = setup.sources().get();
+        if (!canSave(sources)) {
             return;
         }
         Path partial = folder.begin(now, kind);
@@ -252,19 +260,20 @@ public final class DataSnapshots implements AutoCloseable {
             Map<String, Long> rows = sqlite.copy(source.path(), target, inUse);
             return new Entry(source.owner(), source.version(), SnapshotFolder.COMPLETE, place, source.file(),
                     Files.size(target), rows, null);
-        } catch (SQLException failure) {
-            SQLiteErrorCode code = failure instanceof SQLiteException sqliteFailure ? sqliteFailure.getResultCode() : null;
+        } catch (SQLiteException failure) {
+            SQLiteErrorCode code = failure.getResultCode();
             if (code == SQLiteErrorCode.SQLITE_FULL || code == SQLiteErrorCode.SQLITE_IOERR_WRITE
                     || code == SQLiteErrorCode.SQLITE_IOERR_FSYNC) {
                 throw new IOException(failure.getMessage(), failure);
             }
-            Files.deleteIfExists(target);
-            boolean damaged = code != null && ((code.code & 0xFF) == SQLiteErrorCode.SQLITE_CORRUPT.code
-                    || code == SQLiteErrorCode.SQLITE_NOTADB);
-            problems.add(new Problem(source, damaged, String.valueOf(failure.getMessage())));
-            return new Entry(source.owner(), source.version(), SnapshotFolder.FAILED, place, null, 0, Map.of(),
-                    String.valueOf(failure.getMessage()));
+            problems.add(new Problem(source, (code.code & 0xFF) == SQLiteErrorCode.SQLITE_CORRUPT.code
+                    || code == SQLiteErrorCode.SQLITE_NOTADB, String.valueOf(failure.getMessage())));
+        } catch (SQLException failure) {
+            problems.add(new Problem(source, false, String.valueOf(failure.getMessage())));
         }
+        Files.deleteIfExists(target);
+        return new Entry(source.owner(), source.version(), SnapshotFolder.FAILED, place, null, 0, Map.of(),
+                problems.getLast().error());
     }
 
     private Text hint(List<Saved> earlier, Source source) {

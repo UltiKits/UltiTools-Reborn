@@ -105,6 +105,7 @@ public final class SQLiteSnapshot {
     }
 
     private static String text(Statement statement, String sql) throws SQLException {
+        // nosemgrep: java_inject_rule-SqlInjection, java.lang.security.audit.sqli.jdbc-sqli.jdbc-sqli -- fixed text, or a quoted table name from the file itself.
         try (ResultSet result = statement.executeQuery(sql)) {
             return result.next() ? result.getString(1) : "";
         }
