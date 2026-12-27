@@ -917,6 +917,18 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Players (7.14)
 
+- As of 7.14.0, modules and connected external plugins can register on/off switches that each player sets for
+  themselves, and the framework stores what each player chose. Inject `PlayerToggles` or, in an external plugin, get it
+  from `UltiToolsAPI.getBeanRegistry(this)`. Nothing changes for code that does not use it.
+  - The first registered toggle creates the table `ultitools_player_toggles` in the configured data store. A server
+    without toggles gets no table. Older UltiTools versions ignore the table, and what players chose is still there after
+    returning to 7.14.0.
+  - Servers that share one database share the choices. If a player is online on two of them at once, a choice made on one
+    reaches the other at the latest when the player joins there again. Code there gets it at once with
+    `PlayerToggle.storedChoice`.
+  - A toggle answers with its default value while a player's choice is unknown, for example because the database cannot be
+    read. If that could cost the player something, set the safe answer with `whenUnavailable`.
+
 ### Storage (7.14)
 
 ### User interfaces and messages (7.14)
