@@ -12,12 +12,15 @@ import com.ultikits.ultitools.ui.chest.ChestListener;
 import com.ultikits.ultitools.ui.container.FrameworkContainerRuntime;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
+import com.ultikits.ultitools.ui.runtime.InventoryHold;
 import com.ultikits.ultitools.ui.runtime.UiRuntime;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.ApiStatus;
@@ -60,9 +63,11 @@ public final class UiManager implements AutoCloseable {
     }
 
     UiService serviceFor(Object ownerToken, String name) {
-        String owner = PlayerHoldManager.ownerId(ownerToken, name);
-        return services.computeIfAbsent(ownerToken,
-                token -> runtime.service(name, player -> PlayerHoldManager.holdSeenBy(owner, player)));
+        return serviceFor(ownerToken, name, player -> InventoryHold.NONE);
+    }
+
+    UiService serviceFor(Object ownerToken, String name, Function<Player, InventoryHold> holds) {
+        return services.computeIfAbsent(ownerToken, token -> runtime.service(name, holds));
     }
 
     /** Ends a copy's sessions before its tasks, storage or unload hook can be retired. */

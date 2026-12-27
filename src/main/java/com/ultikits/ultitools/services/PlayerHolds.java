@@ -19,7 +19,7 @@ import org.jetbrains.annotations.NotNull;
  * @EventHandler
  * public void onSign(PlayerInteractEvent event) {
  *     if (!isArenaSign(event.getClickedBlock())) return;
- *     event.setCancelled(true); // before taking or giving back in an interaction, see below
+ *     event.setCancelled(true); // before taking or giving back in this event, see below
  *     try {
  *         holds.take(event.getPlayer(), Part.INVENTORY);
  *     } catch (Refusal no) {
@@ -37,8 +37,10 @@ import org.jetbrains.annotations.NotNull;
  * <p><b>When it ends.</b> When you call {@link #giveBack}, and otherwise when the player quits, when your module
  * unloads or your plugin is disabled, and when the server stops. Your own code runs first: quit listeners below
  * {@code MONITOR}, {@code onUnregister()}, {@code @PreDestroy} and {@code onDisable()} may clear the inventory as
- * usual and call {@link #giveBack} or not. Replacing a module by a newer version ends nothing. A death does not end
- * it either: call {@code giveBack} in the death event if it should, and the player gets everything on respawning.
+ * usual and call {@link #giveBack} or not. Replacing a module by a newer version ends nothing: when a version starts, it
+ * should look for online players with {@link #isHeld}, and call {@code giveBack} if it does not go on with their game.
+ * A death does not end it either: call {@code giveBack} in the death event if it should, and the player gets
+ * everything on respawning.
  *
  * <p><b>Crashes.</b> The originals are stored in the player's own save file, together with the inventory. So after a
  * crash the file holds the state before or after {@link #take}, never half of it, and the player gets their things
@@ -50,14 +52,17 @@ import org.jetbrains.annotations.NotNull;
  * }
  * }</pre>
  *
- * <p><b>Interactions.</b> In a {@code PlayerInteractEvent} or another event about the item in the hand, call
- * {@code event.setCancelled(true)} before {@code take} or {@code giveBack}. Otherwise the server goes on to use the
- * old item and takes the cost from the new one, which duplicates or destroys items.
+ * <p><b>Inside events.</b> In a {@code PlayerInteractEvent}, call {@code event.setCancelled(true)} before
+ * {@code take} or {@code giveBack}; otherwise the server finishes the interaction with the wrong item. In every other
+ * event about an item or an open inventory, for example dropping, placing, consuming, shooting, picking up, clicking,
+ * dragging or closing, cancel the event if it should have no effect, and call {@code take} or {@code giveBack} on the
+ * next tick; otherwise the server can finish the event with the wrong inventory, also after it was cancelled.
  *
  * <p><b>Your own containers.</b> While you hold an inventory, what a {@code SlotContainer} of yours returns to that
  * player goes into the inventory of the game and is void with it. End a container that holds things the player owned
- * before you call {@code take}. If such a container can outlast the game, let its undelivered handler discard the
- * items; {@code OwedItems.handler} would hand them to the player afterwards. Containers of other modules and
+ * before you call {@code take}. A container can outlast the game, for example a chest of a team: what the player put
+ * in while you held the inventory then no longer belongs to them, and its undelivered handler gets it with the UUID
+ * {@code 00000000-0000-0000-0000-000000000000}. Discard it there. Containers of other modules and
  * {@code UiService.deliver} give nothing meanwhile: the items count as undelivered.
  *
  * <p><b>Known limitations.</b>
@@ -106,17 +111,18 @@ public interface PlayerHolds {
      *         cannot be stored, or the server does not save this player. In commands and menu buttons the framework
      *         answers the player; elsewhere catch it
      * @throws IllegalArgumentException if {@code parts} is empty
-     * @throws IllegalStateException if you hold the player but not all these parts, or your module or plugin has
-     *         unloaded
+     * @throws IllegalStateException if you hold the player but not all these parts, if your module or plugin has
+     *         unloaded, or if a listener calls this while another call closes this player's screen
      */
     void take(@NotNull Player player, @NotNull Part... parts);
 
     /**
-     * Hands back everything you hold of this player, replacing what they have now. Does nothing if you hold nothing.
-     * Still works while and after your module or plugin unloads.
+     * Hands back everything you hold of this player, replacing what they have now. Closes their open inventory first
+     * if you hold theirs. Does nothing if you hold nothing. Still works while and after your module or plugin unloads.
      *
      * @return true if you hold nothing of the player any more. False if the player is dead and gets everything on
-     *         respawning, or if the record cannot be read, which is logged
+     *         respawning, if the record cannot be read, which is logged, or if a listener calls this while another
+     *         call closes this player's screen
      */
     boolean giveBack(@NotNull Player player);
 

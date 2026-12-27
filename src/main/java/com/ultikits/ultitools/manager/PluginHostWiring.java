@@ -328,7 +328,8 @@ final class PluginHostWiring {
             context.registerType(PlayerDataService.class, manager.playerData.serviceFor(ownerToken, scheduler));
         }
         if (manager.uiManager != null) {
-            context.registerType(UiService.class, manager.uiManager.serviceFor(ownerToken, name));
+            context.registerType(UiService.class, manager.uiManager.serviceFor(ownerToken, name,
+                    manager.playerHolds.seenBy(PlayerHoldManager.ownerId(ownerToken, name))));
         }
         PlayerCacheManager caches = manager.playerCacheManager;
         if (caches != null) {

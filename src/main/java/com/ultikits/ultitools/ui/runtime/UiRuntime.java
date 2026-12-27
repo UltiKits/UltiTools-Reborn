@@ -259,6 +259,14 @@ public final class UiRuntime implements AutoCloseable {
         return true;
     }
 
+    /** Right before a player's own inventory comes back: what they put into its holder's containers is nobody's then. */
+    public void endGame(Player player) {
+        List<RuntimeUiService> services;
+        synchronized (lock) { services = List.copyOf(owners); }
+        services.stream().filter(service -> service.holds(player))
+                .forEach(service -> containers.endGame(service.ownerIdentity, player.getUniqueId()));
+    }
+
     /** A joining object is connected. Paper always joins a new one; a mock server can bring the same one back. */
     public void joined(Player player) { ended.remove(player); }
 

@@ -42,8 +42,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -801,6 +803,125 @@ class PlayerHoldsTest {
         assertThat(alice.getWorld().getEntitiesByClass(Item.class)).as("dropped at their feet as without a hold").hasSize(1);
     }
 
+    /** A chest that several players share and that outlasts the game of one of them. */
+    private static SlotContainer teamChest(Arena arena, PlayerMock contributor, Map<UUID, List<ItemStack>> undelivered) {
+        return arena.ui.container(ContainerSpec.storage(1).disposition(Disposition.RETURN_TO_CONTRIBUTORS).endWhenUnviewed(false)
+                .undelivered(undelivered::put)
+                .initial(contributor.getUniqueId(), List.of(new ItemStack(Material.DIAMOND, 5))).build());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void whatAPlayerPutIntoATeamChestBelongsToNobodyAfterTheirGame(boolean quit) throws IOException {
+        Arena arena = attach(true);
+        leaveOneDiamond(alice);
+        arena.holds.take(alice, Part.INVENTORY);
+        Map<UUID, List<ItemStack>> undelivered = new HashMap<>();
+        SlotContainer chest = teamChest(arena, alice, undelivered);
+        assertThat(chest.changes().putInBy()).as("during the game").containsOnlyKeys(alice.getUniqueId());
+        if (quit) {
+            alice.disconnect();
+            clock.advanceTicks(2);
+            alice = rejoin(alice);
+        } else {
+            assertThat(arena.holds.giveBack(alice)).isTrue();
+        }
+        chest.end();
+        clock.advanceTicks(2);
+        assertThat(count(alice, Material.DIAMOND)).isEqualTo(1);
+        assertThat(undelivered).isEqualTo(Map.of(new UUID(0, 0), List.of(new ItemStack(Material.DIAMOND, 5))));
+    }
+
+    @Test
+    void aTeamChestStillReturnsWhatWasPutInDuringTheGameToThoseWhoPlayOnAndWhatWasOwnedBefore() {
+        Arena arena = attach(true);
+        TestPlayer bob = join("Bob");
+        leaveOneDiamond(alice);
+        Map<UUID, List<ItemStack>> undelivered = new HashMap<>();
+        SlotContainer before = teamChest(arena, alice, undelivered); // Put in before the game: hers.
+        arena.holds.take(alice, Part.INVENTORY);
+        arena.holds.take(bob, Part.INVENTORY);
+        SlotContainer bobs = teamChest(arena, bob, undelivered);
+        assertThat(arena.holds.giveBack(alice)).isTrue();
+        before.end();
+        bobs.end();
+        clock.advanceTicks(2);
+        assertThat(undelivered).isEmpty();
+        assertThat(count(alice, Material.DIAMOND)).isEqualTo(6);
+        assertThat(count(bob, Material.DIAMOND)).isEqualTo(5);
+    }
+
+    /** An unreadable record leaves the inventory as it is, so nothing in it is void. */
+    @Test
+    void anUnreadableRecordVoidsNothingOnAQuit() throws IOException {
+        Arena arena = attach(true);
+        PersistentDataContainer data = stored(alice, "INVENTORY");
+        data.set(key("format"), PersistentDataType.INTEGER, 2);
+        leaveOneDiamond(alice);
+        alice.getPersistentDataContainer().set(HOLD, PersistentDataType.TAG_CONTAINER, data);
+        Map<UUID, List<ItemStack>> undelivered = new HashMap<>();
+        show(arena, alice, arena.ui.container(box(alice, Material.EMERALD, 5, undelivered::put)));
+        alice.closeInventory(InventoryCloseEvent.Reason.DISCONNECT);
+        alice.disconnect();
+        clock.advanceTicks(3);
+        assertThat(count(alice, Material.DIAMOND)).isEqualTo(1);
+        assertThat(undelivered).isEqualTo(Map.of(alice.getUniqueId(), List.of(new ItemStack(Material.EMERALD, 5))));
+    }
+
+    /** Closing the screen calls the event again before anything has been stored. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void callsFromACloseListenerDoNotRepeatThemselves(boolean take) {
+        PlayerHolds holds = attach(false).holds;
+        if (!take) { holds.take(alice, Part.INVENTORY); }
+        List<Object> nested = new ArrayList<>();
+        boolean[] first = {true};
+        server.getPluginManager().registerEvents(new Listener() {
+            @EventHandler public void onClose(InventoryCloseEvent event) {
+                if (nested.size() > 20) { return; }
+                boolean outer = first[0];
+                first[0] = false;
+                try {
+                    if (take) { holds.take(alice, Part.INVENTORY); }
+                    Object result = take || holds.giveBack(alice);
+                    if (!outer) { nested.add(result); }
+                } catch (IllegalStateException refused) {
+                    nested.add(refused.getMessage());
+                }
+            }
+        }, framework);
+        alice.openInventory(server.createInventory(null, 9));
+        first[0] = true;
+        nested.clear();
+        alice.closeInventory();
+        assertThat(nested).isNotEmpty().allSatisfy(result -> {
+            if (take) { assertThat(result).asString().contains("Alice", "next tick"); } else { assertThat(result).isEqualTo(false); }
+        });
+        assertThat(nested).hasSizeLessThan(5);
+        assertThat(holds.isHeld(alice)).isEqualTo(take);
+        if (take) { assertThat(holds.giveBack(alice)).isTrue(); }
+        assertOriginals(alice);
+    }
+
+    /** Red if the bytes are only written and not read back. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anItemThatDoesNotComeBackFromItsBytesIsRefused(boolean fails) {
+        PlayerHolds holds = attach(true).holds;
+        try (var serializer = mockStatic(ItemStack.class, CALLS_REAL_METHODS)) {
+            serializer.when(() -> ItemStack.deserializeItemsFromBytes(any())).thenAnswer(call -> {
+                if (fails) { throw new IllegalArgumentException("unreadable"); }
+                ItemStack[] read = (ItemStack[]) call.callRealMethod();
+                for (int slot = 0; slot < read.length; slot++) {
+                    if (read[slot].getAmount() == 5) { read[slot] = new ItemStack(Material.STONE, 5); }
+                }
+                return read;
+            });
+            assertThat(refusal(holds, alice, Part.values())).isEqualTo("ultitools:hold.refused.item");
+        }
+        assertOriginals(alice);
+    }
+
     @Test
     void owedItemsWaitUntilThePlayerHasTheirOwnInventory() throws Exception {
         ArenaModule module = attachModule("1.0.0");
@@ -942,11 +1063,9 @@ class PlayerHoldsTest {
         assertThat(alice.getPersistentDataContainer().has(HOLD)).isTrue();
         assertThat(logged(Level.SEVERE)).singleElement().asString().contains(reason, "Nothing was changed", alice.getUniqueId() + ".dat");
         ArenaModule module = attachModule("1.0.0");
-        if (!damage.equals("slots") && !damage.equals("bytes")) {
-            assertThat(refusal(module.arena().holds, alice, Part.INVENTORY)).isEqualTo("ultitools:hold.unreadable");
-        }
+        assertThat(refusal(module.arena().holds, alice, Part.INVENTORY)).isEqualTo("ultitools:hold.unreadable");
         assertThat(module.arena().ui.canDeliver(alice, List.of(new ItemStack(Material.STONE))))
-                .as("nobody gives into an inventory that may be replaced").isEqualTo(!damage.equals("outer"));
+                .as("nobody gives into an inventory that may be replaced").isFalse();
         assertThat(count(alice, Material.WOODEN_SWORD)).isEqualTo(1);
     }
 

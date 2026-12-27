@@ -46,6 +46,8 @@ public interface ContainerHost {
     default CompletionStage<Delivery> returnDuringQuit(UUID contributor, List<ItemStack> items) {
         return returnTo(contributor, items);
     }
+    /** Whether this owner holds the player's own inventory, so that what the player moves belongs to a game. */
+    default boolean holds(UUID player) { return false; }
     /** Contents or state of {@code container} changed: redraw every session that shows it before the next tick ends. */
     void changed(SlotContainer container);
     /** Logs {@code record} (WARNING or higher, message already naming the owner) through the runtime's logger. */

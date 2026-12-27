@@ -57,6 +57,10 @@ final class RuntimeUiService implements UiService, ContainerHost {
     @Override public String owner() { return ownerIdentity.name(); }
     /** Whether this owner took the player's own inventory. */
     boolean holds(Player player) { return holds.apply(player) == InventoryHold.OWN; }
+    @Override public boolean holds(UUID id) {
+        Player player = Bukkit.getPlayer(id);
+        return player != null && holds(player);
+    }
     @Override public <R> UiSession<R> show(Player viewer, UiIntent<R> intent) {
         return show(viewer, intent, ShowOptions.defaults());
     }

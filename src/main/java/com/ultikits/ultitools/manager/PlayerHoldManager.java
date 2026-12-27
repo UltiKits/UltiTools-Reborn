@@ -18,11 +18,14 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import org.bukkit.Bukkit;
@@ -68,6 +71,10 @@ final class PlayerHoldManager implements Listener {
     private final long started = System.currentTimeMillis();
     File spigotFile = new File("spigot.yml");
     private @Nullable Boolean savingDisabled;
+    /** Whose stored items could not be read when they were to be given back; the rest of the record may be readable. */
+    private final Set<UUID> unreadable = new HashSet<>();
+    /** Whose screen is being closed for a call that has not finished. */
+    private final Set<UUID> closing = new HashSet<>();
 
     PlayerHoldManager(PluginManager plugins) { this.plugins = plugins; }
 
@@ -79,9 +86,18 @@ final class PlayerHoldManager implements Listener {
     Owned serviceFor(Object ownerToken, String name) { return new Owned(this, ownerId(ownerToken, name)); }
 
     /** Whose game the inventory of a player belongs to, seen from this host. */
-    static InventoryHold holdSeenBy(String owner, Player player) {
-        if (!PlayerHoldRecord.coversInventory(player)) { return InventoryHold.NONE; }
-        return owner.equals(PlayerHoldRecord.ownerOf(player)) ? InventoryHold.OWN : InventoryHold.FOREIGN;
+    Function<Player, InventoryHold> seenBy(String owner) {
+        return player -> {
+            if (!PlayerHoldRecord.exists(player)) { return InventoryHold.NONE; }
+            try {
+                PlayerHoldRecord held = PlayerHoldRecord.read(player);
+                if (!held.parts().contains(PlayerHolds.Part.INVENTORY)) { return InventoryHold.NONE; }
+                return owner.equals(held.owner()) && !unreadable.contains(player.getUniqueId())
+                        ? InventoryHold.OWN : InventoryHold.FOREIGN;
+            } catch (Unreadable nobodyCanEndIt) { // So what the player carries beside it is not void for its owner either.
+                return InventoryHold.FOREIGN;
+            }
+        };
     }
 
     static final class Owned implements PlayerHolds {
@@ -103,10 +119,16 @@ final class PlayerHoldManager implements Listener {
             requireServerThread(player);
             if (parts.length == 0) { throw new IllegalArgumentException("Name at least one part to take"); }
             if (unloaded) { throw new IllegalStateException("Owner unloaded: " + owner); }
+            if (manager.closing.contains(player.getUniqueId())) {
+                throw new IllegalStateException("PlayerHolds is closing the screen of " + player.getName()
+                        + " for another call: call take on the next tick");
+            }
             manager.take(owner, player, EnumSet.copyOf(Arrays.asList(parts)));
         }
         @Override public boolean giveBack(Player player) {
-            if (!isHeld(player) || manager.giveBack(player, Moment.PLAYING)) { return true; }
+            if (!isHeld(player)) { return true; }
+            if (manager.closing.contains(player.getUniqueId())) { return false; }
+            if (manager.giveBack(player, Moment.PLAYING)) { return true; }
             // A cancelled death has no respawn: look again when the event is over.
             manager.sweepSoon();
             return false;
@@ -128,8 +150,7 @@ final class PlayerHoldManager implements Listener {
         byte[] items = null;
         if (parts.contains(PlayerHolds.Part.INVENTORY)) {
             if (!fits(player.getInventory(), looseItems(player))) { throw refusal(ManagerKeys.HOLD_REFUSED_FULL); }
-            player.closeInventory();
-            boolean settled = plugins.uiManager == null || plugins.uiManager.runtime().settleReturns(player, true);
+            boolean settled = endScreens(player, true);
             // Closing calls events, in which other plugins can do anything.
             if (alreadyTaken(owner, player, parts)) { return; }
             refuseUnlessPossible(owner, player);
@@ -151,10 +172,11 @@ final class PlayerHoldManager implements Listener {
 
     private boolean alreadyTaken(String owner, Player player, Set<PlayerHolds.Part> parts) {
         if (!PlayerHoldRecord.exists(player)) { return false; }
+        if (unreadable.contains(player.getUniqueId())) { throw refusal(ManagerKeys.HOLD_UNREADABLE); }
         PlayerHoldRecord held;
         try {
             held = PlayerHoldRecord.read(player);
-        } catch (Unreadable unreadable) {
+        } catch (Unreadable failure) {
             throw refusal(ManagerKeys.HOLD_UNREADABLE);
         }
         if (!held.owner().equals(owner)) {
@@ -235,7 +257,10 @@ final class PlayerHoldManager implements Listener {
 
     /** @return whether nothing is held any more */
     private boolean giveBack(Player player, Moment moment) {
-        if (!PlayerHoldRecord.exists(player)) { return true; }
+        if (!PlayerHoldRecord.exists(player)) {
+            unreadable.remove(player.getUniqueId());
+            return true;
+        }
         try {
             PlayerHoldRecord held = PlayerHoldRecord.read(player);
             if (player.isDead()) {
@@ -243,28 +268,43 @@ final class PlayerHoldManager implements Listener {
                 return false;
             }
             ItemStack[] items = held.readItems(player.getInventory().getContents().length);
-            if (items != null && (moment == Moment.PLAYING || moment == Moment.STOP)) {
-                endScreens(player);
+            if (items != null) {
+                endGame(player, moment);
                 // Closing calls events, in which other plugins can do anything.
                 if (!PlayerHoldRecord.exists(player) || player.isDead()) { return giveBack(player, moment); }
             }
             int gone = count(player.getInventory().getContents());
             restore(player, held, items);
+            unreadable.remove(player.getUniqueId());
             if (held.taken() < started) { logLateReturn(player, held, items, gone); }
-        } catch (Unreadable unreadable) {
-            if (moment == Moment.JOIN || moment == Moment.PLAYING) { report(player, unreadable); }
+        } catch (Unreadable failure) {
+            unreadable.add(player.getUniqueId());
+            if (moment == Moment.JOIN || moment == Moment.PLAYING) { report(player, failure); }
             return false;
         }
         if (moment == Moment.PLAYING) { plugins.owedItems.handOverTo(player); }
         return true;
     }
 
-    /** What an open screen still returns belongs to the game: makes room for it, so that nothing drops. */
-    private void endScreens(Player player) {
-        player.getInventory().clear();
-        player.setItemOnCursor(null);
-        player.closeInventory();
-        if (plugins.uiManager != null) { plugins.uiManager.runtime().settleReturns(player, false); }
+    /** What screens and containers still return belongs to the game. Makes room for it, so that nothing drops. */
+    private void endGame(Player player, Moment moment) {
+        if (moment == Moment.PLAYING || moment == Moment.STOP) {
+            player.getInventory().clear();
+            player.setItemOnCursor(null);
+            endScreens(player, false);
+        }
+        if (plugins.uiManager != null) { plugins.uiManager.runtime().endGame(player); }
+    }
+
+    /** Calls close events, whose listeners may call this service again. See {@code UiRuntime#settleReturns}. */
+    private boolean endScreens(Player player, boolean keep) {
+        closing.add(player.getUniqueId());
+        try {
+            player.closeInventory();
+            return plugins.uiManager == null || plugins.uiManager.runtime().settleReturns(player, keep);
+        } finally {
+            closing.remove(player.getUniqueId());
+        }
     }
 
     private static void logLateReturn(Player player, PlayerHoldRecord held, ItemStack @Nullable [] items, int gone) {
@@ -301,15 +341,15 @@ final class PlayerHoldManager implements Listener {
         return Arrays.stream(items).filter(item -> item != null && !item.isEmpty()).mapToInt(ItemStack::getAmount).sum();
     }
 
-    private static void report(Player player, Unreadable unreadable) {
+    private static void report(Player player, Unreadable failure) {
         String file = "players/data/" + player.getUniqueId() + ".dat in the main world folder";
         log(Level.SEVERE, "What " + Objects.requireNonNullElse(PlayerHoldRecord.ownerOf(player), "an unknown owner") + " took from "
-                + player.getName() + (unreadable.newer
-                ? " can only be read by a newer version: " + unreadable.getMessage() + ". Nothing was changed. It stays in "
+                + player.getName() + (failure.newer
+                ? " can only be read by a newer version: " + failure.getMessage() + ". Nothing was changed. It stays in "
                 + file + ": start the newer server and UltiTools versions that wrote it and let the player rejoin."
-                : " is damaged: " + unreadable.getMessage() + ". Nothing was changed. It stays in " + file
+                : " is damaged: " + failure.getMessage() + ". Nothing was changed. It stays in " + file
                 + ", in BukkitValues as " + PlayerHoldRecord.KEY + ". The player cannot be taken from again until the server is "
-                + "stopped and that file is restored from a backup or that entry is removed."), unreadable);
+                + "stopped and that file is restored from a backup or that entry is removed."), failure);
         try {
             FrameworkMessages.messages().send(player, Text.of(ManagerKeys.HOLD_UNREADABLE));
         } catch (RuntimeException unavailable) {
@@ -343,8 +383,8 @@ final class PlayerHoldManager implements Listener {
                 PlayerHoldRecord held = PlayerHoldRecord.read(player);
                 if (held.due() || !isLoaded(held.owner())) { giveBack(player, Moment.PLAYING); }
             }
-        } catch (Unreadable unreadable) {
-            log(Level.FINE, "Reported when " + player.getName() + " joined", unreadable);
+        } catch (Unreadable failure) {
+            log(Level.FINE, "Reported when " + player.getName() + " joined", failure);
         }
     }
 

@@ -784,7 +784,7 @@ class PluginManagerHostAssemblyTest {
         var module = new AssemblyModule(folder);
         var order = new ArrayList<String>();
         var ui = mock(UiManager.class);
-        when(ui.serviceFor(module, module.getPluginName())).thenReturn(mock(UiService.class));
+        when(ui.serviceFor(eq(module), eq(module.getPluginName()), any())).thenReturn(mock(UiService.class));
         setManagerField("uiManager", ui);
         module.activate = () -> events.subscribe(CheckpointEvent.class, event -> order.add("event"));
         module.deactivate = () -> {

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.ultikits.ultitools.ui.CommitOutcome;
 import com.ultikits.ultitools.ui.AbstractUiServiceContractTest.ProbeBackend;
 import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.GridSlot;
 import com.ultikits.ultitools.ui.ContainerSpec;
 import com.ultikits.ultitools.ui.ContainerState;
 import com.ultikits.ultitools.ui.Delivery;
@@ -24,6 +25,7 @@ import com.ultikits.ultitools.ui.Gesture;
 import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.StoreAnswer;
 import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.TransferDecision;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.UndeliveredHandler;
@@ -33,7 +35,9 @@ import com.ultikits.ultitools.ui.runtime.UiOwner;
 import com.ultikits.ultitools.text.Text;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
@@ -82,6 +86,43 @@ class FrameworkSlotContainerTest extends FrameworkContainerTestSupport {
         assertThat(undelivered.get(new UUID(0, 0))).containsExactly(stone(64), stone(64), stone(2));
     }
 
+    @Test void whatWasPutInDuringAGameIsNobodysAfterwards() {
+        UiOwner token = mock(UiOwner.class);
+        when(token.name()).thenReturn("direct");
+        ContainerHost host = directHost(new ArrayList<>());
+        UUID player = viewer.getUniqueId();
+        SlotContainer container = containers.create(token, returning(2).initial(player, List.of(stone(3), ItemStack.empty())).build(), host);
+        when(host.holds(player)).thenReturn(true);
+        ViewerItems side = side();
+        side.cursor(stone(5));
+        assertThat(containers.engine().apply(grid(container), viewer, side, new Gesture.Place(GridSlot.ofIndex(1), false))).isTrue();
+        assertThat(container.changes().putInBy()).isEqualTo(Map.of(player, List.of(stone(8))));
+        when(host.holds(player)).thenReturn(false);
+        containers.endGame(token, player);
+        assertThat(container.changes().putInBy()).isEqualTo(Map.of(player, List.of(stone(3)), new UUID(0, 0), List.of(stone(5))));
+        side.cursor(stone(1));
+        assertThat(containers.engine().apply(grid(container), viewer, side, new Gesture.Place(FIRST, false))).isTrue();
+        assertThat(container.changes().putInBy()).as("their own again")
+                .isEqualTo(Map.of(player, List.of(stone(4)), new UUID(0, 0), List.of(stone(5))));
+    }
+    /** A policy may end another player's game between two slots of one gesture. */
+    @Test void aGameThatEndsDuringAnotherPlayersGestureStaysEnded() {
+        UiOwner token = mock(UiOwner.class);
+        when(token.name()).thenReturn("direct");
+        ContainerHost host = directHost(new ArrayList<>());
+        UUID leaving = UUID.randomUUID();
+        when(host.holds(leaving)).thenReturn(true);
+        SlotContainer container = containers.create(token, returning(3).initial(leaving, List.of(ItemStack.empty(), ItemStack.empty(), stone(5)))
+                .policy(request -> {
+                    if (request.index() == 1) { containers.endGame(token, leaving); }
+                    return TransferDecision.allow();
+                }).build(), host);
+        ViewerItems side = side();
+        side.cursor(stone(4));
+        assertThat(containers.engine().apply(grid(container), viewer, side,
+                new Gesture.Spread(new LinkedHashSet<>(List.of(FIRST, GridSlot.ofIndex(1))), false))).isTrue();
+        assertThat(container.changes().putInBy()).isEqualTo(Map.of(viewer.getUniqueId(), List.of(stone(4)), new UUID(0, 0), List.of(stone(5))));
+    }
     @Test void sameNameReplacementDoesNotShareOwnerLifecycle() {
         UiService first = fixture.anotherService("same");
         UiService second = fixture.anotherService("same");

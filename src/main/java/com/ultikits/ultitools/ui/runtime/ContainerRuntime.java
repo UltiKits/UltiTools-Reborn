@@ -5,6 +5,7 @@ import com.ultikits.ultitools.ui.GestureEngine;
 import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.UiSession;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Supplier;
 import org.jetbrains.annotations.ApiStatus;
@@ -55,6 +56,8 @@ public interface ContainerRuntime {
      * {@link #prepareUnload}, never through endWhenUnviewed. Server thread.
      */
     void detach(SlotContainer container, UiSession<?> session);
+    /** See {@link UiRuntime#endGame}; ignored by default. Server thread. */
+    default void endGame(UiOwner owner, UUID player) { /* This runtime keeps no accounts. */ }
     /** The engine that applies gestures to this runtime's containers. */
     GestureEngine engine();
     /**

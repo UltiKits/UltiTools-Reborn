@@ -72,7 +72,12 @@ public final class FrameworkSlotContainer implements SlotContainer {
         this.onContainerThread = onContainerThread;
         baseline = spec.baseline();
         contents = new ArrayList<>(spec.contributor().isPresent() ? spec.initial() : baseline);
-        spec.contributor().ifPresent(player -> contents.forEach(item -> ledger.put(player, item)));
+        spec.contributor().ifPresent(player -> contents.forEach(item -> ledger.put(account(ledger, player), item)));
+    }
+    private UUID account(ContributionLedger target, UUID player) { return host.holds(player) ? target.gameAccount(player) : player; }
+    void endGame(UUID player) {
+        ledger.endGame(player);
+        if (stagedLedger != null) { stagedLedger.endGame(player); }
     }
 
     boolean belongsTo(FrameworkContainerRuntime candidate) { return runtime.equals(candidate); }
@@ -160,8 +165,9 @@ public final class FrameworkSlotContainer implements SlotContainer {
         checkThread();
         if (kind() == ContainerKind.STORAGE) {
             if (stagedLedger == null) { stagedLedger = ledger.copy(); }
-            if (kind == TransferKind.PUT_IN) { stagedLedger.put(viewer.getUniqueId(), StackMath.amount(item, moved)); }
-            else { stagedLedger.take(viewer.getUniqueId(), item, moved); }
+            UUID account = account(stagedLedger, viewer.getUniqueId());
+            if (kind == TransferKind.PUT_IN) { stagedLedger.put(account, StackMath.amount(item, moved)); }
+            else { stagedLedger.take(account, item, moved); }
         }
     }
     void finishLedger(boolean commit) {
