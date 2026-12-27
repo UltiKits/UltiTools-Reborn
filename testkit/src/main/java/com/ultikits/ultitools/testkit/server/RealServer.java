@@ -9,7 +9,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
+import static java.nio.file.StandardOpenOption.APPEND;
+import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static java.nio.file.StandardOpenOption.WRITE;
 
@@ -17,22 +20,35 @@ import static java.nio.file.StandardOpenOption.WRITE;
  * A handle to the headless Paper instance owned by {@link UltiToolsServerTest}.
  * The Paperclip bundle is shared across runs, but the server directory and framework runtime libraries
  * are not. Even with a warm bundle, the server must reach Paper's configured Maven Central mirror.
+ *
+ * <p>As of 7.14.0, a test can stop or kill the server and start it again. All tests of a class share it, so start it
+ * again before the test ends, and do not run the tests of such a class in parallel.
  */
 @ApiStatus.Experimental
 public final class RealServer {
+    private static final String NOT_STARTED = "did not start";
     private final Path directory;
     private final Path consoleLog;
-    private final ServerProcess process;
+    private final Supplier<ServerProcess> launcher;
     private final List<String> allowedErrors;
     private final ServerArtifacts artifacts;
+    private Duration shutdownTimeout = Duration.ofSeconds(30);
+    private volatile ServerProcess process;
+    /** Counts up with every start, so that a test player can tell whether its server is gone. */
+    private volatile int launch = 1;
+    /** How the server ended, for the transcript; null while it is meant to run. */
+    private volatile String ended;
+    /** Why the last start or stop failed, or null. */
+    private volatile RuntimeException failure;
 
-    private RealServer(Path directory, Path consoleLog, ServerProcess process, List<String> allowedErrors,
+    private RealServer(Path directory, Path consoleLog, Supplier<ServerProcess> launcher, List<String> allowedErrors,
                        ServerArtifacts artifacts) {
         this.directory = directory;
         this.consoleLog = consoleLog;
-        this.process = process;
+        this.launcher = launcher;
         this.allowedErrors = allowedErrors;
         this.artifacts = artifacts;
+        this.process = launcher.get();
     }
 
     // The extension calls this only after an explicit EULA opt-in.
@@ -53,7 +69,8 @@ public final class RealServer {
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The test runner supplies JVM arguments; no shell interprets them.
         var builder = new ProcessBuilder(command);
         builder.directory(directory.toFile());
-        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout, probeTimeoutSeconds), rules, artifacts);
+        return new RealServer(directory, log, () -> ServerProcess.start(builder, log, timeout, probeTimeoutSeconds),
+                rules, artifacts);
     }
 
     static void stage(Path directory, ServerArtifacts artifacts, ServerSeed seed) {
@@ -94,7 +111,7 @@ public final class RealServer {
         return directory;
     }
 
-    /** Combined Paper stdout and stderr, saved in the run directory. */
+    /** Combined Paper stdout and stderr of every launch, saved in the run directory. */
     public Path consoleLog() {
         return consoleLog;
     }
@@ -132,13 +149,103 @@ public final class RealServer {
                 "Paper has no registered root command label '" + root + "'.");
     }
 
-    /** Asserts that no unallowed error has appeared since launch; uses the annotation's allow-list. */
+    /**
+     * Stops the server like an operator and returns once it exited. Paper disables the plugins before it removes the
+     * players, so plugins receive no quit event for players who are still online. Exceptions from {@code onDisable}
+     * or {@code onUnregister} are only logged; call {@link #assertNoErrors()} afterwards to find them.
+     *
+     * @throws IllegalStateException if the server is not running, does not exit within
+     *         {@link UltiToolsServerTest#shutdownTimeoutSeconds()} or exits with a failure code
+     * @since 7.14.0
+     */
+    public synchronized void stop() {
+        requireRunning();
+        stop(shutdownTimeout);
+    }
+
+    /**
+     * Ends the server process at once, as a crash does: no plugin is disabled and nothing is saved. This is not a
+     * power failure: files the process had already written stay written. Paper's last log lines can be missing, so
+     * call {@link #assertNoErrors()} first to find errors logged before the kill.
+     * {@link #console} does not wait for asynchronous commands, so their work may not be stored yet.
+     *
+     * @throws IllegalStateException if the server is not running or had already exited
+     * @since 7.14.0
+     */
+    public synchronized void kill() {
+        requireRunning();
+        end("was killed", process::kill);
+    }
+
+    /**
+     * Starts the server again in the same directory and returns once it is ready. No file is installed or reset, so
+     * changes made while it was stopped take effect. Players have to {@link #join} again. A server that exited on
+     * its own can be started too, for example after a test command called {@code Runtime.getRuntime().halt(1)}.
+     * After a failed start, calls that need the server fail at once with that failure as their cause, until another
+     * {@code start()} succeeds.
+     *
+     * @throws IllegalStateException if the server is still running or does not become ready within
+     *         {@link UltiToolsServerTest#startupTimeoutSeconds()}
+     * @since 7.14.0
+     */
+    public synchronized void start() {
+        if (ended == null) {
+            if (!process.hasExited()) {
+                throw ServerDiagnostic.NOT_RUNNING.failureWithFix("start() was called while the test server is running.",
+                        "Call stop() or kill() first, or use restart().");
+            }
+            ended = "exited on its own (exit code " + process.exitCode() + ")";
+        }
+        launch++;
+        RuntimeException failed;
+        try {
+            process.release();
+            Files.writeString(consoleLog, "----- UltiTools test kit: server " + ended + "; starting it again -----"
+                    + System.lineSeparator(), CREATE, APPEND);
+            process = launcher.get();
+            failure = null;
+            ended = null;
+            return;
+        } catch (IOException unwritable) {
+            failed = ServerDiagnostic.SERVER_IO.failure("Could not write to " + consoleLog, unwritable);
+        } catch (RuntimeException startFailure) {
+            failed = startFailure;
+        }
+        failure = failed;
+        ended = NOT_STARTED;
+        throw failed;
+    }
+
+    /**
+     * Calls {@link #stop()} and then {@link #start()}. The server stays stopped if {@code stop()} fails.
+     *
+     * @throws IllegalStateException if either fails
+     * @since 7.14.0
+     */
+    public synchronized void restart() {
+        stop();
+        start();
+    }
+
+    private void requireRunning() {
+        if (ended != null) {
+            Throwable cause = failure;
+            String reason = cause == null ? "the test stopped it."
+                    : NOT_STARTED.equals(ended) ? "the last start() failed." : "stopping it failed.";
+            throw ServerDiagnostic.NOT_RUNNING.failure("The test server is not running: " + reason, cause);
+        }
+    }
+
+    /**
+     * Asserts that no unallowed error has appeared since the first launch, shutdowns included; uses the annotation's
+     * allow-list. As of 7.14.0 it also works while the server is stopped.
+     */
     public void assertNoErrors() {
         assertNoErrors(new String[0]);
     }
 
     /**
-     * Checks console output observed since launch for ERROR/SEVERE entries and Java exception stack traces.
+     * Checks console output observed since the first launch for ERROR/SEVERE entries and Java exception stack traces.
      * Additional entries apply only to this call. Both lists match non-blank, case-sensitive literal substrings
      * of an entry's opening line. An unprefixed throwable and its stack frames immediately following a
      * prefixed message (including WARN or INFO) belong to that message's entry. A match permits the whole
@@ -151,9 +258,10 @@ public final class RealServer {
         for (String rule : additionalAllowedErrors) {
             rules.add(requireAllowedError(rule));
         }
-        long barrierLine = logBarrier(rules);
         try {
-            List<String> findings = ServerLogErrors.find(consoleLog, barrierLine, rules);
+            // A stopped server has written its last line and cannot answer the probe.
+            List<String> findings = ended == null ? ServerLogErrors.find(consoleLog, logBarrier(rules), rules)
+                    : ServerLogErrors.findToEnd(consoleLog, rules);
             if (!findings.isEmpty()) {
                 throw new AssertionError(ServerDiagnostic.LOG_ERRORS.message("Paper logged errors; log: " + consoleLog
                         + "\nFirst unallowed entries:\n" + String.join("\n", findings)));
@@ -238,6 +346,7 @@ public final class RealServer {
     }
 
     private ServerProcess.ProbeReply query(String operation, String value, ServerDiagnostic rejected) {
+        requireRunning();
         var reply = process.query(operation, value);
         if (!reply.ok()) {
             throw rejected.failure("Paper probe rejected " + operation + ": " + decode(reply) + "; log: " + consoleLog);
@@ -268,7 +377,33 @@ public final class RealServer {
         return process.pid();
     }
 
-    void stop(Duration timeout) {
-        process.stop(timeout);
+    /** The number of the running launch, or 0 while the server is stopped. */
+    int launch() {
+        return ended == null ? launch : 0;
+    }
+
+    void shutdownTimeout(Duration timeout) {
+        shutdownTimeout = timeout;
+    }
+
+    /** Does nothing if the test already stopped the server. */
+    synchronized void stop(Duration timeout) {
+        if (ended == null) {
+            end("was stopped", () -> process.stop(timeout));
+        }
+    }
+
+    private void end(String how, Runnable action) {
+        ended = how;
+        try {
+            action.run();
+        } catch (RuntimeException stopFailure) {
+            failure = stopFailure;
+            throw stopFailure;
+        }
+    }
+
+    boolean hasExited() {
+        return process.hasExited();
     }
 }

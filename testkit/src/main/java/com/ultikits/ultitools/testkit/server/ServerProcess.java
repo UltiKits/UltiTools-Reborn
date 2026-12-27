@@ -16,6 +16,9 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
+import static java.nio.file.StandardOpenOption.APPEND;
+import static java.nio.file.StandardOpenOption.CREATE;
+
 /** Owns the child from launch until a verified exit, even if JUnit teardown is not reached. */
 final class ServerProcess {
     private static final Pattern READY = Pattern.compile("^(?:\\[[^\\]\\r\\n]*INFO]\\s*:\\s*)?Done \\(");
@@ -28,6 +31,7 @@ final class ServerProcess {
     private final ConcurrentHashMap<String, CompletableFuture<ProbeReply>> pending = new ConcurrentHashMap<>();
     private final Object consoleLock = new Object();
     private volatile boolean outputEnded;
+    private long earlierLines;
     private final AtomicBoolean stopped = new AtomicBoolean();
     private Process process;
     private boolean shutdownRequested;
@@ -63,6 +67,8 @@ final class ServerProcess {
         if (shutdownRequested) {
             throw new IOException("The test JVM is shutting down");
         }
+        // Line numbers refer to the whole transcript, which an earlier process of this run may have begun.
+        earlierLines = Files.exists(log) ? Files.readAllLines(log).size() : 0;
         process = builder.redirectErrorStream(true).start();
         output = Thread.ofVirtual().name("ultitools-testkit-paper-output").start(this::copyOutput);
     }
@@ -85,9 +91,9 @@ final class ServerProcess {
     }
 
     private void copyOutput() {
-        try (var input = process.inputReader(); var file = Files.newBufferedWriter(log)) {
+        try (var input = process.inputReader(); var file = Files.newBufferedWriter(log, CREATE, APPEND)) {
             String line;
-            long lineNumber = 0;
+            long lineNumber = earlierLines;
             while ((line = input.readLine()) != null) {
                 file.write(line);
                 file.newLine();
@@ -176,8 +182,8 @@ final class ServerProcess {
         List<ProcessHandle> descendants = List.of();
         try {
             descendants = process.descendants().toList();
-            if (!process.isAlive()) {
-                throw exited("before stop was requested");
+            if (hasExited()) {
+                throw exitedOnItsOwn("before stop was requested");
             }
             send("stop");
             if (!process.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
@@ -186,12 +192,7 @@ final class ServerProcess {
             if (process.exitValue() != 0) {
                 throw exited("during shutdown");
             }
-            if (!output.join(FORCE_TIMEOUT)) {
-                throw ServerDiagnostic.SERVER_IO.failure("Paper exited but its console log did not close: " + log);
-            }
-            if (logFailure != null) {
-                throw ServerDiagnostic.SERVER_IO.failure("Could not capture the complete Paper console log: " + log, logFailure);
-            }
+            requireCompleteLog();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw cleanUp(ServerDiagnostic.INTERRUPTED.failure("Interrupted while stopping Paper; log: " + log, interrupted), descendants);
@@ -204,8 +205,71 @@ final class ServerProcess {
         forceAndDetach(descendants);
     }
 
+    /** Ends the process without a chance to clean up. Everything it printed before is still in the log. */
+    void kill() {
+        if (hasExited()) {
+            stopped.set(true);
+            throw cleanUp(exitedOnItsOwn("before kill was requested"), List.of());
+        }
+        release();
+    }
+
+    /** Frees everything this process may still hold, so that another one can use its directory and its log. */
+    void release() {
+        stopped.set(true);
+        // Not Process.destroyForcibly(), which also closes the output that is still being copied.
+        forceAndDetach(List.of());
+        requireCompleteLog();
+    }
+
+    /** Whether the process ended, allowing for its output to close just before the JDK observes the exit. */
+    boolean hasExited() {
+        try {
+            return !process.isAlive() || outputEnded && process.waitFor(FORCE_TIMEOUT.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return !process.isAlive();
+        }
+    }
+
+    int exitCode() {
+        return process.exitValue();
+    }
+
+    private void requireCompleteLog() {
+        awaitOutput();
+        if (output.isAlive()) {
+            throw ServerDiagnostic.SERVER_IO.failure("Paper exited but its console log did not close: " + log);
+        }
+        if (logFailure != null) {
+            throw ServerDiagnostic.SERVER_IO.failure("Could not capture the complete Paper console log: " + log, logFailure);
+        }
+    }
+
+    private void awaitOutput() {
+        boolean interrupted = Thread.interrupted();
+        try {
+            output.join(FORCE_TIMEOUT);
+        } catch (InterruptedException again) {
+            interrupted = true;
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     private ServerDiagnostic.Failure exited(String when) {
-        return ServerDiagnostic.EXIT.failure("Paper exited " + when + " (exit code " + process.exitValue() + "); log: " + log);
+        return ServerDiagnostic.EXIT.failure(describeExit(when));
+    }
+
+    private ServerDiagnostic.Failure exitedOnItsOwn(String when) {
+        return ServerDiagnostic.EXIT.failureWithFix(describeExit(when), "If a test command ended the server on purpose,"
+                + " call start() next. Otherwise inspect console.log and fix the reported server error.");
+    }
+
+    private String describeExit(String when) {
+        return "Paper exited " + when + " (exit code " + process.exitValue() + "); log: " + log;
     }
 
     private <T extends Throwable> T cleanUp(T primary, List<ProcessHandle> descendants) {
@@ -220,6 +284,7 @@ final class ServerProcess {
     private void forceAndDetach(List<ProcessHandle> descendants) {
         if (process != null) {
             forceAndWait(process, descendants);
+            awaitOutput();
         }
         try {
             Runtime.getRuntime().removeShutdownHook(shutdownHook);

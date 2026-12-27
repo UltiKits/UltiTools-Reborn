@@ -229,6 +229,22 @@ class UltiToolsServerExtensionTest {
         assertThat(events.getLast().get("shutdownMillis").getAsLong()).isNotNegative();
     }
 
+    @Test
+    void aClassWhoseTestKilledTheServerEndsQuietly() throws Exception {
+        Path paper = ServerFixtures.paperJar(project.resolve("fake-paper.jar"));
+        var artifacts = ServerFixtures.artifacts(project);
+        LeavesItKilled.extension = new UltiToolsServerExtension(() -> project, () -> null,
+                (base, run, type, timeout, probeTimeout, cacheDirectory) ->
+                        RealServer.start(run, artifacts, paper, timeout, List.of(), probeTimeout, ServerSeed.NONE));
+        var summary = execute(LeavesItKilled.class);
+        assertThat(summary.getFailures()).isEmpty();
+        assertThat(summary.getTestsSucceededCount()).isEqualTo(1);
+        Path run = onlyRun(LeavesItKilled.class);
+        assertThat(run.resolve("stop-received.txt")).doesNotExist();
+        var stopped = results(run).getLast();
+        assertThat(stopped.get("status").getAsString()).isEqualTo("stopped");
+    }
+
     private TestExecutionSummary execute(Class<?> fixture) {
         var listener = new SummaryGeneratingListener();
         try (var session = LauncherFactory.openSession()) {
@@ -270,6 +286,18 @@ class UltiToolsServerExtensionTest {
         @Test
         void cannotStart() {
             fail("Test must not run when EULA is not accepted");
+        }
+    }
+
+    static class LeavesItKilled {
+        @RegisterExtension
+        static UltiToolsServerExtension extension;
+
+        @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The server handle asserts.
+        void kills(RealServer server) {
+            server.kill();
+            server.assertNoErrors();
         }
     }
 

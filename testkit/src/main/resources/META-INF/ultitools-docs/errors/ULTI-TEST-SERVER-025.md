@@ -3,7 +3,8 @@
 ## What happened
 
 `RealServer.join` or a `TestPlayer` method could not be carried out. The message names the reason, for example
-a login listener that refused the player, a player that is already disconnected, or no open screen to click.
+a login listener that refused the player, a player that is already disconnected or joined before the server
+stopped, or no open screen to click.
 
 ## How to fix
 

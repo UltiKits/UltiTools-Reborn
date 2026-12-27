@@ -925,6 +925,16 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Test kit (7.14)
 
+- As of 7.14.0, `RealServer` (experimental) can end and start its server in a test: `stop()`, `kill()`, `start()` and
+  `restart()`, for module authors and external plugin developers alike. Tests that do not call them behave as before;
+  no action is needed.
+- As of 7.14.0, a test class whose server the test has already stopped or killed ends without a second stop.
+- As of 7.14.0, using a test server that the test has stopped or killed fails at once with
+  `ULTI-TEST-SERVER-029`. A `TestPlayer` that joined before then reports `ULTI-TEST-SERVER-025`, also after the next
+  start: call `join` again. Neither state could occur before.
+- As of 7.14.0, `TestPlayer.disconnect()` does nothing once the server process has ended. Previously it failed with
+  `ULTI-TEST-SERVER-016` if the server had exited on its own. No action is needed.
+
 ## 7.13
 
 If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
