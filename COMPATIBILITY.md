@@ -922,6 +922,27 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Recipes (7.13.1)
 
+- As of 7.13.1, players keep recently earned advancements when a module or a connected external plugin has registered
+  a recipe with `RecipeService`. On Paper 26.3, adding or removing a recipe makes the server reread the advancements of
+  all online players from disk without storing them first. Before 7.13.1, a normal server stop, and every recipe change
+  while players were online, therefore discarded the advancements earned since the last player save. Authors do not have
+  to change anything.
+  - When the server stops with players online, the framework no longer removes the recipes; they end with the process.
+    During such a stop, `Bukkit.hasRecipe` still returns `true` for the owner's recipe in `@PreDestroy`. Before 7.13.1
+    it returned `false`.
+  - While the server runs, the framework stores all online players before each recipe it adds or removes. Register
+    recipes while the module or plugin loads where possible: with nobody online, nothing is stored. The first such save
+    logs Paper's own warning `A manual (plugin-induced) save has been detected while server is configured to auto-save.
+    This may affect performance.`, once per server start. With `settings.deprecated-verbose: true` in
+    `bukkit.yml` it comes with a stack trace. Server owners can ignore both.
+  - Advancements are still lost on a recipe change if the server does not store them, that is with
+    `advancements.disable-saving: true` in `spigot.yml` or for a player on whom a plugin called `setPersistent(false)`.
+  - Known limitation: if the disk is full when a recipe changes with players online, an online player's advancement file
+    can be cut short and the advancements in it lost. The server only logs the failed write, so the framework cannot
+    notice it. The server's own player saves have the same limit.
+  - The framework does not cover a plugin that calls `Bukkit.addRecipe` or `Bukkit.removeRecipe` itself. Use
+    `RecipeService`, or call `Bukkit.savePlayers()` first and do not remove recipes while the server stops.
+
 #### Placeholders (7.13.1)
 
 #### UltiCloud and mail (7.13.1)
