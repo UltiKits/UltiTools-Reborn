@@ -7,21 +7,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
+import net.kyori.adventure.text.Component;
+
 import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import java.util.concurrent.TimeUnit;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -29,13 +36,18 @@ import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.exceptions.CommandException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.manager.StartProblem;
+import com.ultikits.ultitools.utils.ModuleFileTransactions;
+import com.ultikits.ultitools.utils.PendingChanges;
 import com.ultikits.ultitools.utils.TestHelper;
 
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.command.MessageTarget;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
@@ -122,6 +134,97 @@ class UltiToolsCommandsTest {
         
         assertThat(result).isTrue();
         // No exception should be thrown
+    }
+
+    @Test
+    void listIsUnchangedWhenEverythingStarted() {
+        var started = List.of(loaded("Shop", "2.1.0"), loaded("Arena", "1.3.0"));
+        when(mockPluginManager.getPluginList()).thenReturn(started);
+
+        assertThat(list(player)).containsExactly("Shop 2.1.0", "Arena 1.3.0");
+        assertThat(list(server.getConsoleSender())).containsExactly("Shop 2.1.0", "Arena 1.3.0");
+    }
+
+    @Test
+    void listShowsWhatDidNotStartWithReasonAndFixInTheReadersLanguage() {
+        var external = MockBukkit.createMockPlugin("MyTowns", "4.2");
+        var started = List.of(loaded("Shop", "2.1.0"));
+        when(mockPluginManager.getPluginList()).thenReturn(started);
+        List<StartProblem> problems = List.of(
+                problem("HomeWarp", "1.4", "homewarp-1.4.jar", StartProblem.Kind.CONFIG, "[ULTI-5004] 'maxHomes' is <red>99"),
+                problem("broken.jar", null, "broken.jar", StartProblem.Kind.FILE, "[ULTI-6005] failed validation"),
+                problem("MyMarket", "1.1", null, StartProblem.Kind.ERROR, "[ULTI-6001] boom"));
+        when(problems.getLast().isExternal()).thenReturn(true);
+        when(mockPluginManager.getStartProblems()).thenReturn(problems);
+        var transactions = mock(ModuleFileTransactions.class);
+        when(transactions.startOutcomes()).thenReturn(List.of(
+                outcome("Shop", ModuleFileTransactions.StartOutcome.Result.APPLIED),
+                outcome("Kits", ModuleFileTransactions.StartOutcome.Result.ROLLED_BACK)));
+        when(UltiTools.getInstance().getModuleFileTransactions()).thenReturn(transactions);
+
+        try (var api = mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(external)).thenReturn(true);
+
+            assertThat(list(player)).containsExactly("Shop 2.1.0", "MyTowns 4.2（已连接的外部插件）",
+                    "没有起来的（3）：",
+                    "  HomeWarp 1.4（homewarp-1.4.jar）",
+                    "    原因：[ULTI-5004] 'maxHomes' is <red>99",
+                    "    怎么修：按原因里写的文件和设置改好配置，再重启服务器。",
+                    "  broken.jar",
+                    "    原因：[ULTI-6005] failed validation",
+                    "    怎么修：这个文件坏了或不是模块。重新下载，替换后重启服务器。",
+                    "  MyMarket 1.1（外部插件，没连上 UltiTools）",
+                    "    原因：[ULTI-6001] boom",
+                    "    怎么修：多半是模块或插件自己的问题。看启动日志里它的报错，发给它的作者。",
+                    "上次启动时没有生效的 /upm 改动（恢复的旧版要再重启一次才会加载）：",
+                    "  Kits 2.0 没能加载，已恢复为 1.0");
+            player.setLocale(Locale.ENGLISH);
+            assertThat(list(player)).startsWith("Shop 2.1.0", "MyTowns 4.2 (connected external plugin)",
+                    "Did not start (3):", "  HomeWarp 1.4 (homewarp-1.4.jar)",
+                    "    Reason: [ULTI-5004] 'maxHomes' is <red>99",
+                    "    How to fix: correct the setting in the file the reason names, then restart the server.")
+                    .contains("  MyMarket 1.1 (external plugin, not connected to UltiTools)");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StartProblem.Kind.class)
+    void listTellsHowToFixEveryKind(StartProblem.Kind kind) {
+        List<StartProblem> problems = List.of(problem("Arena", "1.0", "arena.jar", kind, "[ULTI-6001] boom"));
+        when(mockPluginManager.getStartProblems()).thenReturn(problems);
+
+        assertThat(list(player)).hasSize(4).last().asString().startsWith("    怎么修：").endsWith("。");
+    }
+
+    private List<String> list(CommandSender reader) {
+        assertThat(CommandTestSupport.dispatch(executor, reader, mockCommand, "ul", new String[]{"list"})).isTrue();
+        server.getScheduler().performOneTick();
+        List<String> lines = new ArrayList<>();
+        for (Component line; (line = ((MessageTarget) reader).nextComponentMessage()) != null; ) {
+            lines.add(CommandMessageTestSupport.plain(line));
+        }
+        return lines;
+    }
+
+    private static UltiToolsPlugin loaded(String name, String version) {
+        UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
+        when(plugin.getPluginName()).thenReturn(name);
+        when(plugin.getVersion()).thenReturn(version);
+        return plugin;
+    }
+
+    private static StartProblem problem(String name, String version, String file, StartProblem.Kind kind, String reason) {
+        StartProblem problem = mock(StartProblem.class);
+        when(problem.getName()).thenReturn(name);
+        when(problem.getVersion()).thenReturn(version);
+        when(problem.getFile()).thenReturn(file);
+        when(problem.getKind()).thenReturn(kind);
+        when(problem.getReason()).thenReturn(reason);
+        return problem;
+    }
+
+    private static ModuleFileTransactions.StartOutcome outcome(String module, ModuleFileTransactions.StartOutcome.Result result) {
+        return new ModuleFileTransactions.StartOutcome(PendingChanges.Kind.UPDATE, module, "1.0", "2.0", result);
     }
 
     @Test
@@ -303,8 +406,9 @@ class UltiToolsCommandsTest {
         var source = CommandTestSupport.source(player);
 
         assertThat(dispatcher.getRoot().getChild("ul").canUse(source)).isFalse();
-        assertThatThrownBy(() -> dispatcher.execute("ul reload", source))
-                .isInstanceOf(CommandSyntaxException.class);
+        for (String command : List.of("ul reload", "ul list")) {
+            assertThatThrownBy(() -> dispatcher.execute(command, source)).isInstanceOf(CommandSyntaxException.class);
+        }
         server.getScheduler().performOneTick();
         verifyNoInteractions(mockPluginManager);
         assertThat(player.nextMessage()).as("a hidden root must not enter the command body").isNull();

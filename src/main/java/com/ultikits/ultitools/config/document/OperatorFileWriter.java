@@ -10,10 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,6 +22,7 @@ import java.util.logging.Logger;
 import com.ultikits.ultitools.config.OperatorFiles;
 import com.ultikits.ultitools.config.document.OperatorWriteVerification.Changes;
 import com.ultikits.ultitools.config.document.OperatorWriteVerification.EmptySections;
+import com.ultikits.ultitools.utils.SecretNames;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -84,8 +83,6 @@ public final class OperatorFileWriter {
     public static final String ABSENT = "absent";
 
     private static final Logger LOGGER = Logger.getLogger(OperatorFileWriter.class.getName());
-    private static final List<String> SECRET_WORDS = Arrays.asList("password", "secret", "token", "credential",
-            "apikey", "api_key", "key", "auth", "private", "cert");
     private static final String ANCHORED = "the file uses YAML anchors, aliases or merge keys";
     private static final String READING = "reading the file";
     private static final String EDITING = "editing the document";
@@ -936,10 +933,7 @@ public final class OperatorFileWriter {
                 text.append('.');
             }
             text.append(secret ? "<redacted>" : key);
-            String lower = key.toLowerCase(Locale.ROOT);
-            for (String word : SECRET_WORDS) {
-                secret |= lower.contains(word);
-            }
+            secret |= SecretNames.matches(key);
         }
         return text.toString();
     }

@@ -198,6 +198,22 @@ schedule:
   restart_in: "<yellow>The server restarts in <time>."
   restart_cancelled: "<green>The scheduled restart was cancelled."
 ul:
+  list:
+    external: "<plugin> <version> (connected external plugin)"
+    changes: "<red>/upm changes that did not work at the last start (a restored version loads after one more restart):"
+    failed:
+      title: "<red>Did not start (<count:'0'>):"
+      entry: "  <module> (<file>)"
+      entry_external: "  <plugin> (external plugin, not connected to UltiTools)"
+      reason: "<gray>    Reason: <reason>"
+      fix:
+        file: "    How to fix: this file is damaged or is not a module. Download it again, replace it, then restart the server."
+        version: "    How to fix: the module and the installed UltiTools version do not fit together. Update whichever is older, then restart the server."
+        dependency: "    How to fix: first install the module or plugin the reason names and make sure it starts, then restart the server."
+        after_cycle: "    How to fix: this module itself is fine. Fix or remove the modules in the loop the reason names, then restart the server."
+        config: "    How to fix: correct the setting in the file the reason names, then restart the server."
+        duplicate: "    How to fix: another copy of this module is already running. Keep only the copy you want, then restart the server."
+        error: "    How to fix: most likely a problem in the module or plugin itself. Find its error in the start-up log and send it to its author."
   reload:
     failed: "<red>Module <module> failed to reload: <error>. See the console for details."
     done: "<green>Module <module> has been reloaded"

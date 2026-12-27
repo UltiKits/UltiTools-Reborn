@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.manager.StartProblems.why;
+
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -46,6 +48,10 @@ final class ModuleRegistration {
     }
 
     boolean register(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
+        return manager.startProblems.register(pluginClass, null, () -> registerDescribed(manager, pluginClass));
+    }
+
+    private boolean registerDescribed(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
         // #483: before construction only the class is known; a module's name is its plugin.yml
         // name: (the no-argument constructor refuses a module without one, D-16).
         PluginYmlReader.PluginYmlInfo pluginYml = PluginYmlReader.Startup.read(pluginClass);
@@ -88,7 +94,7 @@ final class ModuleRegistration {
         Map.Entry<String, Class<? extends UltiToolsPlugin>> previous = beginRegistration(manager,
                 plugin.getPluginName(), plugin.getClass());
         try {
-            return registerInstance(manager, plugin);
+            return manager.startProblems.register(plugin.getClass(), plugin, () -> registerInstance(manager, plugin));
         } finally {
             endRegistration(manager, previous);
         }
@@ -133,10 +139,10 @@ final class ModuleRegistration {
         }
         String raw = metadata.getApiVersion();
         String requirement = raw == null ? "has no api-version" : "requires api-version " + raw;
-        logger.get().log(Level.SEVERE, new Diagnostic(declared == null
+        logger.get().log(Level.SEVERE, why(new Diagnostic(declared == null
                 ? ErrorCode.MODULE_API_LEVEL_INVALID : ErrorCode.MODULE_API_LEVEL_TOO_LOW,
                 "Module '" + metadata.getName() + "' " + requirement + " in plugin.yml, but an integer of at least "
-                        + ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL + " is required; refusing to load.").render());
+                        + ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL + " is required; refusing to load.")).render());
         return true;
     }
 
@@ -239,7 +245,7 @@ final class ModuleRegistration {
      * @param thrown     the throwable caught at the registration boundary
      */
     void logPluginInitializationFailure(String moduleName, Throwable thrown) {
-        Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown)
+        why(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown), thrown)
                 .log(logger.get(), Level.WARNING, thrown);
     }
 
@@ -296,8 +302,8 @@ final class ModuleRegistration {
             } else {
                 reason = "the same version of ";
             }
-            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
-                    prefix + reason + registered).renderWithFix(
+            logger.get().log(Level.WARNING, why(new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
+                    prefix + reason + registered)).renderWithFix(
                     "The replacement version must be strictly higher than the registered version."));
             return false;
         }
@@ -466,10 +472,10 @@ final class ModuleRegistration {
         }
         int runningLevel = frameworkVersion.getAsInt();
         if (ModuleDiscovery.requiresNewerFramework(requiredLevel, runningLevel)) {
-            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_HIGH,
+            logger.get().log(Level.WARNING, why(new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_HIGH,
                     "Module '" + plugin.getPluginName() + "' requires api-version " + requiredLevel
                             + " in plugin.yml, but the running UltiTools-API level is " + runningLevel
-                            + "; refusing to load.").render());
+                            + "; refusing to load.")).render());
             return false;
         }
         return true;
@@ -477,16 +483,16 @@ final class ModuleRegistration {
 
     boolean logModuleRefusal(UltiToolsPlugin plugin, boolean active) {
         if (!active) {
-            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_LOAD_FAILED,
+            logger.get().log(Level.WARNING, why(new Diagnostic(ErrorCode.PLUGIN_LOAD_FAILED,
                     "Module '" + plugin.getPluginName() + "' (version " + plugin.getVersion()
-                            + ") did not load because registerSelf() returned false.").render());
+                            + ") did not load because registerSelf() returned false.")).render());
         }
         return active;
     }
 
     void logModuleRegistrationFailure(UltiToolsPlugin plugin, Throwable failure) {
-        Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
-                "Module '" + plugin.getPluginName() + "' failed during registration", failure)
+        why(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
+                "Module '" + plugin.getPluginName() + "' failed during registration", failure), failure)
                 .log(logger.get(), Level.WARNING, failure);
         logger.get().log(Level.WARNING, "Module '" + plugin.getPluginName()
                 + "' was not loaded; see the preceding registration diagnostic.");

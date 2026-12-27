@@ -27,6 +27,8 @@ import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.exceptions.CommandException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.manager.StartProblem;
+import com.ultikits.ultitools.utils.ModuleFileTransactions;
 
 /**
  * The command that reloads UltiTools-API.
@@ -159,9 +161,54 @@ public class UltiToolsCommands extends BaseCommandExecutor {
 
     @CmdMapping(format = "list")
     public void listPlugins(@CmdSender CommandSender sender) {
-        List<UltiToolsPlugin> pluginList = UltiTools.getInstance().getPluginManager().getPluginList();
-        for (UltiToolsPlugin plugin : pluginList) {
+        PluginManager manager = UltiTools.getInstance().getPluginManager();
+        // Scripts count the loaded modules by these lines, so everything below is indented or marked.
+        for (UltiToolsPlugin plugin : manager.getPluginList()) {
             sender.sendMessage(plugin.getPluginName() + " " + plugin.getVersion());
+        }
+        for (JavaPlugin plugin : connectedExternalPlugins()) {
+            CommandRuntime.messages().send(sender, UL_LIST_EXTERNAL, Arg.string("plugin", plugin.getName()),
+                    Arg.string("version", plugin.getPluginMeta().getVersion()));
+        }
+        List<StartProblem> problems = manager.getStartProblems();
+        if (!problems.isEmpty()) {
+            CommandRuntime.messages().send(sender, UL_LIST_FAILED_TITLE, Arg.number("count", problems.size()));
+            problems.forEach(problem -> sendProblem(sender, problem));
+        }
+        listUnappliedChanges(sender);
+    }
+
+    private static void sendProblem(CommandSender sender, StartProblem problem) {
+        String name = problem.getVersion() == null ? problem.getName() : problem.getName() + " " + problem.getVersion();
+        if (problem.isExternal()) {
+            CommandRuntime.messages().send(sender, UL_LIST_FAILED_ENTRY_EXTERNAL, Arg.string("plugin", name));
+        } else if (problem.getFile() == null || problem.getFile().equals(name)) {
+            sender.sendMessage("  " + name);
+        } else {
+            CommandRuntime.messages().send(sender, UL_LIST_FAILED_ENTRY, Arg.string("module", name),
+                    Arg.string("file", problem.getFile()));
+        }
+        CommandRuntime.messages().send(sender, UL_LIST_FAILED_REASON, Arg.string("reason", problem.getReason()));
+        CommandRuntime.messages().send(sender, switch (problem.getKind()) {
+            case FILE -> UL_LIST_FAILED_FIX_FILE;
+            case VERSION -> UL_LIST_FAILED_FIX_VERSION;
+            case DEPENDENCY -> UL_LIST_FAILED_FIX_DEPENDENCY;
+            case AFTER_CYCLE -> UL_LIST_FAILED_FIX_AFTER_CYCLE;
+            case CONFIG -> UL_LIST_FAILED_FIX_CONFIG;
+            case DUPLICATE -> UL_LIST_FAILED_FIX_DUPLICATE;
+            case ERROR -> UL_LIST_FAILED_FIX_ERROR;
+        });
+    }
+
+    /** The {@code /upm} changes the last start could not make; the others are in {@code /upm pending}. */
+    private static void listUnappliedChanges(CommandSender sender) {
+        var transactions = UltiTools.getInstance().getModuleFileTransactions();
+        var unapplied = transactions == null ? List.<ModuleFileTransactions.StartOutcome>of()
+                : transactions.startOutcomes().stream()
+                        .filter(outcome -> outcome.result() != ModuleFileTransactions.StartOutcome.Result.APPLIED).toList();
+        if (!unapplied.isEmpty()) {
+            CommandRuntime.messages().send(sender, UL_LIST_CHANGES);
+            unapplied.forEach(outcome -> PluginInstallCommands.sendStartOutcome(sender, outcome));
         }
     }
 

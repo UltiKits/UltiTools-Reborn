@@ -87,7 +87,15 @@ public final class UltiToolsAPI {
         if (instance == null) {
             throw new IllegalStateException("UltiTools is not loaded! If it is installed, it was disabled or did not start; the server log above says why. Otherwise declare UltiTools as a dependency: dependencies.server.UltiTools in paper-plugin.yml, or depend: [UltiTools] in plugin.yml");
         }
-        ExternalPluginAdapter adapter = new ExternalPluginAdapter(plugin);
+        ExternalPluginAdapter adapter;
+        try {
+            adapter = new ExternalPluginAdapter(plugin);
+        } catch (RuntimeException | Error failure) {
+            if (plugin != null && instance.getPluginManager() != null) {
+                instance.getPluginManager().connectionFailed(plugin.getName(), failure);
+            }
+            throw failure;
+        }
         if (!reserveConnection(plugin, adapter)) {
             Bukkit.getLogger().log(Level.WARNING,
                     "[UltiTools-API] Plugin " + plugin.getName() + " is already connected. Ignoring duplicate connect().");

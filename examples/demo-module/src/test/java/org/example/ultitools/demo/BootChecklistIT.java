@@ -62,6 +62,9 @@ class BootChecklistIT {
         }
         assertEquals(0L, moduleCount(roster, BootChecklistFixtures.REQUIRED), roster);
         assertTrue(moduleCount(roster, DEMO) > 0, roster);
+        // The refused module is listed apart from the loaded ones: indented, with the reason from the log.
+        assertTrue(roster.lines().anyMatch(line -> line.startsWith("  " + BootChecklistFixtures.REQUIRED + " 1.0.0 (")), roster);
+        assertTrue(roster.lines().anyMatch(line -> line.startsWith("    Reason: [ULTI-6003] Module 'RequiredPluginProbe' requires Vault")), roster);
     }
 
     @Test

@@ -198,6 +198,22 @@ schedule:
   restart_in: "<yellow>服务器将在 <time> 后重启。"
   restart_cancelled: "<green>定时重启已取消。"
 ul:
+  list:
+    external: "<plugin> <version>（已连接的外部插件）"
+    changes: "<red>上次启动时没有生效的 /upm 改动（恢复的旧版要再重启一次才会加载）："
+    failed:
+      title: "<red>没有起来的（<count:'0'>）："
+      entry: "  <module>（<file>）"
+      entry_external: "  <plugin>（外部插件，没连上 UltiTools）"
+      reason: "<gray>    原因：<reason>"
+      fix:
+        file: "    怎么修：这个文件坏了或不是模块。重新下载，替换后重启服务器。"
+        version: "    怎么修：模块和当前的 UltiTools 版本对不上。更新较旧的那一个，再重启服务器。"
+        dependency: "    怎么修：先把原因里点名的模块或插件装好、启动成功，再重启服务器。"
+        after_cycle: "    怎么修：这个模块本身没有问题。修好或移走原因里点名的、互相依赖成环的模块，再重启服务器。"
+        config: "    怎么修：按原因里写的文件和设置改好配置，再重启服务器。"
+        duplicate: "    怎么修：这个模块已有另一份在运行。只留下要用的那一份，再重启服务器。"
+        error: "    怎么修：多半是模块或插件自己的问题。看启动日志里它的报错，发给它的作者。"
   reload:
     failed: "<red>模块 <module> 重载失败：<error>。详情见控制台。"
     done: "<green>模块 <module> 已重载"

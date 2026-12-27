@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -202,6 +203,60 @@ class ExternalPluginRefusalUnwindTest {
             UltiToolsAPI.disconnect(plugin);
             store.destroyAllOperators();
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {IllegalStateException.class, AssertionError.class})
+    void aFailedConnectionIsListedUntilThePluginConnects(Class<? extends Throwable> type) {
+        PluginManager manager = newPluginManager();
+        when(UltiTools.getInstance().getPluginManager()).thenReturn(manager);
+        var plugin = MockBukkit.loadSimple(ScanLifecyclePlugin.class);
+        Throwable failure = type == AssertionError.class ? new AssertionError("no arena") : new IllegalStateException("no arena");
+        plugin.duringScan = () -> ExternalPluginRefusalUnwindTest.<RuntimeException>sneakyThrow(failure);
+
+        var thrown = catchThrowable(() -> UltiToolsAPI.connect(plugin));
+
+        assertThat(thrown).isNotNull();
+        assertThat(manager.getStartProblems()).singleElement().satisfies(problem -> {
+            assertThat(problem.isExternal()).isTrue();
+            assertThat(problem.getName()).isEqualTo(plugin.getName());
+            assertThat(problem.getVersion()).isEqualTo(plugin.getPluginMeta().getVersion());
+            assertThat(problem.getFile()).isNull();
+            assertThat(problem.getReason()).startsWith("[ULTI-").contains("no arena");
+        });
+
+        plugin.duringScan = () -> {};
+        UltiToolsAPI.connect(plugin);
+        try {
+            assertThat(manager.getStartProblems()).isEmpty();
+            UltiToolsAPI.connect(plugin);
+            assertThat(manager.getStartProblems()).as("a repeated connect is not a failure").isEmpty();
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+    }
+
+    @Test
+    void aPluginWhoseMetadataCannotBeReadIsListedToo() {
+        PluginManager manager = newPluginManager();
+        when(UltiTools.getInstance().getPluginManager()).thenReturn(manager);
+        var plugin = mock(JavaPlugin.class);
+        var failure = new IllegalStateException("metadata unavailable");
+        when(plugin.getName()).thenReturn("MyMarket");
+        when(plugin.getDescription()).thenThrow(failure);
+
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin)).isSameAs(failure);
+
+        assertThat(manager.getStartProblems()).singleElement().satisfies(problem -> {
+            assertThat(problem.isExternal()).isTrue();
+            assertThat(problem.getName()).isEqualTo("MyMarket");
+            assertThat(problem.getReason()).contains("metadata unavailable");
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void sneakyThrow(Throwable failure) throws T {
+        throw (T) failure;
     }
 
     @Test
