@@ -402,6 +402,7 @@ class FrameworkCatalogueParityTest {
                         "command.reply.argument_error", // The supplied error already contains the wording.
                         "command.help.entry",           // The command format is printed verbatim.
                         "command.help.entry_described", // The module or plugin translates the description.
+                        "settings.label",               // Both names come from the owner of the toggle.
                         "ulticloud.login.separator",    // The divider consists of equals signs.
                         "ulticloud.login.uri",          // The verification URI is printed verbatim.
                         "ulticloud.login.code",         // The device code must be copied verbatim.

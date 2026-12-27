@@ -1123,6 +1123,7 @@ public class UltiTools extends JavaPlugin {
         commandManager.registerCoreCommand(new UltiToolsCommands());
         commandManager.registerCoreCommand(new PluginInstallCommands());
         commandManager.registerCoreCommand(new CloudLoginCommand());
+        pluginManager.startPlayerSettings(getLifecycleManager(), getConfig());
     }
 
     private void scheduleStartupMessages() {
@@ -1195,6 +1196,7 @@ public class UltiTools extends JavaPlugin {
         steps.run("stop the WebSocket", () -> stopWebsocket());
         if (pluginManager != null) {
             steps.run("close the plugin manager", pluginManager::close);
+            steps.run("store player settings", pluginManager::finishPlayerToggles);
         }
         // Plan 22-21: after the modules unloaded (each releases its player-link handler); the field is kept, so a late
         // call still reaches a stopped API that answers NOT_CONNECTED.
@@ -1323,7 +1325,10 @@ public class UltiTools extends JavaPlugin {
         if (features != null) {
             features.onReload();
         }
+        List<String> settings = problem == null ? pluginManager.reloadPlayerSettings(getConfig()) : List.of();
         List<String> summary = pluginManager.reloadAllAndReport();
+        // Adding nothing must leave the list as it is: only an unmodified summary keeps its console form.
+        settings.forEach(summary::add);
         if (problem != null) {
             String line = FrameworkMessages.plain(RELOAD_CONFIG_UNREADABLE, Arg.string("file", configFile().getPath()),
                     Arg.text("reason", problem));

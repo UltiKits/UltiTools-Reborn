@@ -2,6 +2,8 @@ package com.ultikits.ultitools.testkit.server;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.regex.Pattern;
 
 import static com.ultikits.ultitools.testkit.server.UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN;
@@ -21,6 +23,28 @@ class AdditionalPluginServerIT {
         assertThat(server.consoleLog()).content().containsSubsequence("also-install: plain plugin enabled",
                 "also-install: dependency plugin enabled and connected");
         server.assertNoErrors(STDERR_MARKER, PLUGIN_MARKER);
+    }
+
+    @Test
+    void thePlayerSettingsPageLeavesTheCommandToThePluginThatHasIt(RealServer server) throws Exception {
+        assertThat(timesGivenWay(server)).isPositive();
+        assertThat(server.console("settings")).contains("also-install: settings of the plain plugin");
+
+        // Reloading data packs builds all commands again.
+        long before = timesGivenWay(server);
+        server.console("minecraft:reload");
+        long start = System.nanoTime();
+        while (timesGivenWay(server) == before) {
+            assertThat(System.nanoTime() - start).as("waiting for the commands after the reload").isLessThan(30_000_000_000L);
+            Thread.sleep(100);
+        }
+        assertThat(server.console("settings")).contains("also-install: settings of the plain plugin");
+        server.assertNoErrors(STDERR_MARKER, PLUGIN_MARKER);
+    }
+
+    private static long timesGivenWay(RealServer server) throws IOException {
+        return Files.readAllLines(server.consoleLog()).stream()
+                .filter(line -> line.contains("alsoinstallplainfixture:settings") && line.contains("player-settings.command")).count();
     }
 
     @Test
