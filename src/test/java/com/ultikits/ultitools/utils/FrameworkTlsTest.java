@@ -167,11 +167,21 @@ class FrameworkTlsTest {
     void aTrustStoreNamedOnTheCommandLineStillApplies() throws Exception {
         Path store = startServer("localhost");
 
-        assertThat(downloadInNewJvm()).isEqualTo("completed: false");
+        assertThat(runInNewJvm(DownloadMain.class, "")).contains("framework completed: false");
         assertThat(requests).isEmpty();
-        assertThat(downloadInNewJvm("-Djavax.net.ssl.trustStore=" + store,
-                "-Djavax.net.ssl.trustStorePassword=" + PASSWORD)).isEqualTo("completed: true");
+        assertThat(runInNewJvm(DownloadMain.class, "", "-Djavax.net.ssl.trustStore=" + store,
+                "-Djavax.net.ssl.trustStorePassword=" + PASSWORD)).contains("framework completed: true");
         assertThat(requests).hasSize(1);
+    }
+
+    /** In a JVM of its own, because the framework keeps the settings of its first connection. */
+    @Test
+    void defaultsReplacedBeforeTheFirstConnectionDoNotChangeIt() throws Exception {
+        Path store = startServer("localhost");
+
+        assertThat(runInNewJvm(ReplacedDefaultsMain.class, store.toString()))
+                .contains("framework completed: false", "plain connection: 200");
+        assertThat(requests).as("only the plain connection arrives").hasSize(1);
     }
 
     @Test
@@ -197,6 +207,10 @@ class FrameworkTlsTest {
 
     /** Replaces all three process-wide defaults with ones that accept this test's certificate. */
     private void replaceProcessWideDefaults() {
+        replaceProcessWideDefaults(accepting);
+    }
+
+    private static void replaceProcessWideDefaults(SSLContext accepting) {
         HttpsURLConnection.setDefaultSSLSocketFactory(accepting.getSocketFactory());
         HttpsURLConnection.setDefaultHostnameVerifier((host, session) -> true);
         SSLContext.setDefault(accepting);
@@ -214,12 +228,9 @@ class FrameworkTlsTest {
         KeyStore keys = KeyStore.getInstance(store.toFile(), PASSWORD.toCharArray());
         var keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         keyManagers.init(keys, PASSWORD.toCharArray());
-        var trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-        trustManagers.init(keys);
         var serving = SSLContext.getInstance("TLSv1.3");
         serving.init(keyManagers.getKeyManagers(), null, null);
-        accepting = SSLContext.getInstance("TLSv1.3");
-        accepting.init(null, trustManagers.getTrustManagers(), null);
+        accepting = accepting(keys);
 
         // A test server that listens on loopback only; nothing is requested here.
         // nosemgrep: java_ssrf_rule-SSRF
@@ -237,6 +248,15 @@ class FrameworkTlsTest {
         HttpRequestUtils.setBaseUrlForTesting("https://localhost:" + port());
         PluginInstallUtils.setBaseUrlForTesting("https://localhost:" + port());
         return store;
+    }
+
+    /** @return a context that accepts the certificate in {@code keys} */
+    private static SSLContext accepting(KeyStore keys) throws Exception {
+        var trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trustManagers.init(keys);
+        var context = SSLContext.getInstance("TLSv1.3");
+        context.init(null, trustManagers.getTrustManagers(), null);
+        return context;
     }
 
     private int port() {
@@ -296,20 +316,19 @@ class FrameworkTlsTest {
         return answered.get(15, TimeUnit.SECONDS);
     }
 
-    private String downloadInNewJvm(String... options) throws Exception {
+    /** @return the output lines of {@code main}, started with the URL, a target file and {@code argument} */
+    private List<String> runInNewJvm(Class<?> main, String argument, String... options) throws Exception {
         Path output = dir.resolve("output");
         List<String> command = new ArrayList<>(List.of(javaTool("java"), "-cp",
                 System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"))));
         command.addAll(List.of(options));
-        command.addAll(List.of(DownloadMain.class.getName(), url(port()), dir.resolve("child.jar").toString()));
+        command.addAll(List.of(main.getName(), url(port()), dir.resolve("child.jar").toString(), argument));
         // Fixed executable and entry point, separate arguments, no shell.
         // nosemgrep: java_inject_rule-CommandInjection, java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
         Process child = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile()).start();
         try {
             assertThat(child.waitFor(30, TimeUnit.SECONDS)).as("child exited").isTrue();
-            List<String> lines = Files.readAllLines(output);
-            assertThat(lines).isNotEmpty();
-            return lines.getLast();
+            return Files.readAllLines(output);
         } finally {
             child.destroyForcibly();
         }
@@ -318,7 +337,17 @@ class FrameworkTlsTest {
     /** One catalogue download in a JVM of its own, whose TLS settings come from its command line. */
     public static final class DownloadMain {
         public static void main(String[] args) {
-            System.out.println("completed: " + downloaded(args[0], Path.of(args[1])));
+            System.out.println("framework completed: " + downloaded(args[0], Path.of(args[1])));
+        }
+    }
+
+    /** Replaces the process-wide defaults first, then opens the first framework connection and a plain one. */
+    public static final class ReplacedDefaultsMain {
+        public static void main(String[] args) throws Exception {
+            replaceProcessWideDefaults(accepting(KeyStore.getInstance(Path.of(args[2]).toFile(), PASSWORD.toCharArray())));
+            System.out.println("framework completed: " + downloaded(args[0], Path.of(args[1])));
+            var plain = (HttpsURLConnection) URI.create(args[0]).toURL().openConnection();
+            System.out.println("plain connection: " + plain.getResponseCode());
         }
     }
 }

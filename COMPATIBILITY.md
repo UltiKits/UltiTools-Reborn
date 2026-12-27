@@ -926,19 +926,18 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### UltiCloud and mail (7.13.1)
 
-- As of 7.13.1, email over SSL or STARTTLS uses the default certificate settings of Java, as they were fixed when the
-  server process first used an encrypted connection. Previously it followed the process-wide settings, which other
+- As of 7.13.1, email over SSL or STARTTLS uses Java's default certificate settings, as they were fixed when the server
+  process first used them. Previously it followed the process-wide settings, which other
   plugins can replace while the server runs. If your mail server uses a certificate that Java does not trust, such as a
-  self-signed one, sending and `EmailService#testConnection()` return `false`, even when another plugin in the same
-  process accepts that certificate. Import the certificate into Java's trust store, or start the server with
-  `-Djavax.net.ssl.trustStore` naming a store that contains it. That store replaces Java's own, so start from a copy of
-  Java's `cacerts`. Module authors and connected external plugins that use `EmailService` need no code change. A
-  replacement `EmailService` implementation is not affected.
+  self-signed one, sending and `EmailService#testConnection()` return `false`. Import the certificate into Java's trust
+  store, or start the server with `-Djavax.net.ssl.trustStore` naming a store that contains it. That store replaces
+  Java's own, so start from a copy of Java's `cacerts`. Module authors and connected external plugins that use
+  `EmailService` need no code change. A replacement `EmailService` implementation is not affected.
 - As of 7.13.1, the same settings apply to the framework's other encrypted connections: UltiCloud sign-in and the panel
   connection, the module catalogue and module downloads, `HttpDownloadUtils`, and bStats. Most servers need no change.
   Certificates imported into Java's trust store, `-Djavax.net.ssl.trustStore`, `-Djavax.net.ssl.keyStore` and
-  `-Dhttps.proxyHost` work as before. A `javax.net.ssl.*` system property that a plugin sets before the first encrypted
-  connection of the process still counts.
+  `-Dhttps.proxyHost` work as before. A `javax.net.ssl.*` system property that a plugin sets before the process first
+  uses Java's default certificate settings still counts.
 - As of 7.13.1, `HttpDownloadUtils` no longer follows process-wide certificate settings that your module or external
   plugin replaced. To download from a server whose certificate Java does not trust, open the connection in your own
   code and give it its own settings.

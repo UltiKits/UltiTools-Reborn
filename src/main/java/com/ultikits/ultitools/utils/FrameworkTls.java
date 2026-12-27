@@ -14,7 +14,7 @@ import org.jetbrains.annotations.ApiStatus;
 /**
  * The TLS settings of every encrypted connection the framework opens itself (as of 7.13.1).
  * <p>
- * They are the Java default settings as fixed when this process first used an encrypted connection:
+ * They are Java's default certificate settings as fixed when this process first used them:
  * Java's trust store, or the stores that {@code javax.net.ssl.trustStore} and
  * {@code javax.net.ssl.keyStore} named at that moment. A system property changed before then applies
  * here as well. The replaceable process-wide defaults ({@link SSLContext#setDefault},
