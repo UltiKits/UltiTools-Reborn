@@ -46,6 +46,8 @@ public final class FakePaper {
 
     private static void runServer(String[] args) throws Exception {
         Files.writeString(Path.of("paper.pid"), Long.toString(ProcessHandle.current().pid()));
+        // A crash runs no shutdown hooks; a polite termination would.
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("Fixture shutdown hook ran")));
         if (!Boolean.getBoolean("com.mojang.eula.agree") || !Arrays.equals(args, new String[]{"--nogui"})) {
             throw new IllegalStateException("Unexpected server launch arguments");
         }
@@ -88,7 +90,15 @@ public final class FakePaper {
             System.err.println("java.io.IOException: fixture info cause");
             System.err.println("\tat example.Fixture.lookup(Fixture.java:40)");
         }
+        if (mode.equals("chatty")) {
+            for (int line = 0; line < 300; line++) {
+                System.out.println("[10:00:00 INFO]: Harmless startup line " + line);
+            }
+        }
         System.err.println("[10:00:01 INFO]: Done (0.1s)! For help, type \"help\"");
+        if (mode.contains("late-error")) {
+            System.err.println("[10:00:01 ERROR]: Fixture failed right after readiness");
+        }
         if (mode.equals("errors")) {
             System.err.println("SEVERE: after readiness");
         }
@@ -115,7 +125,14 @@ public final class FakePaper {
             if (mode.equals("ignore-stop")) {
                 Thread.sleep(Long.MAX_VALUE);
             }
+            if (mode.contains("error-on-stop")) {
+                System.err.println("[10:00:03 ERROR]: Fixture failed while disabling");
+            }
             System.out.println("Fixture stopped");
+            System.out.flush();
+            if (mode.equals("exit-on-stop")) {
+                System.exit(70);
+            }
         }
     }
 
@@ -161,6 +178,16 @@ public final class FakePaper {
 
     private static void replyToConsole(String id, String value) {
         System.err.println("[10:00:02 INFO]: unrelated concurrent log during " + value);
+        if (value.equals("halt")) {
+            Runtime.getRuntime().halt(1);
+        }
+        if (value.equals("partial")) {
+            // One write, so the reply cannot be read before the unfinished line behind it is in the pipe.
+            byte[] output = (replyLine(id, "OK", "") + System.lineSeparator() + "half a line").getBytes(UTF_8);
+            System.out.write(output, 0, output.length);
+            System.out.flush();
+            return;
+        }
         if (value.startsWith("echo ")) {
             reply(id, "OK", value.substring(5) + "\nsecond line");
         } else if (value.equals("silent")) {
@@ -172,7 +199,11 @@ public final class FakePaper {
     }
 
     private static void reply(String id, String status, String payload) {
+        System.out.println(replyLine(id, status, payload));
+    }
+
+    private static String replyLine(String id, String status, String payload) {
         String encoded = payload.isEmpty() ? "-" : Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(UTF_8));
-        System.out.println("[10:00:02 INFO]: [UltiToolsTestProbe] ULTITOOLS_TEST_PROBE_V1 " + id + " " + status + " " + encoded);
+        return "[10:00:02 INFO]: [UltiToolsTestProbe] ULTITOOLS_TEST_PROBE_V1 " + id + " " + status + " " + encoded;
     }
 }

@@ -336,6 +336,10 @@
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/plugin/DependentFixturePlugin.class"/>
                                     <fileset dir="src/test/resources/additional-server-fixtures/dependent" includes="plugin.yml"/>
                                 </jar>
+                                <jar destfile="${additionalServerFixtures}/restart-module.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/restart/module/*.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/restart-module" includes="plugin.yml"/>
+                                </jar>
                                 <mkdir dir="${externalPluginFixtures}"/>
                                 <jar destfile="${externalPluginFixtures}/bukkit.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
@@ -350,6 +354,10 @@
                                 <jar destfile="${externalPluginFixtures}/test-player.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/testplayer/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/test-player" includes="plugin.yml"/>
+                                </jar>
+                                <jar destfile="${externalPluginFixtures}/restart.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/restart/plugin/*.class"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/restart" includes="plugin.yml"/>
                                 </jar>
                                 <jar destfile="${externalPluginFixtures}/missing-dependency.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
@@ -506,6 +514,30 @@
                             <summaryFile>${project.build.directory}/failsafe-reports/test-player/failsafe-summary.xml</summaryFile>
                             <systemPropertyVariables>
                                 <ultitools.test.moduleJar>${externalPluginFixtures}/test-player.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>restart-plugin</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/RestartServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/restart-plugin</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/restart-plugin/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${externalPluginFixtures}/restart.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>restart-module</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/RestartModuleServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/restart-module</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/restart-module/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${additionalServerFixtures}/restart-module.jar</ultitools.test.moduleJar>
                             </systemPropertyVariables>
                         </configuration>
                     </execution>

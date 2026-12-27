@@ -494,7 +494,9 @@ jobs:
           failsafe:integration-test@paper-external-plugin failsafe:verify@paper-external-plugin \
           failsafe:integration-test@also-install-plugin failsafe:verify@also-install-plugin \
           failsafe:integration-test@also-install-module failsafe:verify@also-install-module \
-          failsafe:integration-test@test-player failsafe:verify@test-player
+          failsafe:integration-test@test-player failsafe:verify@test-player \
+          failsafe:integration-test@restart-plugin failsafe:verify@restart-plugin \
+          failsafe:integration-test@restart-module failsafe:verify@restart-module
 
     - name: Check the real-server test passed and print startup/shutdown milliseconds
       if: steps.changes.outputs.build == 'true'
@@ -509,7 +511,9 @@ jobs:
           --require-executed paper "$package.ExternalPluginServerIT" \
           --require-executed also-install-plugin "$package.AdditionalPluginServerIT" \
           --require-executed also-install-module "$package.ModuleAServerIT" \
-          --require-executed test-player "$package.TestPlayerServerIT"
+          --require-executed test-player "$package.TestPlayerServerIT" \
+          --require-executed restart-plugin "$package.RestartServerIT" \
+          --require-executed restart-module "$package.RestartModuleServerIT"
 
     - name: Check installed JARs after demo verification
       if: steps.changes.outputs.build == 'true'

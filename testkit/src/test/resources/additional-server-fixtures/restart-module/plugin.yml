@@ -1,0 +1,4 @@
+name: TestKitRestartModule
+main: example.restart.module.RestartFixtureModule
+version: '1.0'
+api-version: 700
