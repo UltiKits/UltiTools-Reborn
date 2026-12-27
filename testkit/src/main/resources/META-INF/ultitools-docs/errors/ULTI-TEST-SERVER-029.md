@@ -3,7 +3,7 @@
 ## What happened
 
 The test used or stopped a server that it had already stopped, or called `start()` while the server was running. If
-the last `start()` or `restart()` failed, that failure is the cause of this one; fix it first.
+the last start or stop failed, that failure is the cause of this one; fix it first.
 
 ## How to fix
 

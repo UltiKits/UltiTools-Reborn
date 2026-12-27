@@ -121,12 +121,14 @@ void aConfirmedGuildSurvivesACrash(RealServer server) {
   the log after the automatic stop at the end of the class.
 - On a normal stop, plugins receive no `PlayerQuitEvent` for players who are still online.
 - To crash at an exact line, call `Runtime.getRuntime().halt(1)` in a test-only command, then `start()`.
+  As in a real crash, processes your plugin started itself keep running; end them in the test.
 - Add a control: a value your code deliberately does not save must be gone after the restart.
 - Start the server again before the test ends, and `join` players again. Do not run such tests in parallel, and do
   not let them depend on their order: use a different value in each test and look for it with `contains`.
 - `console(...)` does not wait for a command marked `@RunAsync`. Right after it returns, `kill()` can come before the
   command has stored anything; wait for a visible result first.
-- `kill()` is not a power failure. Paper's last log lines before it can be missing. The separating lines in
+- `kill()` is not a power failure. Paper's last log lines before it can be missing, also errors: call
+  `assertNoErrors()` before `kill()` to find those. The separating lines in
   `console.log` may change; do not assert them.
 
 ## Test players

@@ -183,7 +183,7 @@ final class ServerProcess {
         try {
             descendants = process.descendants().toList();
             if (hasExited()) {
-                throw exited("before stop was requested");
+                throw exitedOnItsOwn("before stop was requested");
             }
             send("stop");
             if (!process.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
@@ -209,7 +209,7 @@ final class ServerProcess {
     void kill() {
         if (hasExited()) {
             stopped.set(true);
-            throw cleanUp(exited("before kill was requested"), List.of());
+            throw cleanUp(exitedOnItsOwn("before kill was requested"), List.of());
         }
         release();
     }
@@ -260,7 +260,16 @@ final class ServerProcess {
     }
 
     private ServerDiagnostic.Failure exited(String when) {
-        return ServerDiagnostic.EXIT.failure("Paper exited " + when + " (exit code " + process.exitValue() + "); log: " + log);
+        return ServerDiagnostic.EXIT.failure(describeExit(when));
+    }
+
+    private ServerDiagnostic.Failure exitedOnItsOwn(String when) {
+        return ServerDiagnostic.EXIT.failureWithFix(describeExit(when), "If a test command ended the server on purpose,"
+                + " call start() next. Otherwise inspect console.log and fix the reported server error.");
+    }
+
+    private String describeExit(String when) {
+        return "Paper exited " + when + " (exit code " + process.exitValue() + "); log: " + log;
     }
 
     private <T extends Throwable> T cleanUp(T primary, List<ProcessHandle> descendants) {

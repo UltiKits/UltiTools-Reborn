@@ -26,6 +26,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
  */
 @ApiStatus.Experimental
 public final class RealServer {
+    private static final String NOT_STARTED = "did not start";
     private final Path directory;
     private final Path consoleLog;
     private final Supplier<ServerProcess> launcher;
@@ -37,7 +38,8 @@ public final class RealServer {
     private volatile int launch = 1;
     /** How the server ended, for the transcript; null while it is meant to run. */
     private volatile String ended;
-    private volatile Throwable startFailure;
+    /** Why the last start or stop failed, or null. */
+    private volatile RuntimeException failure;
 
     private RealServer(Path directory, Path consoleLog, Supplier<ServerProcess> launcher, List<String> allowedErrors,
                        ServerArtifacts artifacts) {
@@ -163,7 +165,8 @@ public final class RealServer {
 
     /**
      * Ends the server process at once, as a crash does: no plugin is disabled and nothing is saved. This is not a
-     * power failure: files the process had already written stay written. Paper's last log lines can be missing.
+     * power failure: files the process had already written stay written. Paper's last log lines can be missing, so
+     * call {@link #assertNoErrors()} first to find errors logged before the kill.
      * {@link #console} does not wait for asynchronous commands, so their work may not be stored yet.
      *
      * @throws IllegalStateException if the server is not running or had already exited
@@ -171,8 +174,7 @@ public final class RealServer {
      */
     public synchronized void kill() {
         requireRunning();
-        ended = "was killed";
-        process.kill();
+        end("was killed", process::kill);
     }
 
     /**
@@ -201,16 +203,16 @@ public final class RealServer {
             Files.writeString(consoleLog, "----- UltiTools test kit: server " + ended + "; starting it again -----"
                     + System.lineSeparator(), CREATE, APPEND);
             process = launcher.get();
-            startFailure = null;
+            failure = null;
             ended = null;
             return;
-        } catch (IOException failure) {
-            failed = ServerDiagnostic.SERVER_IO.failure("Could not write to " + consoleLog, failure);
-        } catch (RuntimeException failure) {
-            failed = failure;
+        } catch (IOException unwritable) {
+            failed = ServerDiagnostic.SERVER_IO.failure("Could not write to " + consoleLog, unwritable);
+        } catch (RuntimeException startFailure) {
+            failed = startFailure;
         }
-        startFailure = failed;
-        ended = "did not start";
+        failure = failed;
+        ended = NOT_STARTED;
         throw failed;
     }
 
@@ -227,9 +229,10 @@ public final class RealServer {
 
     private void requireRunning() {
         if (ended != null) {
-            Throwable cause = startFailure;
-            throw ServerDiagnostic.NOT_RUNNING.failure("The test server is not running: "
-                    + (cause == null ? "the test stopped it." : "the last start() failed."), cause);
+            Throwable cause = failure;
+            String reason = cause == null ? "the test stopped it."
+                    : NOT_STARTED.equals(ended) ? "the last start() failed." : "stopping it failed.";
+            throw ServerDiagnostic.NOT_RUNNING.failure("The test server is not running: " + reason, cause);
         }
     }
 
@@ -386,8 +389,21 @@ public final class RealServer {
     /** Does nothing if the test already stopped the server. */
     synchronized void stop(Duration timeout) {
         if (ended == null) {
-            ended = "was stopped";
-            process.stop(timeout);
+            end("was stopped", () -> process.stop(timeout));
         }
+    }
+
+    private void end(String how, Runnable action) {
+        ended = how;
+        try {
+            action.run();
+        } catch (RuntimeException stopFailure) {
+            failure = stopFailure;
+            throw stopFailure;
+        }
+    }
+
+    boolean hasExited() {
+        return process.hasExited();
     }
 }

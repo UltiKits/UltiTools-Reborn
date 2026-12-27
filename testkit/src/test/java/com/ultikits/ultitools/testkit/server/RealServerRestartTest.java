@@ -147,7 +147,9 @@ class RealServerRestartTest {
     @Test
     void aServerThatCrashedItselfCanBeStartedAgain() throws IOException {
         launch("normal");
+        TestPlayer player = server.join("Alex");
         assertThatThrownBy(() -> server.console("halt")).hasMessageContaining("ULTI-TEST-SERVER-016");
+        player.disconnect();
         server.start();
         assertThat(server.consoleLog()).content().contains("server exited on its own (exit code 1); starting it again");
 
@@ -157,8 +159,9 @@ class RealServerRestartTest {
         server.start();
 
         assertThatThrownBy(() -> server.console("halt")).hasMessageContaining("ULTI-TEST-SERVER-016");
-        assertThatThrownBy(server::restart).hasMessageContainingAll("ULTI-TEST-SERVER-008", "before stop was requested");
-        assertNotRunning(() -> server.console("silent"), "the test stopped it");
+        assertThatThrownBy(server::restart).hasMessageContainingAll("ULTI-TEST-SERVER-008", "before stop was requested",
+                "How to fix: If a test command ended the server on purpose, call start() next.");
+        assertStoppingFailed("before stop was requested");
         server.start();
         server.assertNoErrors();
     }
@@ -171,6 +174,7 @@ class RealServerRestartTest {
         server.start();
         server.shutdownTimeout(Duration.ofMillis(500));
         assertThatThrownBy(server::stop).hasMessageContainingAll("ULTI-TEST-SERVER-009", "PT0.5S");
+        assertStoppingFailed("PT0.5S");
         ServerFixtures.assertStopped(server.pid());
         mode("normal");
         server.start();
@@ -214,6 +218,11 @@ class RealServerRestartTest {
     private static void assertStale(ThrowingCallable call) {
         assertThatThrownBy(call).isInstanceOf(IllegalStateException.class).hasMessageContainingAll(
                 "ULTI-TEST-SERVER-025", "Alex joined before the server stopped. Join again after start().");
+    }
+
+    private void assertStoppingFailed(String reason) {
+        assertThatThrownBy(() -> server.console("silent")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContainingAll("ULTI-TEST-SERVER-029", "stopping it failed").cause().hasMessageContaining(reason);
     }
 
     private static void assertNotRunning(ThrowingCallable call, String reason) {

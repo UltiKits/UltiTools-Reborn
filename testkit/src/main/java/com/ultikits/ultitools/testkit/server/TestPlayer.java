@@ -114,7 +114,7 @@ public final class TestPlayer {
      * already disconnected, also because the server stopped since. The name can then join again.
      */
     public void disconnect() {
-        if (joinedThisLaunch()) {
+        if (joinedThisLaunch() && !server.hasExited()) {
             server.playerOperation("leave", name);
         }
     }
