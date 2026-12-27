@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
 import static com.ultikits.ultitools.manager.ModuleRegistration.moduleAssemblyFailure;
+import static com.ultikits.ultitools.manager.StartProblems.why;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
@@ -110,6 +111,8 @@ public class PluginManager {
 
     /** Copies skipped by discovery because their module's classes load from another JAR. */
     int duplicateCopiesSkipped;
+
+    final StartProblems startProblems = new StartProblems();
 
     /**
      * What the start-up scan read: per declared main class, every JAR in the modules folder that
@@ -331,6 +334,30 @@ public class PluginManager {
      */
     public List<UltiToolsPlugin> getPluginList() {
         return Collections.unmodifiableList(new ArrayList<>(pluginList));
+    }
+
+    /**
+     * The modules and external plugins that did not start since the server started, in the order they failed.
+     * One that starts later is no longer in the list. Read only, and safe from any thread.
+     *
+     * @return an immutable snapshot
+     * @since 7.13.0
+     */
+    @ApiStatus.Internal
+    public List<StartProblem> getStartProblems() {
+        return startProblems.list();
+    }
+
+    /**
+     * Records a connection that failed before {@link #registerExternal(ExternalPluginAdapter)} could be called.
+     *
+     * @param plugin  the external plugin
+     * @param failure what {@code UltiToolsAPI.connect} throws
+     * @since 7.13.0
+     */
+    @ApiStatus.Internal
+    public void connectionFailed(JavaPlugin plugin, Throwable failure) {
+        startProblems.connectionFailed(plugin, failure);
     }
 
     /**
@@ -689,8 +716,8 @@ public class PluginManager {
         String bootstrapHint = moduleDiscovery().bootstrapRefusalHint(this, pluginJar, false);
         // Validate jar file security
         if (!SecurityPolicy.isValidModuleJar(pluginJar)) {
-            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_JAR_INVALID,
-                    "Module JAR '" + pluginJar.getName() + "' failed validation; refusing to load." + bootstrapHint).render());
+            Bukkit.getLogger().log(Level.SEVERE, why(new Diagnostic(ErrorCode.MODULE_JAR_INVALID,
+                    "Module JAR '" + pluginJar.getName() + "' failed validation; refusing to load." + bootstrapHint)).render());
             return null;
         }
 
@@ -698,9 +725,9 @@ public class PluginManager {
         PluginYmlReader.PluginYmlInfo ymlInfo = admission.getMetadata();
         String mainClassName = ymlInfo.getMain();
         if (mainClassName == null || mainClassName.trim().isEmpty()) {
-            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+            Bukkit.getLogger().log(Level.SEVERE, why(new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
                     "Module '" + pluginJar.getName() + "' has no readable plugin.yml, "
-                            + "or its plugin.yml has no 'main:' entry -- refusing to load." + bootstrapHint).render());
+                            + "or its plugin.yml has no 'main:' entry -- refusing to load." + bootstrapHint)).render());
             return null;
         }
         // #516: kept per main class, whether or not the class loads, so an uninstall can find every
@@ -712,22 +739,25 @@ public class PluginManager {
             if (admission.getApiLevel() == null) {
                 String raw = ymlInfo.getApiVersion();
                 Text read = raw == null ? Text.of(MODULE_API_VERSION_UNREADABLE) : Text.plain("'" + raw + "'");
-                Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_API_LEVEL_INVALID,
+                Bukkit.getLogger().log(Level.SEVERE, why(new Diagnostic(ErrorCode.MODULE_API_LEVEL_INVALID,
                         FrameworkMessages.plain(MODULE_API_VERSION_INVALID,
                                 Arg.string("module", pluginJar.getName()), Arg.text("read", read),
                                 Arg.string("framework_version", String.valueOf(frameworkVersion)),
-                                Arg.number("min_level", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL))).render());
+                                Arg.number("min_level", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL)))).render());
             } else {
-                Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_LOW,
+                Bukkit.getLogger().log(Level.SEVERE, why(new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_LOW,
                         FrameworkMessages.plain(MODULE_API_VERSION_TOO_LOW,
                                 Arg.string("module", pluginJar.getName()), Arg.number("level", admission.getApiLevel()),
                                 Arg.number("min_level", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL),
-                                Arg.string("framework_version", String.valueOf(frameworkVersion)))).render());
+                                Arg.string("framework_version", String.valueOf(frameworkVersion))))).render());
             }
             return null;
         }
 
         if (admission.getBootstrapFailure() != null) {
+            // The line below points at the earlier report of this failure; the reason itself is in the exception.
+            StartProblems.note(() -> Diagnostic.fromFailure(ErrorCode.MODULE_BOOTSTRAP_FAILED, "Module '" + pluginJar.getName()
+                    + "' failed in its bootstrap phase", admission.getBootstrapFailure()), admission.getBootstrapFailure());
             Bukkit.getLogger().log(Level.SEVERE, "[UltiTools-API] "
                     + FrameworkMessages.plain(MODULE_BOOTSTRAP_FAILED, Arg.string("module", pluginJar.getName())));
             return null;
@@ -740,9 +770,9 @@ public class PluginManager {
             if (!UltiToolsPlugin.class.isAssignableFrom(aClass)
                     || aClass.isInterface()
                     || Modifier.isAbstract(aClass.getModifiers())) {
-                Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_MAIN_TYPE_INVALID,
+                Bukkit.getLogger().log(Level.SEVERE, why(new Diagnostic(ErrorCode.MODULE_MAIN_TYPE_INVALID,
                         "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
-                                + "' in plugin.yml, but that class is not a concrete UltiToolsPlugin -- refusing to load." + bootstrapHint)
+                                + "' in plugin.yml, but that class is not a concrete UltiToolsPlugin -- refusing to load." + bootstrapHint))
                         .render());
                 return null;
             }
@@ -775,10 +805,10 @@ public class PluginManager {
                             + actualJarFile.getName() + "'");
                     return null;
                 }
-                Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_MAIN_CLASS_FOREIGN,
+                Bukkit.getLogger().log(Level.SEVERE, why(new Diagnostic(ErrorCode.MODULE_MAIN_CLASS_FOREIGN,
                         "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
                                 + "', but that class belongs to a different module JAR ('" + actualJarFile.getName()
-                                + "') -- refusing to load." + bootstrapHint).render());
+                                + "') -- refusing to load." + bootstrapHint)).render());
                 return null;
             }
             if (actualJarFile != null) {
@@ -795,8 +825,8 @@ public class PluginManager {
                 // SEVERE also keeps SystemLogHandler from filing this as a framework error report
                 // -- the defect is a version mismatch, not a framework fault.
                 Bukkit.getLogger().log(Level.SEVERE,
-                        new Diagnostic(ErrorCode.MODULE_API_LINKAGE_MISMATCH,
-                                moduleDiscovery().frameworkApiMismatchRefusal(pluginJar, ymlInfo, mainClassName, frameworkFailure) + bootstrapHint).render());
+                        why(new Diagnostic(ErrorCode.MODULE_API_LINKAGE_MISMATCH,
+                                moduleDiscovery().frameworkApiMismatchRefusal(pluginJar, ymlInfo, mainClassName, frameworkFailure) + bootstrapHint)).render());
                 Bukkit.getLogger().log(Level.FINE,
                     "[UltiTools-API] Linkage failure behind the refusal of module '" + pluginJar.getName() + "'", e);
                 return null;
@@ -804,7 +834,7 @@ public class PluginManager {
             Diagnostic diagnostic = Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
                     "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
                             + "' in plugin.yml, but it could not be loaded", e);
-            new Diagnostic(diagnostic.code(), diagnostic.whatHappened() + bootstrapHint).log(Bukkit.getLogger(), Level.SEVERE, e);
+            why(new Diagnostic(diagnostic.code(), diagnostic.whatHappened() + bootstrapHint), e).log(Bukkit.getLogger(), Level.SEVERE, e);
             return null;
         } catch (SecurityException e) {
             // Name-format validation or the classloader (for example, package sealing) can reject the class.
@@ -813,7 +843,7 @@ public class PluginManager {
             Diagnostic diagnostic = Diagnostic.fromFailure(fallback,
                     "Class loading rejected declared main class '" + mainClassName
                             + "' in plugin.yml for module '" + pluginJar.getName() + "'", e);
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(diagnostic.code(), diagnostic.whatHappened() + bootstrapHint).render());
+            Bukkit.getLogger().log(Level.WARNING, why(new Diagnostic(diagnostic.code(), diagnostic.whatHappened() + bootstrapHint), e).render());
             return null;
         }
     }

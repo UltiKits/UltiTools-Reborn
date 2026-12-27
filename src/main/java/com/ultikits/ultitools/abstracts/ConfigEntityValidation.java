@@ -12,7 +12,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -34,6 +33,7 @@ import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import com.ultikits.ultitools.utils.SecretNames;
 
 
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
@@ -403,12 +403,7 @@ final class ConfigEntityValidation {
      * the server, not just the console.
      */
     boolean isSecretShapedFieldName(String fieldName) {
-        String lower = fieldName.toLowerCase(Locale.ROOT);
-        return lower.contains("password") || lower.contains("secret")
-                || lower.contains("token") || lower.contains("credential")
-                || lower.contains("apikey") || lower.contains("api_key")
-                || lower.contains("key") || lower.contains("auth")
-                || lower.contains("private") || lower.contains("cert");
+        return SecretNames.matches(fieldName);
     }
 
     /**

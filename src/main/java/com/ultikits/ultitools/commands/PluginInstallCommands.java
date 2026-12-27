@@ -407,7 +407,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         };
     }
 
-    private static void sendStartOutcome(CommandSender sender, StartOutcome outcome) {
+    static void sendStartOutcome(CommandSender sender, StartOutcome outcome) {
         MessageKey key = switch (outcome.result()) {
             case APPLIED -> switch (outcome.kind()) {
                 case INSTALL -> UpmKeys.PENDING_LAST_START_APPLIED_INSTALL;

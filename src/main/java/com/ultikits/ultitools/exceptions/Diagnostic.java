@@ -293,7 +293,8 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         return cause == null ? failure : cause;
     }
 
-    private static @Nullable Throwable causeOf(Throwable failure) {
+    /** Returns the cause, or {@code null} when there is none or the exception fails to tell it. */
+    public static @Nullable Throwable causeOf(Throwable failure) {
         try {
             return failure.getCause();
         } catch (VirtualMachineError fatal) {

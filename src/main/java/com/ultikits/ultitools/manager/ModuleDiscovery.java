@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
+import static com.ultikits.ultitools.manager.StartProblems.why;
 import com.ultikits.ultitools.manager.PluginManager.ModuleMessages;
 import com.ultikits.ultitools.text.Arg;
 
@@ -93,16 +94,16 @@ final class ModuleDiscovery {
         // Sort plugins by dependencies using Kahn's algorithm
         RegistrationGraph graph = new RegistrationGraph();
         var sortedPlugins = sortPluginsByDependencies(manager, manager.pluginClassList, graph);
+        recordExcluded(manager, sortedPlugins, graph);
         Map<String, String> blockedBy = new HashMap<>();
         for (Class<? extends UltiToolsPlugin> pluginClass : sortedPlugins) {
             String id = pluginClass.getName();
             String dependency = blockedBy.get(id);
             if (dependency != null) {
-                logger.get().log(Level.SEVERE, new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
-                        "Cannot load module '" + graph.diagnosticName(id)
-                                + "' because required module '" + graph.diagnosticName(dependency)
-                                + "' failed to load." + bootstrapRefusalHint(manager,
-                                        ModuleEntityDiscovery.resolveOwnJarFile(pluginClass), true)).render());
+                Diagnostic refusal = graph.dependencyFailed(id, dependency, bootstrapRefusalHint(manager,
+                        ModuleEntityDiscovery.resolveOwnJarFile(pluginClass), true));
+                logger.get().log(Level.SEVERE, refusal.render());
+                manager.startProblems.moduleFailed(pluginClass, null, new StartProblems.Refusal(refusal, null));
             } else if (manager.register(pluginClass)) {
                 success++;
                 continue;
@@ -118,6 +119,19 @@ final class ModuleDiscovery {
                 String.format("[UltiTools-API] Succeeded loaded %d, Failed %d.", success,
                         manager.discoveryRefusals + manager.pluginClassList.size() - success)
         );
+    }
+
+    /** Records each module that dependency resolution left out; one log paragraph names them all together. */
+    private static void recordExcluded(PluginManager manager, List<Class<? extends UltiToolsPlugin>> sorted,
+            RegistrationGraph graph) {
+        for (Class<? extends UltiToolsPlugin> excluded : manager.pluginClassList) {
+            if (!sorted.contains(excluded)) {
+                String id = excluded.getName();
+                manager.startProblems.moduleFailed(excluded, null, new StartProblems.Refusal(
+                        graph.refusals.getOrDefault(id, StartProblems.UNKNOWN.reason()),
+                        graph.afterCycle.contains(id) ? StartProblem.Kind.AFTER_CYCLE : null));
+            }
+        }
     }
 
     /**
@@ -139,11 +153,15 @@ final class ModuleDiscovery {
         int refused = 0;
         for (File file : plugins) {
             int copiesBefore = manager.duplicateCopiesSkipped;
-            Class<? extends UltiToolsPlugin> pluginClass = manager.loadPluginMainClass(manager.classLoader, file);
+            var attempt = StartProblems.<Class<? extends UltiToolsPlugin>>attempt(
+                    () -> manager.loadPluginMainClass(manager.classLoader, file));
+            Class<? extends UltiToolsPlugin> pluginClass = attempt.result();
             if (pluginClass != null) {
                 manager.pluginClassList.add(pluginClass);
             } else if (manager.duplicateCopiesSkipped == copiesBefore) {
                 refused++;
+                var admission = manager.moduleJarAdmission.entries().get(file.toPath().toAbsolutePath().normalize());
+                manager.startProblems.jarFailed(file, admission == null ? null : admission.getMetadata(), attempt.refusal());
             }
         }
         manager.discoveryRefusals = refused;
@@ -252,9 +270,9 @@ final class ModuleDiscovery {
     }
 
     void logMissingRequiredPlugins(String moduleName, List<String> missing, String bootstrapHint) {
-        logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+        logger.get().log(Level.WARNING, why(new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
                 messages.render(MODULE_MISSING_REQUIRED_PLUGIN, Arg.string("module", String.valueOf(moduleName)),
-                        Arg.string("plugins", String.join(", ", missing))) + bootstrapHint).render());
+                        Arg.string("plugins", String.join(", ", missing))) + bootstrapHint)).render());
     }
 
     String bootstrapRefusalHint(PluginManager manager, @Nullable File jar, boolean nameJar) {

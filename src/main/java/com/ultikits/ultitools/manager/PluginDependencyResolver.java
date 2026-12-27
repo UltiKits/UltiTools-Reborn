@@ -1,8 +1,10 @@
 package com.ultikits.ultitools.manager;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -211,10 +213,19 @@ public class PluginDependencyResolver {
     static final class RegistrationGraph {
         private final Map<String, PluginNode> nodes = new LinkedHashMap<>();
         final Map<String, Set<String>> hardDependents = new HashMap<>();
+        /** Why each class that is missing from the sorted result was left out. */
+        final Map<String, Diagnostic> refusals = new HashMap<>();
+        /** The classes left out only because they are ordered after a loop they are not part of. */
+        final Set<String> afterCycle = new HashSet<>();
 
         String diagnosticName(String id) {
             String name = nodes.get(id).getPluginYmlName();
             return name == null || name.isBlank() ? id : name + " (" + id + ")";
+        }
+
+        Diagnostic dependencyFailed(String id, String dependency, String hint) {
+            return new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR, "Cannot load module '" + diagnosticName(id)
+                    + "' because required module '" + diagnosticName(dependency) + "' failed to load." + hint);
         }
     }
 
@@ -261,6 +272,13 @@ public class PluginDependencyResolver {
         buildHardAdjacencyList(nodes, aliasMap, graph.hardDependents);
         if (!missingDependenciesByNode.isEmpty()) {
             Set<String> refused = expandForward(missingDependenciesByNode.keySet(), graph.hardDependents);
+            missingDependenciesByNode.forEach((id, missing) -> graph.refusals.put(id, new Diagnostic(
+                    ErrorCode.PLUGIN_DEPENDENCY_ERROR, buildMissingDependencyMessage(Map.of(id, missing), displayNames))));
+            for (String id : refused) {
+                for (String dependent : graph.hardDependents.getOrDefault(id, Set.of())) {
+                    graph.refusals.putIfAbsent(dependent, graph.dependencyFailed(dependent, id, ""));
+                }
+            }
             Set<String> survivorNames = new LinkedHashSet<>(nodes.keySet());
             survivorNames.removeAll(refused);
 
@@ -277,6 +295,7 @@ public class PluginDependencyResolver {
                 Set<String> cycleBlocked = new TreeSet<>(survivorNames);
                 cycleBlocked.removeAll(survivorSorted);
                 cyclePaths = findCyclePaths(cycleBlocked, survivorAdjacency);
+                explainCycles(graph, cycleBlocked, survivorAdjacency, cyclePaths, displayNames);
                 refused.addAll(cycleBlocked);
                 message = message + ". " + CIRCULAR_DEPENDENCY_MESSAGE_PREFIX
                         + displaySet(cycleBlocked, displayNames);
@@ -301,6 +320,7 @@ public class PluginDependencyResolver {
 
             List<Class<? extends UltiToolsPlugin>> sortedPrefix = toClassList(sortedNames, nodes);
             List<List<String>> cyclePaths = findCyclePaths(remaining, adjacencyList);
+            explainCycles(graph, remaining, adjacencyList, cyclePaths, displayNames);
 
             throw new CircularDependencyException(
                 new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY,
@@ -312,6 +332,53 @@ public class PluginDependencyResolver {
         }
 
         return toClassList(sortedNames, nodes);
+    }
+
+    /**
+     * Tells the modules inside a loop from those only ordered after one. {@link #findCyclePaths} does not name every
+     * member of overlapping loops, so a member is a module that can be reached from itself.
+     */
+    private void explainCycles(RegistrationGraph graph, Set<String> blocked, Map<String, Set<String>> adjacency,
+            List<List<String>> cyclePaths, Map<String, String> displayNames) {
+        Map<String, Set<String>> reachable = new HashMap<>();
+        for (String id : blocked) {
+            reachable.put(id, expandForward(adjacency.getOrDefault(id, Set.of()), adjacency));
+        }
+        for (String id : blocked) {
+            boolean member = reachable.get(id).contains(id);
+            List<List<String>> own = cyclePaths.stream()
+                    .filter(path -> member ? path.contains(id) : reachable.get(path.getFirst()).contains(id)).toList();
+            String loops = (member && own.isEmpty() ? List.of(shortestLoop(id, adjacency)) : own).stream()
+                    .map(path -> path.stream().map(displayNames::get).collect(Collectors.joining(" -> ")))
+                    .collect(Collectors.joining(", "));
+            graph.refusals.put(id, new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY, member
+                    ? CIRCULAR_DEPENDENCY_MESSAGE_PREFIX + loops + "."
+                    : "Cannot load module '" + graph.diagnosticName(id)
+                            + "' because it is ordered after a dependency loop it is not part of: " + loops + "."));
+            if (!member) {
+                graph.afterCycle.add(id);
+            }
+        }
+    }
+
+    /** @param member a module that can be reached from itself */
+    private static List<String> shortestLoop(String member, Map<String, Set<String>> adjacency) {
+        Map<String, String> cameFrom = new HashMap<>();
+        Deque<String> open = new ArrayDeque<>(List.of(member));
+        while (!cameFrom.containsKey(member)) {
+            String current = open.remove();
+            for (String next : new TreeSet<>(adjacency.getOrDefault(current, Set.of()))) {
+                if (cameFrom.putIfAbsent(next, current) == null) {
+                    open.add(next);
+                }
+            }
+        }
+        List<String> loop = new ArrayList<>(List.of(member));
+        for (String step = cameFrom.get(member); !step.equals(member); step = cameFrom.get(step)) {
+            loop.addFirst(step);
+        }
+        loop.addFirst(member);
+        return loop;
     }
 
     /**

@@ -35,12 +35,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.testfixtures.configbinding531external.ConnectorPluginFixtureBoundCooldown;
 import com.ultikits.testfixtures.externalscan.ScanLifecyclePlugin;
 import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
+import com.ultikits.testfixtures.startproblems.StartProblemModules;
 import com.ultikits.testfixtures.unique.BlockList;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
@@ -61,6 +63,7 @@ import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.ListenerManager;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.manager.StartProblem;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 
@@ -202,6 +205,94 @@ class ExternalPluginRefusalUnwindTest {
             UltiToolsAPI.disconnect(plugin);
             store.destroyAllOperators();
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {IllegalStateException.class, AssertionError.class})
+    void aFailedConnectionIsListedUntilThePluginConnects(Class<? extends Throwable> type) {
+        PluginManager manager = newPluginManager();
+        when(UltiTools.getInstance().getPluginManager()).thenReturn(manager);
+        var plugin = MockBukkit.loadSimple(ScanLifecyclePlugin.class);
+        Throwable failure = type == AssertionError.class ? new AssertionError("no arena") : new IllegalStateException("no arena");
+        plugin.duringScan = () -> ExternalPluginRefusalUnwindTest.<RuntimeException>sneakyThrow(failure);
+
+        var thrown = catchThrowable(() -> UltiToolsAPI.connect(plugin));
+
+        assertThat(thrown).isNotNull();
+        assertThat(manager.getStartProblems()).singleElement().satisfies(problem -> {
+            assertThat(problem.isExternal()).isTrue();
+            assertThat(problem.getName()).isEqualTo(plugin.getName());
+            assertThat(problem.getVersion()).isEqualTo(plugin.getPluginMeta().getVersion());
+            assertThat(problem.getFile()).isNull();
+            assertThat(problem.getReason()).startsWith("[ULTI-").contains("no arena");
+        });
+
+        plugin.duringScan = () -> {};
+        UltiToolsAPI.connect(plugin);
+        try {
+            assertThat(manager.getStartProblems()).isEmpty();
+            UltiToolsAPI.connect(plugin);
+            assertThat(manager.getStartProblems()).as("a repeated connect is not a failure").isEmpty();
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+    }
+
+    @Test
+    void aPluginWhoseMetadataCannotBeReadIsListedToo() {
+        PluginManager manager = newPluginManager();
+        when(UltiTools.getInstance().getPluginManager()).thenReturn(manager);
+        var plugin = mock(JavaPlugin.class);
+        var failure = new IllegalStateException("metadata unavailable");
+        when(plugin.getName()).thenReturn("MyMarket");
+        when(plugin.getDescription()).thenThrow(failure);
+
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin)).isSameAs(failure);
+
+        assertThat(manager.getStartProblems()).singleElement().satisfies(problem -> {
+            assertThat(problem.isExternal()).isTrue();
+            assertThat(problem.getName()).isEqualTo("MyMarket");
+            assertThat(problem.getReason()).contains("metadata unavailable");
+        });
+    }
+
+    @Test
+    void anUnreadableExceptionReachesTheCallerOfConnectUnchanged() {
+        PluginManager manager = newPluginManager();
+        when(UltiTools.getInstance().getPluginManager()).thenReturn(manager);
+        var failure = new StartProblemModules.Unreadable();
+        var plugin = mock(JavaPlugin.class);
+        when(plugin.getName()).thenReturn("MyMarket");
+        when(plugin.getDescription()).thenThrow(failure);
+
+        assertThat(thrownBy(() -> UltiToolsAPI.connect(plugin))).isSameAs(failure);
+        assertThat(manager.getStartProblems()).extracting(StartProblem::getName).containsExactly("MyMarket");
+
+        var nameless = mock(JavaPlugin.class);
+        when(nameless.getName()).thenThrow(failure);
+        assertThat(thrownBy(() -> UltiToolsAPI.connect(nameless))).isSameAs(failure);
+
+        var adapter = mock(ExternalPluginAdapter.class);
+        when(adapter.getPluginName()).thenReturn("MyTowns");
+        when(adapter.getScanPackage()).thenThrow(failure);
+        when(adapter.getJavaPlugin()).thenThrow(failure);
+        assertThat(thrownBy(() -> manager.registerExternal(adapter))).isSameAs(failure);
+        assertThat(manager.getStartProblems()).extracting(StartProblem::getName).containsExactly("MyMarket", "MyTowns");
+    }
+
+    /** AssertJ describes what it catches, which this exception does not allow. */
+    private static Throwable thrownBy(Runnable action) {
+        try {
+            action.run();
+            return null;
+        } catch (RuntimeException thrown) {
+            return thrown;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void sneakyThrow(Throwable failure) throws T {
+        throw (T) failure;
     }
 
     @Test

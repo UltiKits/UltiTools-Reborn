@@ -72,9 +72,15 @@ final class ExternalPluginLifecycle {
             throw new IllegalStateException("External plugin adapter for " + adapter.getPluginName()
                     + " was already used; create a new ExternalPluginAdapter to connect again.");
         }
-        var assembly = new HostAssembly(new ExternalHost(manager, adapter, additionalEntities), new SimpleContainer());
-        bindExternalVersions(manager);
-        assembly.attach();
+        try {
+            var assembly = new HostAssembly(new ExternalHost(manager, adapter, additionalEntities), new SimpleContainer());
+            bindExternalVersions(manager);
+            assembly.attach();
+        } catch (Exception | Error failure) {
+            manager.startProblems.connectionFailed(adapter.getPluginName(), adapter.getVersion(), failure);
+            throw failure;
+        }
+        manager.startProblems.connected(adapter.getPluginName());
     }
 
     private void bindExternalVersions(PluginManager manager) {
