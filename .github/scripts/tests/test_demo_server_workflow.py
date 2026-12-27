@@ -47,6 +47,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
         self.assertIn('--require-executed test-player "$package.TestPlayerServerIT"', check['run'])
         self.assertIn('--require-executed restart-plugin "$package.RestartServerIT"', check['run'])
         self.assertIn('--require-executed restart-module "$package.RestartModuleServerIT"', check['run'])
+        self.assertIn('--require-executed player-holds "$package.PlayerHoldsServerIT"', check['run'])
         self.assertNotIn('continue-on-error', check)
         self.assertEqual(check.get('if'), "steps.changes.outputs.build == 'true'")
 
@@ -213,7 +214,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                                 expected += [f'failsafe:{goal}@{execution}'
                                              for execution in ('bukkit-external-plugin', 'paper-external-plugin',
                                                                'also-install-plugin', 'also-install-module', 'test-player',
-                                                               'restart-plugin', 'restart-module')
+                                                               'restart-plugin', 'restart-module', 'player-holds')
                                              for goal in ('integration-test', 'verify')]
                             self.assertEqual(args.read_text().splitlines(), expected)
                             args.unlink()

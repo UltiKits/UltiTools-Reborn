@@ -1,0 +1,4 @@
+name: TestKitHoldsModule
+main: example.holds.module.HoldsFixtureModule
+version: '1.0'
+api-version: 71400
