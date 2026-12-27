@@ -912,6 +912,22 @@ If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
+### Additional changes in 7.13.1
+
+This patch only fixes defects and adds no API for modules or plugins to call.
+
+#### Commands (7.13.1)
+
+#### User interfaces and messages (7.13.1)
+
+#### Recipes (7.13.1)
+
+#### Placeholders (7.13.1)
+
+#### UltiCloud and mail (7.13.1)
+
+#### Logging (7.13.1)
+
 ### Commands (7.13)
 
 - As of 7.13.0, a command can say no by throwing `Refusal.of(text)`, from the command method, a service it calls or a
