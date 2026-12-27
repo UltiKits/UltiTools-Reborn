@@ -14,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The tags an operator can write in a {@link com.ultikits.ultitools.text.ConfigText}: those the server can always send.
- * Each is named here, so that a tag a later Adventure version adds is plain text until it is checked. A tag that is not
+ * Each is named here, so that a tag a later Adventure version adds is plain text until it is added. A tag that is not
  * recognized, or has an argument that does not fit, is plain text as well, also inside the argument of another tag.
  */
 final class ConfigTextTags implements TagResolver {
@@ -51,10 +51,10 @@ final class ConfigTextTags implements TagResolver {
         arguments.reset();
         String action = arguments.pop().lowerValue();
         String first = arguments.pop().value();
-        // Data for a plugin is not checked before the server sends it, so only a custom event without data is taken.
+        // A custom event is taken only without data.
         if ("open_file".equals(action) || "custom".equals(action) && arguments.hasNext()) { return null; }
         if ("open_url".equals(action)) {
-            // The server completes and checks the address in the same way when it sends the text.
+            // Completed as the server does it.
             URI address = URI.create(first.contains("://") ? first : "https://" + first);
             return WEB.contains(address.getScheme().toLowerCase(Locale.ROOT)) ? Tag.styling(ClickEvent.openUrl(address.toString())) : null;
         }

@@ -42,8 +42,8 @@ import com.ultikits.ultitools.config.BareNumber;
  * As of 7.13.0 the same places can be declared as a {@link com.ultikits.ultitools.text.ConfigText}, a text that the
  * operator writes with colors and placeholders. The file holds the text itself, so a {@code String} setting can become
  * one. A place without a value ({@code join-message:}) is an empty text, without a warning, and so is a setting whose
- * declared default is {@code null}. A text that begins with a placeholder needs quotes ({@code '{player} joined'}): without
- * them YAML reads a map, and the setting runs on its declared default with a warning.
+ * declared default is {@code null}. Always write the text in quotes in the file: {@code '&a{player} joined'}. A single
+ * quote between single quotes is written twice, or as a double quote when it is inside a tag.
  *
  * @see <a href="https://dev.ultikits.com/guide/essentials/config-file">Configuration</a>
  */

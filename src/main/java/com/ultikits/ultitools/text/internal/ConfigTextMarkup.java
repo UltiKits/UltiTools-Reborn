@@ -4,9 +4,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,6 +28,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyFormat;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -31,11 +36,12 @@ import org.jetbrains.annotations.Nullable;
  * which is parsed once. The rules are in the Javadoc of that class.
  * <p>
  * The formatting that {@code &} codes give inside one pair of tags is written as a single tag, {@code <?:0>}, and
- * {@code {name}} as {@code <?name>}. An operator cannot write these names outside a tag, where every {@code <} that does not
- * begin a recognized tag is escaped, and {@link com.ultikits.ultitools.text.Arg} names cannot hold a question mark.
+ * {@code {name}} as {@code <?name>}. These names begin with a mark that the operator's text has nowhere after a {@code <}:
+ * a question mark, with underscores after it if needed. {@link com.ultikits.ultitools.text.Arg} names cannot hold one.
  */
-final class ConfigTextMarkup {
-    /** The client cannot read a text nested about 256 levels deep; the rest is left for a text around this one. */
+@ApiStatus.Internal
+public final class ConfigTextMarkup {
+    /** The most levels of tags in one text. */
     private static final int MAX_DEPTH = 200;
     private static final Pattern CODE =
             Pattern.compile("[&\u00A7](?:#([0-9a-f]{6})|x((?:[&\u00A7][0-9a-f]){6})|([0-9a-fk-or]))", Pattern.CASE_INSENSITIVE);
@@ -43,20 +49,22 @@ final class ConfigTextMarkup {
 
     private final String raw;
     private final Set<String> names;
+    private final int longestName;
     private final TagResolver tags;
+    private final String mark;
     private final Matcher code;
     private final MiniMessage tagReader;
     private @Nullable Tag readTag;
     private final StringBuilder out = new StringBuilder();
     private final Deque<Scope> scopes = new ArrayDeque<>(List.of(new Scope("")));
-    /** Tags that a reset ended before the operator did. */
-    private final List<String> endedTags = new ArrayList<>();
+    /** Tags that a reset ended before the operator did, by name. */
+    private final Map<String, List<String>> endedTags = new HashMap<>();
     private final List<Style> styles = new ArrayList<>();
 
     /** What the codes between one tag and its end add up to; the outermost scope has no tag. */
     private static final class Scope {
         private final String tag;
-        private final Set<TextDecoration> tagFormats = EnumSet.noneOf(TextDecoration.class);
+        private final Map<TextDecoration, TextDecoration.State> tagFormats = new EnumMap<>(TextDecoration.class);
         private final Set<TextDecoration> formats = EnumSet.noneOf(TextDecoration.class);
         private @Nullable TextColor color;
         private boolean changed;
@@ -68,7 +76,12 @@ final class ConfigTextMarkup {
     private ConfigTextMarkup(String raw, Set<String> names, TagResolver tags) {
         this.raw = raw;
         this.names = names;
+        this.longestName = names.stream().mapToInt(String::length).max().orElse(0);
         this.tags = tags;
+        String unmarked = withoutSectionCodes(raw);
+        StringBuilder unused = new StringBuilder("?");
+        while (unmarked.contains("<" + unused)) { unused.append('_'); }
+        this.mark = unused.toString();
         this.code = CODE.matcher(raw);
         this.tagReader = MiniMessage.builder().tags(new TagResolver() {
             @Override public boolean has(String name) { return tags.has(name); }
@@ -85,9 +98,9 @@ final class ConfigTextMarkup {
      * @param raw          the operator's text
      * @param names        the names that have a value
      * @param tags         the tags the operator can write, including {@code <name>}
-     * @param placeholders resolves {@code <?name>} for each of the names
+     * @param placeholders resolves {@code <name>} to the value, for each of the names
      * @return the text
-     * @throws IllegalArgumentException if the tags are nested too deeply to be sent
+     * @throws IllegalArgumentException if the tags are nested too deeply
      */
     static Component render(String raw, Set<String> names, TagResolver tags, TagResolver placeholders) {
         String text = raw.endsWith("\n") ? raw.substring(0, raw.length() - 1) : raw;
@@ -100,17 +113,23 @@ final class ConfigTextMarkup {
         throw new IllegalArgumentException("The tags are nested too deeply; close each tag after the text it is for");
     }
 
-    /** @return the value without section signs and the codes they begin, which a client would still read as formatting */
-    static String withoutSectionCodes(String value) { return SECTION_CODE.matcher(value).replaceAll(""); }
+    /** @return the value without section signs and the codes they begin */
+    public static String withoutSectionCodes(String value) { return SECTION_CODE.matcher(value).replaceAll(""); }
 
     private Component render(TagResolver placeholders) {
         translate();
-        TagResolver codes = TagResolver.resolver("?", (arguments, context) -> {
-            int index = arguments.popOr("index").asInt().orElse(-1);
-            if (index < 0 || index >= styles.size()) { throw context.newException("Not a tag"); }
-            return Tag.styling(style -> style.merge(styles.get(index)));
+        TagResolver codes = TagResolver.resolver(mark, (arguments, context) -> {
+            Style codeStyle = styles.get(arguments.pop().asInt().orElseThrow());
+            return Tag.styling(style -> style.merge(codeStyle));
         });
-        return MiniMessage.builder().tags(TagResolver.resolver(tags, placeholders, codes)).build().deserialize(out.toString());
+        TagResolver marked = new TagResolver() {
+            @Override public boolean has(String name) { return name.startsWith(mark) && placeholders.has(name.substring(mark.length())); }
+
+            @Override public @Nullable Tag resolve(String name, ArgumentQueue arguments, Context context) {
+                return has(name) ? placeholders.resolve(name.substring(mark.length()), arguments, context) : null;
+            }
+        };
+        return MiniMessage.builder().tags(TagResolver.resolver(tags, marked, codes)).build().deserialize(out.toString());
     }
 
     private void translate() {
@@ -133,10 +152,10 @@ final class ConfigTextMarkup {
                     else { text("\\<"); }
                 }
                 case '{' -> {
-                    int end = raw.indexOf('}', at);
+                    int end = raw.indexOf('}', next, Math.min(next + longestName + 1, raw.length()));
                     String name = end < 0 ? "" : raw.substring(next, end).toLowerCase(Locale.ROOT);
                     boolean given = names.contains(name);
-                    text(given ? "<?" + name + ">" : "{");
+                    text(given ? "<" + mark + name + ">" : "{");
                     if (given) { next = end + 1; }
                 }
                 case '\\' -> {
@@ -170,8 +189,8 @@ final class ConfigTextMarkup {
 
     private void reset() {
         out.append("<reset>");
-        scopes.stream().map(scope -> scope.tag).forEach(endedTags::add);
-        endedTags.add("reset");
+        scopes.push(new Scope("reset"));
+        scopes.forEach(scope -> endedTags.computeIfAbsent(name(scope.tag), name -> new ArrayList<>()).add(scope.tag));
         scopes.clear();
         scopes.push(new Scope(""));
     }
@@ -211,7 +230,7 @@ final class ConfigTextMarkup {
             Scope scope = new Scope(normalized(tag.substring(1, tag.length() - 1)));
             if (inserting != null) {
                 inserting.value().decorations().forEach((format, state) -> {
-                    if (state == TextDecoration.State.TRUE) { scope.tagFormats.add(format); }
+                    if (state != TextDecoration.State.NOT_SET) { scope.tagFormats.put(format, state); }
                 });
             }
             scopes.push(scope);
@@ -221,13 +240,13 @@ final class ConfigTextMarkup {
 
     private boolean endTag(String end) {
         if (scopes.stream().noneMatch(scope -> ends(end, scope.tag))) {
-            String early = endedTags.stream().filter(tag -> ends(end, tag)).findFirst().orElse(null);
-            return early != null && endedTags.remove(early);
+            List<String> early = endedTags.getOrDefault(name(end), List.of());
+            return early.stream().filter(tag -> ends(end, tag)).findFirst().map(early::remove).orElse(false);
         }
         String tag;
         do {
             tag = scopes.pop().tag;
-            out.append("</").append(tag.split(":", 2)[0]).append('>');
+            out.append("</").append(name(tag)).append('>');
         } while (!ends(end, tag));
         return true;
     }
@@ -235,8 +254,10 @@ final class ConfigTextMarkup {
     /** Whether {@code </end>} ends {@code <tag>}: it can leave out arguments from the last. */
     private static boolean ends(String end, String tag) { return !end.isEmpty() && (tag + ":").startsWith(end + ":"); }
 
+    private static String name(String tag) { return tag.split(":", 2)[0]; }
+
     private static String normalized(String tag) {
-        String name = tag.split(":", 2)[0];
+        String name = name(tag);
         return name.toLowerCase(Locale.ROOT) + tag.substring(name.length());
     }
 
@@ -244,7 +265,7 @@ final class ConfigTextMarkup {
     private void text(String miniMessage) {
         Scope scope = scopes.element();
         if (scope.changed) {
-            out.append(scope.written ? "</?>" : "").append("<?:").append(styles.size()).append('>');
+            out.append(scope.written ? "</" + mark + ">" : "").append('<').append(mark).append(':').append(styles.size()).append('>');
             styles.add(style(scope));
             scope.changed = false;
             scope.written = true;
@@ -258,8 +279,9 @@ final class ConfigTextMarkup {
             if (scope.formats.contains(format)) {
                 style.decoration(format, true);
             } else if (scope.color != null && scopes.stream().anyMatch(outer -> outer.formats.contains(format))
-                    && scopes.stream().noneMatch(any -> any.tagFormats.contains(format))) {
-                // A color ends what a code outside this tag opened, but not what a tag opened.
+                    && scopes.stream().map(any -> any.tagFormats.get(format)).filter(Objects::nonNull).findFirst()
+                            .orElse(TextDecoration.State.FALSE) == TextDecoration.State.FALSE) {
+                // A color ends what a code outside this tag opened; what the nearest tag for this format says remains.
                 style.decoration(format, false);
             }
         }

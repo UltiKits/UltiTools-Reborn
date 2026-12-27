@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.text;
 
+import com.ultikits.ultitools.text.internal.ConfigTextMarkup;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -26,7 +27,8 @@ import org.jetbrains.annotations.ApiStatus;
  *   <li>Outside tags, {@code &} or a section sign with {@code 0-9}, {@code a-f}, {@code k-o} or {@code r}, in either case,
  *       and {@code &#rrggbb} and {@code &x&r&r&g&g&b&b}. Any other {@code &} is a plain character, any other section sign is
  *       dropped.</li>
- *   <li>A color code ends the formats that codes before it began, but not those that tags began.</li>
+ *   <li>A color code ends the formats that codes before it began, but not those that tags began. Of the tags for one format,
+ *       such as {@code <b>} and {@code <!b>}, the nearest one counts.</li>
  *   <li>A code inside a pair of tags ends with that pair. {@code &r} is the same as {@code <reset>}: it ends every open tag,
  *       and an end tag written later for one of them is not shown. An end tag for a tag that was never begun is shown as
  *       written.</li>
@@ -96,7 +98,7 @@ public final class ConfigText implements Text {
 
     /**
      * Gives values for the placeholders, or uses a message of the language files when the operator left the text blank. The
-     * message follows the viewer's language and gets the same values.
+     * message follows the viewer's language and gets the same values, which look the same in it.
      * <p>
      * An external plugin without a {@code messages/<locale>.yml} of its own has no such message: {@code messages.key("join")}
      * then names a message of the framework, and the viewer reads the key, {@code ultitools:join}. Such a plugin writes the
@@ -114,7 +116,10 @@ public final class ConfigText implements Text {
 
     private ConfigText filled(Arg... values) {
         List<Arg> all = new ArrayList<>(args);
-        all.addAll(List.of(values));
+        for (Arg value : values) {
+            all.add(value instanceof Arg.Unparsed plain
+                    ? Arg.string(plain.name(), ConfigTextMarkup.withoutSectionCodes(plain.value())) : value);
+        }
         return new ConfigText(raw, all);
     }
 

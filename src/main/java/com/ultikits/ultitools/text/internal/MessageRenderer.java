@@ -93,7 +93,7 @@ public final class MessageRenderer {
         }
         List<TagResolver> arguments = new ArrayList<>();
         for (Arg arg : translated.args()) {
-            arguments.add(argumentResolver(arg.name(), arg, locale,
+            arguments.add(argumentResolver(arg, locale,
                     malformed -> reportFormat(translated.key(), locale, arg.name(), malformed)));
         }
         try {
@@ -108,28 +108,24 @@ public final class MessageRenderer {
 
     private Component configText(ConfigText text, Locale locale) {
         List<TagResolver> tags = new ArrayList<>();
-        List<TagResolver> placeholders = new ArrayList<>();
         Set<String> names = new HashSet<>();
         for (Arg arg : text.args()) {
-            Arg shown = arg instanceof Arg.Unparsed plain
-                    ? Arg.string(plain.name(), ConfigTextMarkup.withoutSectionCodes(plain.value())) : arg;
-            Consumer<RuntimeException> report = malformed -> reportConfigText(text.raw(), locale, arg.name(), malformed);
             names.add(arg.name());
-            tags.add(argumentResolver(arg.name(), shown, locale, report));
-            placeholders.add(argumentResolver("?" + arg.name(), shown, locale, report));
+            tags.add(argumentResolver(arg, locale, malformed -> reportConfigText(text.raw(), locale, arg.name(), malformed)));
         }
+        TagResolver placeholders = TagResolver.resolver(tags);
         // The operator does not know the author's names, so here a built-in tag comes before an argument of the same name.
         tags.add(ConfigTextTags.ALL);
         try {
-            return ConfigTextMarkup.render(text.raw(), names, TagResolver.resolver(tags), TagResolver.resolver(placeholders));
+            return ConfigTextMarkup.render(text.raw(), names, TagResolver.resolver(tags), placeholders);
         } catch (RuntimeException malformed) {
             reportConfigText(text.raw(), locale, "template", malformed);
             return Component.text(text.raw());
         }
     }
 
-    private TagResolver argumentResolver(String tag, Arg arg, Locale locale, Consumer<RuntimeException> report) {
-        return TagResolver.resolver(tag, (arguments, context) -> {
+    private TagResolver argumentResolver(Arg arg, Locale locale, Consumer<RuntimeException> report) {
+        return TagResolver.resolver(arg.name(), (arguments, context) -> {
             try {
                 return Tag.selfClosingInserting(formatArgument(arg, locale, arguments, context));
             } catch (RuntimeException malformed) {

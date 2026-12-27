@@ -137,6 +137,16 @@ class ConfigTextMessagesTest {
                 .isEqualTo("[Ab!|yellow]");
     }
 
+    @Test void aPlayersOwnTextIsTheSameWhetherTheOperatorLeftTheTextBlankOrNot() {
+        Arg[] values = {Arg.string("player", "§cAdmin§r §x§1§2§3§4§5§6B&c<red>"), Arg.string("left", "1")};
+        String shown = "[Hello Admin B&c<red>, 1|-]";
+
+        assertThat(render(ConfigText.of("Hello {player}, {left}").orMessage(messages.key("join"), values), Locale.US)).isEqualTo(shown);
+        assertThat(render(ConfigText.of(" ").orMessage(messages.key("join"), values), Locale.US)).isEqualTo(shown);
+        assertThat(render(Text.of(messages.key("join"), values), Locale.US)).as("a message of the language files itself")
+                .isEqualTo("[Hello §cAdmin§r §x§1§2§3§4§5§6B&c<red>, 1|-]");
+    }
+
     @Test void aComponentOfTheAuthorKeepsItsStyleAndEvents() {
         Component link = Component.text("site", NamedTextColor.BLUE).clickEvent(ClickEvent.runCommand("/site"));
         assertThat(render(ConfigText.of("&e{link} {gone}").with(Arg.component("link", link)), Locale.US))
@@ -160,7 +170,7 @@ class ConfigTextMessagesTest {
         assertThat(warnings).hasSize(500);
     }
 
-    /** More tags of different colors inside each other than a client can read. */
+    /** More tags of different colors inside each other than one text can have. */
     private static String deep(int first) {
         return IntStream.range(first, first + 205).mapToObj(color -> "<#%06x>x".formatted(color)).collect(Collectors.joining());
     }

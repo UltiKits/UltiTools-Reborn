@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -63,6 +64,9 @@ class ConfigTextMarkupTest {
             row("<hover:show_text:'<red><player> is on'>see</hover>", "[see|hover=[Steve is on|red]]"),
             row("<hover:show_text:'&c{player}'>see</hover>", "[see|hover=[&c{player}|-]]"),
             row("<hover:show_text:'§cis on§z'>see</hover> end", "[see|hover=[is onz|-]][ end|-]"),
+            row("<hover:show_text:'<?player> <?:0>'>&ahi {player}</hover>", "[hi Steve|green,hover=[<?player> <?:0>|-]]"),
+            row("<hover:show_text:'<§c?player> <?_player> <?_:0></?>'>&ahi {player}</hover>",
+                    "[hi Steve|green,hover=[<?player> <?_player> <?_:0></?>|-]]"),
             row("<price:\"#,##0\"> coins", "[12,345 coins|-]"),
             row("&6<price:'#,##0.00'> coins", "[12,345.00 coins|gold]"),
             row("&a<n:choice:'0#none|1#one|1<<n> items'>!", "[3 items!|green]"),
@@ -107,6 +111,9 @@ class ConfigTextMarkupTest {
             row("&la <bold>b &cc</bold> d", "[a b |bold][c|red,bold][ d|bold]"),
             row("&la <click:run_command:/a>&cb<bold>c</bold></click> d",
                     "[a |bold][b|red,click=run_command:/a][c|red,bold,click=run_command:/a][ d|bold]"),
+            row("<b><!b>&l<i>&cX", "[X|red,italic]"),
+            row("<!b><b>&l<i>&cX", "[X|red,bold,italic]"),
+            row("<b>a<bold:false>&lb<i>&cX</i>c", "[ab|bold][X|red,italic][c|bold]"),
             row("<bold><green>&la</green> &cb</bold>", "[a|green,bold][ |bold][b|red,bold]"),
             // 5. A code inside a pair of tags ends with the pair.
             row("<bold>&6at &ceight</bold> then", "[at |gold,bold][eight|red,bold][ then|-]"),
@@ -209,8 +216,10 @@ class ConfigTextMarkupTest {
 
     @Test
     void randomTextsShowWhatADirectReadingOfTheRulesGives() {
-        ConfigTextRules.forEachRandomText(7130, 40_000, (raw, expected) ->
-                assertThat(ComponentRuns.of(render(raw))).as("%s", raw).isEqualTo(expected));
+        BiConsumer<String, String> check = (raw, expected) ->
+                assertThat(ComponentRuns.of(render(raw))).as("%s", raw).isEqualTo(expected);
+        ConfigTextRules.forEachRandomText(7130, 40_000, ConfigTextRules.TOKENS, check);
+        ConfigTextRules.forEachRandomText(7131, 40_000, ConfigTextRules.LAYERS, check);
         assertThat(warnings).isEmpty();
     }
 
