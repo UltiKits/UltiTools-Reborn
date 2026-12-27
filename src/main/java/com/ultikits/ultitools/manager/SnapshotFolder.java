@@ -259,7 +259,10 @@ final class SnapshotFolder {
                 kept.add(snapshot.path());
             }
         }
-        kept.addAll(lastBeforeLoss(all, gone));
+        // A good copy of the data in one storage type does not replace that of another, which has no newer ones to come.
+        String current = newest.contents().storage();
+        all.stream().collect(Collectors.groupingBy(snapshot -> String.valueOf(snapshot.contents().storage())))
+                .forEach((storage, same) -> kept.addAll(lastBeforeLoss(same, storage.equals(current) ? gone : entry -> true)));
         for (Saved snapshot : all) {
             if (!kept.contains(snapshot.path())) {
                 Path doomed = snapshot.path().resolveSibling(nameOf(snapshot.path()) + PARTIAL);

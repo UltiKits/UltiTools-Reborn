@@ -283,6 +283,26 @@ class JsonSnapshotTest {
     }
 
     @Test
+    @DisplayName("a file that the plugin deletes during the copy is left out, and the rest is copied")
+    void fileDeletedDuringTheCopy() throws Exception {
+        wallets.insert(new Wallet("alice", 1));
+        Path own = Files.createDirectories(root().resolve("arenas"));
+        Files.writeString(own.resolve("a.json"), "{}");
+        Path deleted = Files.writeString(own.resolve("b.json"), "{}");
+
+        JsonSnapshot.Copy copy = store.snapshot(economy(), folder.resolve("copy.zip"), () -> {
+            try {
+                Files.deleteIfExists(deleted);
+            } catch (IOException failure) {
+                throw new IllegalStateException(failure);
+            }
+            return false;
+        });
+
+        assertThat(copy.rows()).isEqualTo(Map.of("wallets", 1L, "arenas", 1L));
+    }
+
+    @Test
     @DisplayName("usedFiles names the folders that this store opened, once each and before it reads them")
     void usedFiles() throws Exception {
         wallets.insert(new Wallet("alice", 1));

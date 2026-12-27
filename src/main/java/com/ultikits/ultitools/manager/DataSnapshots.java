@@ -42,11 +42,8 @@ import com.ultikits.ultitools.utils.ServerRoot;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -61,7 +58,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -227,7 +223,7 @@ public final class DataSnapshots implements AutoCloseable {
         try {
             List<Upgrade> changes = versions.changes(source.owner(), now);
             if (versions.isSaved(source.owner(), now) || changes.isEmpty() || stopped || !setup.enabled().getAsBoolean()
-                    || sizeOf(source.path()) == 0) {
+                    || sizeOf(source) == 0) {
                 return;
             }
         } catch (IOException | RuntimeException failure) {
@@ -350,7 +346,7 @@ public final class DataSnapshots implements AutoCloseable {
     private boolean canSave(List<Source> sources, String kind) throws IOException {
         long size = 0;
         for (Source source : sources) {
-            size += sizeOf(source.path()) + sizeOf(source.path().resolveSibling(source.path().getFileName() + "-wal"));
+            size += sizeOf(source);
         }
         if (sources.isEmpty()) {
             return false;
@@ -388,7 +384,9 @@ public final class DataSnapshots implements AutoCloseable {
             if (stopped) {
                 return false;
             }
-            List<Saved> earlier = folder.saved();
+            // The place of the data is another one in each storage type, and so is what a copy can be restored to.
+            List<Saved> earlier = folder.saved().stream()
+                    .filter(snapshot -> storage().equals(snapshot.contents().storage())).toList();
             boolean useful = entries.stream().anyMatch(entry -> entry.file() != null);
             problems.forEach(problem -> {
                 String reason = problem.source().owner() + problem.message();
@@ -560,28 +558,14 @@ public final class DataSnapshots implements AutoCloseable {
         return place.toString().replace(File.separatorChar, '/');
     }
 
-    /** The size of a file, or of all files in a folder; 0 if there is none. */
-    private static long sizeOf(Path path) throws IOException {
-        var size = new AtomicLong();
-        Files.walkFileTree(path, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-                size.addAndGet(attributes.size());
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFileFailed(Path file, IOException gone) {
-                // JSON files come and go while the server runs.
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult postVisitDirectory(Path folder, IOException gone) {
-                return FileVisitResult.CONTINUE;
-            }
-        });
-        return size.get();
+    /** The size of what a copy of this data reads; 0 if there is none. */
+    private long sizeOf(Source source) throws IOException {
+        Path path = source.path();
+        if (setup.store().get() instanceof JsonStore) {
+            return JsonSnapshot.sizeOf(path);
+        }
+        Path wal = path.resolveSibling(path.getFileName() + "-wal");
+        return (Files.exists(path) ? Files.size(path) : 0) + (Files.exists(wal) ? Files.size(wal) : 0);
     }
 
     static String readable(long bytes) {

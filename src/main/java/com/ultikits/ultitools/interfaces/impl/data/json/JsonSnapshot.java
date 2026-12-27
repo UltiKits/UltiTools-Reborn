@@ -12,15 +12,22 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -29,6 +36,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Copies all tables of one identity into a zip file, as of one instant, and checks the copy. Table files change only in
@@ -70,6 +78,9 @@ public final class JsonSnapshot {
                         throw new CancellationException();
                     }
                     byte[] row = read(file);
+                    if (row == null) {
+                        continue;
+                    }
                     zip.putNextEntry(new ZipEntry(name + '/' + file.getFileName()));
                     zip.write(row);
                 }
@@ -87,17 +98,53 @@ public final class JsonSnapshot {
         return file.toString().endsWith(JsonFileNames.EXTENSION) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
     }
 
+    /**
+     * The size of what a copy reads: the files in the tables and the journal. Anything else that a plugin keeps in its
+     * folder does not count.
+     */
+    public static long sizeOf(Path root) throws IOException {
+        var size = new AtomicLong();
+        Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), 2, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                Path folder = file.getParent();
+                if (attributes.isRegularFile() && root.equals(folder.getParent())
+                        && (file.toString().endsWith(JsonFileNames.EXTENSION) || folder.endsWith(JsonJournal.DIRECTORY_NAME))) {
+                    size.addAndGet(attributes.size());
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException gone) {
+                // Files come and go while the server runs.
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path folder, IOException gone) {
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        return size.get();
+    }
+
     private static List<Path> children(Path folder, Predicate<Path> kind) {
         try (Stream<Path> children = Files.list(folder)) {
             return children.filter(kind).sorted().toList();
+        } catch (NoSuchFileException gone) {
+            return List.of();
         } catch (IOException failure) {
             throw unreadable(folder, failure);
         }
     }
 
-    private static byte[] read(Path file) {
+    /** The content, or {@code null} if a plugin has deleted this file of its own since the folder was listed. */
+    private static byte @Nullable [] read(Path file) {
         try {
             return Files.readAllBytes(file);
+        } catch (NoSuchFileException gone) {
+            return null;
         } catch (IOException failure) {
             throw unreadable(file, failure);
         }

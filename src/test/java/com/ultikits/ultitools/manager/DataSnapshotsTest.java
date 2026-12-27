@@ -746,6 +746,91 @@ class DataSnapshotsTest {
         assertThat(folders()).doesNotContain(good).hasSize(3);
     }
 
+    /** The line of the guide in the newest snapshot that says where the data of the wallet belongs. */
+    private String guideLine() throws IOException {
+        return Files.readString(in(folders().stream().filter(name -> name.endsWith("-daily")).toList().getLast(), "RESTORE.txt"))
+                .lines().filter(line -> line.contains("  ->  ")).findFirst().orElseThrow();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("after a change from SQLite to JSON, the guide and the log do not point to the SQLite copy")
+    void fromSqliteToJson(boolean unreadable) throws Exception {
+        stoppedModule("wallet", 5);
+        snapshots().saveDaily();
+        Path table = json(jsonWallet().path());
+        if (unreadable) {
+            Files.writeString(table.resolve("bob.json"), "{ half");
+        }
+        jsonStore(jsonWallet());
+        nextDay();
+
+        snapshots().saveDaily();
+
+        assertThat(guideLine()).isEqualTo("  modules/wallet.json.zip  ->  plugins/UltiTools/data/wallet");
+        assertThat(lines(Level.WARNING)).hasSize(unreadable ? 1 : 0)
+                .allSatisfy(line -> assertThat(line).endsWith("There is no earlier good copy in the snapshots folder."));
+    }
+
+    @Test
+    @DisplayName("after a change from JSON to SQLite, the guide and the log do not point to the JSON copy")
+    void fromJsonToSqlite() throws Exception {
+        DataStore sqlite = store;
+        json(jsonWallet().path(), "alice");
+        jsonStore(jsonWallet());
+        snapshots().saveDaily();
+        store = sqlite;
+        emptyDatabase();
+        nextDay();
+
+        snapshots().saveDaily();
+
+        assertThat(guideLine()).isEqualTo("  modules/wallet.db.snapshot  ->  plugins/UltiTools/sqliteDB/wallet.db");
+        assertThat(lines(Level.WARNING)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("good copies of SQLite data do not push out the last good copy of JSON data")
+    void lastGoodCopyOfTheOtherStorage() throws Exception {
+        DataStore sqlite = store;
+        Path table = json(jsonWallet().path(), "alice", "bob");
+        jsonStore(jsonWallet());
+        snapshots().saveDaily();
+        String good = folders().getFirst();
+        Files.writeString(table.resolve("bob.json"), "{ half");
+        nextDay();
+        snapshots().saveDaily();
+        store = sqlite;
+        stoppedModule("wallet", 5);
+
+        for (int day = 0; day < 5; day++) {
+            nextDay();
+            snapshots().saveDaily();
+        }
+
+        assertThat(folders()).contains(good);
+    }
+
+    @Test
+    @DisplayName("large files that a plugin keeps beside its tables do not count, because they are not copied")
+    void largeFilesOfThePlugin() throws Exception {
+        json(jsonWallet().path(), "alice");
+        Path shop = root.resolve("plugins/MyShop/data");
+        json(shop, "carol");
+        for (String own : List.of("map.bin", "wallets/map.bin", "maps/deep/map.json")) {
+            Files.createDirectories(shop.resolve(own).getParent());
+            try (var large = new RandomAccessFile(shop.resolve(own).toFile(), "rw")) {
+                large.setLength(DataSnapshots.MAX_BYTES + 1);
+            }
+        }
+        jsonStore(jsonWallet(), new StoredData("MyShop", "2.0", false, shop));
+
+        snapshots().saveDaily();
+
+        assertThat(lines(Level.WARNING)).isEmpty();
+        assertThat(list(folders().getFirst()).getAsJsonArray("entries")).hasSize(2);
+    }
+
     @Test
     @DisplayName("an incomplete snapshot is not called a good copy")
     void onlyIncompleteJson() throws Exception {
