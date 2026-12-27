@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712) and [7.13](#713).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712), [7.13](#713) and [7.14](#714).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -43,7 +43,8 @@ As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Centr
 As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
 As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
 As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
-As of `7.13.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
+As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
+As of `7.14.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -905,6 +906,60 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.14
+
+If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Placeholders (7.14)
+
+As of 7.14.0, a bean method annotated with `@Placeholder` provides a PlaceholderAPI placeholder, such as `%shop_coins%`
+for `@Placeholder("coins")` in a module named `Shop`. Module authors and developers of external plugins connected with
+`UltiToolsAPI.connect(this)` can use it alike, without a dependency on PlaceholderAPI. Nothing changes for code that does
+not use the annotation, and an expansion of your own can stay. Releases before 7.14.0 ignore the annotation.
+
+Operators write these names into the settings of other plugins, so the following rules are part of the contract:
+
+- **Prefix.** The default is the module or plugin name in lower case, reduced to `a-z` and `0-9`. If nothing is left, a
+  placeholder without a `prefix` of its own is refused at startup. A declared `prefix` consists of ASCII letters, digits,
+  `-` and `.`, and its case is ignored. It cannot contain `_`, where PlaceholderAPI ends the prefix. `player`, `server`,
+  `math`, `vault`, `localtime`, `rel` and `ultitools` are refused, whether declared or taken from the name.
+- **Name.** Fixed text consists of ASCII letters, digits, `_`, `-`, `.` and `:`, and its case is ignored. The word in
+  `{parameter}` consists of ASCII letters, digits and `_`. Two parameters need fixed text between them.
+- **Values of parameters.** An earlier parameter takes the shortest text that lets the rest of the name match:
+  `between_{a}:{b}` takes `x` and `y:z` from `between_x:y:z`, and `{name}_{page}` with an `int` page takes `a_b` and `3`
+  from `a_b_3`. An `int` or `long` accepts digits with an optional `-`, but no `+`. Any other text, or a number out of
+  range, is not this placeholder and stays as written.
+- **Several names match.** One without parameters answers first, then the one with more fixed text, then alphabetical
+  order. Two names of one prefix that differ only in the words or types of their parameters are refused at startup.
+- **Text.** `null`, NaN, infinity, a missing player and a method that throws give empty text. A `double` is rounded half
+  up to at most two decimals, with `.` and without grouping or trailing zeros. A `boolean` becomes the word set in
+  PlaceholderAPI.
+- **Refused declarations.** A declaration that the framework cannot serve refuses the whole module or connection at
+  startup, with or without PlaceholderAPI. The message names the class, the method and the problem.
+- **Taken prefix.** The expansion that has the prefix keeps working, and a warning says that the placeholders were not
+  registered. PlaceholderAPI refuses a file in its own `expansions` folder that has the prefix of a registered
+  placeholder, so remove an old expansion file that the annotation replaces.
+- **Lifetime.** The placeholders stay registered after `/papi reload` and are withdrawn when the module or plugin is
+  unloaded, disconnected or disabled.
+- **Threads.** A method runs on the server thread unless it sets `anyThread = true`. Another thread that asks, which chat,
+  scoreboard and tab-list plugins often do, gets empty text at once.
+
+**Known limitation (7.14.0):** after PlaceholderAPI is installed, replaced or re-enabled while the server runs, the
+placeholders are not registered again. Restart the server.
+
+### Players (7.14)
+
+### Storage (7.14)
+
+### User interfaces and messages (7.14)
+
+### Module loading and components (7.14)
+
+### Test kit (7.14)
+
 ## 7.13
 
 If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
@@ -1034,8 +1089,6 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   code and give it its own settings.
 - As of 7.13.1, with `-DsocksProxyHost` the panel connection goes through that proxy, as the framework's other requests
   already did. Previously it connected directly. Without that option nothing changes.
-
-#### Logging (7.13.1)
 
 ### Commands (7.13)
 
@@ -2980,7 +3033,8 @@ existing changes, and code that already does the same can stay.
   can call it on the server thread without their own dependency on PlaceholderAPI, and an external plugin does not have
   to be connected. Insert the result as a value, never into a MiniMessage template. A hook of your own can stay.
 - As of 7.10.0, modules and connected external plugins can inject `RecipeService`. Recipes registered with it are
-  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. Recipes added with
+  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. As of 7.13.1, they are
+  not removed when the server stops with players online (see [Recipes (7.13.1)](#recipes-7131)). Recipes added with
   `Bukkit.addRecipe` behave as before.
 
 As of 7.10.0, `TeleportService#teleportNow` and `TeleportService#startWarmup` report whether a teleport
@@ -3204,6 +3258,8 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.12.1 | `71201` |
 | 7.12.2 | `71202` |
 | 7.13.0 | `71300` |
+| 7.13.1 | `71301` |
+| 7.14.0 | `71400` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module

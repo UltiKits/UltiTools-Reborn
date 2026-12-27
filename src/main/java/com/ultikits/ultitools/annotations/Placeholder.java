@@ -38,7 +38,8 @@ import java.lang.annotation.Target;
  * <p>
  * <b>Who can use it.</b> Module authors and developers of external plugins connected with
  * {@code UltiToolsAPI.connect(this)} alike. The method must be declared by the class of a singleton bean or one of its
- * superclasses. The main class is not a bean, and an annotated method on it refuses the module or plugin at startup.
+ * superclasses. On a prototype or lazily created bean the annotation has no effect, and nothing is logged. The main class
+ * is not a bean, and an annotated method on it refuses the module or plugin at startup.
  * Neither kind needs a dependency on PlaceholderAPI: without that plugin, the declarations are only checked.
  * <p>
  * <b>Threads.</b> By default the method runs only on the server thread. Chat, scoreboard and tab-list plugins often ask
