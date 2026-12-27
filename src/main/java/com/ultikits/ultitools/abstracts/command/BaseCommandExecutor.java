@@ -649,6 +649,10 @@ public abstract class BaseCommandExecutor {
      * As of 7.12.1, if an override throws before it calls this method, the validators that passed
      * receive {@link CommandValidator#onRefused(CommandContext)}, which releases a usage lock, and the
      * exception is thrown on. An exception thrown after that call changes nothing for them.
+     * <p>
+     * As of 7.12.2, an override that returns without calling this method leaves the {@code @CmdCD} cooldown of
+     * an asynchronous mapping running until it ends by itself. To refuse a call without a cooldown, use a
+     * {@link CommandValidator} or throw an exception.
      *
      * @param context          the command context
      * @param method           the method to execute

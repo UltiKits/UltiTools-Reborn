@@ -313,6 +313,9 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
      * Removes the cooldown that {@link #validate(CommandContext)} started for this call, because the mapped
      * method never ran. The cooldown of any other call stays. Matched by the call alone, because an
      * executor may have passed on a context with another sender or method.
+     * <p>
+     * A subclass calls this for a call that must leave no cooldown, for example when it refuses the call
+     * itself after {@code super.validate} has passed. A class that wraps this validator must pass this on.
      *
      * @param context the command context
      * @since 7.12.2

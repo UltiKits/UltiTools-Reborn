@@ -243,6 +243,33 @@ class AsyncCommandCooldownTest {
         assertThat(exempting.getRemainingCooldown(id, key("run-async"))).isZero();
     }
 
+    /** Documented for subclasses: {@code super.onRefused} gives the cooldown back where the framework cannot know. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aSubclassMayGiveTheCooldownBack(boolean refusing) {
+        var own = new CooldownValidator() {
+            @Override public ValidationResult validate(CommandContext context) {
+                var result = super.validate(context);
+                if (!refusing || !result.isValid()) return result;
+                super.onRefused(context);
+                return ValidationResult.failure("not now");
+            }
+
+            @Override public void onComplete(CommandContext context, boolean commandSucceeded) {
+                if (commandSucceeded) super.onComplete(context, true);
+                else super.onRefused(context);
+            }
+        };
+        var custom = new Fixture(ValidatorChain.builder().add(own).build());
+        custom.bodyFailure = new IllegalStateException("body failed");
+        CommandTestSupport.dispatch(custom, player, null, "fixture", new String[]{"run-async"});
+        assertThat(bodies).hasSize(refusing ? 0 : 1);
+
+        runBodies();
+
+        assertThat(own.getRemainingCooldown(id, key("run-async"))).isZero();
+    }
+
     /** Unchanged: a synchronous body that dispatches its own command meets the cooldown only afterwards. */
     @Test
     void aSynchronousBodyMayStillDispatchItsOwnCommand() {
@@ -292,6 +319,7 @@ class AsyncCommandCooldownTest {
     static class Fixture extends BaseCommandExecutor {
         Runnable insideSync = () -> { /* Nothing by default. */ };
         RuntimeException failure;
+        RuntimeException bodyFailure;
         boolean ownContext;
         boolean dropped;
         boolean withoutResult;
@@ -314,7 +342,10 @@ class AsyncCommandCooldownTest {
         @Override protected void handleHelp(CommandSender sender) { /* No help in this fixture. */ }
 
         @CmdCD(60) @RunAsync @CmdMapping(format = "run-async")
-        public void runAsync() { runs++; }
+        public void runAsync() {
+            runs++;
+            if (bodyFailure != null) throw bodyFailure;
+        }
 
         @CmdCD(60) @AsyncCommand(timeout = 0, showProcessing = false) @CmdMapping(format = "async-command")
         public void asyncCommand() { runs++; }

@@ -917,25 +917,32 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 #### Commands (7.12.2)
 
 - As of 7.12.2, the `@CmdCD` cooldown of a mapping with `@RunAsync` or `@AsyncCommand` runs from the moment a call
-  passes its checks, and starts again when the body ends. Before, it started only when the body ended, so a player could
-  send the command again while it was still running, and every call ran. Now those calls get the usual cooldown message.
-  Mappings that run on the server thread are not changed. Module authors and external plugin developers need no change.
-  - A call that is refused or cancelled before its body runs leaves no cooldown, as before.
+  passes its checks, and starts again when the body ends. Before, it started only when the body ended. Mappings that run
+  on the server thread are not changed. Module authors and external plugin developers need no change, unless they
+  override `executeCommand`, or extend, wrap or directly call `CooldownValidator`.
+  - **If you override `executeCommand`:** an override that returns without calling `super.executeCommand`, for example
+    after a check of its own, now leaves the player waiting for one cooldown. Before, it left none. Move the check into a
+    `CommandValidator`, or throw an exception instead of returning; both leave no cooldown. If you pass `null` as the
+    validation result, the cooldown also runs from the checks and ends by itself.
+  - **If you extend, wrap or directly call `CooldownValidator`:** `validate` starts the cooldown when it passes, and
+    `onRefused` with the same context removes it. Call it, as `super.onRefused(context)` in a subclass, whenever a call
+    must leave no cooldown:
+    - in an `onComplete` that calls `super.onComplete` only for successful commands, when the command has failed;
+    - in a `validate` that refuses the call itself after `super.validate` has passed;
+    - after your own call to `validate`, if the command does not run.
+
+    A class that wraps the validator must pass on `onRefused` as well as `validate` and `onComplete`. An override of
+    `onRefused` should call `super.onRefused`.
+  - A call that the framework refuses or cancels before its body runs leaves no cooldown, as before.
   - The end of the body uses the value that applies then. If a [bound value](#external-plugin-reloads) was reloaded to
     `0` while the body ran, no cooldown is left.
-  - A body that takes longer than its own cooldown can still overlap with the next call. Add `@UsageLimit` to prevent
-    that. With both annotations, no call passes any more between the release of the lock and the start of the cooldown,
-    unless the body took longer than the cooldown.
+  - If the body, together with a name lookup for an `OfflinePlayer` parameter, takes longer than the cooldown, the next
+    call can still overlap with it. Add `@UsageLimit` to prevent that.
   - `CooldownValidator#getRemainingCooldown` returns more than 0 while such a body is queued or running.
-  - An `executeCommand` override that returns without calling `super.executeCommand`, or passes `null` as the validation
-    result, leaves the cooldown running until it ends by itself. To give up a call without a cooldown, throw an exception.
-  - If you call `CooldownValidator#validate` yourself, a call that passes for such a mapping now starts the cooldown. Call
-    `onRefused` with the same context if the command does not run. A subclass that overrides `onComplete` or
-    `onRefused` should call `super`.
   - For a mapping with an `OfflinePlayer` parameter, a repeated call during the name lookup now gets the cooldown message
     instead of `command.error.sender_locked`.
 - As of 7.12.2, the periodic clean-up of expired `@CmdCD` cooldowns no longer removes a cooldown that is recorded at the
-  same moment (#2116). Before, the player could then use the command again at once. No action is needed.
+  same moment (#2116). No action is needed.
 
 ### Additional changes in 7.12.1
 
@@ -3122,7 +3129,7 @@ arrays as one request each. Further attempts receive `command.error.sender_locke
 same sender or `command.error.player_lookup_busy` at capacity. Retry once the lookup ends.
 The framework rechecks the player's cooldown before dispatch. Before 7.12.2 the cooldown started
 only when the body finished; [it now runs from the first check](#commands-7122). Use `@UsageLimit` to
-prevent overlapping bodies that take longer than the cooldown.
+prevent overlapping bodies when the lookup and the body together take longer than the cooldown.
 
 For these parameters, the installed sender, permission, usage-lock and cooldown validators
 and their subclasses run before lookup with player arguments unset. Implement
