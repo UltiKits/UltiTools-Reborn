@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711) and [7.12](#712).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712) and [7.13](#713).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -41,7 +41,8 @@ As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Ma
 As of `7.11.0`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
 As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Central.
 As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
-As of `7.12.2-SNAPSHOT`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
+As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
+As of `7.13.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -903,12 +904,147 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.13
+
+If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Commands (7.13)
+
+### User interfaces and messages (7.13)
+
+### Configuration (7.13)
+
+### Scheduling (7.13)
+
+### Module loading and components (7.13)
+
 ## 7.12
 
 If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
 (see [how levels are numbered](#module-loading-79)).
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Additional changes in 7.12.2
+
+This patch only fixes defects and adds no API for modules or plugins to call.
+
+#### Commands (7.12.2)
+
+- As of 7.12.2, the `@CmdCD` cooldown of a mapping with `@RunAsync` or `@AsyncCommand` runs from the moment a call
+  passes its checks, and starts again when the body ends. Before, it started only when the body ended. Mappings that run
+  on the server thread are not changed. Module authors and external plugin developers need no change, unless they
+  override `executeCommand`, or extend, wrap or directly call `CooldownValidator`.
+  - **If you override `executeCommand`:** an override that returns without calling `super.executeCommand`, for example
+    after a check of its own, now leaves the player waiting for one cooldown. Before, it left none. Move the check into a
+    `CommandValidator`, or throw an exception instead of returning; both leave no cooldown. If you pass `null` as the
+    validation result, the cooldown also runs from the checks and ends by itself. If the context you pass to
+    `super.executeCommand` has another player as its sender, the original sender is also left with one cooldown, which
+    ends by itself.
+  - **If you extend, wrap or directly call `CooldownValidator`:** `validate` starts the cooldown when it passes, and
+    `onRefused` with the same context removes it. Call it, as `super.onRefused(context)` in a subclass, whenever a call
+    must leave no cooldown:
+    - in an `onComplete` that calls `super.onComplete` only for successful commands, when the command has failed;
+    - in a `validate` that refuses the call itself after `super.validate` has passed;
+    - after your own call to `validate`, if the command does not run;
+    - after `getValidatorChain().validate(context)`, if you call it only to ask whether a command may run: call
+      `onRefused(context)` on each validator in `getPassedValidators()` of the result.
+
+    A class that wraps the validator must pass on `onRefused` as well as `validate` and `onComplete`. An override of
+    `onRefused` should call `super.onRefused`.
+  - A call that the framework refuses or cancels before its body runs leaves no cooldown, as before.
+  - The end of the body uses the value that applies then. If a [bound value](#external-plugin-reloads) was reloaded to
+    `0` while the body ran, no cooldown is left.
+  - If the body, together with a name lookup for an `OfflinePlayer` parameter, takes longer than the cooldown, the next
+    call can still overlap with it. Add `@UsageLimit` to prevent that.
+  - While the cooldown that started at the checks still runs, `CooldownValidator#getRemainingCooldown` returns more than
+    0 although the body has not ended.
+  - For a mapping with an `OfflinePlayer` parameter, a repeated call during the name lookup now gets the cooldown message
+    instead of `command.error.sender_locked`, as long as that cooldown still runs and the mapping has no `@UsageLimit`.
+    With `@UsageLimit`, the lock is checked first, and its message does not change.
+- As of 7.12.2, the periodic clean-up of expired `@CmdCD` cooldowns no longer removes a cooldown that is recorded at the
+  same moment (#2116). No action is needed.
+
+#### Module loading (7.12.2)
+
+- As of 7.12.2, build metadata in a module version, the first `+` and everything after it, no longer affects which
+  version is newer ([#2119](https://github.com/UltiKits/UltiTools-Reborn/issues/2119)). Before, `1.2.1+paper` counted as
+  older than `1.2.0`: the update check and `/upm update` offered `1.2.1` or even `1.2.0`, and `PluginManager#register`
+  refused to replace a running `1.2.0` with `1.2.1+paper`.
+  - Versions that differ only in build metadata are now equal, so `PluginManager#register` refuses to replace `1.2.1+a`
+    with `1.2.1+b`, or `1.2.1+paper` with `1.2.1`, and logs `ULTI-6021`. Before, both were accepted. **Module authors:**
+    raise the version number itself for a build that must replace a running one.
+  - Versions without a `+` compare as before.
+
+#### Configuration (7.12.2)
+
+- As of 7.12.2, an operator command no longer deletes entries of a setting that the last load could not read
+  ([#2094](https://github.com/UltiKits/UltiTools-Reborn/issues/2094)).
+  - When it applies: a list, set, map or array in the file holds an entry that the load skipped with a warning, for
+    example a misspelled material or a location in a world that was not loaded yet. A command then calls
+    `saveOperatorChange`, `changeAndSave`, `saveOperatorMapEntry`, `putOperatorEntry` or `removeOperatorEntry`.
+  - Before, the setting was written as the module held it, so the skipped entry disappeared from the file and nothing
+    reported it. Only a setting that holds records was protected.
+  - Now the call throws `ConfigWriteRefusedException` and the file keeps its bytes. The reason names the setting and the
+    entry, never a value. A list entry is named by its position, counted from 0, such as `warps.1`.
+  - This depends on what the last load could read. If the world loads later, the command is still refused until
+    the configuration is reloaded, because the module's list still lacks the entry.
+  - One entry of a map can still be written or removed while another entry is unread. It is refused only if something
+    inside the named entry was not read, for example one location in its list. A map entry whose key was read but whose
+    value was not can be replaced or removed.
+  - If the key itself could not be read, for example a misspelled material, correct it in the file. For such a key,
+    `putOperatorEntry` and `removeOperatorEntry` throw `IllegalArgumentException`, and `saveOperatorMapEntry` removes the
+    entry from the file.
+  - This includes a `@NotEmpty` list or map whose every entry was skipped, so that its declared default is in use. If the
+    file holds `[]`, the command still writes the default plus the change.
+  - Two writes that succeeded before are refused as well:
+    - A list of any type but `Object` has an empty item in the file, a line that holds only `-`. Delete that line or
+      give it a value, then reload. Before, the command dropped the empty item.
+    - Your code puts a new value for the unread entry into the map in memory and then writes the whole map with
+      `saveOperatorChange` or `changeAndSave`. Write that entry with `saveOperatorMapEntry` instead, or do not put the
+      value into the map first and pass it to `putOperatorEntry`. This replaces it, and the whole map can then be
+      written again.
+  - A setting whose value could not be read as a whole, such as text where a number or a list belongs, is written as
+    before.
+  - A plain `save()` and panel edits do not change. `save()` already left such an entry alone. The panel shows and
+    writes what the file holds, so it removes only what the operator takes out.
+  - **Operators:** correct the entry in the file, or load its world, then run `/ul reload` and repeat the command.
+  - **Module authors and external plugin developers:** no code change is needed if your command shows
+    `ConfigWriteRefusedException#getReason()` to the sender. If it ignores the exception, the sender does not learn that
+    nothing was saved.
+- As of 7.12.2, a refused configuration file no longer shows the value of a setting whose key looks like a credential.
+  - When it applies: when a module or a connected plugin starts, and on `/ul reload`, a value in the file breaks the
+    `@Pattern` or `@Range` of its setting, and the setting's key, such as `mysql.password`, contains `password`,
+    `secret`, `token`, `credential`, `key`, `auth`, `private` or `cert` in any letter case.
+  - Before, the refusal checked only the name of the Java field. If that name held none of these words, such as `pass`,
+    the refusal and the log line showed the value. A number outside its `@Range` was shown whatever the names were.
+  - Now the refusal says `<redacted>` in place of the text or number when the key or the field name contains one of
+    these words. Refused panel edits and values replaced by `onViolation = USE_DEFAULT` already did this. The refusal
+    still names the field and the pattern or range, and it shows the value of every other setting as before.
+  - **Operators:** if a refusal says `<redacted>`, look up the value in the file it names.
+  - **Module authors and external plugin developers:** nothing to do. A test or tool that reads the value of such a
+    setting from the refusal text must expect `<redacted>`.
+
+#### User interfaces (7.12.2)
+
+- As of 7.12.2, a click outside the window with an empty cursor is cancelled in every chest screen the framework shows.
+  Previously the framework left this click uncancelled. It does nothing in the unmodified game, so players notice no
+  difference. Clicks outside the window with an item on the cursor are unchanged: without a storage binding they still
+  drop the item, and with one they are still cancelled.
+  - An `InventoryClickEvent` listener registered with `ignoreCancelled = true` no longer receives the empty click
+    outside a framework chest screen. A listener that needs it must be registered without `ignoreCancelled = true`.
+  - This applies to the screens of modules and of external plugins connected with `UltiToolsAPI.connect(this)`. Screens
+    that a plugin opens with `Bukkit.createInventory` are not affected. Module authors and external plugin developers
+    need no change for their own screens.
+
+- As of 7.12.2, the class name of the `InventoryHolder` of a framework chest screen contains `Menu`: the internal class
+  `ChestScreen` is now called `ChestMenuScreen`. Inventory plugins that recognise the screens of other plugins by such a
+  name now leave framework screens alone.
+  - The class is internal. To find out whether an inventory is a screen of your own module or plugin, use
+    `UiService#owns` instead of the holder's class or its name.
 
 ### Additional changes in 7.12.1
 
@@ -2225,7 +2361,8 @@ written over it. `saveOperatorChange`, `saveOperatorMapEntry`, `changeAndSave`, 
 `removeOperatorEntry` throw `ConfigWriteRefusedException`, whose reason names the key, and `save()` leaves the setting out and logs that. Show the reason in your
 command: the operator corrects the file and reloads, or sets the whole setting to a valid value in
 the panel. A setting without `USE_DEFAULT` is written as before, including one whose value could not
-be read or whose `@NotEmpty` container is empty.
+be read or whose `@NotEmpty` container is empty. As of 7.12.2, a setting that holds single entries that could not be
+read is refused; see [Configuration (7.12.2)](#configuration-7122).
 
 Known limitation: the fallback applies to what the file holds, not to the result of merging it with
 unsaved changes. If the file holds a valid map and your code added entries in memory that exceed its
@@ -2329,7 +2466,8 @@ While the file holds a record that could not be read, `save()` keeps it, and `sa
 `changeAndSave` on that setting throw `ConfigWriteRefusedException`, because writing the setting would
 delete it. `saveOperatorMapEntry`, `putOperatorEntry` and `removeOperatorEntry` still write the other
 entries of a map, and refuse an entry that itself holds
-such a record, for example in a list. Show the reason in your command: the operator corrects the file
+such a record, for example in a list. As of 7.12.2, the same rule covers entries of every other type
+(see [Configuration (7.12.2)](#configuration-7122)). Show the reason in your command: the operator corrects the file
 and reloads. A `null` in a component that is not `@Nullable` is refused when
 your code saves it.
 
@@ -2819,6 +2957,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.11.0 | `71100` |
 | 7.12.0 | `71200` |
 | 7.12.1 | `71201` |
+| 7.12.2 | `71202` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
@@ -3093,8 +3232,9 @@ As of 7.8.0, one sender can have one async player lookup in flight across all co
 The console and panel count as separate senders. The server admits four at once, including
 arrays as one request each. Further attempts receive `command.error.sender_locked` for the
 same sender or `command.error.player_lookup_busy` at capacity. Retry once the lookup ends.
-The framework rechecks the player's cooldown before dispatch. Cooldowns still start when
-the body finishes. Use `@UsageLimit` to prevent overlapping bodies.
+The framework rechecks the player's cooldown before dispatch. Before 7.12.2 the cooldown started
+only when the body finished; [it now runs from the first check](#commands-7122). Use `@UsageLimit` to
+prevent overlapping bodies when the lookup and the body together take longer than the cooldown.
 
 For these parameters, the installed sender, permission, usage-lock and cooldown validators
 and their subclasses run before lookup with player arguments unset. Implement
@@ -3103,7 +3243,7 @@ after lookup on the dispatch thread, even at order 0, formerly ahead of the defa
 This may change the first refusal shown. Each group retains its own order.
 
 A cache miss, null result or thrown lookup exception releases any acquired lock, skips
-the body and starts no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
+the body and leaves no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
 **Even in online mode**, an unknown name or network failure can make Paper return an
 `OfflinePlayer` with an offline UUID. The async body then runs and the usual cooldown
 applies. Before transferring money or banning a player, check `hasPlayedBefore()` for a
@@ -5079,7 +5219,8 @@ module's value replaces what the file holds at the named keys, including a value
 named setting the file lacks is inserted with its comment. Nothing else is written - not even another setting the module
 changed - and the write goes through the write gate owning only those keys. Naming a setting declared as a map with
 `saveOperatorChange` writes the whole map and drops entries the operator added by hand; use `saveOperatorMapEntry` for a
-command that changes one entry. A refusal (a file that cannot be read or
+command that changes one entry. As of 7.12.2, an entry that the last load could not read is not replaced or dropped this
+way: a write that would delete it is refused. A refusal (a file that cannot be read or
 parsed, uses anchors, has a layout the write cannot keep byte for byte, or changed while the write was being prepared)
 throws `com.ultikits.ultitools.config.ConfigWriteRefusedException`, an `IOException` whose message and
 `getReason()` name the reason without any value; the file keeps its bytes and the in-memory value stays, unsaved. A path
@@ -6089,7 +6230,8 @@ Each such change must identify the affected version, explain the risk and tell c
   file's value (`[]`) while the module runs on the default. A panel write that would empty the value is refused like any
   other violation, and nothing is written. An operator command that writes that setting with `saveOperatorChange` writes
   the running value - the default plus the operator's change - in place of `[]`: that is the operator's explicit request
-  for that key. The declared default must itself satisfy the field's constraints - be non-empty, and inside the field's
+  for that key. As of 7.12.2, it is refused if the file holds entries there and none of them could be read, because writing
+  would delete them. The declared default must itself satisfy the field's constraints - be non-empty, and inside the field's
   `@Size` if it has one (UltiSideBar's `lines` is `@NotEmpty @Size(min = 1, max = 15)`): a default that does not meet them refuses
   the module at load as a declaration error naming the field and the constraint, whatever the file holds. `@NotEmpty` on text refuses
   the module at load, naming the field, like every other constraint violation. An `@NotEmpty`

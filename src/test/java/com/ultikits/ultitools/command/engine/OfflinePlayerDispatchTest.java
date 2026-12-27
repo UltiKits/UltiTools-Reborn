@@ -32,12 +32,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandContext;
 import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
@@ -184,15 +186,34 @@ class OfflinePlayerDispatchTest {
         assertThat(fixture.calls).isOne();
     }
 
+    @Test void aSubmittedBodyRefusesTheNextCallBeforeItsLookup() throws Exception {
+        dispatch("reward First");
+        worker();
+        global.remove().run(); // First body submitted but has not ended yet.
+        dispatch("reward Second");
+        verifyCooldownMessage();
+        assertThat(workers).hasSize(1);
+        finish();
+        assertThat(requests).containsExactly("First");
+        assertThat(fixture.calls).isOne();
+    }
+
     @Test void cooldownStartingDuringLookupRefusesBeforeBodySubmission() throws Exception {
         dispatch("reward First");
         worker();
-        global.remove().run(); // First body submitted but has not stamped its cooldown yet.
-        dispatch("reward Second");
-        assertThat(workers).hasSize(2);
+        var other = CommandContext.builder().sender(sender).executor(fixture).executorClass(Fixture.class)
+                .matchedMethod(Fixture.class.getMethod("reward", OfflinePlayer.class)).build();
+        fixture.getCooldownValidator().applyCooldown(other); // As an earlier, longer body does when it ends.
         finish();
-        assertThat(requests).containsExactly("First", "Second");
-        assertThat(fixture.calls).isOne();
+        verifyCooldownMessage();
+        assertThat(fixture.calls).isZero();
+        assertThat(fixture.getCooldownValidator().validate(other).isValid()).as("the other cooldown stays").isFalse();
+    }
+
+    private void verifyCooldownMessage() {
+        var message = ArgumentCaptor.forClass(Text.class);
+        verify(CommandRuntime.messages()).send(any(CommandSender.class), message.capture());
+        assertThat(((Text.Translated) message.getValue()).key()).isEqualTo(CommandKeys.COOLDOWN);
     }
 
     @Test void globalLimitIncludesConsoleAndPanelAndRecoversAfterCompletion() throws Exception {

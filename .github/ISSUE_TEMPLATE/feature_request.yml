@@ -5,7 +5,8 @@ body:
     attributes:
       value: |
         Suggestions for new features and improvements are welcome.
-        External contributors: For a new core feature or public API (`src/main/**` or `pom.xml`), discuss the design in this issue first and wait for a maintainer to apply `design:accepted` before writing code.
+        For a new feature or public API in any part of the framework, including the test kit, discuss the design in this issue first and wait for the `design:accepted` label before writing code. Only the project owner can skip this step.
+        Anyone can propose a large feature, but only long-term contributors invited by the project owner can send the pull request for it.
         See the [contribution guide](https://github.com/UltiKits/UltiTools-Reborn/blob/main/CONTRIBUTING.md) for details.
   - type: textarea
     id: the-feature-request

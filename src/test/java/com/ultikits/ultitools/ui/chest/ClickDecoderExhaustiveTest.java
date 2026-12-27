@@ -129,7 +129,7 @@ class ClickDecoderExhaustiveTest {
             case EMPTY -> CANCEL;
             case PLAYER_STORAGE -> storage(input.action());
             case OUTSIDE -> switch (input.action()) {
-                case NOTHING, DROP_ALL_CURSOR, DROP_ONE_CURSOR -> ALLOW;
+                case DROP_ALL_CURSOR, DROP_ONE_CURSOR -> ALLOW;
                 default -> CANCEL;
             };
             case BOUND_EDITABLE, BOUND_VIEW -> bound(input);

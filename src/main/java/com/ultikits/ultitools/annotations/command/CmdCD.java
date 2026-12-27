@@ -10,6 +10,12 @@ import java.lang.annotation.Target;
 /**
  * Marks a {@code @CmdMapping} method as subject to a per-player cooldown.
  * <p>
+ * The cooldown starts when the method ends. As of 7.12.2, the cooldown of a method with {@link RunAsync} or
+ * {@link AsyncCommand} also runs from the moment the call passes its checks, and starts again when the
+ * method ends. If the method, together with a name lookup for an {@code OfflinePlayer} parameter, takes
+ * longer than the cooldown, the next call can still overlap with it; add {@link UsageLimit} to prevent that.
+ * A call that is refused or cancelled before the method runs leaves no cooldown.
+ * <p>
  * Enforcement requires a {@code CooldownValidator} in the executor's
  * {@link com.ultikits.ultitools.abstracts.command.validation.ValidatorChain}. The default chain
  * built by {@link com.ultikits.ultitools.abstracts.command.BaseCommandExecutor#createDefaultValidatorChain()}

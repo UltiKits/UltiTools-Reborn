@@ -73,7 +73,8 @@ import lombok.SneakyThrows;
  * The default validator chain applies four validators in order: sender type (driven by the
  * class-level {@code @CmdTarget}, overridable per method), permission and operator requirement
  * (driven by {@code @CmdExecutor}), cooldown (applied when the mapped invocation completes,
- * whether it returns normally or throws, but not when dispatch is refused before invocation), and
+ * whether it returns normally or throws, but not when dispatch is refused before invocation; as of
+ * 7.12.2 an asynchronous mapping's cooldown also runs from the moment its checks pass), and
  * usage locking (acquired and released around the call in a try-finally). Brigadier matches
  * and parses the command; the typed invocation then runs this executor's validator chain and
  * its existing synchronous or asynchronous body. {@link #handleHelp} lists the mappings unless a
@@ -648,6 +649,10 @@ public abstract class BaseCommandExecutor {
      * As of 7.12.1, if an override throws before it calls this method, the validators that passed
      * receive {@link CommandValidator#onRefused(CommandContext)}, which releases a usage lock, and the
      * exception is thrown on. An exception thrown after that call changes nothing for them.
+     * <p>
+     * As of 7.12.2, an override that returns without calling this method leaves the {@code @CmdCD} cooldown of
+     * an asynchronous mapping running until it ends by itself. To refuse a call without a cooldown, use a
+     * {@link CommandValidator} or throw an exception.
      *
      * @param context          the command context
      * @param method           the method to execute

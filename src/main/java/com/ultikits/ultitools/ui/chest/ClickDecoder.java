@@ -82,7 +82,6 @@ public final class ClickDecoder {
 
     private static ClickDecision outside(InventoryAction action, boolean storageBound) {
         return switch (action) {
-            case NOTHING -> ALLOW;
             case DROP_ALL_CURSOR, DROP_ONE_CURSOR -> storageBound ? CANCEL : ALLOW;
             default -> CANCEL;
         };
