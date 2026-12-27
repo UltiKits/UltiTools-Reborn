@@ -69,7 +69,8 @@ public interface PlayerToggle {
      *
      * @param player the player's UUID
      * @return the choice, empty if the player never chose. It completes on an async thread, and fails if the
-     *         choice cannot be read
+     *         choice cannot be read. While the table is not open, it has already failed, so callbacks run on
+     *         your thread
      */
     @NotNull CompletableFuture<Optional<Boolean>> storedChoice(@NotNull UUID player);
 
@@ -78,10 +79,16 @@ public interface PlayerToggle {
      * the permission nor who asks is checked. If the player is online, {@link #isOn} knows the choice before
      * the future completes.
      *
+     * <p>With the JSON store, a stored choice is first in memory and reaches the disk with the next periodic write
+     * ({@code datasource.flushRate}, 10 seconds by default), so a server crash before that loses it. With
+     * SQLite and MySQL it survives a server crash once the future is complete.
+     *
      * @param player the player's UUID
      * @param on     the choice
      * @return completes on an async thread once the choice is stored. If it fails, tell the player that
-     *         nothing was changed; if the connection broke during the write, it may still have been stored
+     *         nothing was changed; if the connection broke during the write, it may still have been stored.
+     *         While the table is not open, the returned future has already failed, so callbacks added to it
+     *         run on your thread
      */
     @NotNull CompletableFuture<Void> choose(@NotNull UUID player, boolean on);
 }

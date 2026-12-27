@@ -114,7 +114,7 @@ final class CloudHttp {
             // Not caller-controlled: the base is the framework's own env.yml api-url (a jar resource
             // filled at build time) and the path is a constant chosen by this package.
             // nosemgrep: java_ssrf_rule-SSRF
-            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection = FrameworkTls.open(new URL(url));
             // Never follow a redirect: following it would re-send the bearer to whatever host the
             // Location header names. A 3xx is returned to the caller instead.
             connection.setInstanceFollowRedirects(false);

@@ -20,7 +20,6 @@ import java.util.Map;
 import java.util.Objects;
 import net.kyori.adventure.key.Key;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -69,7 +68,8 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
     @Override public void redraw(GridSession session, Map<GridSlot, ItemStack> picture) {
         ChestMenuScreen screen = screens.get(session);
         if (screen == null || !session.isOpen()) { return; }
-        screen.grid().bindings().forEach((slot, binding) -> put(screen.getInventory(), slot,
+        screen.restore(runtime);
+        screen.grid().bindings().forEach((slot, binding) -> screen.draw(slot,
                 binding.container().state() == ContainerState.ENDED
                         ? ItemStack.empty() : picture.getOrDefault(slot, ItemStack.empty())));
     }
@@ -80,6 +80,7 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
     }
 
     private void render(ChestMenuScreen screen, Grid previous, Grid grid) {
+        screen.restore(runtime);
         Player viewer = screen.session().viewer();
         // Unversioned text services cannot guarantee that a translation is still current.
         ItemStack[] icons = screen.icons(messages instanceof ModuleMessages module ? module.renderVersion(viewer) : null);
@@ -88,15 +89,14 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
             GridItem next = grid.items().get(slot);
             if (next == null) {
                 icons[index] = null;
-                put(screen.getInventory(), slot, boundItem(grid, slot));
+                screen.draw(slot, boundItem(grid, slot));
                 continue;
             }
             GridItem prior = previous.items().get(slot);
             if (icons[index] == null || prior == null || !next.icon().equals(prior.icon())) {
                 icons[index] = items.render(next.icon(), viewer);
             }
-            // Another plugin may have modified or removed a display copy since the last frame.
-            put(screen.getInventory(), slot, icons[index]);
+            screen.draw(slot, icons[index]);
         }
     }
 
@@ -104,11 +104,5 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
         SlotBinding binding = grid.bindings().get(slot);
         if (binding == null || binding.container().state() == ContainerState.ENDED) { return ItemStack.empty(); }
         return binding.container().get(binding.index());
-    }
-
-    private static void put(Inventory inventory, GridSlot slot, ItemStack item) {
-        ItemStack current = inventory.getItem(slot.index());
-        ItemStack normalized = current == null || current.isEmpty() ? ItemStack.empty() : current;
-        if (!normalized.equals(item)) { inventory.setItem(slot.index(), item.clone()); }
     }
 }
