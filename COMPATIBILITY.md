@@ -926,8 +926,9 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     that a plugin opens with `Bukkit.createInventory` are not affected. Module authors and external plugin developers
     need no change for their own screens.
 
-- As of 7.12.2, the class name of the `InventoryHolder` of a framework chest screen contains `Menu`. Inventory plugins
-  that recognise the screens of other plugins by such a name now leave framework screens alone.
+- As of 7.12.2, the class name of the `InventoryHolder` of a framework chest screen contains `Menu`: the internal class
+  `ChestScreen` is now called `ChestMenuScreen`. Inventory plugins that recognise the screens of other plugins by such a
+  name now leave framework screens alone.
   - The class is internal. To find out whether an inventory is a screen of your own module or plugin, use
     `UiService#owns` instead of the holder's class or its name.
 

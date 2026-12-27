@@ -251,11 +251,7 @@ class ChestBackendClickTest extends ChestTestFixture {
         assertThat(observer.cancelled).containsExactly(true);
     }
 
-    /**
-     * Some inventory plugins leave a plugin's screen alone only if the class name of its {@code InventoryHolder}
-     * contains {@code menu} or {@code gui}, ignoring case. They do not look at whether the click event was cancelled.
-     * Without such a name, a framework screen looks like an ordinary chest to them.
-     */
+    /** Keep {@code Menu} in the holder's class name: other plugins recognise a menu by it. */
     @Test void theHolderClassNameTellsOtherPluginsThatTheScreenIsAMenu() {
         open(Grid.builder(Text.plain("Holder"), 1).build());
         assertThat(top().getHolder(false).getClass().getName().toLowerCase(Locale.ROOT)).contains("menu");
