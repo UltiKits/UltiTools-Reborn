@@ -336,7 +336,7 @@ class StartProblemsTest {
                     throw absent;
                 }
                 try {
-                    byte[] shared = bytes(Class.forName(name, false, getParent()));
+                    byte[] shared = bytes(name.replace('.', '/') + ".class");
                     return defineClass(name, shared, 0, shared.length);
                 } catch (IOException unreadable) {
                     throw new ClassNotFoundException(name, unreadable);
@@ -386,7 +386,11 @@ class StartProblemsTest {
     }
 
     private static byte[] bytes(Class<?> type) throws IOException {
-        try (InputStream in = type.getClassLoader().getResourceAsStream(entry(type))) {
+        return bytes(entry(type));
+    }
+
+    private static byte[] bytes(String entry) throws IOException {
+        try (InputStream in = StartProblemsTest.class.getClassLoader().getResourceAsStream(entry)) {
             return in.readAllBytes();
         }
     }
