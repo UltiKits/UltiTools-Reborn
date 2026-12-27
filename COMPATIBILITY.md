@@ -3257,6 +3257,12 @@ To restore per-commit synchronization, set `sqlite.synchronous` to `FULL` and re
 If WAL is unavailable or the configured value is unrecognized, the framework uses `FULL`.
 An invalid setting also triggers one warning per database when its pool opens.
 
+Back up SQLite files with the server stopped, or with a file system snapshot that captures the whole data folder at one
+instant. If a `<name>.db-wal` or, without WAL, a `<name>.db-journal` file exists, keep it with `<name>.db`. In WAL
+mode, recent commits can be only in the `-wal` file, and a copy of the `.db` file alone opens without an error but
+lacks them. To restore, stop the server and first move the present `<name>.db` away together with its `-wal`, `-shm`
+and `-journal` files. A file of these left beside the restored database can change or damage it.
+
 As of 7.8.0, retryable SQLite lock waits start at 1 ms, double to 2, 4 and 8 ms, then
 use the previous 10 ms interval. As of 7.12.1, they are always 1 ms.
 The elapsed-time budget remains 3 seconds. Writes
@@ -6837,7 +6843,7 @@ the failure is thrown out of the scheduled flush task and appears in the server 
 - "Durable once `commit` returns" depends on the file system and hardware honoring force operations. On Windows and macOS it holds against a server crash, but
   a power loss or operating-system crash can lose the last whole commits: Windows does not force a rename or its
   directory to disk, and macOS's file force is not a full flush to the platter. A lost commit is lost whole,
-  never half. Keep backups that include the journal; if the last acknowledged commit must survive
+  never half. Keep backups made as described below for server operators; if the last acknowledged commit must survive
   power loss, do not rely on the Windows/macOS JSON guarantee as equivalent to Linux's.
 - On Windows, a journal file move that another program (an antivirus scanner, an indexer, a backup tool) briefly
   holds is retried for at most 150 ms before the commit fails.
@@ -6857,8 +6863,15 @@ the failure is thrown out of the scheduled flush task and appears in the server 
 
 - Run one server process per data folder. Two servers must never use the same `plugins` data folder at the same
   time.
-- Back up the `.ultitools-journal` folder together with the table folders, or back up with the server stopped.
-  A copy such as `cp dir/*` skips folders whose name starts with a dot.
+- Back up with the server stopped, or with a file system snapshot that captures the whole data folder at one instant
+  (for example with ZFS, Btrfs or LVM). Do not copy the files one after another while the server runs, even with the
+  journal included: a commit and a flush during the copy can leave half of a transaction in the backup, and
+  start-up does not report it (#2107). Earlier versions of this guide allowed that copy.
+- Keep the `.ultitools-journal` folder with the table folders in every backup. A copy such as `cp dir/*` skips
+  folders whose name starts with a dot.
+- To restore, stop the server and replace the plugin's whole data folder (`plugins/UltiTools/data/<plugin name>`, or
+  `<that plugin's data folder>/data`), with its `.ultitools-journal`. Do not copy the backup over the present files: a
+  journal that stays behind is replayed at the next start and puts newer changes into the restored data.
 - Never delete `.ultitools-journal`, not even after a crash: it holds commits that are not yet in the table files.
 - After a crash, start the server once before you edit any JSON data file by hand: the start replays the journal
   and would overwrite the edit.
