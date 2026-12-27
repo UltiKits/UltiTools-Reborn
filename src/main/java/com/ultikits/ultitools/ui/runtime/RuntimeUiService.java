@@ -23,6 +23,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.LogRecord;
 import org.bukkit.Bukkit;
@@ -174,31 +175,22 @@ final class RuntimeUiService implements UiService, ContainerHost {
     /** Settles this player's opted-in returns now. A settled return may start another, so look again each time. */
     void settleQuitReturns(Player player) {
         boolean all = holds(player);
-        while (true) {
-            Optional<PendingDelivery> next;
-            synchronized (runtime.lock) {
-                next = pendingDeliveries.stream().filter(delivery -> (delivery.duringQuit || all)
-                        && delivery.player.getUniqueId().equals(player.getUniqueId())).findFirst();
-            }
-            if (next.isEmpty()) { return; }
-            next.get().settle(true);
-        }
+        settleReturns(player, false, delivery -> delivery.duringQuit || all);
     }
 
     /** See {@link UiRuntime#settleReturns}. */
-    boolean settleReturns(Player player, boolean keep) {
+    boolean settleReturns(Player player, boolean keep) { return settleReturns(player, keep, delivery -> true); }
+
+    private boolean settleReturns(Player player, boolean keep, Predicate<PendingDelivery> which) {
         while (true) {
-            List<PendingDelivery> queued;
+            Optional<PendingDelivery> next;
             synchronized (runtime.lock) {
-                queued = pendingDeliveries.stream()
-                        .filter(delivery -> delivery.player.getUniqueId().equals(player.getUniqueId())).toList();
+                next = pendingDeliveries.stream().filter(which.and(delivery ->
+                        delivery.player.getUniqueId().equals(player.getUniqueId()))).findFirst();
             }
-            if (queued.isEmpty()) { return true; }
-            ItemStack[] storage = player.getInventory().getStorageContents();
-            if (keep && !queued.stream().allMatch(delivery -> new DeliveryWork(player, delivery.items).fits(storage))) {
-                return false;
-            }
-            queued.forEach(delivery -> delivery.settle(!keep));
+            if (next.isEmpty()) { return true; }
+            if (keep && !new DeliveryWork(player, next.get().items).fits(player.getInventory().getStorageContents())) { return false; }
+            next.get().settle(!keep);
         }
     }
 

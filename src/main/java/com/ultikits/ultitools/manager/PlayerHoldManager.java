@@ -22,7 +22,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.stream.Collectors;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -287,12 +289,8 @@ final class PlayerHoldManager implements Listener {
     }
 
     private static String describe(PlayerHoldRecord held, ItemStack @Nullable [] items) {
-        List<String> parts = new ArrayList<>();
-        if (items != null) {
-            parts.add(count(items) + " items");
-        }
-        if (held.parts().contains(PlayerHolds.Part.EXPERIENCE)) { parts.add("experience"); }
-        return String.join(", ", parts);
+        return held.parts().stream().map(part -> part == PlayerHolds.Part.INVENTORY && items != null
+                ? count(items) + " items" : "experience").collect(Collectors.joining(", "));
     }
 
     private static int count(ItemStack... items) {
@@ -329,8 +327,7 @@ final class PlayerHoldManager implements Listener {
 
     private void sweepSoon() {
         try {
-            FrameworkScheduling.scheduler().global().run(() -> Bukkit.getOnlinePlayers().forEach(player ->
-                    isolated(player, () -> giveBackIfOver(player))));
+            FrameworkScheduling.scheduler().global().run(() -> forEachPlayer(this::giveBackIfOver));
         } catch (RuntimeException stopping) { // NOPMD - no more ticks: giveBackAll follows, and otherwise the next join
             log(Level.FINE, "No tick follows to give back what was taken from players", stopping);
         }
@@ -355,15 +352,15 @@ final class PlayerHoldManager implements Listener {
     }
 
     /** At a server stop, after the teardown code of every host and before the server saves the players. */
-    void giveBackAll() {
-        Bukkit.getOnlinePlayers().forEach(player -> isolated(player, () -> giveBack(player, Moment.STOP)));
-    }
+    void giveBackAll() { forEachPlayer(player -> giveBack(player, Moment.STOP)); }
 
-    private static void isolated(Player player, Runnable work) {
-        try {
-            work.run();
-        } catch (RuntimeException failure) { // NOPMD - one player's failure must not keep the others from their things
-            log(Level.WARNING, "Could not give " + player.getName() + " back what was taken. It is tried again on the next join", failure);
+    private static void forEachPlayer(Consumer<Player> work) {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            try {
+                work.accept(player);
+            } catch (RuntimeException failure) { // NOPMD - one player's failure must not keep the others from their things
+                log(Level.WARNING, "Could not give " + player.getName() + " back what was taken. It is tried again on the next join", failure);
+            }
         }
     }
 

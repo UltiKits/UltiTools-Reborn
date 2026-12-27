@@ -1,0 +1,66 @@
+package com.ultikits.ultitools.bootstrap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.ultikits.testfixtures.holds.ArenaModule;
+import com.ultikits.testfixtures.holds.ArenaPlugin;
+import com.ultikits.ultitools.services.PlayerHolds.Part;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.inventory.ItemStack;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+@ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class, FrameworkLoggersExtension.class})
+@DisplayName("A server stop gives back what was taken after every host's own teardown")
+class PlayerHoldsStopTest {
+    /** A server stop has no next tick: red if onDisable does not give back, or does so before the modules unload. */
+    @Test
+    void theStoppingFrameworkGivesBackLast(@TempDir Path root) throws Exception {
+        List<String> cleared = new ArrayList<>();
+        RealFrameworkTestBootTest.boot(root, "", server -> { }, framework -> {
+            PlayerMock alice = player("Alice");
+            PlayerMock bob = player("Bob");
+            ArenaPlugin plugin = MockBukkit.loadSimple(ArenaPlugin.class);
+            ArenaModule module = new ArenaModule(root, "1.0.0");
+            assertThat(framework.getPluginManager().register(module)).isTrue();
+            module.arena().holds.take(alice, Part.INVENTORY);
+            plugin.arena.holds.take(bob, Part.INVENTORY);
+            module.onUnregister = () -> clear(alice, cleared);
+            plugin.onDisable = () -> clear(bob, cleared);
+
+            // The server disables whoever depends on UltiTools first, and calls the event before onDisable.
+            Bukkit.getPluginManager().callEvent(new PluginDisableEvent(plugin));
+            Bukkit.getPluginManager().disablePlugin(plugin);
+            framework.onDisable();
+
+            assertThat(cleared).containsExactly("Bob", "Alice");
+            for (PlayerMock player : List.of(alice, bob)) {
+                assertThat(player.getInventory().getItem(40)).isEqualTo(new ItemStack(Material.SHIELD));
+                assertThat(player.getPersistentDataContainer().isEmpty()).as("no record left").isTrue();
+            }
+        });
+    }
+
+    private static PlayerMock player(String name) {
+        PlayerMock player = MockBukkit.getMock().addPlayer(name);
+        player.getInventory().setItem(40, new ItemStack(Material.SHIELD));
+        return player;
+    }
+
+    private static void clear(PlayerMock player, List<String> cleared) {
+        assertThat(player.getInventory().getItem(40)).as("still in the game").isNull();
+        player.getInventory().clear();
+        cleared.add(player.getName());
+    }
+}

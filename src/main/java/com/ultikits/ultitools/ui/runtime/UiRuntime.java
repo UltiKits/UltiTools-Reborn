@@ -85,7 +85,6 @@ public final class UiRuntime implements AutoCloseable {
     /** The same for an owner that may take players' inventories, with what tells whose game a player is in. */
     public UiService service(String owner, Function<Player, InventoryHold> holds) {
         Objects.requireNonNull(owner, "owner");
-        Objects.requireNonNull(holds, "holds");
         synchronized (lock) {
             RuntimeUiService service = new RuntimeUiService(this, new UiOwner(owner), closed, holds);
             if (!closed) { owners.add(service); }
@@ -236,8 +235,8 @@ public final class UiRuntime implements AutoCloseable {
      * Before a player's inventory is exchanged: ends the screens that show containers to them, and runs the returns
      * queued for them now instead of on the next tick. Server thread only.
      *
-     * @param keep true to stop, and leave the rest queued, before returns that do not fit; false if the inventory is
-     *             about to be replaced, so that the rest goes nowhere or, from other owners, to the undelivered handler
+     * @param keep true to stop before returns that do not fit; false if the inventory is about to be replaced, so that
+     *             what this owner returns is void and what others return goes to their undelivered handlers
      * @return whether nothing is queued any more
      */
     public boolean settleReturns(Player player, boolean keep) {
