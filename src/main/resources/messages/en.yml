@@ -215,7 +215,7 @@ ul:
         after_cycle: "    How to fix: this module itself is fine. Fix the loop the reason names, then restart the server."
         config: "    How to fix: correct the setting in the file the reason names, then restart the server."
         duplicate: "    How to fix: another copy of this module is already running. Keep only the copy you want, then restart the server."
-        error: "    How to fix: most likely a problem in the module or plugin itself. Find its error in the start-up log and send it to its author."
+        error: "    How to fix: most likely a problem in the module or plugin itself. Copy its error from the start-up log, delete any passwords and addresses in it, then send it to its author."
   reload:
     failed: "<red>Module <module> failed to reload: <error>. See the console for details."
     done: "<green>Module <module> has been reloaded"

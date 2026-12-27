@@ -175,7 +175,7 @@ class UltiToolsCommandsTest {
                     "    怎么修：这个文件坏了或不是模块。重新下载，替换后重启服务器。",
                     "  MyMarket 1.1（外部插件，没连上 UltiTools）",
                     "    原因：[ULTI-6001] boom",
-                    "    怎么修：多半是模块或插件自己的问题。看启动日志里它的报错，发给它的作者。",
+                    "    怎么修：多半是模块或插件自己的问题。从启动日志里找到它的报错，先删掉里面的密码、地址，再发给它的作者。",
                     "上次启动时没有生效的 /upm 改动（恢复的旧版要再重启一次才会加载）：",
                     "  Kits 2.0 没能加载，已恢复为 1.0");
             player.setLocale(Locale.ENGLISH);
@@ -183,7 +183,9 @@ class UltiToolsCommandsTest {
                     "Did not start (3):", "  HomeWarp 1.4 (homewarp-1.4.jar)",
                     "    Reason: [ULTI-5004] 'maxHomes' is <red>99",
                     "    How to fix: correct the setting in the file the reason names, then restart the server.")
-                    .contains("  MyMarket 1.1 (external plugin, not connected to UltiTools)");
+                    .contains("  MyMarket 1.1 (external plugin, not connected to UltiTools)",
+                            "    How to fix: most likely a problem in the module or plugin itself. Copy its error from the "
+                                    + "start-up log, delete any passwords and addresses in it, then send it to its author.");
         }
     }
 

@@ -913,6 +913,31 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Commands (7.13)
 
+#### `/ul list` also shows what did not start (7.13)
+
+As of 7.13.0, `/ul list` shows more than the loaded modules. The lines of the loaded modules, `<name> <version>`, are
+unchanged and still come first. Below them, and only when there is something to show, come:
+
+- one line for each connected external plugin, `<name> <version> (connected external plugin)`;
+- the modules and external plugins that did not start, each with its reason and how to fix it;
+- the `/upm` changes that did not work at the last start.
+
+| | Before 7.13.0 | As of 7.13.0 |
+|---|---|---|
+| Every module started, no external plugin called `UltiToolsAPI.connect(this)`, no failed `/upm` change | one line for each loaded module | the same, unchanged |
+| An external plugin is connected | not in the output | one line for the plugin |
+| A module did not start | not in the output; the reason was only in the start-up log | an indented entry with the reason |
+| `UltiToolsAPI.connect(this)` threw an exception | not in the output | an indented entry with the reason; the exception the plugin gets is unchanged. The entry goes away when the plugin connects later |
+
+**What to do.** Module authors and external plugin developers: nothing. A script that reads the output should take only
+the lines of the loaded modules from it. Every other line is indented or contains parentheses, which are full-width in
+Chinese. The wording of the other lines depends on the language and is not a stable format.
+
+A reason is the first line of the refusal or exception text, at most 400 characters long. The framework masks the login
+in an address, the value after a name such as `password=` or `token:`, the server folder and the home folder. It cannot
+recognise a password that has neither, so do not put one in an exception message. Operators: delete any passwords and
+addresses from an error in the start-up log before you send it to an author.
+
 ### User interfaces and messages (7.13)
 
 ### Configuration (7.13)
