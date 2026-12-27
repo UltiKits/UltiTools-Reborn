@@ -42,6 +42,7 @@ import org.junit.jupiter.api.TestFactory;
 import com.ultikits.ultitools.config.convert.builtin.RegistryConverter;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.PlainData;
+import com.ultikits.ultitools.text.ConfigText;
 
 class ConverterRoundTripPropertyTest {
     private static final long SEED = 0x1757C0DEL;
@@ -277,6 +278,8 @@ class ConverterRoundTripPropertyTest {
         scalar(result, UUID.class, random -> new UUID(random.nextLong(), random.nextLong()));
         scalar(result, Duration.class, random -> Duration.ofMillis(random.nextInt(4) == 0 ? random.nextInt(1_000)
                 : random.nextLong(Long.MAX_VALUE / 2) >> random.nextInt(63)));
+        scalar(result, ConfigText.class, random -> ConfigText.of(List.of("", "&aHi {player}", "12", "a\nb\n", "null").get(random.nextInt(5))
+                + (random.nextBoolean() ? "" : random.nextInt())));
         result.put(Object.class, new Sample(Object.class, random -> Collections.singletonMap("==", "plain" + random.nextInt())));
         result.put(Enum.class, new Sample(Mode.class, random -> Mode.values()[random.nextInt(2)]));
         shape(result, Collection.class, "collection", random -> Arrays.asList("a" + random.nextInt(), "b"));

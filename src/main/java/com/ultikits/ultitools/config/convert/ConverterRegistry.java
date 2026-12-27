@@ -44,15 +44,18 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.BareNumber;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.PlainData;
+import com.ultikits.ultitools.config.convert.builtin.ConfigTextConverter;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.DurationConverter;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.config.convert.builtin.RecordConverter;
 import com.ultikits.ultitools.config.convert.builtin.ScalarConverter;
+import com.ultikits.ultitools.config.convert.builtin.TextConverter;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 /**
@@ -93,6 +96,7 @@ public final class ConverterRegistry {
             registry.register(type, new ScalarConverter(type), true);
         }
         registry.register(Duration.class, DurationConverter.INSTANCE, true);
+        registry.register(ConfigText.class, ConfigTextConverter.INSTANCE, true);
         registry.register(World.class, BukkitConverters.WORLD, false);
         RegistryConverter.all().forEach((type, converter) -> registry.register(type, converter, false));
         registry.sealed = true;
@@ -676,12 +680,18 @@ public final class ConverterRegistry {
     private <T> T read(Object plain, Context ctx) throws ConversionException {
         if (plain == null) {
             if (rawClass(ctx.declaredType()).isPrimitive()) { throw ctx.failure("Null cannot be assigned to a primitive", null); }
-            return null;
+            return (T) whenEmpty(ctx.declaredType());
         }
         ConfigConverter<Object> converter = (ConfigConverter<Object>) resolve(ctx.declaredType());
         if (converter == null) { throw ctx.failure("No config converter for " + ctx.declaredType().getTypeName(), null); }
         return invokeRead(converter, plain, ctx);
     }
+
+    /**
+     * @param type a declared type
+     * @return what a key of this type without a value holds, or null when the type has no value for that
+     */
+    public Object whenEmpty(Type type) { return registered(rawClass(type)) instanceof TextConverter<?> text ? text.whenEmpty() : null; }
 
     @SuppressWarnings("unchecked")
     private <T> T invokeRead(ConfigConverter<?> converter, Object plain, Context ctx) throws ConversionException {
@@ -829,6 +839,8 @@ public final class ConverterRegistry {
         public <V> V readTyped(Object value, Type declared) throws ConversionException {
             return registry.read(value, new Context(registry, file, path, declared, trace, null));
         }
+        /** @return whether a place without a value holds a value of this context's type */
+        public boolean takesEmpty() { return registry.whenEmpty(type) != null; }
         /**
          * The nested context carries the file's value at the nested location: the entry under {@code segment} when
          * the file value is a map, the element at that index when it is a list and {@code segment} is an index, else

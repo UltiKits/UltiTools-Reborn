@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ultikits.ultitools.abstracts.command.parser.TypeParseException;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import java.io.IOException;
@@ -28,6 +29,7 @@ class RefusalTest {
         assertThat(Refusal.of(translated)).hasMessage("homes:limit_reached");
         assertThat(Refusal.of(Text.literal(Component.text("Too many homes", NamedTextColor.RED))))
                 .hasMessage("Too many homes");
+        assertThat(Refusal.of(ConfigText.of("&cHi {name}").with(Arg.string("name", "x")))).hasMessage("&cHi {name}");
     }
 
     @Test

@@ -2,6 +2,8 @@ package com.ultikits.ultitools.ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.Catalogue;
@@ -10,6 +12,8 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 import java.util.Locale;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.inventory.Inventory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -71,6 +75,27 @@ class ChestTextEngineIntegrationTest extends ChestTestFixture {
         tick();
         assertThat(player.getOpenInventory().title()).isEqualTo(Component.text("Updated"));
         assertThat(session.isOpen()).isTrue();
+    }
+
+    /** Reopening moves the client's cursor, so only a title that changed may do it. */
+    @Test void aTitleTheOperatorWroteIsSentAgainOnlyWhenItOrItsValuesChanged() {
+        GridSession session = open(operators("&8Shop {page}", 1));
+        Inventory first = top();
+        assertThat(player.getOpenInventory().title()).isEqualTo(Component.text("Shop 1", NamedTextColor.DARK_GRAY));
+        session.update(operators("&8Shop {page}", 1));
+        tick();
+        tick();
+        assertThat(top()).isSameAs(first);
+        session.update(operators("&8Shop {page}", 2));
+        tick();
+        tick();
+        assertThat(top()).isNotSameAs(first);
+        assertThat(player.getOpenInventory().title()).isEqualTo(Component.text("Shop 2", NamedTextColor.DARK_GRAY));
+        assertThat(session.isOpen()).isTrue();
+    }
+
+    private static Grid operators(String title, int page) {
+        return Grid.builder(ConfigText.of(title).with(Arg.number("page", page)), 1).build();
     }
 
     private Grid titled(String path) {

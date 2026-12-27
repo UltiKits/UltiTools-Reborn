@@ -13,8 +13,9 @@ import org.jetbrains.annotations.ApiStatus;
  * and refuses an edit with the reason {@link #parse} gives. Text with line breaks is not listed, because the panel edits
  * one line.
  * <p>
- * A key without a value does not reach {@link #parse}. The setting runs on its declared default with a warning that gives
- * {@link #example}, or is {@code null} where the declared default is.
+ * A key without a value does not reach {@link #parse}. It is {@link #whenEmpty} where the type has such a value. Otherwise
+ * the setting runs on its declared default with a warning that gives {@link #example}, or is {@code null} where the
+ * declared default is.
  * <p>
  * A number or a boolean in the file reaches {@link #parse} as its text, because YAML decides which plain texts are
  * numbers ({@code 30}, {@code 0.5}) and the operator cannot see the difference.
@@ -43,6 +44,9 @@ public abstract class TextConverter<T> implements ConfigConverter<T> {
 
     /** @return what a valid text looks like, to follow "such as" in a diagnostic */
     public abstract String example();
+
+    /** @return the value of a key, list item, map entry or component without a value, or null when this type has none */
+    public T whenEmpty() { return null; }
 
     @Override
     public final Object toPlain(T value, ConversionContext context) { return format(value); }

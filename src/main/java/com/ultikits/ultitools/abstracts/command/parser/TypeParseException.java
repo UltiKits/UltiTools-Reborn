@@ -87,7 +87,8 @@ public class TypeParseException extends RuntimeException {
      * argument. A translated {@link Text} may use a key of any published catalogue, for example
      * {@code TypeParseException.localized(messages.text("currency.not_found", Arg.string("name", value)))}
      * with an injected {@link com.ultikits.ultitools.text.Messages}.
-     * {@link #getMessage()} returns the plain text of a literal, or the key of a translated text.
+     * {@link #getMessage()} returns the plain text of a literal, the key of a translated text, or the text of a
+     * {@link com.ultikits.ultitools.text.ConfigText} as the operator wrote it.
      *
      * @param text the reply shown to the sender
      * @return a new TypeParseException

@@ -31,6 +31,7 @@ import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -240,6 +241,7 @@ class CommandParsersTest {
     @Test void localizedKeepsAPlainMessageForLogs() {
         assertThat(TypeParseException.localized(NOT_FOUND)).hasMessage("bank:currency.not_found");
         assertThat(TypeParseException.localized(Text.plain("no such currency"))).hasMessage("no such currency");
+        assertThat(TypeParseException.localized(ConfigText.of("&cno {name}").with(Arg.string("name", "x")))).hasMessage("&cno {name}");
         assertThat(new TypeParseException("plain").getText()).isNull();
     }
 

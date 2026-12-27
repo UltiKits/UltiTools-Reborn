@@ -73,7 +73,9 @@ public final class ModuleMessages implements Messages {
         if (forced.isPresent()) {
             return render(text, forced.orElseThrow());
         }
-        Text.Translated translated = (Text.Translated) text;
+        if (!(text instanceof Text.Translated translated)) {
+            return render(text, resolver.fallback());
+        }
         String fallback = PlainTextComponentSerializer.plainText().serialize(render(text, resolver.fallback()));
         return Component.translatable(translated.key().translationKey(),
                 Component.virtual(Void.class, new SharedTextCarrier(translated, fallback))).fallback(fallback);

@@ -102,7 +102,8 @@ class RefusalFixturesTest {
         var module = new HomeModule(folder);
         assertThat(manager.register(module)).isTrue();
 
-        refusesEverySenderInTheirLanguage(lifecycle.fire().getDispatcher(), "home set full");
+        refusesEverySenderInTheirLanguage(lifecycle.fire().getDispatcher(), "home set full", "");
+        refusesEverySenderInTheirLanguage(lifecycle.fire().getDispatcher(), "home set closed", "Closed: ");
         var player = player("Dana", Locale.ENGLISH);
         var dispatcher = lifecycle.fire().getDispatcher();
         dispatcher.execute("home set full", CommandTestSupport.source(player));
@@ -118,8 +119,9 @@ class RefusalFixturesTest {
         UltiToolsAPI.connect(plugin);
         try {
             var dispatcher = lifecycle.fire().getDispatcher();
-            refusesEverySenderInTheirLanguage(dispatcher, "warp set full");
-            refusesEverySenderInTheirLanguage(dispatcher, "rawwarp");
+            refusesEverySenderInTheirLanguage(dispatcher, "warp set full", "");
+            refusesEverySenderInTheirLanguage(dispatcher, "warp set closed", "Closed: ");
+            refusesEverySenderInTheirLanguage(dispatcher, "rawwarp", "");
             var player = player("Dana", Locale.ENGLISH);
             dispatcher.execute("warp set full", CommandTestSupport.source(player));
             dispatcher.execute("warp set base", CommandTestSupport.source(player));
@@ -131,17 +133,17 @@ class RefusalFixturesTest {
         }
     }
 
-    private void refusesEverySenderInTheirLanguage(CommandDispatcher<CommandSourceStack> dispatcher, String input)
-            throws Exception {
+    private void refusesEverySenderInTheirLanguage(CommandDispatcher<CommandSourceStack> dispatcher, String input,
+            String operatorsText) throws Exception {
         var english = player("Alice" + input.length(), Locale.US);
         var chinese = player("Bob" + input.length(), Locale.SIMPLIFIED_CHINESE);
         dispatcher.execute(input, CommandTestSupport.source(english));
         dispatcher.execute(input, CommandTestSupport.source(chinese));
         dispatcher.execute(input, CommandTestSupport.source(server.getConsoleSender()));
 
-        assertThat(only(english)).isEqualTo(ENGLISH);
-        assertThat(only(chinese)).isEqualTo(CHINESE);
-        assertThat(only((MessageTarget) server.getConsoleSender())).as("the server's fallback language").isEqualTo(ENGLISH);
+        assertThat(only(english)).isEqualTo(operatorsText + ENGLISH);
+        assertThat(only(chinese)).isEqualTo(operatorsText + CHINESE);
+        assertThat(only((MessageTarget) server.getConsoleSender())).as("the server's fallback language").isEqualTo(operatorsText + ENGLISH);
     }
 
     private PlayerMock player(String name, Locale locale) {

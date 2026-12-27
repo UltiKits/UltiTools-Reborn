@@ -9,6 +9,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.ultikits.testfixtures.durationconfig.HomeSettings;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -57,6 +58,7 @@ class RemoteConfigUpdateTest {
 
     private static final String PATH = "plugins/UltiTools/pluginConfig/Patch/config.yml";
     private static final String HOME = PATH.replace("config.yml", "home.yml");
+    private static final String TEXTS = PATH.replace("config.yml", "texts.yml");
     private static final String FEATURES = PATH.replace("config.yml", "features.yml");
     private static final String EDIT = "[{\"key\":\"features.chat.cooldown\",\"value\":9}]";
     private static final String CONFIG = "# Operator note\n"
@@ -245,6 +247,82 @@ class RemoteConfigUpdateTest {
                     .as(outside).isNotEqualTo("ok");
             assertThat(read()).startsWith("cooldown: 5m\n");
         }
+    }
+
+    @ConfigEntity("texts.yml")
+    public static final class Texts extends AbstractConfigEntity {
+        @ConfigEntry public ConfigText join = ConfigText.of("hi");
+        @ConfigEntry public List<ConfigText> lines = new ArrayList<>();
+        @ConfigEntry public List<Duration> steps = new ArrayList<>();
+
+        public Texts() {
+            super("texts.yml");
+        }
+    }
+
+    private Texts registerTexts(String text) throws Exception {
+        file = folder.resolve("texts.yml");
+        Files.writeString(file, text);
+        Texts settings = new Texts();
+        configs.register(module, settings);
+        return settings;
+    }
+
+    private JsonObject shownTexts() {
+        dispatch("config.entries", "01JB2Z8Y3K4M5N6P7Q8R9S0TX4", "{\"path\":\"" + TEXTS + "\"}");
+        JsonObject frame = framesOfType("config.entries.result").getLast();
+        assertThat(ContractSchemas.isValid(frame)).isTrue();
+        JsonObject values = new JsonObject();
+        frame.getAsJsonObject("payload").getAsJsonObject("data").getAsJsonArray("entries").forEach(item -> {
+            JsonObject entry = item.getAsJsonObject();
+            values.add(entry.get("key").getAsString() + ":" + entry.get("type").getAsString(), entry.get("value"));
+        });
+        return values;
+    }
+
+    @Test
+    void textsAndListsOfTextsAreShownAndEdited() throws Exception {
+        Texts settings = registerTexts("join: '&aHi {player}'\nlines:\n- '&aone'\n- 7\n- true\n-\nsteps: [5m, 5 minutes]\n");
+        assertThat(shownTexts()).isEqualTo(com.google.gson.JsonParser.parseString("{\"join:string\":\"&aHi {player}\","
+                + "\"lines:string_list\":[\"&aone\",\"7\",\"true\",\"\"],\"steps:string_list\":[\"5m\",\"5 minutes\"]}"));
+
+        dispatchUpdateOn(TEXTS, version(), "[{\"key\":\"join\",\"value\":\"<red>{player}\"},"
+                + "{\"key\":\"lines\",\"value\":[\"{player}\",\"\",\"two\"]},{\"key\":\"steps\",\"value\":[\"30s\"]}]");
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(settings.join).isEqualTo(ConfigText.of("<red>{player}"));
+        assertThat(settings.lines).containsExactly(ConfigText.of("{player}"), ConfigText.of(""), ConfigText.of("two"));
+        assertThat(settings.steps).containsExactly(Duration.ofSeconds(30));
+        assertThat(read()).isEqualTo("join: '<red>{player}'\nlines:\n- '{player}'\n- ''\n- two\nsteps: [30s]\n");
+    }
+
+    /** A list the panel could not write back whole is not offered, so an edit cannot remove what it does not show. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\n- a\n- {player}\n", "\n- a\n- [b]\n", "\n- a\n- \"b\\nc\"\n", "\n- a\n- |\n  b\n", " a\n"})
+    void aListWithAnItemThatIsNotOneLineOfTextIsNeitherShownNorEdited(String lines) throws Exception {
+        String text = "join: a\nlines:" + lines + "steps: []\n";
+        registerTexts(text);
+        assertThat(shownTexts().keySet()).containsExactly("join:string", "steps:string_list");
+
+        dispatchUpdateOn(TEXTS, version(), "[{\"key\":\"lines\",\"value\":[\"a\"]}]");
+        JsonObject row = payload("config.update.result").getAsJsonObject("data").getAsJsonArray("keys").get(0).getAsJsonObject();
+        assertThat(row.get("ok").getAsBoolean()).isFalse();
+        assertThat(row.get("message").getAsString()).isEqualTo("not an editable setting of this file");
+        assertThat(read()).isEqualTo(text);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '\0', value = {
+        "lines | [\"a\",\"b\\nc\"] | expected one line of text",
+        "steps | [\"5m\",\"5 minutes\"] | write a number before each unit",
+        "join  | \"a\\nb\" | expected one line of text"})
+    void anItemThatCannotBeStoredRefusesTheListWithItsRule(String key, String value, String reason) throws Exception {
+        String text = "join: a\nlines: [a]\nsteps: [5m]\n";
+        registerTexts(text);
+        dispatchUpdateOn(TEXTS, version(), "[{\"key\":\"" + key + "\",\"value\":" + value + "}]");
+        JsonObject row = payload("config.update.result").getAsJsonObject("data").getAsJsonArray("keys").get(0).getAsJsonObject();
+        assertThat(row.get("ok").getAsBoolean()).isFalse();
+        assertThat(row.get("message").getAsString()).contains(reason);
+        assertThat(read()).isEqualTo(text);
     }
 
     private Features registerFeatures() throws Exception {

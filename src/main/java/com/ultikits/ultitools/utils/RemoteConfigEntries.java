@@ -31,9 +31,10 @@ import java.util.function.UnaryOperator;
  * {@code boolean} ({@code boolean}), a {@code List<String>} ({@code string_list}) or an enum
  * ({@code enum}, whose constant names are the allowed options). As of 7.13.0 a type whose converter stores
  * one text, such as a {@code Duration}, is a {@code string} as well: the panel shows the file's own text, and
- * the converter checks an edit. Every other declared type - a map, an
- * object, a Bukkit value, a list of anything but strings - is not editable through the panel and is not
- * listed, so a panel change can only ever name a value the contract has a shape for.</p>
+ * the converter checks an edit. A list of such a type is a {@code string_list}, unless the file holds an item
+ * that is not one line of text: the panel writes the whole list back, so it is then not listed. Every other
+ * declared type - a map, an object, a Bukkit value, any other list - is not editable through the panel and is
+ * not listed, so a panel change can only ever name a value the contract has a shape for.</p>
  *
  * <p>Values come from the file's raw bytes through {@link ConfigDocument}, never from the module's
  * in-memory state: the panel reads what the operator's file holds, and the version it then sends back
@@ -240,7 +241,8 @@ final class RemoteConfigEntries {
                 continue;
             }
             boolean converted = ConfigEntityPaths.isText(entity, field);
-            Kind kind = converted ? Kind.STRING : kindOf(field);
+            boolean items = !converted && ConfigEntityPaths.isTextList(entity, field);
+            Kind kind = converted ? Kind.STRING : items ? Kind.STRING_LIST : kindOf(field);
             if (kind == null) {
                 continue;
             }
@@ -257,8 +259,9 @@ final class RemoteConfigEntries {
                 continue;
             }
             Object raw = document.get(path);
-            if (converted && raw != null) {
-                raw = lineOf(entity, field, raw);
+            if ((converted || items) && raw != null) {
+                raw = items ? linesOf(raw, item -> ConfigEntityPaths.storedItem(entity, field, item))
+                        : lineOf(raw, held -> ConfigEntityPaths.storedText(entity, field, held));
                 if (raw == null) {
                     continue;
                 }
@@ -286,7 +289,8 @@ final class RemoteConfigEntries {
             String label = label(key);
             entries.add(new Entry(key, path, label, kind, comment, value,
                     constraints(field, kind, options), options,
-                    converted ? text -> refusal(entity, field, text) : null));
+                    converted ? text -> refusal(text, given -> ConfigEntityPaths.bindScalar(entity, field, given))
+                            : items ? text -> refusal(text, given -> ConfigEntityPaths.bindItem(entity, field, given)) : null));
             if (entries.size() >= ENTRIES_MAX) {
                 break;
             }
@@ -300,11 +304,11 @@ final class RemoteConfigEntries {
      *
      * @return the line, or null for a value that is not one line of text
      */
-    private static String lineOf(AbstractConfigEntity entity, Field field, Object raw) {
+    private static String lineOf(Object raw, Conversion stored) {
         String text;
         if (raw instanceof Number || raw instanceof Boolean) {
             try {
-                text = ConfigEntityPaths.storedText(entity, field, raw);
+                text = (String) stored.of(raw);
             } catch (ConversionException invalid) {
                 text = raw.toString();
             }
@@ -314,13 +318,38 @@ final class RemoteConfigEntries {
         return text == null || hasLineBreak(text) ? null : text;
     }
 
+    /**
+     * The lines of a list of such texts, an item without a value as an empty one, or null when an item is not one line of
+     * text.
+     */
+    private static List<String> linesOf(Object raw, Conversion stored) {
+        if (!(raw instanceof List<?> held)) {
+            return null;
+        }
+        List<String> lines = new ArrayList<>();
+        for (Object item : held) {
+            String line = item == null ? "" : lineOf(item, stored);
+            if (line == null) {
+                return null;
+            }
+            lines.add(line);
+        }
+        return lines;
+    }
+
+    /** One conversion of a value of a setting. */
+    @FunctionalInterface
+    private interface Conversion {
+        Object of(Object value) throws ConversionException;
+    }
+
     /** The converter's reason to refuse a text, which names the rule and never the text, or null when it is valid. */
-    private static String refusal(AbstractConfigEntity entity, Field field, String text) {
+    private static String refusal(String text, Conversion bind) {
         if (hasLineBreak(text)) {
             return "expected one line of text";
         }
         try {
-            ConfigEntityPaths.bindScalar(entity, field, text);
+            bind.of(text);
             return null;
         } catch (ConversionException refused) {
             return refused.reason();
@@ -506,8 +535,9 @@ final class RemoteConfigEntries {
 
     /**
      * Checks one panel change against its entry: the JSON value's shape for that entry type and, for a
-     * bounded number, the declared range; for a type stored as one text, the converter's rule. Constraints the entity declares for a whole field (a size, a
-     * pattern, the module's own converter) are checked by the entity itself, not here.
+     * bounded number, the declared range; for a type stored as one text, also in a list, the converter's rule.
+     * Constraints the entity declares for a whole field (a size, a pattern, the module's own converter) are
+     * checked by the entity itself, not here.
      *
      * @param value the JSON value the panel sent
      * @param entry the entry the change names, or null when the key is not an editable entry
@@ -530,7 +560,7 @@ final class RemoteConfigEntries {
             case BOOLEAN:
                 return value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean() ? null : "expected true or false";
             case STRING_LIST:
-                return checkList(value);
+                return checkList(value, entry);
             case ENUM:
                 return checkEnum(value, entry);
             default:
@@ -593,7 +623,7 @@ final class RemoteConfigEntries {
         return min != null ? "must be at least " + min : "must be at most " + max;
     }
 
-    private static String checkList(JsonElement value) {
+    private static String checkList(JsonElement value, Entry entry) {
         if (!value.isJsonArray()) {
             return "expected a list of texts";
         }
@@ -608,6 +638,10 @@ final class RemoteConfigEntries {
             String text = item.getAsString();
             if (text.codePointCount(0, text.length()) > LIST_ITEM_MAX) {
                 return "a list item may hold at most " + LIST_ITEM_MAX + " characters";
+            }
+            String refusal = entry.textRefusal == null ? null : entry.textRefusal.apply(text);
+            if (refusal != null) {
+                return refusal;
             }
         }
         return null;

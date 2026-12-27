@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.text.internal;
 
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.LocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
@@ -19,11 +20,13 @@ import java.time.format.FormatStyle;
 import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -41,6 +44,8 @@ import org.jetbrains.annotations.Nullable;
 /** The single locale-aware lookup and argument formatting implementation. */
 @ApiStatus.Internal
 public final class MessageRenderer {
+    private static final String INVALID_FORMAT = "Invalid format for {0} in {1}, argument {2}";
+    private static final int REPORTED_TEXTS_MAX = 500;
     /** The most digits a {@code double} has before the decimal point. */
     private static final int MAX_INTEGER_DIGITS = 309;
     private final Function<String, @Nullable Catalogue> catalogues;
@@ -48,6 +53,7 @@ public final class MessageRenderer {
     private final Logger logger;
     private final Set<Missing> reported = ConcurrentHashMap.newKeySet();
     private final Set<BadFormat> reportedFormats = ConcurrentHashMap.newKeySet();
+    private final Set<BadText> reportedTexts = ConcurrentHashMap.newKeySet();
 
     /** Creates a renderer over immutable catalogue snapshots. */
     public MessageRenderer(Function<String, @Nullable Catalogue> catalogues, LocaleResolver resolver, Logger logger) {
@@ -56,19 +62,22 @@ public final class MessageRenderer {
         this.logger = logger;
     }
 
-    /** Renders literal or translated text in the requested locale. */
+    /** Renders a text of any kind in the requested locale. */
     public Component render(Text text, Locale locale) {
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(locale, "locale");
         if (text instanceof Text.Literal literal) {
             return literal.component();
         }
+        if (text instanceof ConfigText config) {
+            return configText(config, locale);
+        }
         Text.Translated translated = (Text.Translated) text;
         Catalogue catalogue = catalogues.apply(translated.key().namespace());
         Catalogue.Match match = catalogue == null ? null : lookup(catalogue, translated.key().path(), locale);
         if (match == null) {
             if (reported.add(new Missing(translated.key(), locale))) {
-                log("Missing message {0} for {1}", translated.key(), locale, null, null);
+                log("Missing message {0} for {1}", translated.key().translationKey(), locale, null, null);
             }
             return Component.text(translated.key().translationKey());
         }
@@ -84,7 +93,8 @@ public final class MessageRenderer {
         }
         List<TagResolver> arguments = new ArrayList<>();
         for (Arg arg : translated.args()) {
-            arguments.add(argumentResolver(arg, locale, translated.key()));
+            arguments.add(argumentResolver(arg, locale,
+                    malformed -> reportFormat(translated.key(), locale, arg.name(), malformed)));
         }
         try {
             // Adventure gives the last-added resolver priority, including over built-in tags.
@@ -96,12 +106,30 @@ public final class MessageRenderer {
         }
     }
 
-    private TagResolver argumentResolver(Arg arg, Locale locale, MessageKey key) {
+    private Component configText(ConfigText text, Locale locale) {
+        List<TagResolver> tags = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (Arg arg : text.args()) {
+            names.add(arg.name());
+            tags.add(argumentResolver(arg, locale, malformed -> reportConfigText(text.raw(), locale, arg.name(), malformed)));
+        }
+        TagResolver placeholders = TagResolver.resolver(tags);
+        // The operator does not know the author's names, so here a built-in tag comes before an argument of the same name.
+        tags.add(ConfigTextTags.ALL);
+        try {
+            return ConfigTextMarkup.render(text.raw(), names, TagResolver.resolver(tags), placeholders);
+        } catch (RuntimeException malformed) {
+            reportConfigText(text.raw(), locale, "template", malformed);
+            return Component.text(text.raw());
+        }
+    }
+
+    private TagResolver argumentResolver(Arg arg, Locale locale, Consumer<RuntimeException> report) {
         return TagResolver.resolver(arg.name(), (arguments, context) -> {
             try {
                 return Tag.selfClosingInserting(formatArgument(arg, locale, arguments, context));
             } catch (RuntimeException malformed) {
-                reportFormat(key, locale, arg.name(), malformed);
+                report.accept(malformed);
                 return Tag.selfClosingInserting(safeDefault(arg, locale));
             }
         });
@@ -109,14 +137,23 @@ public final class MessageRenderer {
 
     private void reportFormat(MessageKey key, Locale locale, String argument, RuntimeException malformed) {
         if (reportedFormats.add(new BadFormat(key, locale, argument))) {
-            log("Invalid format for {0} in {1}, argument {2}", key, locale, argument, malformed);
+            log(INVALID_FORMAT, key.translationKey(), locale, argument, malformed);
         }
     }
 
-    private void log(String message, MessageKey key, Locale locale, @Nullable String argument,
+    /** One warning for each text, whatever the language; the number is limited because an author can make up any text. */
+    private void reportConfigText(String raw, Locale locale, String argument, RuntimeException malformed) {
+        if (reportedTexts.size() < REPORTED_TEXTS_MAX && reportedTexts.add(new BadText(raw, argument))) {
+            String line = raw.replaceAll("[\\s\\p{Cntrl}]+", " ");
+            log(INVALID_FORMAT, "configuration text '" + (line.length() > 100 ? line.substring(0, 100) + "..." : line) + "'",
+                    locale, argument, malformed);
+        }
+    }
+
+    private void log(String message, String source, Locale locale, @Nullable String argument,
             @Nullable Throwable failure) {
         LogRecord record = new LogRecord(Level.WARNING, message);
-        record.setParameters(new Object[] {key.translationKey(), locale.toLanguageTag(), argument});
+        record.setParameters(new Object[] {source, locale.toLanguageTag(), argument});
         record.setThrown(failure);
         logger.log(record);
     }
@@ -252,4 +289,5 @@ public final class MessageRenderer {
 
     private record Missing(MessageKey key, Locale locale) { }
     private record BadFormat(MessageKey key, Locale locale, String argument) { }
+    private record BadText(String raw, String argument) { }
 }
