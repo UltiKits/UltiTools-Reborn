@@ -924,6 +924,23 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Placeholders (7.13.1)
 
+- As of 7.13.1, UltiTools no longer runs `papi reload` after it downloads a missing `player`, `server`, `math`, `vault` or
+  `localtime` expansion when a player joins. It reads PlaceholderAPI's `config.yml` again and runs
+  `placeholderapi register <file name>` for each new file as soon as that file has finished. Before, one reload per group of
+  downloads also removed the expansions that other plugins had registered in code without overriding `persist()`, and with
+  PlaceholderAPI 2.12.1 or later it contacted a website on the server thread. Module authors and external plugin developers
+  do not have to change code. Still override `persist()` to return `true`, because an operator's own `/papi reload` removes
+  the other expansions as before.
+- As of 7.13.1, an expansion file that an operator puts into the `expansions` folder by hand is no longer loaded by these
+  downloads. Run `/papi reload` or restart the server. Edited PlaceholderAPI settings are still read when a downloaded
+  expansion is registered, as before.
+- As of 7.13.1, PlaceholderAPI's `ExpansionsLoadedEvent` is no longer fired after these downloads. Code that waits for an
+  expansion can listen to `ExpansionRegisterEvent`, which PlaceholderAPI fires for each one.
+- As of 7.13.1, a server without Vault shows one more console line the first time the `vault` expansion has been
+  downloaded: PlaceholderAPI's own `Failed to register expansion from Expansion-vault.jar`. It follows the line
+  `Cannot load expansion vault due to a missing plugin: Vault`, which was there before. It is not a fault, and nothing
+  needs to be done.
+
 #### UltiCloud and mail (7.13.1)
 
 #### Logging (7.13.1)
