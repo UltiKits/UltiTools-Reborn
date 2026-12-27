@@ -53,7 +53,7 @@ class TestPlayerServerIT {
     @Test
     void aJoinListenerIsToldWhatDecidesAToggle(RealServer server) {
         server.join("Greeted").disconnect();
-        tick(server, "join Greeted greeting DEFAULT");
+        assertThat(tick(server, "join Greeted greeting DEFAULT")).isPositive();
         server.assertNoErrors();
     }
 
