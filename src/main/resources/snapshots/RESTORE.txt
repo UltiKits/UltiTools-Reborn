@@ -2,7 +2,8 @@ How to restore this UltiTools data snapshot ({name})
 ====================================================
 
 Before you start: worlds and inventories do not go back with this data. Money that players have since turned into items
-then exists twice. Restore modules that belong together, such as an economy and a shop, from the same snapshot.
+then exists twice. Restore modules that belong together, such as an economy and a shop, from the same "-daily" snapshot.
+An "-upgrade" snapshot has only one module or plugin: use these only if the same start saved one for each of them.
 UltiTools.db, or UltiTools.json.zip, holds the data of UltiTools itself, for example the items still owed to players and
 what players switched on or off. All of it goes back together: items already handed over can be handed over again, and
 players find their old choices.
@@ -19,6 +20,7 @@ A file that ends with ".json.zip" belongs into a folder: follow the lines marked
  1. Run "stop" and wait until the server process has ended.
  2. Open snapshot.json. Check the time, the versions and the number of rows of each table. If "status" is "incomplete",
     the files named under "problem" are unreadable in this snapshot too; an older one may still have them.
+    In an "-upgrade" snapshot, the version that wrote the data is "from" under "upgrades" (null if it is not known).
  3. Create an empty folder, for example plugins/UltiTools/before-restore. Move the present file there, do not delete it,
     together with the files beside it that have the same name plus "-wal", "-shm" or "-journal", if they exist. If one
     of them stays behind, the restored data can be wrong without any error.
@@ -29,7 +31,8 @@ A file that ends with ".json.zip" belongs into a folder: follow the lines marked
     give it the same owner as the files beside it.
     JSON: create the folder again, empty, and unpack the zip file into it, so that the folders of the tables are directly
     in it. Other files that the plugin itself kept there can be copied back from the folder of step 3.
- 5. If a new version of a module or plugin damaged the data, put its previous JAR back as well.
+ 5. If a new version of a module or plugin damaged the data, put its previous JAR back as well: in an "-upgrade" snapshot,
+    that is the version in "from".
  6. If you have the sqlite3 tool, run "PRAGMA quick_check;" and "SELECT COUNT(*) FROM <table>;" on the restored file.
     You should get "ok" and the numbers in snapshot.json. JSON: count the .json files in the folder of each table.
  7. Start the server. There must be no database error for this module or plugin in the log. Check a value you remember in
@@ -42,7 +45,8 @@ A file that ends with ".json.zip" belongs into a folder: follow the lines marked
 ====================================================
 
 开始之前：世界和背包不会跟着一起退。之后被玩家换成物品的钱会变成两份。互相有关系的模块（例如经济和商店），
-要用同一份快照一起退。UltiTools.db（或 UltiTools.json.zip）里是框架自己存的数据，例如还欠玩家的物品、玩家的开关
+要用同一份 “-daily” 快照一起退。“-upgrade” 快照每份只有一个模块或插件，只有同一次启动给它们各存了一份时，才可以用
+那几份一起退。UltiTools.db（或 UltiTools.json.zip）里是框架自己存的数据，例如还欠玩家的物品、玩家的开关
 选择。退回它，这些会一起回到那时候：已经发过的物品可能会再发一次，玩家后来改过的选择会变回去。
 
 快照里的文件和它们该放回的位置，见上面英文部分的列表，路径从服务器文件夹算起。
@@ -51,7 +55,7 @@ A file that ends with ".json.zip" belongs into a folder: follow the lines marked
 
  1. 执行 stop，等服务器进程真的结束。
  2. 打开 snapshot.json，核对时间、版本和每张表的行数。“status” 是 “incomplete” 时，“problem” 里点名的文件在这份快照里
-    也读不了，更早的一份里可能还有好的。
+    也读不了，更早的一份里可能还有好的。“-upgrade” 快照里，写下这些数据的版本看 “upgrades” 下的 “from”（没有记录时是 null）。
  3. 建一个空文件夹，例如 plugins/UltiTools/before-restore。把现在的文件移进去，不要删除；旁边同名、多了 “-wal”、
     “-shm” 或 “-journal” 的文件，如果有，必须一起移走。漏掉一个，恢复出来的数据就可能是错的，而且不会报错。
     JSON：把整个文件夹移走，连同里面隐藏的 “.ultitools-journal”。漏掉它，下次开服会用较新的改动盖掉恢复好的数据。
@@ -59,7 +63,7 @@ A file that ends with ".json.zip" belongs into a folder: follow the lines marked
  4. 把快照里的文件复制（不要移动）到列表写的位置，并改成那里写的文件名。Linux 上，文件所有者要和旁边的文件一致。
     JSON：重新建一个同名的空文件夹，把 zip 解压进去，让各张表的文件夹直接在它里面。插件自己另外放在那里的文件，
     可以从第 3 步的文件夹里拷回来。
- 5. 如果是模块或插件的新版本弄坏了数据，把旧版本的 JAR 也换回去。
+ 5. 如果是模块或插件的新版本弄坏了数据，把旧版本的 JAR 也换回去；“-upgrade” 快照里就是 “from” 那个版本。
  6. 有 sqlite3 工具的话，对恢复好的文件执行 “PRAGMA quick_check;” 和 “SELECT COUNT(*) FROM <表名>;”，
     应该得到 ok 和 snapshot.json 里的行数。JSON：数每张表文件夹里的 .json 文件个数。
  7. 启动服务器。日志里不能有这个模块或插件的数据库错误。进服查一个你记得的数，改它一次再重启，改动还在才算成功。
