@@ -103,6 +103,19 @@ class UltiToolsStartupOrderTest {
     }
 
     @Test
+    @DisplayName("data snapshots start once the data store is chosen, before anything can open a data file")
+    void dataIsSavedBeforeModulesLoad() {
+        List<Event> walk = onEnableWalk();
+        int snapshots = walk.indexOf(walk.stream().filter(event -> event.owner.endsWith("/manager/DataSnapshots")
+                && "start".equals(event.name)).findFirst().orElseThrow());
+
+        assertThat(snapshots).isGreaterThan(indexOfCall(walk, "initDataStore"))
+                .isLessThan(indexOfCall(walk, "initPluginModules"));
+        assertThat(walk.subList(0, snapshots)).as("nothing before it creates a plugin manager")
+                .noneMatch(event -> event.owner.endsWith("/manager/PluginManager"));
+    }
+
+    @Test
     @DisplayName("UltiTools constructs the registry at exactly one place and assigns the field at exactly one place")
     void registryIsConstructedAndAssignedAtExactlyOnePlace() {
         List<Event> constructions = new ArrayList<>();

@@ -65,7 +65,8 @@ import org.sqlite.SQLiteException;
 
 /**
  * Saves a checked copy of the SQLite data of modules, connected external plugins and the framework once a day, and
- * before another version of one of them starts, in {@code plugins/UltiTools/snapshots}. Nothing here changes the original files, and no failure stops the server.
+ * before another version of one of them starts, in {@code plugins/UltiTools/snapshots}. Nothing here changes the
+ * original files, and no failure stops the server.
  */
 @ApiStatus.Internal
 public final class DataSnapshots implements AutoCloseable {
@@ -205,10 +206,10 @@ public final class DataSnapshots implements AutoCloseable {
             throw new UncheckedIOException(failure);
         }
         Stream.of(plugins).sorted(Comparator.comparing(Plugin::getName)).forEach(plugin -> {
-            File file = new File(plugin.getDataFolder(), "data.db");
-            if (usesFramework(plugin) && file.isFile()) {
+            Path file = plugin.getDataFolder().toPath().toAbsolutePath().normalize().resolve("data.db");
+            if (usesFramework(plugin) && Files.isRegularFile(file)) {
                 String owner = PLUGIN + plugin.getName();
-                sources.add(new Source(owner, versions.get(owner), file.toPath().toAbsolutePath().normalize(),
+                sources.add(new Source(owner, versions.get(owner), file,
                         "plugins/" + plugin.getName() + ".db.snapshot"));
             }
         });
@@ -239,7 +240,7 @@ public final class DataSnapshots implements AutoCloseable {
             List<Source> sources = sqlite ? setup.sources().get() : List.of();
             List<Upgrade> changes = versions.changes(setup.installed(),
                     sources.stream().map(Source::owner).collect(Collectors.toSet()));
-            if (versions.savedFor(changes) || sqlite && sources.isEmpty()) {
+            if (versions.savedFor(changes) || sqlite && !canSave(sources, SnapshotFolder.UPGRADE)) {
                 return;
             }
             boolean known = changes.stream().anyMatch(change -> change.from() != null);
@@ -289,7 +290,10 @@ public final class DataSnapshots implements AutoCloseable {
             if (!stopped && setup.enabled().getAsBoolean() && setup.store().get() instanceof SQLiteDataStore
                     && folder.saved().stream().noneMatch(snapshot -> SnapshotFolder.DAILY.equals(snapshot.contents().kind())
                             && !snapshot.created().isAfter(now) && snapshot.created().plus(DAY).isAfter(now))) {
-                save(now, SnapshotFolder.DAILY, setup.sources().get(), List.of());
+                List<Source> sources = setup.sources().get();
+                if (canSave(sources, SnapshotFolder.DAILY)) {
+                    save(now, SnapshotFolder.DAILY, sources, List.of());
+                }
             }
         } catch (IOException | RuntimeException failure) {
             fail(failure, SNAPSHOT_RETRY);
@@ -298,9 +302,8 @@ public final class DataSnapshots implements AutoCloseable {
         }
     }
 
-    /** @return whether a snapshot was saved */
-    private boolean save(OffsetDateTime now, String kind, List<Source> sources, List<Upgrade> changes) throws IOException {
-        long started = System.nanoTime();
+    /** Whether there is data, not too much of it, and the disk has room for a copy; logs what is in the way. */
+    private boolean canSave(List<Source> sources, String kind) throws IOException {
         long size = 0;
         for (Source source : sources) {
             size += sizeOf(source.path()) + sizeOf(source.path().resolveSibling(source.path().getFileName() + "-wal"));
@@ -316,6 +319,12 @@ public final class DataSnapshots implements AutoCloseable {
                             SnapshotFolder.UPGRADE.equals(kind) ? SNAPSHOT_START_ANYWAY : SNAPSHOT_RETRY)));
             return false;
         }
+        return true;
+    }
+
+    /** @return whether a snapshot was saved */
+    private boolean save(OffsetDateTime now, String kind, List<Source> sources, List<Upgrade> changes) throws IOException {
+        long started = System.nanoTime();
         Path partial = folder.begin(now, kind);
         try {
             List<Entry> entries = new ArrayList<>();
@@ -359,19 +368,20 @@ public final class DataSnapshots implements AutoCloseable {
             Map<String, Long> rows = sqlite.copy(source.path(), target, inUse);
             return new Entry(source.owner(), source.version(), SnapshotFolder.COMPLETE, place, source.file(),
                     Files.size(target), rows, null);
-        } catch (SQLException failure) {
-            SQLiteErrorCode code = failure instanceof SQLiteException sqliteFailure ? sqliteFailure.getResultCode() : null;
+        } catch (SQLiteException failure) {
+            SQLiteErrorCode code = failure.getResultCode();
             if (code == SQLiteErrorCode.SQLITE_FULL || code == SQLiteErrorCode.SQLITE_IOERR_WRITE
                     || code == SQLiteErrorCode.SQLITE_IOERR_FSYNC) {
                 throw new IOException(failure.getMessage(), failure);
             }
-            Files.deleteIfExists(target);
-            boolean damaged = code != null && ((code.code & 0xFF) == SQLiteErrorCode.SQLITE_CORRUPT.code
-                    || code == SQLiteErrorCode.SQLITE_NOTADB);
-            problems.add(new Problem(source, damaged, String.valueOf(failure.getMessage())));
-            return new Entry(source.owner(), source.version(), SnapshotFolder.FAILED, place, null, 0, Map.of(),
-                    String.valueOf(failure.getMessage()));
+            problems.add(new Problem(source, (code.code & 0xFF) == SQLiteErrorCode.SQLITE_CORRUPT.code
+                    || code == SQLiteErrorCode.SQLITE_NOTADB, String.valueOf(failure.getMessage())));
+        } catch (SQLException failure) {
+            problems.add(new Problem(source, false, String.valueOf(failure.getMessage())));
         }
+        Files.deleteIfExists(target);
+        return new Entry(source.owner(), source.version(), SnapshotFolder.FAILED, place, null, 0, Map.of(),
+                problems.getLast().error());
     }
 
     private Text hint(List<Saved> earlier, Source source) {

@@ -57,7 +57,7 @@ import org.sqlite.SQLiteErrorCode;
 import org.sqlite.SQLiteException;
 
 @Timeout(60)
-@DisplayName("Daily data snapshots")
+@DisplayName("Data snapshots")
 class DataSnapshotsTest {
     private static final Instant START = Instant.parse("2026-12-27T17:05:12Z");
     private static final long PLENTY = 1L << 40;
@@ -73,6 +73,8 @@ class DataSnapshotsTest {
     private SQLiteSnapshot copier = new SQLiteSnapshot();
     private DataStore store = mock(SQLiteDataStore.class);
     private boolean enabled = true;
+    private Map<String, String> installed = versions("1.3.0");
+    private Map<String, String> running = installed;
     private long free = PLENTY;
     private Instant now = START;
     private Path data;
@@ -120,12 +122,44 @@ class DataSnapshotsTest {
                 return now;
             }
         };
-        return new DataSnapshots(new DataSnapshots.Setup(root, data, "7.14.0", () -> enabled, () -> store, sources,
-                clock, at -> free, logger), copier);
+        return new DataSnapshots(new DataSnapshots.Setup(root, data, () -> enabled, () -> store, sources, installed,
+                () -> running, clock, at -> free, logger), copier);
     }
 
     private DataSnapshots snapshots(Plugin... plugins) {
-        return snapshots(() -> DataSnapshots.sqliteFiles(data, "7.14.0", Map.of("wallet", "1.3.0"), plugins));
+        return snapshots(() -> DataSnapshots.sqliteFiles(data, installed, plugins));
+    }
+
+    private static Map<String, String> versions(String wallet) {
+        return Map.of("framework", "7.14.0", "module:wallet", wallet);
+    }
+
+    /** A start with this wallet version, up to the moment the modules load. */
+    private DataSnapshots start(String wallet) {
+        installed = versions(wallet);
+        running = installed;
+        now = now.plusSeconds(60);
+        DataSnapshots snapshots = snapshots();
+        snapshots.deleteUnfinished();
+        snapshots.saveBeforeUpgrade();
+        return snapshots;
+    }
+
+    private List<String> upgrades() throws IOException {
+        return folders().stream().filter(name -> name.endsWith("-upgrade")).toList();
+    }
+
+    /** What a module does to its data after it started. */
+    private void addRow(String id) throws SQLException {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"));
+             var insert = connection.prepareStatement("INSERT INTO wallets (id) VALUES (?)")) {
+            insert.setString(1, id);
+            insert.executeUpdate();
+        }
+    }
+
+    private long rowsIn(String folder) throws SQLException {
+        return count(in(folder, "modules/wallet.db.snapshot"), "SELECT COUNT(*) FROM wallets");
     }
 
     private Connection database(Path file) throws SQLException {
@@ -158,7 +192,9 @@ class DataSnapshotsTest {
 
     private static long count(Path file, String sql) throws SQLException {
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file);
-             var result = connection.createStatement().executeQuery(sql)) {
+             var statement = connection.createStatement();
+             // nosemgrep: java_inject_rule-SqlInjection, java.lang.security.audit.formatted-sql-string.formatted-sql-string -- fixed test queries.
+             var result = statement.executeQuery(sql)) {
             return result.getLong(1);
         }
     }
@@ -253,7 +289,8 @@ class DataSnapshotsTest {
         Path shop = Files.createDirectories(root.resolve("plugins/MyShop"));
         Files.copy(module("removed"), shop.resolve("data.db"));
 
-        snapshots(plugin("MyShop", "2.0", shop, List.of("UltiTools"), List.of())).saveDaily();
+        installed = Map.of("framework", "7.14.0", "module:wallet", "1.3.0", "plugin:MyShop", "2.0");
+        snapshots(plugin("MyShop", shop, List.of("UltiTools"), List.of())).saveDaily();
 
         assertThat(folders()).containsExactly("2026-12-28_040512-daily");
         JsonObject list = list("2026-12-28_040512-daily");
@@ -288,8 +325,9 @@ class DataSnapshotsTest {
     void manualRestore() throws Exception {
         stoppedModule("wallet", 3);
         snapshots().saveDaily();
-        try (Connection newer = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"))) {
-            newer.createStatement().execute("DELETE FROM wallets");
+        try (Connection newer = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"));
+             var delete = newer.prepareStatement("DELETE FROM wallets")) {
+            delete.executeUpdate();
         }
         assertThat(count(module("wallet"), "SELECT COUNT(*) FROM wallets")).as("control").isZero();
 
@@ -473,6 +511,8 @@ class DataSnapshotsTest {
             store = mock(other);
             snapshots().saveDaily();
         }
+        enabled = false;
+        start("1.2.0").check();
 
         assertThat(data.resolve("snapshots")).doesNotExist();
         assertThat(log).isEmpty();
@@ -483,8 +523,9 @@ class DataSnapshotsTest {
     @DisplayName("without WAL, a file the server has open is left out, and one it has not opened is copied")
     void withoutWal(boolean inUse) throws Exception {
         stoppedModule("guilds", 1);
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"))) {
-            connection.createStatement().execute("CREATE TABLE wallets (id TEXT)");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"));
+             var create = connection.prepareStatement("CREATE TABLE wallets (id TEXT)")) {
+            create.execute();
         }
         when(((SQLiteDataStore) store).isOpen(module("wallet").toFile())).thenReturn(inUse);
 
@@ -520,6 +561,139 @@ class DataSnapshotsTest {
     }
 
     @Test
+    @DisplayName("a changed version: the data is saved before the start goes on, once, however often it crashes")
+    void changedVersion() throws Exception {
+        stoppedModule("wallet", 5);
+        start("1.2.0").check();
+        log.clear();
+        assertThat(start("1.2.0")).isNotNull();
+        assertThat(upgrades()).as("control: the same version saves nothing more").hasSize(1);
+
+        start("1.3.0");
+        String saved = upgrades().getLast();
+        for (int crash = 0; crash < 3; crash++) {
+            addRow("written by 1.3.0, " + crash);
+            start("1.3.0");
+        }
+
+        assertThat(upgrades()).hasSize(2).last().isEqualTo(saved);
+        assertThat(rowsIn(saved)).isEqualTo(5);
+        JsonObject list = list(saved);
+        assertThat(list.get("kind").getAsString()).isEqualTo("upgrade");
+        assertThat(list.get("upgrades")).isEqualTo(JsonParser.parseString(
+                "[{\"owner\": \"module:wallet\", \"from\": \"1.2.0\", \"to\": \"1.3.0\"}]"));
+        assertThat(lines(Level.INFO)).hasSize(2);
+        assertThat(lines(Level.INFO).getFirst())
+                .isEqualTo("wallet 1.2.0 -> 1.3.0: saving a data snapshot before the modules load.");
+
+        start("1.3.0").check();
+        start("1.3.0");
+        assertThat(upgrades()).as("1.3.0 ran well").hasSize(2);
+    }
+
+    @Test
+    @DisplayName("data without a record of its version is saved at the first start, and also after the record is lost")
+    void noRecord() throws Exception {
+        start("1.2.0");
+        assertThat(folders()).as("no data yet").isEmpty();
+        stoppedModule("wallet", 5);
+
+        start("1.2.0").check();
+        assertThat(upgrades()).hasSize(1);
+        assertThat(list(upgrades().getFirst()).get("upgrades")).isEqualTo(JsonParser.parseString(
+                "[{\"owner\": \"module:wallet\", \"from\": null, \"to\": \"1.2.0\"}]"));
+        assertThat(lines(Level.INFO).getFirst()).startsWith("There is no record of the versions that used this data last: ");
+        Files.writeString(data.resolve("snapshots/versions.json"), "{ damaged");
+        start("1.2.0");
+        assertThat(upgrades()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("an update that was undone and is tried again later is saved again")
+    void undoneUpdate() throws Exception {
+        stoppedModule("wallet", 5);
+        start("1.2.0").check();
+        start("1.3.0");
+        start("1.2.0").check();
+        addRow("a week later");
+
+        start("1.3.0");
+
+        assertThat(upgrades()).hasSize(2);
+        assertThat(rowsIn(upgrades().getLast())).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("a module that did not start keeps its old record, and a removed one is no change until it comes back newer")
+    void moduleThatDidNotStart() throws Exception {
+        stoppedModule("wallet", 5);
+        start("1.2.0").check();
+        DataSnapshots failed = start("1.3.0");
+        running = Map.of("framework", "7.14.0");
+        failed.check();
+        int before = upgrades().size();
+        installed = running;
+        snapshots().saveBeforeUpgrade();
+        assertThat(upgrades()).as("removed").hasSize(before);
+
+        addRow("saved by hand");
+        start("1.4.0");
+
+        assertThat(upgrades()).hasSize(2);
+        assertThat(list(upgrades().getLast()).get("upgrades").toString()).contains("\"from\":\"1.2.0\"", "\"to\":\"1.4.0\"");
+        assertThat(rowsIn(upgrades().getLast())).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("daily and upgrade snapshots each keep their own number")
+    void separateQuotas() throws Exception {
+        stoppedModule("wallet", 1);
+        for (int day = 0; day < 6; day++) {
+            start("1." + day).check();
+            nextDay();
+        }
+
+        assertThat(folders()).filteredOn(name -> name.endsWith("-daily")).hasSize(3);
+        assertThat(upgrades()).hasSize(2);
+        assertThat(list(upgrades().getLast()).get("upgrades").toString()).contains("\"to\":\"1.5\"");
+    }
+
+    @Test
+    @DisplayName("no snapshot before the update: the log says the server starts without it, and the next start tries again")
+    void upgradeWithoutSpace() throws Exception {
+        stoppedModule("wallet", 5);
+        start("1.2.0").check();
+        log.clear();
+        free = 0;
+        start("1.3.0");
+
+        assertThat(upgrades()).hasSize(1);
+        assertThat(lines(Level.INFO)).isEmpty();
+        assertThat(lines(Level.WARNING)).singleElement().asString()
+                .contains(" The server starts without a copy of the data from before this version change. ")
+                .doesNotContain("every 30 minutes");
+        free = PLENTY;
+        start("1.3.0");
+        assertThat(upgrades()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("on MySQL a changed version only names the change and the command, once")
+    void mysql() throws Exception {
+        store = mock(MysqlDataStore.class);
+        start("1.2.0").check();
+        assertThat(log).isEmpty();
+
+        start("1.3.0");
+        start("1.3.0");
+
+        assertThat(lines(Level.INFO)).singleElement().asString()
+                .startsWith("wallet 1.2.0 -> 1.3.0: the data is in MySQL, so UltiTools saves no snapshot of it.")
+                .endsWith("mysqldump --single-transaction -h HOST -P PORT -u USER -p DATABASE > backup.sql");
+        assertThat(folders()).containsExactly("versions.json");
+    }
+
+    @Test
     @DisplayName("of two JARs of one module, the version is that of the JAR the server loads")
     void twoJarsOfOneModule() {
         var admission = new ModuleJarAdmission();
@@ -546,17 +720,16 @@ class DataSnapshotsTest {
             if (!"Empty".equals(name)) {
                 Files.createFile(folder.resolve("data.db"));
             }
-            plugins.add(plugin(name, "1", folder, "Hard".equals(name) || "Empty".equals(name) ? List.of("UltiTools")
+            plugins.add(plugin(name, folder, "Hard".equals(name) || "Empty".equals(name) ? List.of("UltiTools")
                     : List.of("Vault"), "Soft".equals(name) ? List.of("UltiTools") : List.of()));
         }
 
-        assertThat(DataSnapshots.sqliteFiles(data, "7.14.0", Map.of(), plugins.toArray(Plugin[]::new)))
+        assertThat(DataSnapshots.sqliteFiles(data, Map.of(), plugins.toArray(Plugin[]::new)))
                 .extracting(DataSnapshots.Source::owner).containsExactly("plugin:Hard", "plugin:Soft");
     }
 
-    private static Plugin plugin(String name, String version, Path folder, List<String> depends, List<String> soft) {
+    private static Plugin plugin(String name, Path folder, List<String> depends, List<String> soft) {
         var meta = mock(PluginMeta.class);
-        when(meta.getVersion()).thenReturn(version);
         when(meta.getPluginDependencies()).thenReturn(depends);
         when(meta.getPluginSoftDependencies()).thenReturn(soft);
         var plugin = mock(Plugin.class);

@@ -171,6 +171,7 @@ public class UltiTools extends JavaPlugin {
     private @Nullable BootstrapResult testModuleBoot;
     /** The bStats instance started by this enable; shut down on disable so its scheduler thread ends. */
     private @Nullable Metrics metrics;
+    private @Nullable DataSnapshots dataSnapshots;
     /**
      * The module update and removal transactions of this start (#505): applied before the module
      * class loader is built, decided after the modules load.
@@ -184,7 +185,6 @@ public class UltiTools extends JavaPlugin {
     }
     /** Metadata and minimum-API decisions shared by this start's class path and discovery. */
     private ModuleJarAdmission moduleJarAdmission;
-    private @Nullable DataSnapshots dataSnapshots;
     @Getter
     private PluginManager pluginManager;
     @Getter
