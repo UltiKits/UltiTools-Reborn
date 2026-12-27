@@ -938,9 +938,10 @@ This patch only fixes defects and adds no API for modules or plugins to call.
     `0` while the body ran, no cooldown is left.
   - If the body, together with a name lookup for an `OfflinePlayer` parameter, takes longer than the cooldown, the next
     call can still overlap with it. Add `@UsageLimit` to prevent that.
-  - `CooldownValidator#getRemainingCooldown` returns more than 0 while such a body is queued or running.
+  - While the cooldown that started at the checks still runs, `CooldownValidator#getRemainingCooldown` returns more than
+    0 although the body has not ended.
   - For a mapping with an `OfflinePlayer` parameter, a repeated call during the name lookup now gets the cooldown message
-    instead of `command.error.sender_locked`.
+    instead of `command.error.sender_locked`, as long as that cooldown still runs.
 - As of 7.12.2, the periodic clean-up of expired `@CmdCD` cooldowns no longer removes a cooldown that is recorded at the
   same moment (#2116). No action is needed.
 

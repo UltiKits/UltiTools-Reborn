@@ -38,8 +38,8 @@ import javax.annotation.Nullable;
  * Thread-safe implementation using ConcurrentHashMap.
  * <p>
  * <b>Asynchronous mappings (as of 7.12.2):</b> for a mapping with {@link RunAsync} or {@link AsyncCommand},
- * {@link #validate(CommandContext)} itself starts the cooldown for the call that passes, so further calls
- * are refused while the body is queued or running. {@link #onComplete(CommandContext, boolean)} starts it
+ * {@link #validate(CommandContext)} itself starts the cooldown for the call that passes, so further calls are
+ * refused while it runs, even before the body ends. {@link #onComplete(CommandContext, boolean)} starts it
  * again when the body ends, and {@link #onRefused(CommandContext)} removes it if the body never ran or refused. If
  * neither is called, it ends by itself after the configured time. The cooldown of a synchronous mapping
  * starts when its body ends. A body refuses by throwing a {@link com.ultikits.ultitools.exceptions.Refusal},
@@ -437,8 +437,8 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
     }
 
     /**
-     * Gets the remaining cooldown time in seconds, on any executor this validator serves. As of 7.12.2 the
-     * cooldown of an asynchronous mapping already counts while its body is queued or running.
+     * Gets the remaining cooldown time in seconds, on any executor this validator serves. As of 7.12.2 this
+     * includes the cooldown that an asynchronous mapping starts at its checks, before its body ends.
      * <p>
      * With one executor per validator this is that executor's remaining time, as before 6.3.0.
      * When one validator serves several executors it is the longest remaining time among them;
@@ -463,8 +463,8 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
     }
 
     /**
-     * Gets one executor's remaining cooldown of a method, in seconds (#539). As of 7.12.2 the cooldown of an
-     * asynchronous mapping already counts while its body is queued or running.
+     * Gets one executor's remaining cooldown of a method, in seconds (#539). As of 7.12.2 this includes the
+     * cooldown that an asynchronous mapping starts at its checks, before its body ends.
      *
      * @param playerId  the player's UUID
      * @param executor  the executor instance the cooldown was recorded on
