@@ -133,6 +133,15 @@ public abstract class AbstractConfigEntity {
     @Getter(AccessLevel.NONE)
     final Set<Field> invalidInFile = new LinkedHashSet<>();
 
+    /**
+     * The entries of each setting that the last load left out because it could not read them, as whole keys (#2094). The
+     * file still holds them and the running value does not, so writing that value would delete them. Kept from the load and
+     * never found again by reading the value once more: an entry whose world has loaded since would then read, although the
+     * running value still lacks it. A load, or a write that replaces the entry, ends it.
+     */
+    @Getter(AccessLevel.NONE)
+    final Map<Field, List<List<String>>> unreadEntries = new LinkedHashMap<>();
+
     /** Where the file holds each record the load in progress built, by identity; empty at any other time (#1852). */
     @Getter(AccessLevel.NONE)
     final Map<Object, List<String>> recordLocations = new java.util.IdentityHashMap<>();
@@ -445,9 +454,10 @@ public abstract class AbstractConfigEntity {
      * <b>When the change is refused.</b> It throws {@link ConfigWriteRefusedException}, and neither the file nor this
      * configuration changes, in these cases:
      * <ul>
-     *   <li>the declared default stands in for an invalid value of a named setting in the file, or that setting holds a
-     *       record in the file that could not be read: writing would lose what the operator wrote. The operator corrects
-     *       the file and reloads first</li>
+     *   <li>the declared default stands in for an invalid value of a named setting in the file, or that setting holds an
+     *       entry in the file that the last load could not read, such as a misspelled name or a location in a world that
+     *       was not loaded: writing would lose what the operator wrote. The operator corrects the file and reloads
+     *       first</li>
      *   <li>the class overrides {@link #check} and the file differs from what was last read: reload first, because the
      *       check would compare the change with values the file no longer holds</li>
      *   <li>the write gate refuses, as {@link #saveOperatorChange(String...)} documents</li>
@@ -498,8 +508,8 @@ public abstract class AbstractConfigEntity {
      * <p>
      * It is refused in the cases {@link #changeAndSave(Map)} lists: while the map's declared default stands in for an
      * invalid map in the file, and while the file differs from what was last read if the class overrides {@link #check}.
-     * A record in the file that could not be read refuses the write only if it lies inside the named entry, for example
-     * in a list. An entry that is itself such a record can be replaced or removed.
+     * Something in the file that the last load could not read refuses the write only if it lies inside the named entry,
+     * for example in a list. An entry that could not be read itself can be replaced or removed.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKey    the entry's key, one whole key as the file spells it; for a map with another key type than
@@ -990,6 +1000,7 @@ public abstract class AbstractConfigEntity {
         private final PendingInitialization initialization = pendingInitialization;
         private final Set<String> warningKeys = new LinkedHashSet<>(warnedCommentKeys);
         private final Set<Field> invalid = new LinkedHashSet<>(invalidInFile);
+        private final Map<Field, List<List<String>>> unread = new LinkedHashMap<>(unreadEntries);
         private PanelCheckpoint() {
             for (Field field : fields) { values.add(ReflectionUtil.getFieldValue(AbstractConfigEntity.this, field)); }
         }
@@ -1001,6 +1012,7 @@ public abstract class AbstractConfigEntity {
             deferInitialization = deferred; pendingInitialization = initialization;
             warnedCommentKeys.clear(); warnedCommentKeys.addAll(warningKeys);
             invalidInFile.clear(); invalidInFile.addAll(invalid);
+            unreadEntries.clear(); unreadEntries.putAll(unread);
         }
     }
 

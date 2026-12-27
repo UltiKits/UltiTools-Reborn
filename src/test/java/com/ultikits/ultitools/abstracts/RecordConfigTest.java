@@ -414,10 +414,10 @@ class RecordConfigTest {
                 () -> settings.putOperatorEntry("pools", "daily", List.of(new Reward("D", 1))),
                 () -> settings.removeOperatorEntry("pools", "daily"))) {
             assertThatThrownBy(write).isInstanceOf(ConfigWriteRefusedException.class)
-                    .hasMessageContaining("'pools.daily.0' in the file is invalid, and writing the");
+                    .hasMessageContaining("'pools.daily.0' in the file could not be read when it was last loaded, and writing ");
         }
         assertThatThrownBy(() -> settings.saveOperatorMapEntry("groups", "g")).isInstanceOf(ConfigWriteRefusedException.class)
-                .hasMessageContaining("'groups.g.bad' in the file is invalid, and writing the entry would delete it");
+                .hasMessageContaining("'groups.g.bad' in the file could not be read when it was last loaded, and writing entry 'groups.g' would delete it");
         assertThat(Files.readString(pools)).isEqualTo(text);
 
         settings.saveOperatorMapEntry("pools", "weekly");
@@ -453,7 +453,7 @@ class RecordConfigTest {
         settings.buttons = with(settings.buttons, "shop", new Button("STONE", 5, null, List.of()));
 
         assertThatThrownBy(() -> settings.saveOperatorChange("buttons")).isInstanceOf(ConfigWriteRefusedException.class)
-                .hasMessageContaining("'buttons.bad' in the file is invalid, and writing the setting would delete it");
+                .hasMessageContaining("'buttons.bad' in the file could not be read when it was last loaded, and writing setting 'buttons' would delete it");
         assertThat(text()).isEqualTo(text);
         settings.saveOperatorMapEntry("buttons", "shop");
         assertThat(text()).isEqualTo(text.replace("position: 4", "position: 5"));

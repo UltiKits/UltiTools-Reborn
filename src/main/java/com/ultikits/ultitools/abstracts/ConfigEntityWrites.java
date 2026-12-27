@@ -37,7 +37,6 @@ import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.config.convert.ConversionResult;
 import com.ultikits.ultitools.config.convert.ConversionException;
-import com.ultikits.ultitools.config.convert.ConversionFailure;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.config.convert.builtin.RegistryConverter;
@@ -286,6 +285,8 @@ final class ConfigEntityWrites {
         for (ModuleChange change : applied) {
             Field field = change.field;
             if (change.leaf.isEmpty()) { entity.invalidInFile.remove(field); }
+            entity.unreadEntries.computeIfPresent(field, (same, unread) ->
+                    unread.stream().filter(path -> !within(field, change.leaf, path)).toList());
             // Detach each baseline once. Startup rollback and panel checkpoints retain the prior objects.
             if (change.leaf.isEmpty()) {
                 entity.savedSnapshot.put(field, PlainData.copy(change.effective));
@@ -443,7 +444,7 @@ final class ConfigEntityWrites {
                 Field field = declaredEntry(entryPath);
                 if (!named.contains(field)) { named.add(field); }
             }
-            for (Field field : named) { refuseInvalidInFile(field); refuseLeftOutRecords(field, List.of()); }
+            for (Field field : named) { refuseInvalidInFile(field); refuseUnreadEntries(field, List.of()); }
             writeOperatorChanges(wholeSettings(named));
         }
     }
@@ -477,7 +478,7 @@ final class ConfigEntityWrites {
                 refuseChangedInPlace(field, ReflectionUtil.getFieldValue(entity, field), value);
                 proposed.put(field, value);
             });
-            for (Field field : proposed.keySet()) { refuseInvalidInFile(field); refuseLeftOutRecords(field, List.of()); }
+            for (Field field : proposed.keySet()) { refuseInvalidInFile(field); refuseUnreadEntries(field, List.of()); }
             writeThenApply(proposed, () -> wholeSettings(proposed.keySet()));
         }
     }
@@ -660,7 +661,7 @@ final class ConfigEntityWrites {
         refuseInvalidInFile(field);
         Object mine = entity.configSettings().plainValue(field, true);
         leaf = spelledLeaf(field, leaf, mine);
-        refuseLeftOutRecords(field, leaf);
+        refuseUnreadEntries(field, leaf);
         List<String> path = new ArrayList<>(entity.configSettings().keys(field)); path.addAll(leaf);
         ModuleChange change = new ModuleChange(field, leaf, path, mine, entity.acknowledgedRaw.get(field));
         change.presence = required;
@@ -839,28 +840,25 @@ final class ConfigEntityWrites {
     }
 
     /**
-     * Writing the setting, or the map entry at {@code leaf}, would delete the records inside it that could not be read,
-     * which the operator still has to correct (#1852). An unreadable entry named itself may be written.
+     * Writing the setting, or the map entry at {@code leaf}, would delete the entries inside it that the last load could
+     * not read (#1852, #2094). An unread entry named itself may be written. A typed map key held in several spellings is
+     * one of those entries too, and is refused with its own reason.
      */
-    private void refuseLeftOutRecords(Field field, List<String> leaf) throws ConfigWriteRefusedException {
-        AbstractConfigEntity.RawEntry read = entity.acknowledgedRaw.get(field);
-        if (read == null || !read.present || !entity.configValidation().holdsRecords(field)) { return; }
-        List<ConversionFailure> failures;
-        try {
-            failures = entity.configSettings().registry().fromPlainResult(PlainData.copy(read.value), entity.configSettings().declaredType(field),
-                    entity.configFilePath, entity.configSettings().keys(field)).failures();
-        } catch (ConversionException unreadable) {
-            return; // The whole value: invalidInFile.
+    private void refuseUnreadEntries(Field field, List<String> leaf) throws ConfigWriteRefusedException {
+        for (List<String> unread : entity.unreadEntries.getOrDefault(field, List.of())) {
+            if (unread.size() == entity.configSettings().keys(field).size() + leaf.size() || !within(field, leaf, unread)) { continue; }
+            if (entity.document != null) { refuseSeveralSpellings(entity.document, field); }
+            throw refused(entity.configPanel().describeFailure(field, unread) + " in the file could not be read when it was last"
+                    + " loaded, and writing " + (leaf.isEmpty() ? "setting " : "entry ") + entity.configValidation().describeKey(field, leaf)
+                    + " would delete it; correct the file, or load the world it needs, then run /ul reload first");
         }
-        List<String> written = new ArrayList<>(entity.configSettings().keys(field));
-        written.addAll(leaf);
-        for (ConversionFailure failure : failures) {
-            List<String> omitted = failure.omitted();
-            if (omitted.size() > written.size() && omitted.subList(0, written.size()).equals(written)) {
-                throw refused(entity.configPanel().describeFailure(field, omitted) + " in the file is invalid, and writing the "
-                        + (leaf.isEmpty() ? "setting" : "entry") + " would delete it; correct the file and reload it first");
-            }
-        }
+    }
+
+    /** Whether the whole key {@code path} is the setting's entry at {@code leaf} or lies inside it. */
+    private boolean within(Field field, List<String> leaf, List<String> path) {
+        List<String> entry = new ArrayList<>(entity.configSettings().keys(field));
+        entry.addAll(leaf);
+        return path.size() >= entry.size() && path.subList(0, entry.size()).equals(entry);
     }
 
     private void requireOperatorWriteThread(String operation) {
