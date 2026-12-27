@@ -200,14 +200,13 @@ final class PendingPlayerLookup {
         }
     }
 
-    // A previously submitted body can finish during the lookup. Read its stamp without
-    // running validation hooks or acquiring the usage lock a second time.
+    // A body that outlasted its cooldown can finish during the lookup. Read its stamp, not the cooldown
+    // this call holds itself, without running validation hooks or acquiring the usage lock a second time.
     private long remainingCooldown() {
         if (slot == null || !context.isPlayer()) return 0;
         for (var validator : admission.getPassedValidators()) {
             if (validator instanceof CooldownValidator cooldown) {
-                long seconds = cooldown.getRemainingCooldown(context.getPlayer().getUniqueId(),
-                        executor, context.getMatchedMethod().toString());
+                long seconds = cooldown.getRemainingCooldownOfOtherCalls(context);
                 if (seconds > 0) return seconds;
             }
         }
