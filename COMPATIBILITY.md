@@ -919,6 +919,25 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Storage (7.14)
 
+#### Data snapshots (7.14)
+
+- As of 7.14.0, on `datasource.type: sqlite` UltiTools saves a checked copy of the data it manages once a day in
+  `plugins/UltiTools/snapshots`. Before, it kept no copy. A snapshot has the data of UltiTools itself, of modules and
+  of external plugins, as far as the framework has opened it since the start; data that is first used after the daily
+  snapshot is in the next one. A `data.db` that a plugin opens itself is not included and not touched. JSON and MySQL
+  data is not saved.
+- Module authors and external plugin developers have nothing to do. A plugin should not open its framework-managed file
+  a second time with its own connection.
+- Server owners: the 3 newest snapshots stay. They take up to 4 times the size of the data, for example about 400 MB for
+  100 MB. Good copies that stay longer because newer ones failed or are empty, and folders you renamed, come on top of
+  that. UltiTools checks the free space of the disk, but it cannot see a limit that a hosting panel sets for one server.
+  Data over 1 GB is not saved. A database near 1 GB that is written to all the time can pause for up to about a second
+  once a day.
+- Each folder has a `RESTORE.txt` with the steps to restore by hand. The data of UltiTools itself, for example the items
+  still owed to players and what players switched on or off, goes back as a whole. Rename a folder to keep it for good.
+- To turn the feature off, add `snapshots.enabled: false` to `plugins/UltiTools/config.yml` and run `/ul reload`. An
+  existing file does not get the new key.
+
 ### User interfaces and messages (7.14)
 
 ### Module loading and components (7.14)
