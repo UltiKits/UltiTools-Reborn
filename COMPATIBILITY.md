@@ -918,15 +918,16 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Commands (7.13.1)
 
-- As of 7.13.1, tab completion of a command input that contains a control character, such as a line break, returns no
-  suggestions, and your suggestion code is not called. This holds for annotation commands and
-  hand-written Brigadier commands, of modules and of connected external plugins. All other completions are unchanged.
+- As of 7.13.1, tab completion of a command input that contains a control character returns no suggestions, and your
+  suggestion code is not called. This holds for annotation commands and hand-written Brigadier commands, of modules and
+  of connected external plugins, but not for a redirect into another command tree. All other completions are unchanged.
   No action is needed.
 
 #### User interfaces and messages (7.13.1)
 
-- As of 7.13.1, a message key that no language file supplies logs one warning per key. Before, it logged one for each
-  language in which it was requested. The rendered text is unchanged. No action is needed.
+- As of 7.13.1, a message key that has no text in the requested, the fallback or the source language logs one warning per
+  key, which names the first language in which it was missing. Before, it logged one for each requested language. The
+  rendered text is unchanged. No action is needed.
 - As of 7.13.1, a message with a malformed format or template logs one warning per key, argument and language file, and
   the warning names the language of that file. Before, it logged one for each language in which it was requested and
   named that language. The rendered text is unchanged. No action is needed, unless you search the log for the requested

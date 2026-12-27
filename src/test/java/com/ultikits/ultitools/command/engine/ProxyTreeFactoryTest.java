@@ -4,16 +4,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Logger;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.context.CommandContextBuilder;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestion;
+import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -110,6 +118,37 @@ class ProxyTreeFactoryTest {
             assertThat(completions(dispatcher, input)).as(input).isEmpty();
         }
         assertThat(executor.asked).containsExactly("a", "c");
+    }
+
+    @Test void aParserThatSuggestsIsNotAskedForInputWithAControlCharacter() throws Exception {
+        List<String> asked = new ArrayList<>();
+        var suggesting = new CustomArgumentType<String, String>() {
+            @Override public String parse(StringReader reader) throws CommandSyntaxException { return getNativeType().parse(reader); }
+            @Override public ArgumentType<String> getNativeType() { return StringArgumentType.greedyString(); }
+            @Override public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
+                asked.add(builder.getRemaining());
+                return builder.suggest("choice").buildFuture();
+            }
+        };
+        var silent = new CustomArgumentType<String, String>() {
+            @Override public String parse(StringReader reader) throws CommandSyntaxException { return getNativeType().parse(reader); }
+            @Override public ArgumentType<String> getNativeType() { return StringArgumentType.word(); }
+        };
+        var root = LiteralArgumentBuilder.<CommandSourceStack>literal("test")
+                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("value", suggesting))
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("silent")
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("other", silent))).build();
+        var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> {});
+        Object owner = new Object();
+        bindings.bind(owner, "test", owner, new CompiledCommand("test", List.of(), "test", root, "same"));
+        var commands = new RecordingCommands();
+        bindings.onCommands(commands);
+        assertThat(completions(commands.getDispatcher(), "test a b")).containsExactly("choice");
+        assertThat(completions(commands.getDispatcher(), "test a\nb")).isEmpty();
+        assertThat(asked).containsExactly("a b");
+        var proxy = commands.getDispatcher().getRoot().getChild("test");
+        assertThat(((ArgumentCommandNode<?, ?>) proxy.getChild("silent").getChild("other")).getCustomSuggestions())
+                .as("A parser without suggestions stays without a provider").isNull();
     }
 
     private static List<String> completions(CommandDispatcher<CommandSourceStack> dispatcher, String input) throws Exception {
