@@ -13,6 +13,8 @@ import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import com.google.common.base.Equivalence;
 import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.UltiTools;
@@ -272,6 +274,12 @@ public class SQLiteDataStore implements DataStore {
             }
             return pool;
         }));
+    }
+
+    /** Whether this store has opened {@code dbFile} since the server started, so that its owner may write to it. */
+    @ApiStatus.Internal
+    public boolean isOpen(File dbFile) {
+        return dataSourceMap.containsKey(canonicalPath(dbFile));
     }
 
     private static void ensureExists(File dataFolder) {

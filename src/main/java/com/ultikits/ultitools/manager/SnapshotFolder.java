@@ -1,0 +1,270 @@
+package com.ultikits.ultitools.manager;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.time.DateTimeException;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * The folder {@code plugins/UltiTools/snapshots}. Each snapshot is one folder in it, which appears under its name only
+ * once it is complete on disk. A folder whose name or list is not in this format is never changed or deleted, so an
+ * operator keeps a snapshot by renaming its folder.
+ */
+final class SnapshotFolder {
+    static final String DAILY = "daily";
+    static final String UPGRADE = "upgrade";
+    static final String COMPLETE = "complete";
+    static final String INCOMPLETE = "incomplete";
+    static final String FAILED = "failed";
+    static final String LIST = "snapshot.json";
+    static final String GUIDE = "RESTORE.txt";
+    /** How many snapshots of each kind stay. */
+    static final Map<String, Integer> KEPT = Map.of(DAILY, 3, UPGRADE, 2);
+    private static final int FORMAT = 1;
+    private static final String PARTIAL = ".partial";
+    private static final Pattern NAME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}_\\d{6}-(" + DAILY + '|' + UPGRADE + ')');
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss");
+    private static final Comparator<Saved> OLDEST_FIRST = Comparator.comparing(Saved::created,
+            Comparator.comparing(OffsetDateTime::toInstant));
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().serializeNulls().create();
+
+    private final Path folder;
+
+    /** The content of {@code snapshot.json}. Its names and meaning are fixed: later versions restore from it. */
+    record Contents(int format, String kind, String created, String framework, String storage, List<Upgrade> upgrades,
+                    List<Entry> entries) {
+        @Nullable Entry entry(String owner) {
+            return entries.stream().filter(entry -> owner.equals(entry.owner())).findFirst().orElse(null);
+        }
+    }
+
+    /** One version change an upgrade snapshot was taken for. */
+    record Upgrade(String owner, String from, String to) { }
+
+    /** One data file; {@code source} is relative to the server root, {@code file} to the snapshot's folder. */
+    record Entry(String owner, @Nullable String version, String status, String source, @Nullable String file, long bytes,
+                 Map<String, Long> rows, @Nullable String problem) { }
+
+    /** A snapshot on disk. */
+    record Saved(Path path, OffsetDateTime created, Contents contents) { }
+
+    SnapshotFolder(Path folder) {
+        this.folder = folder;
+    }
+
+    /** Creates the unfinished folder of a new snapshot; {@link #publish} gives it its name. */
+    Path begin(OffsetDateTime created, String kind) throws IOException {
+        Files.createDirectories(folder);
+        OffsetDateTime stamp = created;
+        Path target = folder.resolve(STAMP.format(stamp) + '-' + kind);
+        // The local time repeats in autumn, and two snapshots can start within one second.
+        while (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            stamp = stamp.plusSeconds(1);
+            target = folder.resolve(STAMP.format(stamp) + '-' + kind);
+        }
+        Path partial = target.resolveSibling(target.getFileName() + PARTIAL);
+        deleteTree(partial);
+        return Files.createDirectory(partial);
+    }
+
+    /** Writes the list and the guide, forces everything to disk and gives the folder its name. */
+    Saved publish(Path partial, OffsetDateTime created, String kind, String framework, String storage,
+                  List<Upgrade> upgrades, List<Entry> entries, List<Saved> earlier) throws IOException {
+        var contents = new Contents(FORMAT, kind, DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(created), framework,
+                storage, upgrades, entries);
+        write(partial.resolve(GUIDE), guide(partial, entries, earlier));
+        write(partial.resolve(LIST), GSON.toJson(contents) + '\n');
+        try (Stream<Path> inside = Files.list(partial)) {
+            inside.filter(Files::isDirectory).forEach(SnapshotFolder::forceDirectory);
+        }
+        forceDirectory(partial);
+        String name = nameOf(partial);
+        Path target = Files.move(partial, partial.resolveSibling(name.substring(0, name.length() - PARTIAL.length())),
+                StandardCopyOption.ATOMIC_MOVE);
+        forceDirectory(folder);
+        return new Saved(target, created, contents);
+    }
+
+    private static String guide(Path partial, List<Entry> entries, List<Saved> earlier) throws IOException {
+        String files = entries.stream().map(entry -> {
+            Saved good = entry.file() == null ? lastGood(earlier, entry.owner()) : null;
+            String file = good == null ? entry.file()
+                    : "../" + nameOf(good.path()) + '/' + good.contents().entry(entry.owner()).file();
+            return "  " + (file == null ? "(none)" : file) + "  ->  " + entry.source();
+        }).collect(Collectors.joining("\n"));
+        String name = nameOf(partial);
+        try (InputStream text = SnapshotFolder.class.getResourceAsStream("/snapshots/" + GUIDE)) {
+            return new String(text.readAllBytes(), StandardCharsets.UTF_8).replace("{files}", files)
+                    .replace("{name}", name.substring(0, name.length() - PARTIAL.length()));
+        }
+    }
+
+    private static void write(Path file, String text) throws IOException {
+        Files.writeString(file, text);
+        try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            channel.force(true);
+        }
+    }
+
+    /** Best effort: Windows cannot open a directory, and the snapshot is complete either way. */
+    private static void forceDirectory(Path directory) {
+        try (var channel = FileChannel.open(directory, StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (IOException ignored) {
+            // Only a power loss within seconds could now undo the rename; the next check then saves again.
+        }
+    }
+
+    /** All snapshots in this format, oldest first. */
+    List<Saved> saved() throws IOException {
+        if (!Files.isDirectory(folder)) {
+            return List.of();
+        }
+        List<Saved> found = new ArrayList<>();
+        try (Stream<Path> children = Files.list(folder)) {
+            children.filter(child -> NAME.matcher(nameOf(child)).matches()).forEach(child -> {
+                Saved snapshot = read(child);
+                if (snapshot != null) {
+                    found.add(snapshot);
+                }
+            });
+        }
+        found.sort(OLDEST_FIRST);
+        return found;
+    }
+
+    private static @Nullable Saved read(Path child) {
+        if (!Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        try {
+            Contents contents = GSON.fromJson(Files.readString(child.resolve(LIST)), Contents.class);
+            if (contents == null || contents.format() != FORMAT || contents.kind() == null
+                    || !nameOf(child).endsWith('-' + contents.kind()) || contents.created() == null
+                    || contents.entries() == null || contents.entries().stream().anyMatch(
+                            entry -> entry == null || entry.owner() == null || entry.status() == null)) {
+                return null;
+            }
+            return new Saved(child, OffsetDateTime.parse(contents.created()), contents);
+        } catch (IOException | JsonParseException | DateTimeException unreadable) {
+            return null;
+        }
+    }
+
+    /** The newest snapshot that holds a good copy of {@code owner}'s data, or {@code null}. */
+    static @Nullable Saved lastGood(List<Saved> oldestFirst, String owner) {
+        Saved best = null;
+        int bestRank = 0;
+        for (Saved snapshot : oldestFirst) {
+            int rank = rank(snapshot.contents().entry(owner));
+            if (rank > 0 && rank >= bestRank) {
+                best = snapshot;
+                bestRank = rank;
+            }
+        }
+        return best;
+    }
+
+    private static int rank(@Nullable Entry entry) {
+        if (entry == null || FAILED.equals(entry.status())) {
+            return 0;
+        }
+        return COMPLETE.equals(entry.status()) ? 2 : 1;
+    }
+
+    /**
+     * Deletes the snapshots beyond the number kept of each kind, after {@code newest} was published. While the latest
+     * attempt to save an owner's data did not succeed completely, its last good copy stays as well.
+     */
+    void clean(Saved newest) throws IOException {
+        List<Saved> all = saved();
+        Set<Path> kept = new HashSet<>(Set.of(newest.path()));
+        KEPT.forEach((kind, count) -> {
+            List<Saved> same = all.stream().filter(snapshot -> kind.equals(snapshot.contents().kind())).toList();
+            same.subList(Math.max(0, same.size() - count), same.size()).forEach(snapshot -> kept.add(snapshot.path()));
+        });
+        Map<String, Entry> latest = new HashMap<>();
+        all.forEach(snapshot -> snapshot.contents().entries().forEach(entry -> latest.put(entry.owner(), entry)));
+        latest.forEach((owner, entry) -> {
+            Saved good = COMPLETE.equals(entry.status()) ? null : lastGood(all, owner);
+            if (good != null) {
+                kept.add(good.path());
+            }
+        });
+        for (Saved snapshot : all) {
+            if (!kept.contains(snapshot.path())) {
+                Path doomed = snapshot.path().resolveSibling(nameOf(snapshot.path()) + PARTIAL);
+                deleteTree(doomed);
+                // The next start finishes a deletion that is cut short.
+                deleteTree(Files.move(snapshot.path(), doomed, StandardCopyOption.ATOMIC_MOVE));
+            }
+        }
+    }
+
+    /** Deletes what a crash left unfinished. Only for a start, when nothing is being saved. */
+    void deleteUnfinished() throws IOException {
+        if (!Files.isDirectory(folder)) {
+            return;
+        }
+        List<Path> unfinished;
+        try (Stream<Path> children = Files.list(folder)) {
+            unfinished = children.filter(child -> nameOf(child).endsWith(PARTIAL)
+                    && NAME.matcher(nameOf(child).substring(0, nameOf(child).length() - PARTIAL.length())).matches()).toList();
+        }
+        for (Path child : unfinished) {
+            deleteTree(child);
+        }
+    }
+
+    static void deleteTree(Path root) throws IOException {
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        // Links are deleted, not followed.
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
+                Files.delete(file);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path directory, IOException failure) throws IOException {
+                if (failure != null) {
+                    throw failure;
+                }
+                Files.delete(directory);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+
+    private static String nameOf(Path path) {
+        return path.getFileName().toString();
+    }
+}

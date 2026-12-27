@@ -109,6 +109,15 @@ logging:
   # 设为 false 则按玩家输入的原文记录。执行 /ul reload 后生效。
   redact-sensitive-commands: true
 
+snapshots:
+  # Saves a checked copy of all UltiTools data (SQLite) once a day in plugins/UltiTools/snapshots, and keeps 3 of them.
+  # They use up to 4 times the size of the data: about 400 MB for 100 MB of data. Data over 1 GB is not saved.
+  # MySQL data is not saved. false turns this off after /ul reload. To keep one for good, rename its folder.
+  # 每天把 UltiTools 管的全部数据（SQLite）存一份核对过的副本到 plugins/UltiTools/snapshots，保留 3 份。
+  # 最多占数据大小的 4 倍：数据 100 MB 时约 400 MB。超过 1 GB 的数据不存。
+  # MySQL 的数据不存。设为 false 并执行 /ul reload 即可关闭。想长期留某一份，把它的文件夹改个名字。
+  enabled: true
+
 # UltiPanel 面板集成配置
 ultipanel:
   logging:

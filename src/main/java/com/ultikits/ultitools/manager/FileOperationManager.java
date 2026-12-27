@@ -146,11 +146,11 @@ public class FileOperationManager {
     private static final Pattern CLEANED_NAMES = Pattern.compile("(?s).*(\\.tmp-[0-9a-f]{16}|\\.jar\\.part)");
 
     /**
-     * Directories whose files the framework deletes by name: message references ({@code CatalogueLoader}) and JSON
-     * journals ({@code JsonJournal}); matched against a parent directory with {@code /} between and after its names.
+     * Directories whose files the framework deletes by name: message references ({@code CatalogueLoader}), JSON
+     * journals ({@code JsonJournal}) and data snapshots ({@code SnapshotFolder}); matched against a parent directory with {@code /} between and after its names.
      */
     private static final Pattern CLEANED_DIRECTORIES =
-            Pattern.compile("/messages/reference/|\\.ultitools-journal/");
+            Pattern.compile("/messages/reference/|\\.ultitools-journal/|/ultitools/snapshots/");
 
     /** The start-up record and the data packs derived from modules, cleaned up at every start ({@code bootstrap}). */
     private static final Path BOOTSTRAP_DIR_RELATIVE = Paths.get("plugins", "UltiTools", "bootstrap");

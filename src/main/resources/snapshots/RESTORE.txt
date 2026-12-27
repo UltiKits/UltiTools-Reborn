@@ -1,0 +1,50 @@
+How to restore this UltiTools data snapshot ({name})
+====================================================
+
+Before you start: worlds and inventories do not go back with this data. Money that players have since turned into items
+then exists twice. Restore modules that belong together, such as an economy and a shop, from the same snapshot.
+UltiTools.db holds items still owed to players: if you restore it, items already handed over can be handed over again.
+
+Files of this snapshot and where each one belongs, seen from the server folder:
+
+{files}
+
+A line that starts with "../" is a file this snapshot could not save; the path leads to the last good copy, in an older
+snapshot folder beside this one. "(none)" means there is no copy. snapshot.json has the reason under "problem".
+
+ 1. Run "stop" and wait until the server process has ended.
+ 2. Open snapshot.json. Check the time, the versions and the number of rows of each table.
+ 3. Create an empty folder, for example plugins/UltiTools/before-restore. Move the present file there, do not delete it,
+    together with the files beside it that have the same name plus "-wal" and "-shm", if they exist. If a "-wal" file
+    stays behind, the restored data is wrong and no error is shown.
+ 4. Copy, do not move, the file from this snapshot to the place in the list, and give it the name shown there. On Linux,
+    give it the same owner as the files beside it.
+ 5. If a new version of a module or plugin damaged the data, put its previous JAR back as well.
+ 6. If you have the sqlite3 tool, run "PRAGMA quick_check;" and "SELECT COUNT(*) FROM <table>;" on the restored file.
+    You should get "ok" and the numbers in snapshot.json.
+ 7. Start the server. There must be no database error for this module or plugin in the log. Check a value you remember in
+    the game, change it, and restart: the change must still be there.
+ 8. If something is wrong, stop the server and move the files from step 3 back. If all is well, delete that folder after
+    a few days.
+
+
+怎样恢复这份 UltiTools 数据快照（{name}）
+====================================================
+
+开始之前：世界和背包不会跟着一起退。之后被玩家换成物品的钱会变成两份。互相有关系的模块（例如经济和商店），
+要用同一份快照一起退。UltiTools.db 里有还欠玩家的物品：退回它以后，已经发过的可能会再发一次。
+
+快照里的文件和它们该放回的位置，见上面英文部分的列表，路径从服务器文件夹算起。
+以“../”开头的一行，是这份快照没能存下的文件，路径指向旁边更早那份快照里最近的一份好的；“(none)”表示没有副本。
+原因写在 snapshot.json 的 “problem” 里。
+
+ 1. 执行 stop，等服务器进程真的结束。
+ 2. 打开 snapshot.json，核对时间、版本和每张表的行数。
+ 3. 建一个空文件夹，例如 plugins/UltiTools/before-restore。把现在的文件移进去，不要删除；旁边同名、多了 “-wal”
+    和 “-shm” 的文件，如果有，必须一起移走。漏掉 “-wal” 的话，恢复出来的数据是错的，而且不会报错。
+ 4. 把快照里的文件复制（不要移动）到列表写的位置，并改成那里写的文件名。Linux 上，文件所有者要和旁边的文件一致。
+ 5. 如果是模块或插件的新版本弄坏了数据，把旧版本的 JAR 也换回去。
+ 6. 有 sqlite3 工具的话，对恢复好的文件执行 “PRAGMA quick_check;” 和 “SELECT COUNT(*) FROM <表名>;”，
+    应该得到 ok 和 snapshot.json 里的行数。
+ 7. 启动服务器。日志里不能有这个模块或插件的数据库错误。进服查一个你记得的数，改它一次再重启，改动还在才算成功。
+ 8. 不对的话，停服，把第 3 步移走的文件放回去。没问题的话，过几天再删掉那个文件夹。

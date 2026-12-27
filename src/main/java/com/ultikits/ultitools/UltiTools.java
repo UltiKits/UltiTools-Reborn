@@ -71,6 +71,7 @@ import com.ultikits.ultitools.listeners.PlayerJoinListener;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.manager.DataSnapshots;
 import com.ultikits.ultitools.manager.DataStoreManager;
 import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
@@ -183,6 +184,7 @@ public class UltiTools extends JavaPlugin {
     }
     /** Metadata and minimum-API decisions shared by this start's class path and discovery. */
     private ModuleJarAdmission moduleJarAdmission;
+    private @Nullable DataSnapshots dataSnapshots;
     @Getter
     private PluginManager pluginManager;
     @Getter
@@ -572,6 +574,9 @@ public class UltiTools extends JavaPlugin {
         if (!initDataStore()) {
             getServer().getPluginManager().disablePlugin(this);
             return;
+        }
+        if (!isTestBoot()) {
+            dataSnapshots = DataSnapshots.start(this, moduleJarAdmission);
         }
         // The panel responder registry must exist before any module loads, because a module
         // may claim a responder while it loads. Created after the dependency check, so an early
@@ -1179,6 +1184,10 @@ public class UltiTools extends JavaPlugin {
         if (metrics != null) {
             steps.run("shut down metrics", metrics::shutdown);
             metrics = null;
+        }
+        if (dataSnapshots != null) {
+            steps.run("stop the data snapshots", dataSnapshots::close);
+            dataSnapshots = null;
         }
         shutdownFrameworkServices(steps);
 
