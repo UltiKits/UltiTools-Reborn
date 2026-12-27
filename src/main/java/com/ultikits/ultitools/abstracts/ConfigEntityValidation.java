@@ -295,14 +295,12 @@ final class ConfigEntityValidation {
      * its value violate.
      *
      * @param field the field to check, already made accessible
-     * @return violation descriptions naming the field, its actual value (redacted for
-     *         {@code @Pattern} on a secret-shaped field name, T-04-04) and the broken constraint,
-     *         empty if the field's value satisfies its annotations
+     * @return violation descriptions naming the field, its actual value (redacted when the setting is
+     *         secret-shaped, {@link #secretSetting}) and the broken constraint, empty if the field's value
+     *         satisfies its annotations
      */
     private List<String> validateSingleField(Field field) throws IllegalAccessException {
-        boolean hideText = isSecretShapedFieldName(field.getName()) || entity.validatingEdit && secretSetting(field);
-        // An edit's refusal reaches the server log and the panel, so a number under a secret-shaped key is hidden as well.
-        List<Violation> violations = violations(field, field.get(entity), entity.validatingEdit && secretSetting(field), hideText);
+        List<Violation> violations = violations(field, field.get(entity), secretSetting(field));
         List<String> described = new ArrayList<>(recordViolations(field, field.get(entity)).stream().map(Violation::problem).toList());
         if (!violations.isEmpty()) { described.addFirst(validationLocation(field) + " " + violations.getFirst().problem()); }
         return described;
@@ -336,9 +334,9 @@ final class ConfigEntityValidation {
                 Object held = ReflectionUtil.getFieldValue(value, component.field());
                 if (held == null) { continue; }
                 List<String> key = below(at, component.key());
-                if (!violations(component.field(), held, true, true).isEmpty()) {
+                if (!violations(component.field(), held, true).isEmpty()) {
                     boolean secret = secretPath(field, key);
-                    violations(component.field(), held, secret, secret).forEach(violation -> found.add(new Violation(violation.outcome(),
+                    violations(component.field(), held, secret).forEach(violation -> found.add(new Violation(violation.outcome(),
                             "key " + describeKey(field, key) + ": " + violation.problem())));
                 }
                 collectRecordViolations(field, component.type(), held, key, found);
@@ -362,13 +360,17 @@ final class ConfigEntityValidation {
         return path;
     }
 
-    /** Every constraint of {@code field} that {@code value} violates; a kind an annotation cannot read comes first. */
-    private List<Violation> violations(Field field, Object value, boolean hideNumber, boolean hideText) {
+    /**
+     * Every constraint of {@code field} that {@code value} violates; a kind an annotation cannot read comes first.
+     *
+     * @param secret whether the problems show {@code <redacted>} instead of the value, text or number
+     */
+    private List<Violation> violations(Field field, Object value, boolean secret) {
         List<Violation> violations = new ArrayList<>(unreadableKinds(field, value));
         if (isRangeViolation(field, value)) {
             Range range = field.getAnnotation(Range.class);
             violations.add(new Violation(range.onViolation(), String.format("value %s is out of range [%s, %s]",
-                    hideNumber ? "<redacted>" : value, range.min(), range.max())));
+                    secret ? "<redacted>" : value, range.min(), range.max())));
         }
         if (isNotEmptyViolation(field, value)) {
             violations.add(new Violation(OnViolation.REFUSE, "must not be empty"));
@@ -381,16 +383,15 @@ final class ConfigEntityValidation {
         if (isPatternViolation(field, value)) {
             Pattern pattern = field.getAnnotation(Pattern.class);
             violations.add(new Violation(pattern.onViolation(), String.format("value %s does not match pattern '%s'",
-                    hideText ? "<redacted>" : "'" + value + "'", pattern.regex())));
+                    secret ? "<redacted>" : "'" + value + "'", pattern.regex())));
         }
         return violations;
     }
 
     /**
-     * Whether a field name looks like it stores a secret. Only {@code @Pattern} violations echo
-     * an arbitrary string value; {@code @Range}/{@code @Size} violations always echo a number or
-     * a length, and {@code @NotEmpty} violations are empty by definition, so neither can leak a
-     * secret verbatim (T-04-04).
+     * Whether a field name or key looks like it stores a secret. {@code @Pattern} and {@code @Range}
+     * violations echo the value, so they redact it; {@code @Size} violations echo a length only, and
+     * {@code @NotEmpty} violations are empty by definition (T-04-04).
      * <p>
      * Widened in 6.3.0 to also cover {@code key}/{@code auth}/
      * {@code private}/{@code cert}, accepting the resulting false positives (a field merely
@@ -545,7 +546,7 @@ final class ConfigEntityValidation {
         if (!usesDefaultOnViolation(field)) { return; }
         Object declared = entity.declaredDefaults.get(field);
         boolean secret = secretSetting(field) || containsSecret(field, declared);
-        List<Violation> violations = violations(field, ReflectionUtil.getFieldValue(entity, field), secret, secret);
+        List<Violation> violations = violations(field, ReflectionUtil.getFieldValue(entity, field), secret);
         violations.addAll(recordViolations(field, ReflectionUtil.getFieldValue(entity, field)));
         if (violations.isEmpty() || violations.stream().anyMatch(violation -> violation.outcome() == OnViolation.REFUSE)) {
             return;
@@ -713,7 +714,7 @@ final class ConfigEntityValidation {
             return "onViolation = USE_DEFAULT without a declared default, so there is no value to use instead of an invalid one";
         }
         boolean secret = secretSetting(field);
-        List<Violation> violations = violations(field, value, secret, secret);
+        List<Violation> violations = violations(field, value, secret);
         violations.addAll(recordViolations(field, value));
         return violations.isEmpty() ? null : "the declared default breaks the field's own constraint ("
                 + violations.getFirst().problem() + "), so it cannot replace an invalid value (onViolation = USE_DEFAULT)";

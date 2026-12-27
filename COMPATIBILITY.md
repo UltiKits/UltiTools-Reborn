@@ -946,6 +946,17 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 - As of 7.12.2, the periodic clean-up of expired `@CmdCD` cooldowns no longer removes a cooldown that is recorded at the
   same moment (#2116). No action is needed.
 
+#### Module loading (7.12.2)
+
+- As of 7.12.2, build metadata in a module version, the first `+` and everything after it, no longer affects which
+  version is newer ([#2119](https://github.com/UltiKits/UltiTools-Reborn/issues/2119)). Before, `1.2.1+paper` counted as
+  older than `1.2.0`: the update check and `/upm update` offered `1.2.1` or even `1.2.0`, and `PluginManager#register`
+  refused to replace a running `1.2.0` with `1.2.1+paper`.
+  - Versions that differ only in build metadata are now equal, so `PluginManager#register` refuses to replace `1.2.1+a`
+    with `1.2.1+b`, or `1.2.1+paper` with `1.2.1`, and logs `ULTI-6021`. Before, both were accepted. **Module authors:**
+    raise the version number itself for a build that must replace a running one.
+  - Versions without a `+` compare as before.
+
 #### Configuration (7.12.2)
 
 - As of 7.12.2, an operator command no longer deletes entries of a setting that the last load could not read
@@ -982,6 +993,36 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - **Module authors and external plugin developers:** no code change is needed if your command shows
     `ConfigWriteRefusedException#getReason()` to the sender. If it ignores the exception, the sender does not learn that
     nothing was saved.
+- As of 7.12.2, a refused configuration file no longer shows the value of a setting whose key looks like a credential.
+  - When it applies: when a module or a connected plugin starts, and on `/ul reload`, a value in the file breaks the
+    `@Pattern` or `@Range` of its setting, and the setting's key, such as `mysql.password`, contains `password`,
+    `secret`, `token`, `credential`, `key`, `auth`, `private` or `cert` in any letter case.
+  - Before, the refusal checked only the name of the Java field. If that name held none of these words, such as `pass`,
+    the refusal and the log line showed the value. A number outside its `@Range` was shown whatever the names were.
+  - Now the refusal says `<redacted>` in place of the text or number when the key or the field name contains one of
+    these words. Refused panel edits and values replaced by `onViolation = USE_DEFAULT` already did this. The refusal
+    still names the field and the pattern or range, and it shows the value of every other setting as before.
+  - **Operators:** if a refusal says `<redacted>`, look up the value in the file it names.
+  - **Module authors and external plugin developers:** nothing to do. A test or tool that reads the value of such a
+    setting from the refusal text must expect `<redacted>`.
+
+#### User interfaces (7.12.2)
+
+- As of 7.12.2, a click outside the window with an empty cursor is cancelled in every chest screen the framework shows.
+  Previously the framework left this click uncancelled. It does nothing in the unmodified game, so players notice no
+  difference. Clicks outside the window with an item on the cursor are unchanged: without a storage binding they still
+  drop the item, and with one they are still cancelled.
+  - An `InventoryClickEvent` listener registered with `ignoreCancelled = true` no longer receives the empty click
+    outside a framework chest screen. A listener that needs it must be registered without `ignoreCancelled = true`.
+  - This applies to the screens of modules and of external plugins connected with `UltiToolsAPI.connect(this)`. Screens
+    that a plugin opens with `Bukkit.createInventory` are not affected. Module authors and external plugin developers
+    need no change for their own screens.
+
+- As of 7.12.2, the class name of the `InventoryHolder` of a framework chest screen contains `Menu`: the internal class
+  `ChestScreen` is now called `ChestMenuScreen`. Inventory plugins that recognise the screens of other plugins by such a
+  name now leave framework screens alone.
+  - The class is internal. To find out whether an inventory is a screen of your own module or plugin, use
+    `UiService#owns` instead of the holder's class or its name.
 
 ### Additional changes in 7.12.1
 
