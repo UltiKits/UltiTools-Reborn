@@ -29,6 +29,8 @@ import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.ListenerManager;
 import com.ultikits.ultitools.manager.PluginListSeeding;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.internal.CatalogueLoader;
@@ -177,6 +179,19 @@ class ExternalPluginMessagesTest {
         assertThat(binding(plugin).messages()).isSameAs(frameworkMessages);
         UltiToolsAPI.reloadMessages(plugin);
         assertThat(plugin.getDataFolder()).doesNotExist();
+    }
+
+    /** Without a catalogue of its own, a plugin's keys name the framework's messages. */
+    @Test
+    void aPluginWithoutACatalogueShowsTextsOfItsConfigurationButHasNoMessageForABlankOne() throws Exception {
+        JavaPlugin plugin = plugin("NoCatalogueProbe", Map.of());
+        UltiToolsAPI.connect(plugin);
+        Messages messages = binding(plugin).messages();
+
+        assertThat(PlainTextComponentSerializer.plainText().serialize(messages.render(
+                ConfigText.of("&aHi {player}").with(Arg.string("player", "Alex")), Locale.US))).isEqualTo("Hi Alex");
+        assertThat(PlainTextComponentSerializer.plainText().serialize(messages.render(
+                ConfigText.of("").orMessage(messages.key("join")), Locale.US))).isEqualTo("ultitools:join");
     }
 
     @Test

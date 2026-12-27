@@ -13,6 +13,7 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.command.BrigadierCommand;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -34,6 +35,10 @@ public class WarpPlugin extends JavaPlugin {
         public void create(String name) {
             if ("full".equals(name)) {
                 throw Refusal.of(Text.of(MessageKey.of("homes", "limit_reached"), Arg.number("max", 3)));
+            }
+            if ("closed".equals(name)) {
+                throw Refusal.of(ConfigText.of("&7Closed: {reason}").with(
+                        Arg.text("reason", Text.of(MessageKey.of("homes", "limit_reached"), Arg.number("max", 3)))));
             }
             plugin.names.add(name);
         }

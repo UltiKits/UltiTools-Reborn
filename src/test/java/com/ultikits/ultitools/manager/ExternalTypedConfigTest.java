@@ -40,6 +40,7 @@ import com.ultikits.testfixtures.externalconfig.ProbeRecords;
 import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
+import com.ultikits.testfixtures.externalconfig.ProbeTexts;
 import com.ultikits.testfixtures.externalconfig.ReloadHookProbe;
 import com.ultikits.testfixtures.externalconfig.SwitchedProbe;
 import com.ultikits.ultitools.UltiTools;
@@ -70,6 +71,7 @@ import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.testutil.LoggedLines;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
@@ -299,6 +301,28 @@ class ExternalTypedConfigTest {
         server.getScheduler().performTicks(101);
         assertThat(runs(defaulted)).isEqualTo(2);
         assertThat(Files.readString(file)).isEqualTo(empty);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked") // The fixture class is loaded by the plugin's own class loader.
+    void anExternalPluginReadsSavesAndReloadsTextsOfItsOperator() throws Exception {
+        loadProbe(List.of(ProbeTexts.class));
+        Files.createDirectories(folder);
+        Path file = folder.resolve("texts.yml");
+        String text = "# mine\r\njoin: \"&eWelcome {player}\" # hi\r\nlines:\r\n- 7\r\n-\r\nseconds: 5\r\n";
+        Files.writeString(file, text);
+        UltiToolsAPI.connect(plugin);
+        var config = (AbstractConfigEntity) probeBean(ProbeTexts.class);
+        var join = config.getClass().getField("join");
+        assertThat(join.get(config)).isEqualTo(ConfigText.of("&eWelcome {player}"));
+        assertThat((List<Object>) config.getClass().getField("lines").get(config))
+                .containsExactly(ConfigText.of("7"), ConfigText.of(""));
+
+        config.changeAndSave("seconds", 6);
+        assertThat(Files.readString(file)).isEqualTo(text.replace("seconds: 5", "seconds: 6"));
+        Files.writeString(file, "join:\nlines: []\nseconds: 6\n");
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        assertThat(join.get(config)).isEqualTo(ConfigText.of(""));
     }
 
     @Test

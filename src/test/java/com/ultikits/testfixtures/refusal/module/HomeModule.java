@@ -12,6 +12,7 @@ import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import java.nio.file.Path;
@@ -38,6 +39,10 @@ public class HomeModule extends UltiToolsPlugin {
         public void create(String name) {
             if ("full".equals(name)) {
                 throw Refusal.of(Text.of(MessageKey.of("homes", "limit_reached"), Arg.number("max", 3)));
+            }
+            if ("closed".equals(name)) {
+                throw Refusal.of(ConfigText.of("&7Closed: {reason}").with(
+                        Arg.text("reason", Text.of(MessageKey.of("homes", "limit_reached"), Arg.number("max", 3)))));
             }
             names.add(name);
         }
