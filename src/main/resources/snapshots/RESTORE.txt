@@ -9,14 +9,15 @@ Files of this snapshot and where each one belongs, seen from the server folder:
 
 {files}
 
-A line that starts with "../" is a file this snapshot could not save; the path leads to the last good copy, in an older
-snapshot folder beside this one. "(none)" means there is no copy. snapshot.json has the reason under "problem".
+A line that starts with "../" is a file this snapshot could not save, or one that had no rows any more; the path leads to
+the last good copy, in an older snapshot folder beside this one. "(none)" means there is no copy. snapshot.json has the reason under "problem".
 
  1. Run "stop" and wait until the server process has ended.
  2. Open snapshot.json. Check the time, the versions and the number of rows of each table.
  3. Create an empty folder, for example plugins/UltiTools/before-restore. Move the present file there, do not delete it,
     together with the files beside it that have the same name plus "-wal", "-shm" or "-journal", if they exist. If one
     of them stays behind, the restored data can be wrong without any error.
+    Do not start the server before step 4 is done: it would create a new, empty file.
  4. Copy, do not move, the file from this snapshot to the place in the list, and give it the name shown there. On Linux,
     give it the same owner as the files beside it.
  5. If a new version of a module or plugin damaged the data, put its previous JAR back as well.
@@ -35,13 +36,14 @@ snapshot folder beside this one. "(none)" means there is no copy. snapshot.json 
 要用同一份快照一起退。UltiTools.db 里有还欠玩家的物品：退回它以后，已经发过的可能会再发一次。
 
 快照里的文件和它们该放回的位置，见上面英文部分的列表，路径从服务器文件夹算起。
-以“../”开头的一行，是这份快照没能存下的文件，路径指向旁边更早那份快照里最近的一份好的；“(none)”表示没有副本。
+以“../”开头的一行，是这份快照没能存下、或者已经一行都没有的文件，路径指向旁边更早那份快照里最近的一份好的；“(none)”表示没有副本。
 原因写在 snapshot.json 的 “problem” 里。
 
  1. 执行 stop，等服务器进程真的结束。
  2. 打开 snapshot.json，核对时间、版本和每张表的行数。
  3. 建一个空文件夹，例如 plugins/UltiTools/before-restore。把现在的文件移进去，不要删除；旁边同名、多了 “-wal”、
     “-shm” 或 “-journal” 的文件，如果有，必须一起移走。漏掉一个，恢复出来的数据就可能是错的，而且不会报错。
+    做完第 4 步之前不要开服，否则服务器会建出一个新的空文件。
  4. 把快照里的文件复制（不要移动）到列表写的位置，并改成那里写的文件名。Linux 上，文件所有者要和旁边的文件一致。
  5. 如果是模块或插件的新版本弄坏了数据，把旧版本的 JAR 也换回去。
  6. 有 sqlite3 工具的话，对恢复好的文件执行 “PRAGMA quick_check;” 和 “SELECT COUNT(*) FROM <表名>;”，

@@ -33,18 +33,17 @@ public final class SQLiteSnapshot {
 
     /**
      * Writes the committed content of {@code source}, as of one instant, to the new file {@code target}, then opens
-     * that file again and checks it.
+     * that file again and checks it. The file is copied only in WAL mode: in every other mode the copy would hold up
+     * the writes of its owner.
      *
-     * @param inUse whether the server may be writing to the file; such a file is copied only in WAL mode, because in
-     *              every other mode the copy would hold up its writes
      * @return the number of rows of each table in the copy
      * @throws SQLException if the source cannot be read, the copy cannot be written or fails its check, or on cancel
      * @throws IOException  if the copy cannot be forced to disk
      */
-    public Map<String, Long> copy(Path source, Path target, boolean inUse) throws SQLException, IOException {
+    public Map<String, Long> copy(Path source, Path target) throws SQLException, IOException {
         // Not read-only: that could not roll back what a crash left behind. CREATE is off, so a missing file stays so.
         run(source, SQLiteOpenMode.READWRITE, statement -> {
-            if (inUse && !"wal".equalsIgnoreCase(text(statement, "PRAGMA journal_mode"))) {
+            if (!"wal".equalsIgnoreCase(text(statement, "PRAGMA journal_mode"))) {
                 throw new SQLException("it is not in WAL mode, so copying it now would hold up its writes");
             }
             try (var vacuum = statement.getConnection().prepareStatement("VACUUM INTO ?")) {

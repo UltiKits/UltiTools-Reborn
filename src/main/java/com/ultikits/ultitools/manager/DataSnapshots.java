@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_DAMAGED;
+import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_EMPTIED;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_FAILED;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_GOOD_COPY;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_NOT_COPIED;
@@ -25,7 +26,6 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ServerRoot;
 import java.io.File;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -35,21 +35,19 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Stream;
-import org.bukkit.Bukkit;
-import org.bukkit.plugin.Plugin;
+import java.util.stream.Collectors;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 import org.sqlite.SQLiteErrorCode;
@@ -57,7 +55,7 @@ import org.sqlite.SQLiteException;
 
 /**
  * Saves a checked copy of the SQLite data of modules, connected external plugins and the framework once a day, in
- * {@code plugins/UltiTools/snapshots}. Nothing here changes the original files, and no failure stops the server.
+ * {@code plugins/UltiTools/snapshots}. Nothing here changes the data, and no failure stops the server.
  */
 @ApiStatus.Internal
 public final class DataSnapshots implements AutoCloseable {
@@ -84,7 +82,7 @@ public final class DataSnapshots implements AutoCloseable {
     /** One data file: {@code file} is its place in the snapshot. */
     record Source(String owner, @Nullable String version, Path path, String file) {
         String name() {
-            return owner.substring(owner.indexOf(':') + 1);
+            return nameOf(owner);
         }
     }
 
@@ -106,16 +104,15 @@ public final class DataSnapshots implements AutoCloseable {
     /**
      * Removes what a crash left unfinished and starts the daily check.
      *
-     * @param plugin    the running framework, its data store chosen
-     * @param admission the module JARs of this start
+     * @param plugin the running framework, its data store chosen
      * @return the running snapshots; close them before the data stores
      */
-    public static DataSnapshots start(UltiTools plugin, ModuleJarAdmission admission) {
+    public static DataSnapshots start(UltiTools plugin) {
         Path data = plugin.getDataFolder().toPath().toAbsolutePath().normalize();
         String framework = plugin.getPluginMeta().getVersion();
         var snapshots = new DataSnapshots(new Setup(ServerRoot.workingDirectory().toPath().toAbsolutePath().normalize(),
                 data, framework, () -> plugin.getConfig().getBoolean("snapshots.enabled", true), plugin::getDataStore,
-                () -> sqliteFiles(data, framework, moduleVersions(admission), Bukkit.getPluginManager().getPlugins()),
+                () -> sources(plugin.getDataStore(), framework),
                 Clock.systemDefaultZone(), at -> Files.getFileStore(at).getUsableSpace(), plugin.getLogger()), new SQLiteSnapshot());
         snapshots.deleteUnfinished();
         // Five minutes keep a start free of extra disk work; later checks also retry what failed.
@@ -124,44 +121,17 @@ public final class DataSnapshots implements AutoCloseable {
         return snapshots;
     }
 
-    /** The version of each module that this start loads: of JARs with one main class, the first by file name. */
-    static Map<String, String> moduleVersions(ModuleJarAdmission admission) {
-        Map<String, String> versions = new HashMap<>();
-        Set<String> mains = new HashSet<>();
-        for (ModuleJarAdmission.Entry jar : admission.entries().values()) {
-            String main = jar.getMetadata().getMain();
-            String name = jar.getMetadata().getName();
-            if (jar.isApiAllowed() && main != null && name != null && mains.add(main)) {
-                versions.putIfAbsent(name, jar.getMetadata().getVersion());
-            }
-        }
-        return versions;
-    }
-
-    /** Every SQLite file of the framework and of modules, and that of each plugin which declares UltiTools. */
-    static List<Source> sqliteFiles(Path data, String framework, Map<String, String> modules, Plugin... plugins) {
-        List<Source> sources = new ArrayList<>();
-        try (Stream<Path> files = Files.exists(data.resolve("sqliteDB")) ? Files.list(data.resolve("sqliteDB")) : Stream.empty()) {
-            files.filter(file -> file.toString().endsWith(".db") && Files.isRegularFile(file)).sorted().forEach(file -> {
-                String stored = file.getFileName().toString();
-                String name = stored.substring(0, stored.length() - ".db".length());
-                boolean own = "UltiTools".equals(name);
-                sources.add(new Source(own ? "framework" : "module:" + name, own ? framework : modules.get(name), file,
-                        "modules/" + stored + ".snapshot"));
-            });
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
-        Stream.of(plugins).sorted(Comparator.comparing(Plugin::getName)).forEach(plugin -> {
-            var meta = plugin.getPluginMeta();
-            Path file = plugin.getDataFolder().toPath().toAbsolutePath().normalize().resolve("data.db");
-            if ((meta.getPluginDependencies().contains("UltiTools") || meta.getPluginSoftDependencies().contains("UltiTools"))
-                    && Files.isRegularFile(file)) {
-                sources.add(new Source("plugin:" + plugin.getName(), meta.getVersion(), file,
-                        "plugins/" + plugin.getName() + ".db.snapshot"));
-            }
-        });
-        return sources;
+    /**
+     * The files that the framework has opened for modules, connected external plugins and itself. Any other file belongs
+     * to its plugin alone: a second connection could block its writes or remove its {@code -wal} file.
+     */
+    static List<Source> sources(DataStore store, String framework) {
+        return store instanceof SQLiteDataStore sqlite ? sqlite.usedFiles().stream().map(data -> {
+            boolean own = data.internal() && "UltiTools".equals(data.plugin());
+            String owner = own ? "framework" : (data.internal() ? "module:" : "plugin:") + data.plugin();
+            return new Source(owner, own ? framework : data.version(), data.path(),
+                    (data.internal() ? "modules/" : "plugins/") + data.plugin() + ".db.snapshot");
+        }).sorted(Comparator.comparing(Source::owner)).toList() : List.of();
     }
 
     // PMD.AvoidCatchingGenericException: a failed cleanup must not stop the framework.
@@ -232,18 +202,20 @@ public final class DataSnapshots implements AutoCloseable {
             List<Saved> earlier = folder.saved();
             boolean useful = entries.stream().anyMatch(entry -> entry.file() != null);
             problems.forEach(problem -> {
+                String reason = problem.source().owner() + problem.damaged();
                 if (useful) {
-                    reported.remove(problem.toString());
+                    reported.remove(reason);
                 }
-                warnOnce(problem.toString(), problem.damaged() ? SNAPSHOT_DAMAGED : SNAPSHOT_NOT_COPIED,
+                warnOnce(reason, problem.damaged() ? SNAPSHOT_DAMAGED : SNAPSHOT_NOT_COPIED,
                         Arg.string("name", problem.source().name()), Arg.string("file", placeOf(problem.source().path())),
-                        Arg.string("error", problem.error()), Arg.text("hint", hint(earlier, problem.source())));
+                        Arg.string("error", problem.error()), Arg.text("hint", hint(earlier, problem.source().owner())));
             });
             if (useful) {
+                warnEmptied(entries, earlier);
                 Saved saved = folder.publish(partial, now, kind, setup.framework(), "sqlite", List.of(), entries, earlier);
                 report(saved, System.nanoTime() - started);
                 reported.clear();
-                folder.clean(saved);
+                folder.clean(saved, this::isGone);
             }
         } finally {
             SnapshotFolder.deleteTree(partial);
@@ -256,8 +228,7 @@ public final class DataSnapshots implements AutoCloseable {
         Files.createDirectories(target.getParent());
         String place = placeOf(source.path());
         try {
-            boolean inUse = setup.store().get() instanceof SQLiteDataStore store && store.isOpen(source.path().toFile());
-            Map<String, Long> rows = sqlite.copy(source.path(), target, inUse);
+            Map<String, Long> rows = sqlite.copy(source.path(), target);
             return new Entry(source.owner(), source.version(), SnapshotFolder.COMPLETE, place, source.file(),
                     Files.size(target), rows, null);
         } catch (SQLiteException failure) {
@@ -276,10 +247,36 @@ public final class DataSnapshots implements AutoCloseable {
                 problems.getLast().error());
     }
 
-    private Text hint(List<Saved> earlier, Source source) {
-        Saved good = SnapshotFolder.lastGood(earlier, source.owner());
+    /** Names each owner whose rows were in the last snapshot that had it, and which now has none or no file. */
+    private void warnEmptied(List<Entry> entries, List<Saved> earlier) {
+        Map<String, Entry> now = entries.stream().collect(Collectors.toMap(Entry::owner, entry -> entry));
+        Map<String, Entry> before = new TreeMap<>();
+        earlier.forEach(snapshot -> snapshot.contents().entries().forEach(entry -> before.put(entry.owner(), entry)));
+        before.forEach((owner, last) -> {
+            Entry entry = now.get(owner);
+            boolean first = entry == null ? isGone(last) && earlier.getLast().contents().entry(owner) != null
+                    : SnapshotFolder.isEmpty(entry) && !SnapshotFolder.isEmpty(last);
+            Saved good = SnapshotFolder.lastGood(earlier, owner);
+            if (first && good != null) {
+                setup.logger().warning(FrameworkMessages.plain(SNAPSHOT_EMPTIED, Arg.string("name", nameOf(owner)),
+                        Arg.number("rows", SnapshotFolder.rowsOf(good.contents().entry(owner))),
+                        Arg.string("file", last.source()), Arg.text("hint", hint(earlier, owner))));
+            }
+        });
+    }
+
+    private boolean isGone(Entry entry) {
+        return Files.notExists(setup.root().resolve(entry.source()));
+    }
+
+    private static String nameOf(String owner) {
+        return owner.substring(owner.indexOf(':') + 1);
+    }
+
+    private Text hint(List<Saved> earlier, String owner) {
+        Saved good = SnapshotFolder.lastGood(earlier, owner);
         return good == null ? Text.of(SNAPSHOT_NO_GOOD_COPY) : Text.of(SNAPSHOT_GOOD_COPY,
-                Arg.string("folder", placeOf(good.path())), Arg.string("name", source.name()));
+                Arg.string("folder", placeOf(good.path())), Arg.string("name", nameOf(owner)));
     }
 
     private void report(Saved saved, long nanos) {
@@ -308,7 +305,8 @@ public final class DataSnapshots implements AutoCloseable {
 
     private void fail(Exception failure) {
         if (!stopped) {
-            warnOnce(failure.toString(), SNAPSHOT_FAILED, Arg.string("error", failure.toString()));
+            // The text can contain the time, which is part of the folder name.
+            warnOnce(failure.getClass().getName(), SNAPSHOT_FAILED, Arg.string("error", failure.toString()));
             setup.logger().log(Level.FINE, "Data snapshot failure", failure);
         }
     }

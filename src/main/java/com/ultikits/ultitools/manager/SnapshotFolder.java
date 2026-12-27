@@ -20,11 +20,11 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -46,6 +46,10 @@ final class SnapshotFolder {
     /** How many snapshots of each kind stay. */
     static final Map<String, Integer> KEPT = Map.of(DAILY, 3, UPGRADE, 2);
     private static final int FORMAT = 1;
+    /** How many newer good copies let go of the one from before a loss. */
+    private static final int RELEASED_BY = 3;
+    /** The rank of a copy without rows: it never replaces one with rows. */
+    private static final int EMPTY = 1;
     private static final String PARTIAL = ".partial";
     private static final Pattern NAME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}_\\d{6}-(" + DAILY + '|' + UPGRADE + ')');
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss");
@@ -112,8 +116,8 @@ final class SnapshotFolder {
 
     private static String guide(Path partial, List<Entry> entries, List<Saved> earlier) throws IOException {
         String files = entries.stream().map(entry -> {
-            Saved good = entry.file() == null ? lastGood(earlier, entry.owner()) : null;
-            String file = good == null ? entry.file()
+            Saved good = lastGood(earlier, entry.owner());
+            String file = good == null || rank(good.contents().entry(entry.owner())) <= rank(entry) ? entry.file()
                     : "../" + nameOf(good.path()) + '/' + good.contents().entry(entry.owner()).file();
             return "  " + (file == null ? "(none)" : file) + "  ->  " + entry.source();
         }).collect(Collectors.joining("\n"));
@@ -176,13 +180,22 @@ final class SnapshotFolder {
         }
     }
 
-    /** The newest snapshot that holds a good copy of {@code owner}'s data, or {@code null}. */
+    static long rowsOf(Entry entry) {
+        return entry.rows() == null ? 0 : entry.rows().values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    /** Whether a copy was made and has no rows, like that of a database which was just created. */
+    static boolean isEmpty(Entry entry) {
+        return entry.file() != null && rowsOf(entry) == 0;
+    }
+
+    /** The newest snapshot that holds the best copy with rows of {@code owner}'s data, or {@code null}. */
     static @Nullable Saved lastGood(List<Saved> oldestFirst, String owner) {
         Saved best = null;
         int bestRank = 0;
         for (Saved snapshot : oldestFirst) {
             int rank = rank(snapshot.contents().entry(owner));
-            if (rank > 0 && rank >= bestRank) {
+            if (rank > EMPTY && rank >= bestRank) {
                 best = snapshot;
                 bestRank = rank;
             }
@@ -194,28 +207,49 @@ final class SnapshotFolder {
         if (entry == null || FAILED.equals(entry.status())) {
             return 0;
         }
-        return COMPLETE.equals(entry.status()) ? 2 : 1;
+        if (isEmpty(entry)) {
+            return EMPTY;
+        }
+        return COMPLETE.equals(entry.status()) ? EMPTY + 2 : EMPTY + 1;
     }
 
     /**
-     * Deletes the snapshots beyond the number kept of each kind, after {@code newest} was published. While the latest
-     * attempt to save an owner's data did not succeed completely, its last good copy stays as well.
+     * The snapshots after which an owner's data got worse, damaged, empty or gone, and which have fewer than
+     * {@link #RELEASED_BY} newer ones that are as good for this owner.
      */
-    void clean(Saved newest) throws IOException {
+    private static Set<Path> lastBeforeLoss(List<Saved> all, Predicate<Entry> gone) {
+        Set<Path> found = new HashSet<>();
+        Set<String> owners = new HashSet<>();
+        all.forEach(snapshot -> snapshot.contents().entries().forEach(entry -> owners.add(entry.owner())));
+        for (String owner : owners) {
+            List<Saved> with = all.stream().filter(snapshot -> snapshot.contents().entry(owner) != null).toList();
+            for (int i = 0; i < with.size(); i++) {
+                Entry entry = with.get(i).contents().entry(owner);
+                int rank = rank(entry);
+                boolean lost = i == with.size() - 1 ? gone.test(entry) : rank(with.get(i + 1).contents().entry(owner)) < rank;
+                if (rank > EMPTY && lost && with.stream().skip(i + 1L)
+                        .filter(later -> rank(later.contents().entry(owner)) >= rank).count() < RELEASED_BY) {
+                    found.add(with.get(i).path());
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Deletes the snapshots beyond the number kept of each kind, after {@code newest} was published. The last good copy
+     * from before data was damaged, emptied or gone stays as well.
+     *
+     * @param gone whether the original of an entry no longer exists
+     */
+    void clean(Saved newest, Predicate<Entry> gone) throws IOException {
         List<Saved> all = saved();
         Set<Path> kept = new HashSet<>(Set.of(newest.path()));
         KEPT.forEach((kind, count) -> {
             List<Saved> same = all.stream().filter(snapshot -> kind.equals(snapshot.contents().kind())).toList();
             same.subList(Math.max(0, same.size() - count), same.size()).forEach(snapshot -> kept.add(snapshot.path()));
         });
-        Map<String, Entry> latest = new HashMap<>();
-        all.forEach(snapshot -> snapshot.contents().entries().forEach(entry -> latest.put(entry.owner(), entry)));
-        latest.forEach((owner, entry) -> {
-            Saved good = COMPLETE.equals(entry.status()) ? null : lastGood(all, owner);
-            if (good != null) {
-                kept.add(good.path());
-            }
-        });
+        kept.addAll(lastBeforeLoss(all, gone));
         for (Saved snapshot : all) {
             if (!kept.contains(snapshot.path())) {
                 Path doomed = snapshot.path().resolveSibling(nameOf(snapshot.path()) + PARTIAL);

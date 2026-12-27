@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -50,6 +51,8 @@ import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.AbstractRelationalDataOperator;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.testutil.PoolStateAssertions;
+import com.ultikits.ultitools.interfaces.impl.data.StoredData;
+import com.ultikits.ultitools.manager.DataScope;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -132,6 +135,39 @@ class SQLiteDataStoreTest {
         if (ultiToolsStaticMock != null) {
             ultiToolsStaticMock.close();
         }
+    }
+
+    @Test
+    @DisplayName("usedFiles names the files that this store opened or could not open, and no other")
+    void usedFiles() throws Exception {
+        File shop = new File(tempDir, "MyShop");
+        File own = new File(tempDir, "OwnFiles");
+        Files.createDirectories(own.toPath());
+        Files.writeString(own.toPath().resolve("data.db"), "opened by its plugin alone");
+        Files.createDirectories(tempDir.toPath().resolve("sqliteDB"));
+        Files.writeString(tempDir.toPath().resolve("sqliteDB/broken.db"), "not a database ".repeat(1000));
+        SQLiteDataStore store = new SQLiteDataStore();
+        try {
+            store.getOperator(newDataScope("wallet", tempDir, TestDataEntity.class), TestDataEntity.class);
+            store.getOperator(newDataScope("MyShop", shop, TestDataEntity.class), TestDataEntity.class);
+            assertThatThrownBy(() -> store.getOperator(newDataScope("broken", tempDir, TestDataEntity.class), TestDataEntity.class))
+                    .isInstanceOf(RuntimeException.class);
+            // Wiring a plugin's transactions resolves its file without opening it.
+            store.transactionManagerFor(newDataScope("OwnFiles", own, TestDataEntity.class));
+
+            assertThat(store.usedFiles()).containsExactlyInAnyOrder(
+                    new StoredData("wallet", null, true, tempDir.toPath().toAbsolutePath().resolve("sqliteDB/wallet.db")),
+                    new StoredData("broken", null, true, tempDir.toPath().toAbsolutePath().resolve("sqliteDB/broken.db")),
+                    new StoredData("MyShop", null, false, shop.toPath().toAbsolutePath().resolve("data.db")));
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
+    private static DataScope newDataScope(String name, File folder, Class<?>... owned) throws ReflectiveOperationException {
+        var constructor = DataScope.class.getDeclaredConstructor(String.class, File.class, Set.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(name, folder, Set.of(owned));
     }
 
     @Test
