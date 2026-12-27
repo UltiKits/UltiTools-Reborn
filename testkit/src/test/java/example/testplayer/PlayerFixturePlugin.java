@@ -1,6 +1,9 @@
 package example.testplayer;
 
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.services.PlayerToggle;
+import com.ultikits.ultitools.services.PlayerToggles;
+import com.ultikits.ultitools.text.Text;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.HumanEntity;
@@ -9,6 +12,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -23,11 +27,14 @@ import java.util.concurrent.locks.LockSupport;
 /** An ordinary external plugin that records when Paper handled each click, the work the click deferred, and each quit. */
 public final class PlayerFixturePlugin extends JavaPlugin implements Listener {
     static final List<String> EVENTS = new ArrayList<>();
+    private PlayerToggle greeting;
 
     @Override
     public void onEnable() {
         UltiToolsAPI.connect(this);
         getServer().getPluginManager().registerEvents(this, this);
+        greeting = UltiToolsAPI.getBeanRegistry(this).getBean(PlayerToggles.class)
+                .define("greeting", Text.plain("Greeting"), () -> true).register();
     }
 
     @Override
@@ -40,6 +47,11 @@ public final class PlayerFixturePlugin extends JavaPlugin implements Listener {
         if (event.getName().equals("Denied")) {
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, Component.text("Refused by the fixture"));
         }
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        record("join " + event.getPlayer().getName() + " greeting " + greeting.reason(event.getPlayer()));
     }
 
     @EventHandler

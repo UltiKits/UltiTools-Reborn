@@ -51,6 +51,13 @@ class TestPlayerServerIT {
     }
 
     @Test
+    void aJoinListenerIsToldWhatDecidesAToggle(RealServer server) {
+        server.join("Greeted").disconnect();
+        tick(server, "join Greeted greeting DEFAULT");
+        server.assertNoErrors();
+    }
+
+    @Test
     void aKickedPlayerHasNoScreenAndNoCommands(RealServer server) {
         TestPlayer player = join(server, "Kicked");
         server.console("kick Kicked Removed by the test");
