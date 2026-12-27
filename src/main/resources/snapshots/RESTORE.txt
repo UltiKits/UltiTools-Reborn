@@ -15,8 +15,8 @@ snapshot folder beside this one. "(none)" means there is no copy. snapshot.json 
  1. Run "stop" and wait until the server process has ended.
  2. Open snapshot.json. Check the time, the versions and the number of rows of each table.
  3. Create an empty folder, for example plugins/UltiTools/before-restore. Move the present file there, do not delete it,
-    together with the files beside it that have the same name plus "-wal" and "-shm", if they exist. If a "-wal" file
-    stays behind, the restored data is wrong and no error is shown.
+    together with the files beside it that have the same name plus "-wal", "-shm" or "-journal", if they exist. If one
+    of them stays behind, the restored data can be wrong without any error.
  4. Copy, do not move, the file from this snapshot to the place in the list, and give it the name shown there. On Linux,
     give it the same owner as the files beside it.
  5. If a new version of a module or plugin damaged the data, put its previous JAR back as well.
@@ -40,8 +40,8 @@ snapshot folder beside this one. "(none)" means there is no copy. snapshot.json 
 
  1. 执行 stop，等服务器进程真的结束。
  2. 打开 snapshot.json，核对时间、版本和每张表的行数。
- 3. 建一个空文件夹，例如 plugins/UltiTools/before-restore。把现在的文件移进去，不要删除；旁边同名、多了 “-wal”
-    和 “-shm” 的文件，如果有，必须一起移走。漏掉 “-wal” 的话，恢复出来的数据是错的，而且不会报错。
+ 3. 建一个空文件夹，例如 plugins/UltiTools/before-restore。把现在的文件移进去，不要删除；旁边同名、多了 “-wal”、
+    “-shm” 或 “-journal” 的文件，如果有，必须一起移走。漏掉一个，恢复出来的数据就可能是错的，而且不会报错。
  4. 把快照里的文件复制（不要移动）到列表写的位置，并改成那里写的文件名。Linux 上，文件所有者要和旁边的文件一致。
  5. 如果是模块或插件的新版本弄坏了数据，把旧版本的 JAR 也换回去。
  6. 有 sqlite3 工具的话，对恢复好的文件执行 “PRAGMA quick_check;” 和 “SELECT COUNT(*) FROM <表名>;”，

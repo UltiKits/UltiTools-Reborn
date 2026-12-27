@@ -69,7 +69,7 @@ public final class DataSnapshots implements AutoCloseable {
     private final Setup setup;
     private final Path snapshots;
     private final SnapshotFolder folder;
-    private final SQLiteSnapshot sqlite = new SQLiteSnapshot();
+    private final SQLiteSnapshot sqlite;
     /** Held while a snapshot is saved. */
     private final ReentrantLock saving = new ReentrantLock();
     /** Reasons already logged since the last snapshot; guarded by {@link #saving}. */
@@ -96,8 +96,9 @@ public final class DataSnapshots implements AutoCloseable {
         long at(Path folder) throws IOException;
     }
 
-    DataSnapshots(Setup setup) {
+    DataSnapshots(Setup setup, SQLiteSnapshot sqlite) {
         this.setup = setup;
+        this.sqlite = sqlite;
         snapshots = setup.dataFolder().resolve("snapshots");
         folder = new SnapshotFolder(snapshots);
     }
@@ -115,7 +116,7 @@ public final class DataSnapshots implements AutoCloseable {
         var snapshots = new DataSnapshots(new Setup(ServerRoot.workingDirectory().toPath().toAbsolutePath().normalize(),
                 data, framework, () -> plugin.getConfig().getBoolean("snapshots.enabled", true), plugin::getDataStore,
                 () -> sqliteFiles(data, framework, moduleVersions(admission), Bukkit.getPluginManager().getPlugins()),
-                Clock.systemDefaultZone(), at -> Files.getFileStore(at).getUsableSpace(), plugin.getLogger()));
+                Clock.systemDefaultZone(), at -> Files.getFileStore(at).getUsableSpace(), plugin.getLogger()), new SQLiteSnapshot());
         snapshots.deleteUnfinished();
         // Five minutes keep a start free of extra disk work; later checks also retry what failed.
         snapshots.timer = FrameworkScheduling.scheduler().async().runRepeating(Ticks.of(20L * 60 * 5), Ticks.of(20L * 60 * 30),
