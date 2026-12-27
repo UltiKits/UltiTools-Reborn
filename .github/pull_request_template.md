@@ -1,15 +1,15 @@
 ## Accepted issue
 
 <!--
-If you are an external contributor adding a core feature or public API, enter the issue labeled design:accepted (e.g. #1234).
-For a bug fix, documentation, or maintainer change with no accepted design issue, write N/A and why.
-See CONTRIBUTING.md for the design-first policy.
+If you are adding a core feature or public API, enter the issue labeled design:accepted (e.g. #1234). Only the project owner can skip this.
+For a change that needs no accepted design, such as a bug fix or documentation, write N/A and why.
+See CONTRIBUTING.md for the design-first policy and for who can write large features.
 -->
 
 ## Issue closure
 
 <!--
-List the open issues this PR actually closes, one per line, e.g. Closes #123.
+Required for every PR. List the open issues this PR actually closes, one per line, e.g. Closes #123.
 An accepted design issue may be different from the issue this PR closes.
 After merge, confirm the issues closed and the project board reflects the merge.
 -->
@@ -29,6 +29,10 @@ After merge, confirm the issues closed and the project board reflects the merge.
 UAT: <!-- Write required or not required, then an em dash and a reason. -->
 Breaking: <!-- Write none, or explain the breaking change. -->
 Docs: <!-- Write none, or link to the documentation update. -->
+
+## AI use
+
+<!-- Name the AI tools you used and the parts they wrote, or write None. If this is an automated account, say so. -->
 
 ## Checklist
 

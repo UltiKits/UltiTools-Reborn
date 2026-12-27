@@ -21,33 +21,48 @@ The same framework contribution process applies to both groups. See the
   pull request. See [SECURITY.md](SECURITY.md) for the private reporting
   channel.
 
+## Every pull request closes an issue
+
+Every pull request must close an open issue in this repository. This includes
+bug fixes and documentation. If there is no issue yet, open one yourself first;
+that counts. The required `PR spec` check fails without `Closes #123` in the
+description.
+
 ## Design first for core additions
 
-If you are an external contributor adding a **new feature or a new public
-API** to the core (`src/main/**` or `pom.xml`), open an issue to discuss the
-design first. Wait for a maintainer to apply `design:accepted` before
-opening a pull request or writing code. Maintainers do not need to open
-a design issue for their own core changes.
+If you want to add a **new feature or a new public API** to the core
+(`src/main/**` or `pom.xml`), open an issue to discuss the design first. Wait
+for the `design:accepted` label before writing code or opening a pull request.
+Only the project owner, @wisdommen, can skip this step. Other maintainers cannot.
 
 1. Describe the problem and the proposed design in the issue. If the
    proposal adds an extension point, explain what needs to live in the
    framework and what a separate repository could provide.
 2. Wait for `design:accepted`. The label means the framework maintainers
    accept the design **and are willing to maintain the result if it is
-   merged**.
+   merged**. When accepting it, the project owner says in the issue who can
+   write it.
 3. Open the pull request against `main` and put the accepted issue number
    in the template's **Accepted issue** section, for example `#1234`.
 
-External contributors’ pull requests for core additions without an accepted
-issue will be closed with a link to this guide. The design discussion lets
-maintainers agree on what they are willing to maintain before implementation.
+**Bug fixes and documentation changes do not need an accepted design.** Enter
+`N/A — bug fix` or `N/A — docs` in that section. They still need an open issue
+to close.
 
-**Bug fixes and documentation changes are exempt.** You may open a pull
-request directly and enter `N/A — bug fix` or `N/A — docs` in that section.
+The accepted issue identifies the design you are implementing. It can be
+different from the issues in **Issue closure**, which lists only issues that the
+PR actually closes on merge.
 
-The accepted issue identifies the design you are implementing. It is separate
-from **Issue closure**, which lists only issues that the PR actually closes
-on merge.
+### Large features
+
+Only maintainers and long-term contributors invited by the project owner can send
+a pull request for a large feature, and its design must be accepted first. The owner
+says in the issue whether a feature is large.
+
+Anyone can still propose one. If it is accepted, a maintainer or an invited
+contributor writes it and credits you for the idea.
+
+Pull requests that skip these steps will be closed with a link to this guide.
 
 ## What belongs in the framework
 
@@ -117,17 +132,52 @@ Replace `ClassName` with the test class you want to run. `package` produces
 
 ## Open a pull request
 
-Target `main` and use the repository's pull request template. Describe
-what changed and why in **Summary**, list the issues the PR closes in
-**Issue closure**, and record the commands you ran and their results in
-**Verification**.
+Target `main` and use the repository's pull request template. Write the title
+and body in English only. The `PR spec` check fails if one of these is missing:
+
+- **Issue closure**: `Closes #123`, with the number of an open issue in this
+  repository.
+- **What and why**: what you changed and the reason.
+- **Threat model**: what could go wrong and how you handle it, or why there is no
+  risk.
+- **Tests**: the commands you ran and their results.
+- `UAT: required — <reason>` or `UAT: not required — <reason>`. UAT means trying
+  the change by hand on a real server.
+- `Breaking: none`, or what stops working for existing users.
+- `Docs: none`, or a link to the documentation change.
+
+Write each of the last three on its own line, once. Text inside `<!-- -->` does
+not count, and neither does a `Closes` line inside backticks or a code block.
 
 In **For every contributor**, preserve each edited file's line endings
 (`file <path>` before and after). Comments and Javadoc under `src/main` are English only.
-Write the PR title and body in English only.
 Do not add entries to `.github/cjk-allowlist.txt`.
 
 External contributors can leave **Maintainer completes before merge**
 unchecked. Maintainers sync changed documented behavior to the `alpha`
 branch of `UltiTools-Dev-Doc` and update `FEATURES.md` and
 `UAT-CHECKLIST.md` for feature changes, as applicable.
+
+## AI tools and automated accounts
+
+You can use AI tools. The same rules apply to everyone:
+
+- Under **AI use**, name the tools and say which parts they wrote. If you used
+  none, write `None`.
+- If the account is automated, say so there.
+- Include tests when you change code.
+- Be ready to answer review comments.
+
+A pull request that does not meet these rules will be closed.
+
+## After you open it
+
+- Your pull request gets one review. [REVIEW.md](REVIEW.md) says what reviewers
+  look for.
+- For small things, such as wording, a missing note, a missing test or catching
+  up with `main`, a maintainer may push to your branch and say in the pull
+  request what changed. Please keep "Allow edits by maintainers" on.
+- For larger things, we ask you to make the change.
+- If you do not reply for 14 days, a maintainer may continue the work in a new
+  pull request, keeping your commits and your name on them, or close yours. A
+  closed pull request can be opened again.
