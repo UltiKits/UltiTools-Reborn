@@ -19,6 +19,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.inventory.ItemStack;
 import com.ultikits.ultitools.text.FixedLocaleResolver;
 import com.ultikits.ultitools.text.InMemoryMessages;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.internal.Refusals;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -587,6 +589,7 @@ class InMemoryUiService implements UiService {
                 try {
                     action.onClick(new Click(viewer, slot, kind, this));
                 } catch (Exception thrown) {
+                    if (Refusals.reply(FrameworkMessages::messages, viewer, thrown)) { return; }
                     LogRecord record = new LogRecord(Level.WARNING, "Grid action failed for owner {0}");
                     record.setParameters(new Object[] {service.owner()});
                     record.setThrown(thrown);

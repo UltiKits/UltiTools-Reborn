@@ -9,7 +9,9 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 /**
  * A command whose Brigadier tree the module builds by hand. The framework registers it, owns it
  * with the module and hides it when the module unloads; validators, cooldowns and
- * {@code @CmdParam} suggestions do not apply.
+ * {@code @CmdParam} suggestions do not apply. As of 7.13.0, a command that throws a
+ * {@link com.ultikits.ultitools.exceptions.Refusal} sends its text to the sender and returns 0; other
+ * exceptions reach the server.
  * <p>
  * Register an implementation as a container bean, for example with the framework's
  * {@code @Service} annotation. Aliases of the same bean are registered once. A redirect into

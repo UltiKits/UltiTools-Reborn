@@ -16,6 +16,9 @@ import java.lang.annotation.Target;
  * interception overhead even when no exception is thrown. For frequent cached reads,
  * annotate individual methods or move the reads to a separate bean.
  * <p>
+ * As of 7.13.0, a {@link com.ultikits.ultitools.exceptions.Refusal} passes through to whoever asked, without
+ * the log entry or the handler, unless {@link #value()} names {@code Refusal.class} itself.
+ * <p>
  * In modules and connected plugins, select a custom handler by bean name on each
  * annotation. The framework calls it without consulting {@code supports} or {@code getOrder}.
  * <p>
@@ -49,7 +52,7 @@ public @interface ExceptionCatch {
     /**
      * The exception types to catch.
      * <p>
-     * Defaults to catching all exceptions ({@link Exception}).
+     * Defaults to catching all exceptions ({@link Exception}) except a {@code Refusal}.
      *
      * @return the exception types to catch
      */

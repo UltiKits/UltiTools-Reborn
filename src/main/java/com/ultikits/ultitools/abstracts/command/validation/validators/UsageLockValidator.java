@@ -37,7 +37,7 @@ import javax.annotation.Nullable;
  * happens in {@link #onComplete(CommandContext, boolean)}, driven by the validator chain that
  * actually ran this validator (see {@link CommandValidator#onComplete(CommandContext, boolean)}) --
  * never called twice, and never called for an invocation whose acquisition failed -- or, when the
- * dispatch is refused after this validator acquired the lock but before the method runs, in
+ * dispatch is refused after this validator acquired the lock, before the method runs or by the method, in
  * {@link #onRefused(CommandContext)} (#568).
  * <p>
  * <b>Ownership (#1795, as of 7.9.0):</b> a lock records the command call that acquired it, and a
@@ -171,7 +171,7 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
      * Releases the lock this validator acquired for a dispatch that was then refused before the
      * mapped method ran -- by a later validator (such as the cooldown, which runs after this one),
      * the argument-count check, or parameter parsing -- or whose accepted body was cancelled before it
-     * started. Before 6.3.0 nothing released it on a refusal, and the lock stayed held until the
+     * started, or refused with a {@link com.ultikits.ultitools.exceptions.Refusal}. Before 6.3.0 nothing released it on a refusal, and the lock stayed held until the
      * player quit (#568).
      *
      * @param context the command context

@@ -14,7 +14,10 @@ import java.lang.annotation.Target;
  * {@link AsyncCommand} also runs from the moment the call passes its checks, and starts again when the
  * method ends. If the method, together with a name lookup for an {@code OfflinePlayer} parameter, takes
  * longer than the cooldown, the next call can still overlap with it; add {@link UsageLimit} to prevent that.
- * A call that is refused or cancelled before the method runs leaves no cooldown.
+ * A call that is refused or cancelled before the method runs leaves no cooldown. As of 7.13.0, neither does a
+ * method that throws a {@link com.ultikits.ultitools.exceptions.Refusal}; one that throws anything else does.
+ * If a refusal follows expensive work, such as a web request, send the message and return instead, so that the
+ * cooldown also limits refused calls.
  * <p>
  * Enforcement requires a {@code CooldownValidator} in the executor's
  * {@link com.ultikits.ultitools.abstracts.command.validation.ValidatorChain}. The default chain

@@ -60,6 +60,7 @@ import com.ultikits.ultitools.manager.TriggerContext;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.text.MessageKey;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -537,14 +538,14 @@ public abstract class BaseCommandExecutor {
     final boolean invokeTyped(CommandContext context, CommandOrigin origin) {
         if (refuseWhileOff(context)) return true;
         joinDispatchedExecutors();
-        return invokeValidated(context, validatorChain.validate(context), origin);
+        return invokeValidated(context, () -> validatorChain.validate(context), origin);
     }
 
     /** Runs a call its player has just confirmed; every check is made again. */
     final void invokeConfirmed(CommandContext context, CommandOrigin origin) {
         if (refuseWhileOff(context)) return;
         joinDispatchedExecutors();
-        invokeValidated(context, validatorChain.validate(context), origin, true);
+        invokeValidated(context, () -> validatorChain.validate(context), origin, true);
     }
 
     final void invokeWithPlayerNames(CommandContext context, Map<String, Object> names, CommandOrigin origin) {
@@ -561,12 +562,23 @@ public abstract class BaseCommandExecutor {
         }
     }
 
-    final boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult,
+    final boolean invokeValidated(CommandContext context, Supplier<ValidatorChain.ChainValidationResult> validation,
             CommandOrigin origin) {
-        return invokeValidated(context, validationResult, origin, false);
+        return invokeValidated(context, validation, origin, false);
     }
 
-    private boolean invokeValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult,
+    /** Answers a refusal here: after a name lookup or a confirmation no dispatcher is left to do it. */
+    private boolean invokeValidated(CommandContext context, Supplier<ValidatorChain.ChainValidationResult> validation,
+            CommandOrigin origin, boolean confirmed) {
+        try {
+            return dispatchValidated(context, validation.get(), origin, confirmed);
+        } catch (Exception failure) {
+            if (Refusals.reply(CommandRuntime::messages, context.getSender(), failure)) return true;
+            throw failure;
+        }
+    }
+
+    private boolean dispatchValidated(CommandContext context, ValidatorChain.ChainValidationResult validationResult,
             CommandOrigin origin, boolean confirmed) {
         if (!validationResult.isValid()) {
             notifyRefused(context, validationResult);
@@ -653,6 +665,11 @@ public abstract class BaseCommandExecutor {
      * As of 7.12.2, an override that returns without calling this method leaves the {@code @CmdCD} cooldown of
      * an asynchronous mapping running until it ends by itself. To refuse a call without a cooldown, use a
      * {@link CommandValidator} or throw an exception.
+     * <p>
+     * As of 7.13.0, the mapped method or an override may throw a
+     * {@link com.ultikits.ultitools.exceptions.Refusal}: the sender reads its text, no cooldown is left and the
+     * validators receive {@code onRefused}. From an override that has already called this method, the sender
+     * still reads the text, and nothing changes for the validators.
      *
      * @param context          the command context
      * @param method           the method to execute
@@ -778,11 +795,11 @@ public abstract class BaseCommandExecutor {
             final UUID previousUser = AuditableDataEntity.swapCurrentUser(
                     context.isPlayer() ? context.getPlayer().getUniqueId() : null);
             try {
-                boolean commandSucceeded = false;
+                BodyResult result = BodyResult.FAILED;
                 Throwable pending = null;
                 try {
                     holdLocks(context, ranValidators);
-                    commandSucceeded = invokeMappedMethod(context, method, params, triggerCtx);
+                    result = invokeMappedMethod(context, method, params, triggerCtx);
                 } catch (Throwable failure) {
                     pending = failure;
                     throw failure;
@@ -793,7 +810,9 @@ public abstract class BaseCommandExecutor {
                     // acquisition happened inside its validate() step (acquire-as-you-validate),
                     // so it is no longer named by field here either -- lockValidator.releaseLock
                     // is reached only via onComplete, only for a validator that actually ran.
-                    completeAll(context, ranValidators, commandSucceeded, pending);
+                    // After a refusal they take back what this call holds, such as an asynchronous cooldown.
+                    if (result == BodyResult.REFUSED) ValidatorChain.notifyRefused(context, ranValidators);
+                    else completeAll(context, ranValidators, result == BodyResult.SUCCEEDED, pending);
                 }
             } finally {
                 AuditableDataEntity.swapCurrentUser(previousUser);
@@ -808,17 +827,20 @@ public abstract class BaseCommandExecutor {
         }
     }
 
-    private boolean invokeMappedMethod(CommandContext context, Method method, Object[] params,
-                                       TriggerContext triggerCtx) {
+    private enum BodyResult { SUCCEEDED, FAILED, REFUSED }
+
+    private BodyResult invokeMappedMethod(CommandContext context, Method method, Object[] params,
+                                          TriggerContext triggerCtx) {
         String previousLabel = swapRunningLabel(context.getCommandName());
         try {
             method.setAccessible(true);
             method.invoke(this, params);
-            return true;
+            return BodyResult.SUCCEEDED;
         } catch (Exception failure) {
+            if (Refusals.reply(CommandRuntime::messages, context.getSender(), failure)) return BodyResult.REFUSED;
             Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
             reportCommandExecutionError(context, method, cause, triggerCtx);
-            return false;
+            return BodyResult.FAILED;
         } finally {
             swapRunningLabel(previousLabel);
         }

@@ -62,7 +62,7 @@ public interface CommandValidator {
      * invocation. Never invoked for a validator that did not run -- skipped via
      * {@link #shouldValidate(CommandContext)}, or never reached because an earlier validator in
      * the chain failed. Validators are invoked in the same order the chain validated them, i.e.
-     * ascending {@link #getOrder()}.
+     * ascending {@link #getOrder()}. A method that refuses invokes {@link #onRefused(CommandContext)} instead.
      * <p>
      * "In the chain that ran" and "receives this call" are the same fact by construction: the
      * caller drives this hook from {@code ValidatorChain.ChainValidationResult#getPassedValidators()},
@@ -100,9 +100,12 @@ public interface CommandValidator {
      * has left that call to another thread or a later task, the mapped method still runs when the call is
      * made, and {@code onComplete} then follows this hook.
      * <p>
+     * As of 7.13.0 it is also invoked, instead of {@code onComplete}, after the mapped method has run and said
+     * no with a {@link com.ultikits.ultitools.exceptions.Refusal}, on the thread that ran the method.
+     * <p>
      * A validator that acquires something in {@code validate} -- {@code UsageLockValidator} takes
-     * its lock there -- releases it here; the mapped method never ran, so effects that belong to an
-     * invocation (a cooldown) are not applied. Before 6.3.0 these refusals released nothing, and a
+     * its lock there -- releases it here. The mapped method never ran, or ran and refused, so effects that
+     * belong to an invocation (a cooldown) are not applied. Before 6.3.0 these refusals released nothing, and a
      * {@code @UsageLimit} lock stayed held until the player quit (#568).
      * <p>
      * The default implementation is a no-op, like {@code onComplete}'s.
