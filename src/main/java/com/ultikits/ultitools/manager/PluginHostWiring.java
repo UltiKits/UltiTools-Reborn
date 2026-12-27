@@ -4,6 +4,7 @@ import com.ultikits.ultitools.playerdata.PlayerDataService;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.services.Cooldowns;
 import com.ultikits.ultitools.services.OwedItems;
+import com.ultikits.ultitools.services.PlayerHolds;
 import com.ultikits.ultitools.services.RecipeService;
 import com.ultikits.ultitools.ui.UiService;
 
@@ -339,6 +340,9 @@ final class PluginHostWiring {
         if (manager.recipeManager != null) {
             context.registerType(RecipeService.class, manager.recipeManager.serviceFor(ownerToken, name));
         }
+        PlayerHoldManager.Owned holds = manager.playerHolds.serviceFor(ownerToken, name);
+        ledger.push("give back what was taken from players", holds::unload);
+        context.registerType(PlayerHolds.class, holds);
         // Lazy: a server where nobody injects the service gets no table.
         context.registerTypeSupplier(OwedItems.class,
                 () -> manager.owedItems.serviceFor(ownerToken instanceof UltiToolsPlugin, name));

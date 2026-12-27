@@ -60,7 +60,9 @@ public final class UiManager implements AutoCloseable {
     }
 
     UiService serviceFor(Object ownerToken, String name) {
-        return services.computeIfAbsent(ownerToken, owner -> runtime.service(name));
+        String owner = PlayerHoldManager.ownerId(ownerToken, name);
+        return services.computeIfAbsent(ownerToken,
+                token -> runtime.service(name, player -> PlayerHoldManager.holdSeenBy(owner, player)));
     }
 
     /** Ends a copy's sessions before its tasks, storage or unload hook can be retired. */

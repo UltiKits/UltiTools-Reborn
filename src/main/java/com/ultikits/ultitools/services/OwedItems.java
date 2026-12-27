@@ -24,7 +24,8 @@ import org.jetbrains.annotations.NotNull;
  * <p>The items are stored first, in the configured data store. An online player then receives them,
  * and any other player receives them on their next join. They go into the storage slots of the
  * inventory and are never dropped. What does not fit stays stored for the next {@link #deliver},
- * respawn or join. A dead player receives nothing until they respawn.
+ * respawn or join. A dead player receives nothing until they respawn, and, as of 7.14.0, a player whose inventory
+ * is held with {@link PlayerHolds} receives nothing until they have their own again.
  *
  * <p><b>Crashes.</b> A record is marked as being delivered before the first item is handed over, and
  * as delivered after the player's data was saved. If the server stops in between, nobody can tell

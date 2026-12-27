@@ -1186,6 +1186,8 @@ public class UltiTools extends JavaPlugin {
         steps.run("stop the WebSocket", () -> stopWebsocket());
         if (pluginManager != null) {
             steps.run("close the plugin manager", pluginManager::close);
+            // After every host's own teardown code, which may clear inventories. The server saves the players later.
+            steps.run("give back what was taken from players", pluginManager::giveBackHolds);
         }
         // Plan 22-21: after the modules unloaded (each releases its player-link handler); the field is kept, so a late
         // call still reaches a stopped API that answers NOT_CONNECTED.

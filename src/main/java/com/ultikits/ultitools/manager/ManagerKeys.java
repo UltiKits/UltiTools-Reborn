@@ -75,6 +75,12 @@ public final class ManagerKeys {
     public static final MessageKey PANEL_LOG_DISABLED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "panel.log.disabled");
     public static final MessageKey PANEL_LOG_CLOSED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "panel.log.closed");
     public static final MessageKey UPDATE_JOIN_NOTICE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "update.join_notice");
+    static final MessageKey HOLD_REFUSED_BUSY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.refused.busy");
+    static final MessageKey HOLD_REFUSED_DEAD = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.refused.dead");
+    static final MessageKey HOLD_REFUSED_FULL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.refused.full");
+    static final MessageKey HOLD_REFUSED_ITEM = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.refused.item");
+    static final MessageKey HOLD_REFUSED_NOT_SAVED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.refused.not_saved");
+    static final MessageKey HOLD_UNREADABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.unreadable");
 
     private ManagerKeys() {
         // Static keys only.

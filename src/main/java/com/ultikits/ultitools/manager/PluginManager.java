@@ -149,6 +149,7 @@ public class PluginManager {
     RecipeManager recipeManager;
     final OwedItemManager owedItems = new OwedItemManager();
     final PlayerDataManager playerData = new PlayerDataManager();
+    final PlayerHoldManager playerHolds = new PlayerHoldManager(this);
     @Getter
     PlayerCacheManager playerCacheManager;
 
@@ -577,6 +578,10 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public void finishOwedItems() { owedItems.close(); }
+
+    /** Gives online players back what modules and external plugins had taken. Called after the last of them was unloaded. */
+    @ApiStatus.Internal
+    public void giveBackHolds() { playerHolds.giveBackAll(); }
 
     @ApiStatus.Internal
     public OwedItemManager getOwedItems() { return owedItems; }
