@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
@@ -328,6 +329,19 @@ class FrameworkConfigMigrationGateTest {
                 .containsExactlyElementsOf(Capability.POWER_ACTIONS.getCommentLines());
         assertThat(server.getComments(Capability.PLAYER_ACTIONS.getConfigPath()))
                 .containsExactlyElementsOf(Capability.PLAYER_ACTIONS.getCommentLines());
+    }
+
+    /** A toggle that the operator set does not keep a later version from adding its keys. */
+    @ParameterizedTest
+    @ValueSource(strings = {"  fixed:\n    module:MyTree/glow: on\n  #   module:MyTree/fell-tree: off\n",
+            "  fixed:\n    module:MyTree/fell-tree: off\n"})
+    void aConfigWithASetToggleGainsKeysToo(String fixed) throws Exception {
+        String shipped = new String(resource("/config.yml"), StandardCharsets.UTF_8);
+        String without = shipped.replace(switchBlock(Capability.PLAYER_BANS), "")
+                .replace("  fixed:\n  #   module:MyTree/fell-tree: off\n", fixed);
+        assertThat(without).doesNotContain("player-bans").contains("module:MyTree/", fixed);
+
+        assertInsertedOnly(without.getBytes(StandardCharsets.UTF_8));
     }
 
     /** A file of an earlier version gains the switch, off, with its comment; what the operator has is kept. */
