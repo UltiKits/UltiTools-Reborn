@@ -14,6 +14,8 @@ import com.ultikits.testfixtures.holds.Arena;
 import com.ultikits.testfixtures.holds.ArenaModule;
 import com.ultikits.testfixtures.holds.ArenaPlugin;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.context.BeanRegistry;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
@@ -24,6 +26,7 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.services.OwedItems;
 import com.ultikits.ultitools.services.PlayerHolds;
 import com.ultikits.ultitools.services.PlayerHolds.Part;
+import com.ultikits.ultitools.services.PlayerToggles;
 import com.ultikits.ultitools.text.FixedLocaleResolver;
 import com.ultikits.ultitools.text.InMemoryMessages;
 import com.ultikits.ultitools.text.Text;
@@ -50,6 +53,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.logging.Handler;
@@ -561,6 +565,38 @@ class PlayerHoldsTest {
             unload.run();
             clock.advanceTicks(1);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, false", "true, true", "false, false", "false, true"})
+    void aFailureWhileWithdrawingTogglesKeepsNothingBack(boolean module, boolean stop) {
+        PlayerHolds holds;
+        BeanRegistry beans;
+        Runnable unload;
+        if (module) {
+            ArenaModule host = attachModule("1.0.0");
+            holds = host.arena().holds;
+            beans = host.getContext();
+            unload = () -> plugins.unregister(host);
+        } else {
+            ArenaPlugin host = attachPlugin();
+            holds = host.arena.holds;
+            beans = UltiToolsAPI.getBeanRegistry(host);
+            unload = () -> disable(host);
+        }
+        beans.getBean(PlayerToggles.class).define("sound", Text.of(ManagerKeys.SETTINGS_TITLE), () -> true).register();
+        AtomicInteger failures = new AtomicInteger();
+        plugins.playerToggles.onRegistration(() -> {
+            failures.incrementAndGet();
+            throw new IllegalStateException("broken page");
+        });
+        holds.take(alice, Part.values());
+        equip(alice);
+
+        end(unload, stop);
+        assertThat(failures).as("toggles withdrawn").hasValue(1);
+        assertThat(plugins.playerToggles.registered()).isEmpty();
+        assertOriginals(alice);
     }
 
     @ParameterizedTest

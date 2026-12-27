@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ultikits.testfixtures.holds.ArenaModule;
 import com.ultikits.testfixtures.holds.ArenaPlugin;
 import com.ultikits.ultitools.services.PlayerHolds.Part;
+import com.ultikits.ultitools.services.PlayerToggle;
+import com.ultikits.ultitools.services.PlayerToggles;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.event.server.PluginDisableEvent;
@@ -28,6 +33,7 @@ class PlayerHoldsStopTest {
     @Test
     void theStoppingFrameworkGivesBackLast(@TempDir Path root) throws Exception {
         List<String> cleared = new ArrayList<>();
+        List<CompletableFuture<Void>> choices = new ArrayList<>();
         RealFrameworkTestBootTest.boot(root, "", server -> { }, framework -> {
             PlayerMock alice = player("Alice");
             PlayerMock bob = player("Bob");
@@ -36,7 +42,12 @@ class PlayerHoldsStopTest {
             assertThat(framework.getPluginManager().register(module)).isTrue();
             module.arena().holds.take(alice, Part.INVENTORY);
             plugin.arena.holds.take(bob, Part.INVENTORY);
-            module.onUnregister = () -> clear(alice, cleared);
+            PlayerToggle sound = module.getContext().getBean(PlayerToggles.class)
+                    .define("sound", Text.of(MessageKey.of("arena", "sound")), () -> true).register();
+            module.onUnregister = () -> {
+                clear(alice, cleared);
+                choices.add(sound.choose(alice.getUniqueId(), false));
+            };
             plugin.onDisable = () -> clear(bob, cleared);
 
             // The server disables whoever depends on UltiTools first, and calls the event before onDisable.
@@ -44,6 +55,8 @@ class PlayerHoldsStopTest {
             Bukkit.getPluginManager().disablePlugin(plugin);
             framework.onDisable();
 
+            assertThat(choices).as("a choice made in the teardown is stored before the data stores close").singleElement()
+                    .satisfies(choice -> assertThat(choice).isCompleted());
             for (PlayerMock player : List.of(alice, bob)) {
                 assertThat(player.getInventory().getItem(40)).isEqualTo(new ItemStack(Material.SHIELD));
                 assertThat(player.getPersistentDataContainer().isEmpty()).as("no record left").isTrue();

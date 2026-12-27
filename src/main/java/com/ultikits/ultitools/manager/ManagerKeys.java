@@ -81,6 +81,31 @@ public final class ManagerKeys {
     static final MessageKey HOLD_REFUSED_ITEM = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.refused.item");
     static final MessageKey HOLD_REFUSED_NOT_SAVED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.refused.not_saved");
     static final MessageKey HOLD_UNREADABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "hold.unreadable");
+    static final MessageKey SETTINGS_TITLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.title");
+    static final MessageKey SETTINGS_SAVE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.save");
+    static final MessageKey SETTINGS_LABEL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.label");
+    static final MessageKey SETTINGS_FIXED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.fixed");
+    static final MessageKey SETTINGS_SAVED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.saved");
+    static final MessageKey SETTINGS_UNCHANGED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.unchanged");
+    static final MessageKey SETTINGS_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.failed");
+    static final MessageKey SETTINGS_UNREADABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.unreadable");
+    static final MessageKey SETTINGS_NONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.none");
+    static final MessageKey SETTINGS_REFUSED_GONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.refused.gone");
+    static final MessageKey SETTINGS_REFUSED_PERMISSION = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.refused.permission");
+    static final MessageKey SETTINGS_REFUSED_FIXED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.refused.fixed");
+    static final MessageKey SETTINGS_READY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.ready");
+    static final MessageKey SETTINGS_IDS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.ids");
+    static final MessageKey SETTINGS_ENABLED_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.enabled_invalid");
+    static final MessageKey SETTINGS_COMMAND_TAKEN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.command_taken");
+    static final MessageKey SETTINGS_COMMAND_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.command_invalid");
+    static final MessageKey SETTINGS_AFTER_RESTART = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.after_restart");
+    static final MessageKey SETTINGS_LATE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.late");
+    static final MessageKey SETTINGS_FIXED_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.fixed_invalid");
+    static final MessageKey SETTINGS_FIXED_UNKNOWN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.fixed_unknown");
+    static final MessageKey SETTINGS_FIXED_FORMAT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.fixed_format");
+    static final MessageKey SETTINGS_STATE_ON = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.state.on");
+    static final MessageKey SETTINGS_STATE_OFF = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.state.off");
+    static final MessageKey SETTINGS_STATE_DEFAULT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "settings.state.default");
 
     private ManagerKeys() {
         // Static keys only.
