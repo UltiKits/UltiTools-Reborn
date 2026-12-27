@@ -329,7 +329,7 @@ final class PlayerHoldManager implements Listener {
         try {
             FrameworkScheduling.scheduler().global().run(() -> forEachPlayer(this::giveBackIfOver));
         } catch (RuntimeException stopping) { // NOPMD - no more ticks: giveBackAll follows, and otherwise the next join
-            log(Level.FINE, "No tick follows to give back what was taken from players", stopping);
+            log(Level.FINE, "No tick follows to give back what was taken from players: " + stopping.getMessage(), null);
         }
     }
 
