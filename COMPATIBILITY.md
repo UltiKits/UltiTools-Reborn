@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711) and [7.12](#712).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712) and [7.13](#713).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -41,7 +41,8 @@ As of `7.10.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.10.0` from Ma
 As of `7.11.0`, `mvn -B clean verify` compares against `7.10.1` from Maven Central.
 As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Central.
 As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
-As of `7.12.2-SNAPSHOT`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
+As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
+As of `7.13.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -903,6 +904,23 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.13
+
+If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Commands (7.13)
+
+### User interfaces and messages (7.13)
+
+### Configuration (7.13)
+
+### Scheduling (7.13)
+
+### Module loading and components (7.13)
+
 ## 7.12
 
 If your module depends on 7.12.0 behavior, declare at least `api-version: 71200`
@@ -923,13 +941,17 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   - **If you override `executeCommand`:** an override that returns without calling `super.executeCommand`, for example
     after a check of its own, now leaves the player waiting for one cooldown. Before, it left none. Move the check into a
     `CommandValidator`, or throw an exception instead of returning; both leave no cooldown. If you pass `null` as the
-    validation result, the cooldown also runs from the checks and ends by itself.
+    validation result, the cooldown also runs from the checks and ends by itself. If the context you pass to
+    `super.executeCommand` has another player as its sender, the original sender is also left with one cooldown, which
+    ends by itself.
   - **If you extend, wrap or directly call `CooldownValidator`:** `validate` starts the cooldown when it passes, and
     `onRefused` with the same context removes it. Call it, as `super.onRefused(context)` in a subclass, whenever a call
     must leave no cooldown:
     - in an `onComplete` that calls `super.onComplete` only for successful commands, when the command has failed;
     - in a `validate` that refuses the call itself after `super.validate` has passed;
-    - after your own call to `validate`, if the command does not run.
+    - after your own call to `validate`, if the command does not run;
+    - after `getValidatorChain().validate(context)`, if you call it only to ask whether a command may run: call
+      `onRefused(context)` on each validator in `getPassedValidators()` of the result.
 
     A class that wraps the validator must pass on `onRefused` as well as `validate` and `onComplete`. An override of
     `onRefused` should call `super.onRefused`.
@@ -2935,6 +2957,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.11.0 | `71100` |
 | 7.12.0 | `71200` |
 | 7.12.1 | `71201` |
+| 7.12.2 | `71202` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
@@ -3220,7 +3243,7 @@ after lookup on the dispatch thread, even at order 0, formerly ahead of the defa
 This may change the first refusal shown. Each group retains its own order.
 
 A cache miss, null result or thrown lookup exception releases any acquired lock, skips
-the body and starts no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
+the body and leaves no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
 **Even in online mode**, an unknown name or network failure can make Paper return an
 `OfflinePlayer` with an offline UUID. The async body then runs and the usual cooldown
 applies. Before transferring money or banning a player, check `hasPlayedBefore()` for a
