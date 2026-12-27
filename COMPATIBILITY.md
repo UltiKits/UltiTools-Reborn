@@ -831,7 +831,7 @@ Only `.yml` is read (`.yaml` warns), files must be UTF-8, and a UTF-8 BOM is acc
 - **Lookup:** requested locale → fallback locale → module source locale → namespaced key;
   regional locales also try their language-only catalogue. Parameters use the requested
   rendering locale, even if the message text came from a fallback catalogue. Missing keys
-  warn once per key and requested locale. Ship a base catalogue such as `zh.yml` when supplying
+  warn once per key (before 7.13.1, once per key and requested locale). Ship a base catalogue such as `zh.yml` when supplying
   `zh_CN.yml` or other regional variants; a regional-only language warns on load but is not selected
   for other regions or language-only requests.
 - **TPS diagnostic rounding:** in 7.0, `monitor.tps_update` intentionally uses the catalogue renderer's
@@ -918,7 +918,23 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Commands (7.13.1)
 
+- As of 7.13.1, tab completion of a command input that contains a control character returns no suggestions, and your
+  suggestion code is not called. This holds for annotation commands and hand-written Brigadier commands, of modules and
+  of connected external plugins, but not for a redirect into another command tree. All other completions are unchanged.
+  No action is needed.
+
 #### User interfaces and messages (7.13.1)
+
+- As of 7.13.1, a message key that has no text in the requested, the fallback or the source language logs one warning per
+  key, which names the first language in which it was missing. Before, it logged one for each requested language. The
+  rendered text is unchanged. No action is needed.
+- As of 7.13.1, a message with a malformed format or template logs one warning per key, argument and language file, and
+  the warning names the language of that file. Before, it logged one for each language in which it was requested and
+  named that language. The rendered text is unchanged. No action is needed, unless you search the log for the requested
+  language.
+- As of 7.13.1, the answer to a `ChoiceInput` of a `Form` is compared with each option ID that the framework sent.
+  The accepted answers are the same as before. An unknown ID still ends the form with `CloseReason.PLAYER`.
+  No action is needed.
 
 #### Recipes (7.13.1)
 
