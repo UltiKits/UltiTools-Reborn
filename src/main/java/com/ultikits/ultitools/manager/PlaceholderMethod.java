@@ -107,40 +107,55 @@ final class PlaceholderMethod {
      * the rest of the name matches.
      */
     Object @Nullable [] match(String requested) {
-        int first = needsPlayer ? 1 : 0;
-        int count = fixed.length - 1;
-        int lastEnd = requested.length() - fixed[count].length();
-        if (!isAt(requested, 0, fixed[0]) || !isAt(requested, lastEnd, fixed[count])) {
+        if (!isAt(requested, 0, fixed[0])) {
             return null;
         }
-        if (count == 0) {
-            return lastEnd == 0 ? new Object[types.length] : null;
+        if (!hasParameters()) {
+            return requested.length() == fixed[0].length() ? new Object[types.length] : null;
         }
-        BitSet[] ends = new BitSet[count];
-        ends[count - 1] = new BitSet();
-        ends[count - 1].set(lastEnd);
-        for (int index = count - 1; index > 0; index--) {
-            ends[index - 1] = endsBefore(requested, fixed[index], startsOf(types[first + index], requested, ends[index]));
+        BitSet[] ends = valueEnds(requested);
+        return startsOf(valueType(0), requested, ends[0]).get(fixed[0].length()) ? arguments(requested, ends) : null;
+    }
+
+    private Class<?> valueType(int index) { return types[needsPlayer ? index + 1 : index]; }
+
+    /** For each parameter, where its value can end so that the rest of the name matches. */
+    private BitSet[] valueEnds(String requested) {
+        BitSet[] ends = new BitSet[fixed.length - 1];
+        int last = ends.length - 1;
+        ends[last] = new BitSet();
+        int lastEnd = requested.length() - fixed[last + 1].length();
+        if (isAt(requested, lastEnd, fixed[last + 1])) {
+            ends[last].set(lastEnd);
         }
-        int start = fixed[0].length();
-        if (!startsOf(types[first], requested, ends[0]).get(start)) {
-            return null;
+        for (int index = last; index > 0; index--) {
+            ends[index - 1] = endsBefore(requested, fixed[index], startsOf(valueType(index), requested, ends[index]));
         }
+        return ends;
+    }
+
+    /** Takes the shortest value for each parameter in turn. Null if a number is out of range. */
+    private Object @Nullable [] arguments(String requested, BitSet[] ends) {
         Object[] arguments = new Object[types.length];
-        for (int index = 0; index < count; index++) {
-            Class<?> type = types[first + index];
-            int shortest = type != String.class && requested.charAt(start) == '-' ? 2 : 1;
-            int end = ends[index].nextSetBit(start + shortest);
-            try {
-                String value = requested.substring(start, end);
-                arguments[first + index] = type == int.class ? Integer.valueOf(value)
-                        : type == long.class ? Long.valueOf(value) : (Object) value;
-            } catch (NumberFormatException outOfRange) {
-                return null;
+        int start = fixed[0].length();
+        try {
+            for (int index = 0; index < ends.length; index++) {
+                boolean negative = valueType(index) != String.class && requested.charAt(start) == '-';
+                int end = ends[index].nextSetBit(start + (negative ? 2 : 1));
+                arguments[types.length - ends.length + index] = value(valueType(index), requested.substring(start, end));
+                start = end + fixed[index + 1].length();
             }
-            start = end + fixed[index + 1].length();
+        } catch (NumberFormatException outOfRange) {
+            return null;
         }
         return arguments;
+    }
+
+    private static Object value(Class<?> type, String text) {
+        if (type == int.class) {
+            return Integer.valueOf(text);
+        }
+        return type == long.class ? Long.valueOf(text) : text;
     }
 
     /** Where a value can start, given where it can end. */
