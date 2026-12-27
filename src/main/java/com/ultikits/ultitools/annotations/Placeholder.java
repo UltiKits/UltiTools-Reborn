@@ -62,6 +62,8 @@ import java.lang.annotation.Target;
  * <b>Lifetime.</b> The placeholders are registered after the commands and listeners of the module or plugin, survive
  * {@code /papi reload}, and are gone once it is unloaded, disconnected or disabled. If another expansion already has
  * the prefix, that one keeps working, and a warning says that these placeholders were not registered.
+ * Installing or replacing PlaceholderAPI while the server runs, or disabling and enabling it again, needs a restart: the
+ * placeholders are not registered again.
  *
  * @since 7.14.0
  */

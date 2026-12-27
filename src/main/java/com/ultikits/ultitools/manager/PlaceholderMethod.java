@@ -9,15 +9,14 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.BitSet;
 import java.util.Comparator;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -34,7 +33,6 @@ final class PlaceholderMethod {
             .thenComparing(placeholder -> placeholder.name.toLowerCase(Locale.ROOT));
 
     private static final Pattern NAME = Pattern.compile("(?:[A-Za-z0-9_.:-]|\\{[A-Za-z0-9_]+})+");
-    private static final Pattern NAME_PART = Pattern.compile("\\{\\w+}|[^{}]+");
     private static final Set<Class<?>> RETURN_TYPES = Set.of(String.class, int.class, Integer.class, long.class,
             Long.class, double.class, Double.class, boolean.class, Boolean.class);
     private static final Set<Class<?>> VALUE_TYPES = Set.of(String.class, int.class, long.class);
@@ -48,7 +46,8 @@ final class PlaceholderMethod {
     private final boolean anyThread;
     private final Class<?>[] types;
     private final boolean needsPlayer;
-    private final Pattern pattern;
+    /** What stands before, between and after the parameters, in lower case and possibly empty. */
+    private final String[] fixed;
     private final String shape;
 
     PlaceholderMethod(Object bean, Method method) {
@@ -66,8 +65,8 @@ final class PlaceholderMethod {
             throw refusal(method, "must take an optional OfflinePlayer or Player and then one String, int or long for each "
                     + "{parameter} of the name \"" + name + "\"");
         }
-        this.pattern = patternOf(name, values);
         this.shape = name.toLowerCase(Locale.ROOT).replaceAll("\\{\\w+}", "{}");
+        this.fixed = shape.split("\\{}", -1);
         method.setAccessible(true); // NOPMD - placeholder methods may have any visibility
     }
 
@@ -88,16 +87,6 @@ final class PlaceholderMethod {
         }
     }
 
-    private static Pattern patternOf(String name, List<Class<?>> values) {
-        StringBuilder regex = new StringBuilder();
-        Iterator<Class<?>> types = values.iterator();
-        for (Matcher part = NAME_PART.matcher(name); part.find();) {
-            regex.append(!part.group().startsWith("{") ? Pattern.quote(part.group())
-                    : types.next() == String.class ? "(.+?)" : "(-?[0-9]+?)");
-        }
-        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-    }
-
     static PluginModuleException refusal(Method method, String problem) {
         return new PluginModuleException(ErrorCode.INVALID_ARGUMENT, "@Placeholder method '" + method.getName()
                 + "' on " + ProxyFactory.unwrap(method.getDeclaringClass()).getName() + " " + problem);
@@ -110,24 +99,91 @@ final class PlaceholderMethod {
     private boolean hasParameters() { return shape.contains("{}"); }
     private String fixedText() { return shape.replace("{}", ""); }
 
-    /** Returns the arguments of the call that {@code requested} stands for, or null if it is another name. */
+    /**
+     * Returns the arguments of the call that {@code requested} stands for, or null if it is another name. An earlier
+     * parameter takes the shortest text that lets the rest match.
+     * <p>
+     * Players may choose the text, so this never goes back over it: from the last parameter to the first, it notes where
+     * the rest of the name matches.
+     */
     Object @Nullable [] match(String requested) {
-        Matcher values = pattern.matcher(requested);
-        if (!values.matches()) {
+        int first = needsPlayer ? 1 : 0;
+        int count = fixed.length - 1;
+        int lastEnd = requested.length() - fixed[count].length();
+        if (!isAt(requested, 0, fixed[0]) || !isAt(requested, lastEnd, fixed[count])) {
+            return null;
+        }
+        if (count == 0) {
+            return lastEnd == 0 ? new Object[types.length] : null;
+        }
+        BitSet[] ends = new BitSet[count];
+        ends[count - 1] = new BitSet();
+        ends[count - 1].set(lastEnd);
+        for (int index = count - 1; index > 0; index--) {
+            ends[index - 1] = endsBefore(requested, fixed[index], startsOf(types[first + index], requested, ends[index]));
+        }
+        int start = fixed[0].length();
+        if (!startsOf(types[first], requested, ends[0]).get(start)) {
             return null;
         }
         Object[] arguments = new Object[types.length];
-        int first = needsPlayer ? 1 : 0;
-        for (int index = first; index < types.length; index++) {
-            String value = values.group(index - first + 1);
+        for (int index = 0; index < count; index++) {
+            Class<?> type = types[first + index];
+            int shortest = type != String.class && requested.charAt(start) == '-' ? 2 : 1;
+            int end = ends[index].nextSetBit(start + shortest);
             try {
-                arguments[index] = types[index] == int.class ? Integer.valueOf(value)
-                        : types[index] == long.class ? Long.valueOf(value) : (Object) value;
+                String value = requested.substring(start, end);
+                arguments[first + index] = type == int.class ? Integer.valueOf(value)
+                        : type == long.class ? Long.valueOf(value) : (Object) value;
             } catch (NumberFormatException outOfRange) {
                 return null;
             }
+            start = end + fixed[index + 1].length();
         }
         return arguments;
+    }
+
+    /** Where a value can start, given where it can end. */
+    private static BitSet startsOf(Class<?> type, String requested, BitSet ends) {
+        BitSet starts = new BitSet();
+        if (type == String.class) {
+            starts.set(0, Math.max(0, ends.length() - 1));
+            return starts;
+        }
+        int digitsEnd = requested.length();
+        for (int start = requested.length() - 1; start >= 0; start--) {
+            char character = requested.charAt(start);
+            boolean digit = character >= '0' && character <= '9';
+            if (digit || character == '-') {
+                int end = ends.nextSetBit(start + (digit ? 1 : 2));
+                starts.set(start, end >= 0 && end <= digitsEnd);
+            }
+            digitsEnd = digit ? digitsEnd : start;
+        }
+        return starts;
+    }
+
+    /** Where the fixed text starts that ends at one of {@code starts}. */
+    private static BitSet endsBefore(String requested, String text, BitSet starts) {
+        BitSet ends = new BitSet();
+        for (int start = starts.nextSetBit(text.length()); start >= 0; start = starts.nextSetBit(start + 1)) {
+            ends.set(start - text.length(), isAt(requested, start - text.length(), text));
+        }
+        return ends;
+    }
+
+    /** Ignores the case of ASCII letters only, whatever the server's language. */
+    private static boolean isAt(String requested, int start, String lowerCaseText) {
+        if (start < 0 || start + lowerCaseText.length() > requested.length()) {
+            return false;
+        }
+        for (int index = 0; index < lowerCaseText.length(); index++) {
+            char character = requested.charAt(start + index);
+            if ((character >= 'A' && character <= 'Z' ? character + ('a' - 'A') : character) != lowerCaseText.charAt(index)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     boolean needsPlayer() { return needsPlayer; }
