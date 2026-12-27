@@ -920,6 +920,22 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### User interfaces and messages (7.13.1)
 
+- As of 7.13.1, a chest screen is drawn once more right after it opens, also when it opens again under a new title.
+  Icons and bound slots then show in their own slots, even if another plugin moved them while the screen opened.
+
+- As of 7.13.1, when a slot of an open chest screen was changed by something other than the framework, the framework
+  restores that slot before the next redraw and when the screen closes. It logs one warning that names the module or
+  plugin the screen belongs to, the player and the number of slots. Each module or plugin gets at most one such warning
+  in ten minutes. Previously the slot was overwritten at some later redraw, and nothing was logged. Only the slots of the
+  screen are restored.
+  - **Operators:** if you see this warning, look for a plugin that sorts or moves items in open inventories, and make
+    it skip the screens of the module or plugin that the warning names.
+  - **Module authors and external plugin developers:** nothing to do, unless your code writes to the inventory of a
+    framework screen directly. Such a change no longer survives the next redraw and now logs this warning. Use
+    `GridSession.update` or the bound `SlotContainer` instead.
+  - This applies to the screens of modules and of external plugins connected with `UltiToolsAPI.connect(this)`. Screens
+    that a plugin opens with `Bukkit.createInventory` are not affected.
+
 #### Recipes (7.13.1)
 
 #### Placeholders (7.13.1)
@@ -4559,6 +4575,8 @@ one-shot task may finish. This guarantee applies to the module-owned scheduler, 
   can duplicate items. If unexpected item moves occur, reproduce on a test server without inventory,
   login/freeze or click-modifying plugins, then re-enable them individually and check which listener
   clears the cancellation. Fix that plugin's event handling; do not treat display copies as stored items.
+  As of 7.13.1, the framework restores changed slots and logs a warning; see
+  [User interfaces and messages (7.13.1)](#user-interfaces-and-messages-7131).
 - Number-key swaps and Shift moves depend on the `InventoryAction` Paper computes from the displayed
   copy. While a redraw is pending, an empty or stale copy can produce `NOTHING` or another unsupported
   action, so that input is ignored even if the real container has changed. Wait for the redraw and
