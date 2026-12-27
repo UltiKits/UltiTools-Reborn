@@ -1,6 +1,9 @@
 package example.testplayer;
 
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.services.PlayerToggles;
+import com.ultikits.ultitools.text.Text;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.HumanEntity;
@@ -27,6 +30,9 @@ public final class PlayerFixturePlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         UltiToolsAPI.connect(this);
+        UltiToolsAPI.getBeanRegistry(this).getBean(PlayerToggles.class)
+                .define("tips", Text.plain("Tips"), () -> true).register();
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> getLogger().info("player fixture: commands are built"));
         getServer().getPluginManager().registerEvents(this, this);
     }
 

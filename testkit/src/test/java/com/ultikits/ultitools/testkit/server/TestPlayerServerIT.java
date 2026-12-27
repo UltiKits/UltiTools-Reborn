@@ -2,6 +2,8 @@ package com.ultikits.ultitools.testkit.server;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.regex.Pattern;
 
 import static com.ultikits.ultitools.testkit.server.UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN;
@@ -75,6 +77,32 @@ class TestPlayerServerIT {
         }
         player.disconnect();
         server.assertNoErrors();
+    }
+
+    @Test
+    void thePlayerSettingsCommandIsStillThereAfterADataPackReload(RealServer server) throws Exception {
+        TestPlayer before = server.join("Settings1");
+        assertThat(before.offersCommand("settings")).isTrue();
+        before.command("/settings");
+
+        long built = timesCommandsWereBuilt(server);
+        server.console("minecraft:reload");
+        long start = System.nanoTime();
+        while (timesCommandsWereBuilt(server) == built) {
+            assertThat(System.nanoTime() - start).as("waiting for the commands after the reload").isLessThan(30_000_000_000L);
+            Thread.sleep(100);
+        }
+        TestPlayer after = server.join("Settings2");
+        assertThat(after.offersCommand("settings")).isTrue();
+        after.command("/settings");
+        after.disconnect();
+        before.disconnect();
+        assertThat(server.consoleLog()).content().doesNotContain("player-settings.command");
+        server.assertNoErrors();
+    }
+
+    private static long timesCommandsWereBuilt(RealServer server) throws IOException {
+        return Files.readAllLines(server.consoleLog()).stream().filter(line -> line.contains("player fixture: commands are built")).count();
     }
 
     @Test

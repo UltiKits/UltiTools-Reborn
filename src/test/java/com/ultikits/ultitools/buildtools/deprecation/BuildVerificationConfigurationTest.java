@@ -479,7 +479,7 @@ class BuildVerificationConfigurationTest {
         }
         assertThat(calls(workflowRuns("maven-ci.yml", "real-mysql"))).hasSize(1)
                 .allSatisfy(call -> assertThat(call).startsWith("-B clean test ")
-                        .contains("-Dtest=RelationalLiteralMatchTest,RelationalOrderingContractTest,ConditionValueParityTest,WriteOutcomeTest,MysqlOutageTest,ModifyTest,WriteTransactionTest,TableBatchTest,NarrowColumnTest,UniqueConstraintTest,OwedItemsTest",
+                        .contains("-Dtest=RelationalLiteralMatchTest,RelationalOrderingContractTest,ConditionValueParityTest,WriteOutcomeTest,MysqlOutageTest,ModifyTest,WriteTransactionTest,TableBatchTest,NarrowColumnTest,UniqueConstraintTest,OwedItemsTest,PlayerTogglesTest",
                                 "-Dultitools.test.mysql.url='jdbc:mysql://127.0.0.1:3306/ultitools_it_ci?",
                                 "-Dultitools.test.mysql.user=ultitools_it")
                         .doesNotContain("skipTests", "maven.test.skip", "deploy", "install", "|| true"));
@@ -489,6 +489,7 @@ class BuildVerificationConfigurationTest {
                 "\"RelationalLiteralMatchTest\", \"RelationalOrderingContractTest\", \"ConditionValueParityTest\", \"WriteOutcomeTest\", \"mysql.MysqlOutageTest\"",
                 "\"ModifyTest\", \"WriteTransactionTest\", \"TableBatchTest\", \"NarrowColumnTest\", \"UniqueConstraintTest\"",
                 "required[\"com.ultikits.ultitools.manager.OwedItemsTest$RealMysql\"] = []",
+                "required[\"com.ultikits.ultitools.manager.PlayerTogglesTest$RealMysql\"] = []",
                 "Path(\"target/surefire-reports\").glob(\"TEST-*.xml\")",
                 "if case.get(\"classname\") in required:", "if not cases or any(",
                 "for case in cases for tag in (\"skipped\", \"failure\", \"error\")",
