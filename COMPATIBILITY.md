@@ -921,22 +921,29 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 #### Data snapshots (7.14)
 
-- As of 7.14.0, on `datasource.type: sqlite` UltiTools saves a checked copy of the data it manages once a day in
-  `plugins/UltiTools/snapshots`. Before, it kept no copy. A snapshot has the data of UltiTools itself, of modules and
-  of external plugins, as far as the framework has opened it since the start; data that is first used after the daily
-  snapshot is in the next one. A `data.db` that a plugin opens itself is not included and not touched. JSON and MySQL
-  data is not saved.
-- Module authors and external plugin developers have nothing to do. A plugin should not open its framework-managed file
-  a second time with its own connection.
-- Server owners: the 3 newest snapshots stay. They take up to 4 times the size of the data, for example about 400 MB for
-  100 MB. Good copies that stay longer because newer ones failed or are empty, and folders you renamed, come on top of
-  that. UltiTools checks the free space of the disk, but it cannot see a limit that a hosting panel sets for one server.
-  Data over 1 GB is not saved. A database near 1 GB that is written to all the time can pause for up to about a second
-  once a day.
+- As of 7.14.0, on `datasource.type: sqlite` UltiTools saves a checked copy of the data it manages in
+  `plugins/UltiTools/snapshots`: once a day, and before a changed version of UltiTools, a module or an external plugin
+  opens its data. Before, it kept no copy. A daily snapshot has the data of UltiTools itself, of modules and of external
+  plugins, as far as the framework has opened it since the start; data that is first used after the daily snapshot is in
+  the next one. A `data.db` that a plugin opens itself is not included and not touched. JSON data is not saved.
+- Module authors and external plugin developers have nothing to do. A version change is noticed by the `version` in the
+  descriptor, so two different builds with the same version, for example of a `-SNAPSHOT`, count as the same. A plugin
+  should not open its framework-managed file a second time with its own connection.
+- The first start with 7.14.0 saves a snapshot of all data that it opens, because no earlier version is on record. A
+  module or plugin whose version changed waits for its snapshot before its data is opened. A plugin that is replaced
+  while the server runs gets no snapshot.
+- Server owners: 3 daily snapshots stay, and 2 from before a version change for each module or plugin. Of three version
+  changes of one module in a row, only the snapshots of the last two stay. All together take 5 times the size of the
+  data, for example about 500 MB for 100 MB, and 6 times while one is saved. Good copies that stay longer because newer
+  ones failed or are empty, and folders you renamed, come on top of that. UltiTools checks the free space of the disk,
+  but it cannot see a limit that a hosting panel sets for one server. Data over 1 GB is not saved. A database near 1 GB
+  that is written to all the time can pause for up to about a second once a day.
+- MySQL data is not saved. Five minutes after a start with changed versions, the log names them and gives the command
+  to export the data by hand.
 - Each folder has a `RESTORE.txt` with the steps to restore by hand. The data of UltiTools itself, for example the items
   still owed to players and what players switched on or off, goes back as a whole. Rename a folder to keep it for good.
 - To turn the feature off, add `snapshots.enabled: false` to `plugins/UltiTools/config.yml` and run `/ul reload`. An
-  existing file does not get the new key.
+  existing file does not get the new key. This also turns off the line for MySQL.
 
 ### User interfaces and messages (7.14)
 
