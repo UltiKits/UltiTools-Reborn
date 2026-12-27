@@ -137,9 +137,10 @@ class DefaultEmailTlsTest {
 
         // Static mocks apply to one thread only, and these emails are sent on others.
         SSLSocketFactory previous = replaceFrameworkFactory(context.getSocketFactory());
-        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- loopback test server; TLS starts on the accepted connection.
-        try (var listener = new ServerSocket(0, 5, InetAddress.getByName("localhost"));
-             var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        // The listener closes first, so a failed assertion does not wait for the server task.
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor();
+             // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- loopback test server; TLS starts on the accepted connection.
+             var listener = new ServerSocket(0, 5, InetAddress.getByName("localhost"))) {
             when(TestHelper.mockUltiToolsInstance().getConfig()).thenReturn(config(listener.getLocalPort(), implicit));
             var service = new DefaultEmailService();
             var messageSeen = executor.submit(() -> serveAll(listener, context, implicit));

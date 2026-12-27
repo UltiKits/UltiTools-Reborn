@@ -149,9 +149,10 @@ class DefaultEmailReloadTest {
         volatile String password;
         /** Holds the greeting back until it opens, or {@code null}. */
         volatile CountDownLatch release;
+        private final Thread acceptor;
 
         MailServer() throws IOException {
-            Thread.ofVirtual().start(() -> {
+            acceptor = Thread.ofVirtual().start(() -> {
                 while (!listener.isClosed()) {
                     try (Socket client = listener.accept()) {
                         client.setSoTimeout(20_000);
@@ -205,8 +206,9 @@ class DefaultEmailReloadTest {
         }
 
         @Override
-        public void close() throws IOException {
+        public void close() throws IOException, InterruptedException {
             listener.close();
+            acceptor.join(); // Until it ends, the listener can still take connections.
         }
     }
 }
