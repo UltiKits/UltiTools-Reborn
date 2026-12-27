@@ -180,18 +180,23 @@ final class HostPlaceholders {
             Function<Boolean, String> words) {
         try {
             return placeholder.call(player, arguments, words);
-        } catch (Throwable failure) {
-            // Endless recursion in one method leaves the stack usable again here, unlike other JVM errors.
-            if (failure instanceof VirtualMachineError fatal && !(failure instanceof StackOverflowError)) {
-                throw fatal;
-            }
-            // A method on another thread can fail because its host is being unloaded.
-            if (!methods.isEmpty() && placeholder.mayLogFailure()) {
-                warn(hostName + ": %" + prefix + "_" + placeholder.name() + "% failed in " + placeholder
-                        + " and shows as empty text. Further failures of it are not logged for one minute.", failure);
-            }
-            return "";
+        } catch (StackOverflowError endless) {
+            // Unlike other JVM errors, endless recursion in one method leaves the stack usable again here.
+            return failed(prefix, placeholder, endless);
+        } catch (VirtualMachineError fatal) {
+            throw fatal;
+        } catch (Throwable failure) { // NOPMD - a broken method must not break the text that shows its placeholder
+            return failed(prefix, placeholder, failure);
         }
+    }
+
+    private String failed(String prefix, PlaceholderMethod placeholder, Throwable failure) {
+        // A method on another thread can fail because its host is being unloaded.
+        if (!methods.isEmpty() && placeholder.mayLogFailure()) {
+            warn(hostName + ": %" + prefix + "_" + placeholder.name() + "% failed in " + placeholder
+                    + " and shows as empty text. Further failures of it are not logged for one minute.", failure);
+        }
+        return "";
     }
 
     private void close() {
