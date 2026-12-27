@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 
 import com.google.common.base.Equivalence;
@@ -26,6 +28,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.interfaces.impl.data.StoredData;
 import com.ultikits.ultitools.manager.ManagerKeys;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.DataStoreManager;
@@ -64,7 +67,7 @@ public class JsonStore implements DataStore {
     // Keep no reference from a value back to a host. A replacement has its own weak identity key.
     private final Map<DataScope, Location> locations = new MapMaker().weakKeys().makeMap();
 
-    private record Location(String identity, Path root) {
+    private record Location(String identity, Path root, StoredData data) {
         String table(Class<?> entity) {
             return root + File.separator + ReflectionUtil.getAnnotation(entity, Table.class).value();
         }
@@ -78,6 +81,10 @@ public class JsonStore implements DataStore {
      * static, same reasoning as {@link #dataOperatorMap}.
      */
     private final Map<String, JsonTransactionManager> transactionManagers = new ConcurrentHashMap<>();
+
+    /** Whose data this store has opened, by identity. */
+    private final Map<String, StoredData> used = new ConcurrentHashMap<>();
+    private volatile Consumer<StoredData> beforeOpening = data -> { };
 
     /**
      * The table write locks of every operator this store hands out, across every identity: one
@@ -232,6 +239,11 @@ public class JsonStore implements DataStore {
     private <T extends BaseDataEntity<String>> DataOperator<T> getOperatorForIdentity(
             Location location, Class<T> dataEntity) {
         JsonTransactionManager manager = transactionManagerFor(location.identity(), location.root());
+        // A second caller for the same data waits until the first has saved it.
+        used.computeIfAbsent(location.identity(), identity -> {
+            beforeOpening.accept(location.data());
+            return location.data();
+        });
         manager.journalIdentity().recoverOnce();
         return (SimpleJsonDataOperator<T>) open(location, dataEntity, manager);
     }
@@ -302,6 +314,11 @@ public class JsonStore implements DataStore {
         }
     }
 
+    private static Location location(String identity, Path root, DataScope scope, boolean internal) {
+        return new Location(identity, root, new StoredData(scope.getPluginName(), scope.getVersion(), internal,
+                root.toAbsolutePath().normalize()));
+    }
+
     private Location locationFor(DataScope scope) {
         return locations.computeIfAbsent(scope, token -> {
             UltiTools instance = UltiTools.getInstance();
@@ -310,9 +327,9 @@ public class JsonStore implements DataStore {
             String canonical = canonicalPath(folder);
             if (core != null && Objects.equals(canonical, canonicalPath(core))) {
                 String name = token.getPluginName();
-                return new Location(name, Paths.get(storeLocation, name));
+                return location(name, Paths.get(storeLocation, name), token, true);
             }
-            return new Location(canonical, Paths.get(folder.getAbsolutePath(), "data"));
+            return location(canonical, Paths.get(folder.getAbsolutePath(), "data"), token, false);
         });
     }
 
@@ -348,11 +365,25 @@ public class JsonStore implements DataStore {
                 key -> new JsonTransactionManager(JsonIdentity.atRoot(key, root)));
     }
 
+    /** The data that this store has opened since the server started, or tried to open. No other folder is its own. */
+    @ApiStatus.Internal
+    public List<StoredData> usedFiles() {
+        return List.copyOf(used.values());
+    }
+
+    /** Sets what runs before this store opens the data of an owner for the first time; that use waits for it. */
+    @ApiStatus.Internal
+    public void beforeOpening(Consumer<StoredData> action) {
+        beforeOpening = action;
+    }
+
     /**
-     * Copies all tables below {@code root} into the zip file {@code target}, as of one instant, and checks the copy.
-     * Works with or without an open table, and replays a journal that a crash left, as the first use of a table does.
+     * Copies all tables of one owner into the zip file {@code target}, as of one instant, and checks the copy. Works
+     * with or without an open table, and replays a journal that a crash left, as the first use of a table does. An
+     * external plugin can keep folders of its own beside its tables. They are copied too, but only the files of tables
+     * that this store has opened are reported as unreadable.
      *
-     * @param root    a module's folder in this store, or the {@code data} folder of an external plugin
+     * @param data    from {@link #usedFiles()} or {@link #beforeOpening}
      * @param target  the new file
      * @param stopped ends the copy with a {@link java.util.concurrent.CancellationException} when it turns true
      * @return the rows of each table, and the files that cannot be read as JSON
@@ -360,12 +391,11 @@ public class JsonStore implements DataStore {
      * @throws IOException         if {@code target} cannot be written
      */
     @ApiStatus.Internal
-    public JsonSnapshot.Copy snapshot(Path root, Path target, BooleanSupplier stopped) throws IOException {
-        // The same identity as in locationFor, whether or not its owner has opened a table yet.
-        Path parent = root.toAbsolutePath().normalize().getParent();
-        String identity = parent.equals(Paths.get(storeLocation).toAbsolutePath().normalize())
-                ? root.getFileName().toString() : canonicalPath(parent.toFile());
-        return JsonSnapshot.copy(transactionManagerFor(identity, root).journalIdentity(), target, stopped);
+    public JsonSnapshot.Copy snapshot(StoredData data, Path target, BooleanSupplier stopped) throws IOException {
+        // The same identity as in locationFor.
+        String identity = data.internal() ? data.plugin() : canonicalPath(data.path().getParent().toFile());
+        JsonIdentity journal = transactionManagerFor(identity, data.path()).journalIdentity();
+        return JsonSnapshot.copy(journal, target, table -> data.internal() || journal.isOpen(table), stopped);
     }
 
     private static String canonicalPath(File dataFolder) {

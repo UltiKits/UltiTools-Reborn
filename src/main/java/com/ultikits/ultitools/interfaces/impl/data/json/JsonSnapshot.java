@@ -42,14 +42,18 @@ public final class JsonSnapshot {
      * What the copy holds.
      *
      * @param rows       the number of files of each table
-     * @param unreadable the files that are not a JSON object, copied as they are, as {@code <table>/<id>.json}
+     * @param unreadable the rows that are not a JSON object, copied as they are, as {@code <table>/<id>.json}
      */
     public record Copy(Map<String, Long> rows, List<String> unreadable) { }
 
     private JsonSnapshot() { }
 
-    /** @throws IOException if {@code target} cannot be written or read back; a source failure is a DataAccessException */
-    static Copy copy(JsonIdentity identity, Path target, BooleanSupplier stopped) throws IOException {
+    /**
+     * @param isTable whether the files in this folder are rows, and so have to be JSON objects
+     * @throws IOException if {@code target} cannot be written or read back; a source failure is a DataAccessException
+     */
+    static Copy copy(JsonIdentity identity, Path target, Predicate<String> isTable, BooleanSupplier stopped)
+            throws IOException {
         identity.recoverOnce();
         identity.checkpointMutex().lock();
         try (var zip = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(target)))) {
@@ -76,7 +80,7 @@ public final class JsonSnapshot {
         try (var channel = FileChannel.open(target, StandardOpenOption.WRITE)) {
             channel.force(true);
         }
-        return check(target, stopped);
+        return check(target, isTable, stopped);
     }
 
     private static boolean isRow(Path file) {
@@ -104,7 +108,7 @@ public final class JsonSnapshot {
     }
 
     /** Reads the whole copy back, which also compares the checksum of each file. */
-    private static Copy check(Path target, BooleanSupplier stopped) throws IOException {
+    private static Copy check(Path target, Predicate<String> isTable, BooleanSupplier stopped) throws IOException {
         Map<String, Long> rows = new TreeMap<>();
         List<String> unreadable = new ArrayList<>();
         try (var zip = new ZipInputStream(new BufferedInputStream(Files.newInputStream(target)))) {
@@ -114,7 +118,7 @@ public final class JsonSnapshot {
                 }
                 String table = entry.getName().substring(0, entry.getName().indexOf('/'));
                 rows.merge(table, entry.isDirectory() ? 0L : 1L, Long::sum);
-                if (!entry.isDirectory() && !isObject(zip.readAllBytes())) {
+                if (!entry.isDirectory() && !isObject(zip.readAllBytes()) && isTable.test(table)) {
                     unreadable.add(entry.getName());
                 }
             }

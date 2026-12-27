@@ -10,6 +10,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.interfaces.impl.data.StoredData;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.io.File;
@@ -17,6 +18,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,6 +116,10 @@ class JsonSnapshotTest {
         return folder.resolve("economy/data");
     }
 
+    private StoredData economy() {
+        return new StoredData("economy", null, false, root().toAbsolutePath());
+    }
+
     private void transfer(int amount) {
         wallets.transaction(() -> {
             wallets.update(new Wallet("alice", 100 - amount));
@@ -122,7 +128,7 @@ class JsonSnapshotTest {
     }
 
     private JsonSnapshot.Copy snapshot(String target) throws IOException {
-        return store.snapshot(root(), folder.resolve(target), () -> false);
+        return store.snapshot(economy(), folder.resolve(target), () -> false);
     }
 
     private Map<String, Integer> money(String target) throws IOException {
@@ -155,13 +161,13 @@ class JsonSnapshotTest {
         transfer(0);
 
         var asked = new int[1];
-        JsonSnapshot.Copy copy = store.snapshot(root(), folder.resolve("copy.zip"), () -> {
+        JsonSnapshot.Copy copy = store.snapshot(economy(), folder.resolve("copy.zip"), () -> {
             if (asked[0]++ == 1) {
                 // After the first table is in the copy; another thread, as in a server.
                 CompletableFuture.runAsync(() -> {
                     transfer(30);
                     store.flushAllCaches();
-                }).join();
+                }).orTimeout(10, TimeUnit.SECONDS).join();
             }
             return false;
         });
@@ -201,7 +207,7 @@ class JsonSnapshotTest {
         var release = new CountDownLatch(1);
         var copying = CompletableFuture.runAsync(() -> {
             try {
-                store.snapshot(root(), folder.resolve("copy.zip"), () -> {
+                store.snapshot(economy(), folder.resolve("copy.zip"), () -> {
                     held.countDown();
                     try {
                         return !release.await(30, TimeUnit.SECONDS);
@@ -232,7 +238,7 @@ class JsonSnapshotTest {
     void stopDuringTheCopy() throws Exception {
         wallets.insert(new Wallet("alice", 1));
         var stopping = new CompletableFuture<Void>();
-        assertThatThrownBy(() -> store.snapshot(root(), folder.resolve("copy.zip"), () -> {
+        assertThatThrownBy(() -> store.snapshot(economy(), folder.resolve("copy.zip"), () -> {
             wallets.insert(new Wallet("bob", 2));
             CompletableFuture.runAsync(store::destroyAllOperators).thenRun(() -> stopping.complete(null));
             return true;
@@ -262,6 +268,40 @@ class JsonSnapshotTest {
             assertThat(zip.getEntry("wallets/notes.txt")).isNull();
             assertThat(zip.stream().map(ZipEntry::getName)).noneMatch(name -> name.contains("journal"));
         }
+    }
+
+    @Test
+    @DisplayName("a plugin's own JSON files beside its tables are copied, but not reported")
+    void ownFilesOfThePlugin() throws Exception {
+        wallets.insert(new Wallet("alice", 1));
+        Files.writeString(Files.createDirectories(root().resolve("arenas")).resolve("list.json"), "[1, 2]");
+        Path module = Files.createDirectories(folder.resolve("store/economy/arenas"));
+        Files.writeString(module.resolve("list.json"), "[1, 2]");
+
+        JsonSnapshot.Copy copy = snapshot("copy.zip");
+
+        assertThat(copy.rows()).isEqualTo(Map.of("wallets", 1L, "arenas", 1L));
+        assertThat(copy.unreadable()).isEmpty();
+        assertThat(store.snapshot(new StoredData("economy", null, true, module.getParent()), folder.resolve("module.zip"),
+                () -> false).unreadable()).as("the folder of a module has only tables").containsExactly("arenas/list.json");
+    }
+
+    @Test
+    @DisplayName("usedFiles names the folders that this store opened, once each and before it reads them")
+    void usedFiles() throws Exception {
+        wallets.insert(new Wallet("alice", 1));
+        store.flushAllCaches();
+        store = new JsonStore(folder.resolve("store").toString());
+        List<StoredData> announced = new ArrayList<>();
+        store.beforeOpening(announced::add);
+        store.transactionManagerFor(scope("wired only"));
+        assertThat(store.usedFiles()).as("nothing is open yet").isEmpty();
+
+        store.getOperator(scope, Wallet.class);
+        store.getOperator(scope, Bank.class);
+
+        assertThat(announced).containsExactly(economy());
+        assertThat(store.usedFiles()).containsExactly(economy());
     }
 
     @Test
