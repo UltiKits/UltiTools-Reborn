@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712) and [7.13](#713).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712), [7.13](#713) and [7.14](#714).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -43,7 +43,8 @@ As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Centr
 As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
 As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
 As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
-As of `7.13.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
+As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
+As of `7.14.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -905,6 +906,37 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.14
+
+If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Placeholders (7.14)
+
+### Players (7.14)
+
+- As of 7.14.0, modules and connected external plugins can register on/off switches that each player sets for
+  themselves, and the framework stores what each player chose. Inject `PlayerToggles` or, in an external plugin, get it
+  from `UltiToolsAPI.getBeanRegistry(this)`. Nothing changes for code that does not use it.
+  - The first registered toggle creates the table `ultitools_player_toggles` in the configured data store. A server
+    without toggles gets no table. Older UltiTools versions ignore the table, and what players chose is still there after
+    returning to 7.14.0.
+  - Servers that share one database share the choices. If a player is online on two of them at once, a choice made on one
+    reaches the other at the latest when the player joins there again. Code there gets it at once with
+    `PlayerToggle.storedChoice`.
+  - A toggle answers with its default value while a player's choice is unknown, for example because the database cannot be
+    read. If that could cost the player something, set the safe answer with `whenUnavailable`.
+
+### Storage (7.14)
+
+### User interfaces and messages (7.14)
+
+### Module loading and components (7.14)
+
+### Test kit (7.14)
+
 ## 7.13
 
 If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
@@ -1034,8 +1066,6 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   code and give it its own settings.
 - As of 7.13.1, with `-DsocksProxyHost` the panel connection goes through that proxy, as the framework's other requests
   already did. Previously it connected directly. Without that option nothing changes.
-
-#### Logging (7.13.1)
 
 ### Commands (7.13)
 
@@ -2980,7 +3010,8 @@ existing changes, and code that already does the same can stay.
   can call it on the server thread without their own dependency on PlaceholderAPI, and an external plugin does not have
   to be connected. Insert the result as a value, never into a MiniMessage template. A hook of your own can stay.
 - As of 7.10.0, modules and connected external plugins can inject `RecipeService`. Recipes registered with it are
-  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. Recipes added with
+  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. As of 7.13.1, they are
+  not removed when the server stops with players online (see [Recipes (7.13.1)](#recipes-7131)). Recipes added with
   `Bukkit.addRecipe` behave as before.
 
 As of 7.10.0, `TeleportService#teleportNow` and `TeleportService#startWarmup` report whether a teleport
@@ -3204,6 +3235,8 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.12.1 | `71201` |
 | 7.12.2 | `71202` |
 | 7.13.0 | `71300` |
+| 7.13.1 | `71301` |
+| 7.14.0 | `71400` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
