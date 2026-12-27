@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 
 import com.google.common.base.Equivalence;
@@ -32,6 +33,7 @@ import com.ultikits.ultitools.manager.JsonTransactionManager;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Json Data store.
@@ -128,18 +130,28 @@ public class JsonStore implements DataStore {
      * record. An identity whose checkpoint
      * fails keeps its changed entries pending and does not stop the others; the first failure is
      * rethrown afterwards with the rest suppressed. The first VirtualMachineError takes precedence.
+     * An identity whose files are held, for example by {@link #snapshot}, waits for the next round, so that the others
+     * do not have to wait with it.
      */
     void flushAllCaches() {
-        checkpointEveryIdentity();
+        checkpointEveryIdentity(false);
     }
 
-    private void checkpointEveryIdentity() {
+    private void checkpointEveryIdentity(boolean wait) {
         Throwable failure = null;
         boolean fatalSeen = false;
         for (JsonTransactionManager manager : transactionManagers.values()) {
             try {
                 JsonIdentity identity = manager.journalIdentity();
-                identity.checkpoint();
+                if (wait) {
+                    identity.checkpoint();
+                } else if (identity.checkpointMutex().tryLock()) {
+                    try {
+                        identity.checkpoint();
+                    } finally {
+                        identity.checkpointMutex().unlock();
+                    }
+                }
             } catch (VirtualMachineError fatal) {
                 failure = fatalSeen ? keepFirst(failure, fatal) : keepFirst(fatal, failure);
                 fatalSeen = true;
@@ -336,6 +348,26 @@ public class JsonStore implements DataStore {
                 key -> new JsonTransactionManager(JsonIdentity.atRoot(key, root)));
     }
 
+    /**
+     * Copies all tables below {@code root} into the zip file {@code target}, as of one instant, and checks the copy.
+     * Works with or without an open table, and replays a journal that a crash left, as the first use of a table does.
+     *
+     * @param root    a module's folder in this store, or the {@code data} folder of an external plugin
+     * @param target  the new file
+     * @param stopped ends the copy with a {@link java.util.concurrent.CancellationException} when it turns true
+     * @return the rows of each table, and the files that cannot be read as JSON
+     * @throws DataAccessException if the data cannot be read or flushed
+     * @throws IOException         if {@code target} cannot be written
+     */
+    @ApiStatus.Internal
+    public JsonSnapshot.Copy snapshot(Path root, Path target, BooleanSupplier stopped) throws IOException {
+        // The same identity as in locationFor, whether or not its owner has opened a table yet.
+        Path parent = root.toAbsolutePath().normalize().getParent();
+        String identity = parent.equals(Paths.get(storeLocation).toAbsolutePath().normalize())
+                ? root.getFileName().toString() : canonicalPath(parent.toFile());
+        return JsonSnapshot.copy(transactionManagerFor(identity, root).journalIdentity(), target, stopped);
+    }
+
     private static String canonicalPath(File dataFolder) {
         if (dataFolder == null) {
             return null;
@@ -355,7 +387,7 @@ public class JsonStore implements DataStore {
     @Override
     public void destroyAllOperators() {
         locations.clear();
-        checkpointEveryIdentity();
+        checkpointEveryIdentity(true);
     }
 
     @Override

@@ -110,11 +110,11 @@ logging:
   redact-sensitive-commands: true
 
 snapshots:
-  # Saves a checked copy of all UltiTools data (SQLite) in plugins/UltiTools/snapshots: once a day, keeping 3,
+  # Saves a checked copy of all UltiTools data (SQLite or JSON) in plugins/UltiTools/snapshots: once a day, keeping 3,
   # and before a changed version of a module or plugin starts, keeping 2.
   # They use 5 times the size of the data, and 6 times while one is saved: about 500 MB for 100 MB of data. Data over 1 GB is not saved.
   # MySQL data is not saved. false turns this off after /ul reload. To keep one for good, rename its folder.
-  # 把 UltiTools 管的全部数据（SQLite）存一份核对过的副本到 plugins/UltiTools/snapshots：每天一份，保留 3 份；
+  # 把 UltiTools 管的全部数据（SQLite 或 JSON）存一份核对过的副本到 plugins/UltiTools/snapshots：每天一份，保留 3 份；
   # 模块或插件换了版本、启动之前再存一份，保留 2 份。
   # 共占数据大小的 5 倍，正在存时 6 倍：数据 100 MB 时约 500 MB。超过 1 GB 的数据不存。
   # MySQL 的数据不存。设为 false 并执行 /ul reload 即可关闭。想长期留某一份，把它的文件夹改个名字。

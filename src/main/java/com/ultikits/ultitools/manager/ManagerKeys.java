@@ -55,6 +55,7 @@ public final class ManagerKeys {
     static final MessageKey SNAPSHOT_SAVED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.saved");
     static final MessageKey SNAPSHOT_DAMAGED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.damaged");
     static final MessageKey SNAPSHOT_NOT_COPIED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.not_copied");
+    static final MessageKey SNAPSHOT_INCOMPLETE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.incomplete");
     static final MessageKey SNAPSHOT_GOOD_COPY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.good_copy");
     static final MessageKey SNAPSHOT_NO_GOOD_COPY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.no_good_copy");
     static final MessageKey SNAPSHOT_NO_SPACE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "snapshot.no_space");

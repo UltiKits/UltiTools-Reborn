@@ -127,7 +127,7 @@ class DataSnapshotsTest {
     }
 
     private DataSnapshots snapshots(Plugin... plugins) {
-        return snapshots(() -> DataSnapshots.sqliteFiles(data, installed, plugins));
+        return snapshots(() -> DataSnapshots.dataFiles(data, store instanceof JsonStore, installed, plugins));
     }
 
     private static Map<String, String> versions(String wallet) {
@@ -500,17 +500,17 @@ class DataSnapshotsTest {
     }
 
     @Test
-    @DisplayName("nothing happens when switched off, without data, and on JSON or MySQL")
+    @DisplayName("nothing happens when switched off, without data, and on MySQL")
     void nothingToDo() throws Exception {
         snapshots().saveDaily();
         stoppedModule("wallet", 1);
         enabled = false;
         snapshots().saveDaily();
         enabled = true;
-        for (Class<? extends DataStore> other : List.of(JsonStore.class, MysqlDataStore.class)) {
-            store = mock(other);
-            snapshots().saveDaily();
-        }
+        DataStore sqlite = store;
+        store = mock(MysqlDataStore.class);
+        snapshots().saveDaily();
+        store = sqlite;
         enabled = false;
         start("1.2.0").check();
 
@@ -533,7 +533,7 @@ class DataSnapshotsTest {
 
         assertThat(Files.exists(in(folders().getFirst(), "modules/wallet.db.snapshot"))).isNotEqualTo(inUse);
         assertThat(lines(Level.WARNING)).hasSize(inUse ? 1 : 0).allSatisfy(line -> assertThat(line)
-                .contains("could not be copied (it is not in WAL mode", "There is no earlier copy"));
+                .contains("could not be copied (it is not in WAL mode", "There is no earlier good copy"));
     }
 
     @Test
@@ -558,6 +558,97 @@ class DataSnapshotsTest {
         snapshots.saveDaily();
         assertThat(folders()).as("nothing starts after the stop").isEmpty();
         assertThat(count(module("wallet"), "SELECT COUNT(*) FROM wallets")).isEqualTo(300_000);
+    }
+
+    /** A table folder of JSON data that no one has opened. */
+    private Path json(Path folder, String... rows) throws IOException {
+        Path table = Files.createDirectories(folder.resolve("wallets"));
+        for (String row : rows) {
+            Files.writeString(table.resolve(row + ".json"), "{\"id\": \"" + row + "\"}");
+        }
+        return table;
+    }
+
+    @Test
+    @DisplayName("JSON data of modules and external plugins is saved as one zip file each; a data folder of a plugin's own is not")
+    void jsonData() throws Exception {
+        store = new JsonStore(data.resolve("data").toString());
+        json(data.resolve("data/wallet"), "alice", "bob");
+        Path shop = root.resolve("plugins/MyShop");
+        json(shop.resolve("data"), "carol");
+        Files.createDirectories(shop.resolve("data/.ultitools-journal"));
+        Path own = root.resolve("plugins/OwnFiles");
+        json(own.resolve("data"), "private");
+        installed = Map.of("framework", "7.14.0", "module:wallet", "1.3.0", "plugin:MyShop", "2.0");
+
+        snapshots(plugin("MyShop", shop, List.of("UltiTools"), List.of()),
+                plugin("OwnFiles", own, List.of("UltiTools"), List.of())).saveDaily();
+
+        JsonObject list = list("2026-12-28_040512-daily");
+        assertThat(list.get("storage").getAsString()).isEqualTo("json");
+        list.getAsJsonArray("entries").forEach(entry ->
+                assertThat(entry.getAsJsonObject().remove("bytes").getAsLong()).isPositive());
+        assertThat(list.get("entries")).isEqualTo(JsonParser.parseString("""
+                [{"owner": "module:wallet", "version": "1.3.0", "status": "complete",
+                  "source": "plugins/UltiTools/data/wallet", "file": "modules/wallet.json.zip",
+                  "rows": {"wallets": 2}, "problem": null},
+                 {"owner": "plugin:MyShop", "version": "2.0", "status": "complete",
+                  "source": "plugins/MyShop/data", "file": "plugins/MyShop.json.zip",
+                  "rows": {"wallets": 1}, "problem": null}]"""));
+        assertThat(in("2026-12-28_040512-daily", "modules/wallet.json.zip")).isRegularFile();
+        assertThat(Files.readString(in("2026-12-28_040512-daily", "RESTORE.txt")))
+                .contains("  modules/wallet.json.zip  ->  plugins/UltiTools/data/wallet\n", ".ultitools-journal");
+        assertThat(lines(Level.WARNING)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("unreadable JSON files are named, and the last complete snapshot stays until all can be read")
+    void incompleteJson() throws Exception {
+        store = new JsonStore(data.resolve("data").toString());
+        Path table = json(data.resolve("data/wallet"), "alice", "bob");
+        DataSnapshots snapshots = snapshots();
+        snapshots.saveDaily();
+        String good = folders().getFirst();
+        Files.writeString(table.resolve("bob.json"), "{ half");
+
+        for (int day = 0; day < 5; day++) {
+            nextDay();
+            snapshots.saveDaily();
+        }
+
+        assertThat(folders()).contains(good).hasSize(4);
+        JsonObject entry = list(folders().getLast()).getAsJsonArray("entries").get(0).getAsJsonObject();
+        assertThat(entry.get("status").getAsString()).isEqualTo("incomplete");
+        assertThat(entry.get("problem").getAsString()).isEqualTo("wallets/bob.json");
+        assertThat(entry.get("file").getAsString()).isEqualTo("modules/wallet.json.zip");
+        assertThat(lines(Level.WARNING)).hasSize(5).allSatisfy(line -> assertThat(line).startsWith(
+                "The data snapshot has wallet, but plugins/UltiTools/data/wallet contains files that are not valid JSON.")
+                .contains(": wallets/bob.json. The last good copy is in plugins/UltiTools/snapshots/" + good + ","));
+
+        json(data.resolve("data/wallet"), "bob");
+        nextDay();
+        snapshots.saveDaily();
+        assertThat(folders()).doesNotContain(good).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("a changed version saves JSON data too, and more than 1 GB is not saved")
+    void jsonBeforeAnUpgrade() throws Exception {
+        store = new JsonStore(data.resolve("data").toString());
+        Path table = json(data.resolve("data/wallet"), "alice");
+        start("1.2.0").check();
+
+        start("1.3.0");
+
+        assertThat(upgrades()).hasSize(2);
+        assertThat(list(upgrades().getLast()).get("storage").getAsString()).isEqualTo("json");
+        try (var large = new RandomAccessFile(table.resolve("large.json").toFile(), "rw")) {
+            large.setLength(DataSnapshots.MAX_BYTES + 1);
+        }
+        nextDay();
+        snapshots().saveDaily();
+        assertThat(folders()).filteredOn(name -> name.endsWith("-daily")).hasSize(1);
+        assertThat(lines(Level.WARNING)).singleElement().asString().contains("more than 1 GB");
     }
 
     @Test
@@ -724,7 +815,7 @@ class DataSnapshotsTest {
                     : List.of("Vault"), "Soft".equals(name) ? List.of("UltiTools") : List.of()));
         }
 
-        assertThat(DataSnapshots.sqliteFiles(data, Map.of(), plugins.toArray(Plugin[]::new)))
+        assertThat(DataSnapshots.dataFiles(data, false, Map.of(), plugins.toArray(Plugin[]::new)))
                 .extracting(DataSnapshots.Source::owner).containsExactly("plugin:Hard", "plugin:Soft");
     }
 
