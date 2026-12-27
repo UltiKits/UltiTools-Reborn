@@ -274,5 +274,16 @@ class VersionComparatorUtilTest {
             assertThat(VersionComparatorUtil.compare("1.0.0-a", "1.0.0-b")).isLessThan(0);
             assertThat(VersionComparatorUtil.compare("1.0.0-A", "1.0.0-b")).isLessThan(0); // 忽略大小写
         }
+
+        @Test
+        @DisplayName("构建元数据（+后缀）不影响版本顺序")
+        void shouldIgnoreBuildMetadata() {
+            // Semantic Versioning 2.0, section 10: build metadata does not change precedence
+            assertThat(VersionComparatorUtil.compare("1.2.1+paper", "1.2.0")).isGreaterThan(0);
+            assertThat(VersionComparatorUtil.compare("1.2.1+paper", "1.2.1")).isEqualTo(0);
+            assertThat(VersionComparatorUtil.compare("1.2.1+paper", "1.2.2")).isLessThan(0);
+            assertThat(VersionComparatorUtil.compare("1.2.1+a", "1.2.1+b")).isEqualTo(0);
+            assertThat(VersionComparatorUtil.compare("v1.2.1+paper", "1.2.0")).isGreaterThan(0);
+        }
     }
 }

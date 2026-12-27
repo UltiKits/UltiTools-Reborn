@@ -48,8 +48,8 @@ public final class VersionComparatorUtil {
         if (v2 == null) v2 = "";
 
         // Strip a leading v or V.
-        v1 = stripPrefix(v1);
-        v2 = stripPrefix(v2);
+        v1 = stripBuildMetadata(stripPrefix(v1));
+        v2 = stripBuildMetadata(stripPrefix(v2));
 
         // Split the version into segments.
         String[] parts1 = v1.split("[.\\-]");
@@ -97,6 +97,15 @@ public final class VersionComparatorUtil {
             return version.substring(1);
         }
         return version;
+    }
+
+    /**
+     * Strips build metadata: everything from the first {@code +} on. As in Semantic Versioning 2.0
+     * section 10, {@code 1.2.1+paper} has the same precedence as {@code 1.2.1}.
+     */
+    private static String stripBuildMetadata(String version) {
+        int plus = version.indexOf('+');
+        return plus >= 0 ? version.substring(0, plus) : version;
     }
 
     /**
