@@ -70,12 +70,17 @@ public final class CommandTestSupport {
     /** Models Paper's requirement-filtered client tree; this is not the full server completion dispatcher. */
     public static List<String> clientSuggestions(CommandDispatcher<CommandSourceStack> server, String input,
             CommandSourceStack source) {
+        var client = client(server, source);
+        return client.getCompletionSuggestions(client.parse(input, source)).join().getList().stream()
+                .map(suggestion -> suggestion.getText()).toList();
+    }
+
+    static CommandDispatcher<CommandSourceStack> client(CommandDispatcher<CommandSourceStack> server, CommandSourceStack source) {
         var client = new CommandDispatcher<CommandSourceStack>();
         for (var node : server.getRoot().getChildren()) {
             if (node.canUse(source)) client.getRoot().addChild(clientNode(node, source));
         }
-        return client.getCompletionSuggestions(client.parse(input, source)).join().getList().stream()
-                .map(suggestion -> suggestion.getText()).toList();
+        return client;
     }
 
     private static CommandNode<CommandSourceStack> clientNode(CommandNode<CommandSourceStack> node, CommandSourceStack source) {

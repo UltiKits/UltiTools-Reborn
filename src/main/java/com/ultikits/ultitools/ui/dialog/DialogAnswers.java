@@ -101,11 +101,12 @@ public final class DialogAnswers {
         if (id == null) {
             throw new IllegalArgumentException("Missing option id for " + input.key());
         }
-        int index = Integer.parseInt(id);
-        if (index < 0 || index >= input.options().size() || !Integer.toString(index).equals(id)) {
-            throw new IllegalArgumentException("Unknown option id for " + input.key());
+        for (int index = 0; index < input.options().size(); index++) {
+            if (Integer.toString(index).equals(id)) {
+                return input.options().get(index).value();
+            }
         }
-        return input.options().get(index).value();
+        throw new IllegalArgumentException("Unknown option id for " + input.key());
     }
 
     private static double number(DialogResponseView response, String key) {

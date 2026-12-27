@@ -43,6 +43,29 @@ class ExternalPluginServerIT {
         server.assertNoErrors();
     }
 
+    /** Paper 26.3 rereads every online player's advancements from disk when a recipe is added or removed. */
+    @Test
+    void recipeChangesKeepAdvancementsThatWereNotStoredYet(RealServer server) {
+        TestPlayer keeper = server.join("Keeper");
+        assertThat(server.console("testkitexternalrecipes list")).isEqualTo("owned=false direct=false");
+
+        server.console("advancement grant Keeper only minecraft:story/mine_stone");
+        assertThat(server.console("testkitexternalrecipes register-owned")).isEqualTo("owned=true direct=false");
+        assertKeeperHas(server, "story/mine_stone");
+
+        server.console("advancement grant Keeper only minecraft:story/upgrade_tools");
+        assertThat(server.console("testkitexternalrecipes unregister")).isEqualTo("owned=false direct=false");
+        assertKeeperHas(server, "story/mine_stone");
+        assertKeeperHas(server, "story/upgrade_tools");
+        keeper.disconnect();
+        server.assertNoErrors();
+    }
+
+    private static void assertKeeperHas(RealServer server, String advancement) {
+        assertThat(server.console("execute if entity @a[name=Keeper,advancements={minecraft:" + advancement + "=true}]"))
+                .as(advancement).contains("Test passed");
+    }
+
     @Test
     void optionalParametersAndWorldNamesWorkOnPaper(RealServer server) {
         assertThat(server.console("testkitexternalfixture deposit 5")).isEqualTo("deposit 5 null");

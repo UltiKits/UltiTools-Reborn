@@ -25,6 +25,11 @@ import org.jetbrains.annotations.NotNull;
  * }
  * }</pre>
  *
+ * <p>Each change makes the server resend its data to all online players. While players are online, UltiTools
+ * also stores them before each change, because Paper 26.3 would otherwise discard advancements that were not
+ * stored yet. Register recipes while the owner loads where possible. When the server stops with players
+ * online, the recipes are not removed; they end with the process.
+ *
  * <p>Every method must be called on the server thread. Recipes registered directly with Bukkit are
  * not tracked. A set of recipes that never changes can also ship as a data pack.
  *
