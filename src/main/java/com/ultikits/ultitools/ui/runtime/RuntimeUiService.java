@@ -42,6 +42,8 @@ final class RuntimeUiService implements UiService, ContainerHost {
     boolean unloaded;
     boolean unloading;
     @Nullable Thread unloadingThread;
+    /** When a restored screen was last reported, on the runtime's monotonic clock. */
+    @Nullable Long restoredWarningAt;
     private final List<PendingDelivery> pendingDeliveries = new ArrayList<>();
     private final Function<Player, InventoryHold> holds;
 

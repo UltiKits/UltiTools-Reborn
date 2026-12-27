@@ -36,6 +36,7 @@ import org.jetbrains.annotations.Nullable;
 /** Shared registration, lifecycle and ordered execution for all owners' UI services. */
 @ApiStatus.Internal
 public final class UiRuntime implements AutoCloseable {
+    private static final long RESTORED_WARNING_NANOS = Duration.ofMinutes(10).toNanos();
     final Object lock = new Object();
     final Scheduler scheduler;
     final ContainerRuntime containers;
@@ -360,6 +361,24 @@ public final class UiRuntime implements AutoCloseable {
 
     /** Returns defensive copies of the last drawn bound slots. */
     public Map<GridSlot, ItemStack> picture(GridSession session) { return ownGrid(session).pictureCopy(); }
+
+    /**
+     * Tells the operator that a screen's slots were changed by something other than the framework and put back.
+     * Each owner gets at most one warning in ten minutes.
+     */
+    public void slotsRestored(GridSession session, int slots) {
+        RuntimeUiService service = ownGrid(session).service;
+        long now = nanoTime.getAsLong();
+        synchronized (lock) {
+            if (service.restoredWarningAt != null && now - service.restoredWarningAt < RESTORED_WARNING_NANOS) { return; }
+            service.restoredWarningAt = now;
+        }
+        log(new LogRecord(Level.WARNING, "Something other than UltiTools changed " + slots
+                + (slots == 1 ? " slot" : " slots") + " of a chest screen of " + service.owner() + " shown to "
+                + session.viewer().getName() + ". The screen was restored; check the items of this player."
+                + " Look for a plugin that sorts or moves items in open inventories and make it skip this screen."
+                + " Further changes to screens of " + service.owner() + " are not reported for 10 minutes."));
+    }
 
     private RuntimeGridSession ownGrid(GridSession session) {
         Objects.requireNonNull(session, "session");

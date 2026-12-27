@@ -13,6 +13,7 @@ import com.ultikits.ultitools.ui.SlotBinding;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
 import com.ultikits.ultitools.ui.runtime.SessionScreen;
+import com.ultikits.ultitools.ui.runtime.UiRuntime;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -40,6 +41,8 @@ public final class ChestMenuScreen implements SessionScreen {
     private final Map<GridSlot, Long> leftClicks = new HashMap<>();
     private final Map<Object, TaskHandle> drags = new HashMap<>();
     private final ItemStack[] icons;
+    /** Each slot as the server stored it after the framework's last write; {@code null} is an empty slot. */
+    private final ItemStack[] drawn;
     private Object renderVersion;
     private Inventory inventory;
     private Grid grid;
@@ -57,6 +60,7 @@ public final class ChestMenuScreen implements SessionScreen {
         this.grid = grid;
         this.title = title;
         icons = new ItemStack[grid.rows() * Grid.COLUMNS];
+        drawn = new ItemStack[icons.length];
         inventory = Bukkit.createInventory(this, icons.length, title);
     }
 
@@ -74,6 +78,38 @@ public final class ChestMenuScreen implements SessionScreen {
         }
         return icons;
     }
+
+    /** Writes one slot of a screen that {@link #restore(UiRuntime)} has just checked. */
+    void draw(GridSlot slot, ItemStack item) {
+        int index = slot.index();
+        if (same(drawn[index], item)) { return; }
+        inventory.setItem(index, item.clone());
+        // Paper limits the amount, so compare later contents with what it stored, not with the requested stack.
+        drawn[index] = copy(inventory.getItem(index));
+    }
+
+    /** Puts back every slot that differs from the last drawing, and reports it: the framework did not change it. */
+    void restore(UiRuntime runtime) {
+        int changed = restore(inventory);
+        if (changed > 0) { runtime.slotsRestored(session, changed); }
+    }
+
+    private int restore(Inventory target) {
+        int changed = 0;
+        for (int index = 0; index < drawn.length; index++) {
+            if (!same(drawn[index], target.getItem(index))) {
+                target.setItem(index, copy(drawn[index]));
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    private static boolean same(ItemStack first, ItemStack second) {
+        return isEmpty(first) ? isEmpty(second) : first.equals(second);
+    }
+    private static boolean isEmpty(ItemStack item) { return item == null || item.isEmpty(); }
+    private static ItemStack copy(ItemStack item) { return isEmpty(item) ? null : item.clone(); }
 
     boolean showing(InventoryView view) { return inventory.equals(view.getTopInventory()); }
 
@@ -94,6 +130,8 @@ public final class ChestMenuScreen implements SessionScreen {
                 return null;
             }
             callbacks.shown();
+            // A listener may have rearranged the slots while the screen opened.
+            restore(next);
             return next;
         } catch (Throwable failure) {
             callbacks.interrupted(CloseCause.OPEN_REFUSED);
@@ -169,7 +207,7 @@ public final class ChestMenuScreen implements SessionScreen {
         try {
             Inventory next = openInventory(() -> {
                 Inventory replacement = Bukkit.createInventory(this, grid.rows() * Grid.COLUMNS, nextTitle);
-                replacement.setContents(inventory.getContents());
+                restore(replacement);
                 return replacement;
             });
             if (next != null) {

@@ -358,7 +358,7 @@ Additional 6.x migration differences:
 - Unmatched input retains the framework's existing unknown-command / usage wording.
   Unknown first tokens retain the gated help fallthrough; deeper failures list usages from the
   typed tree. Every intermediate node and non-greedy path has an `args` fallback (or `args_` if
-  that name is already used). Such fallbacks can make otherwise-invalid input appear valid to
+  a sibling or, as of 7.13.1, an argument before it already uses that name). Such fallbacks can make otherwise-invalid input appear valid to
   the client. They have no custom suggestions and do not ask the server for completion.
   An exact-case unavailable literal is rejected by Brigadier before a framework callback runs;
   the framework handles that syntax event through the same reply path. Through 7.2, unavailable
@@ -918,12 +918,39 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### Commands (7.13.1)
 
+- As of 7.13.1, a `@CmdMapping` format that uses the name of a required parameter more than once, such as
+  `swap <key> <count> <key>`, logs one warning at registration for each repeated name. It names the module or external
+  plugin, the method and the format. Before, nothing was logged. The command still registers and runs, and the method
+  still receives only the last value; the earlier ones are lost. `transfer <player> <amount> <player>` therefore acts on
+  the second player only. If you see the warning, give each placeholder its own name and its own `@CmdParam`.
+- As of 7.13.1, two arguments on one path of a `@CmdMapping` command never share a name in the command tree that players
+  receive. Before, typing such a command could close the player's game. In that tree, and in the output of
+  `minecraft:help`, the later one has a trailing underscore, such as `<key_>`. A client that shows the argument name shows
+  this one. The `args` entry that the framework adds for surplus text is renamed in the same way after
+  a parameter named `args`, also in a correct format such as `over <args> <count>`. Usage replies, generated help and the
+  values that methods receive do not change. No action is needed. Trees that you build yourself in a `BrigadierCommand`
+  are sent as you wrote them.
 - As of 7.13.1, tab completion of a command input that contains a control character returns no suggestions, and your
   suggestion code is not called. This holds for annotation commands and hand-written Brigadier commands, of modules and
   of connected external plugins, but not for a redirect into another command tree. All other completions are unchanged.
   No action is needed.
 
 #### User interfaces and messages (7.13.1)
+
+- As of 7.13.1, a chest screen is drawn once more right after it opens, also when it opens again under a new title.
+  Icons and bound slots then show in their own slots, even if another plugin moved them while the screen opened.
+
+- As of 7.13.1, when a slot of an open chest screen was changed by something other than the framework, the framework
+  restores that slot before the next redraw and when the screen closes. It logs one warning that names the module or
+  plugin the screen belongs to, the player and the number of slots. Each module or plugin gets at most one such warning
+  in ten minutes. Previously the slot was overwritten at some later redraw, and nothing was logged.
+  - **Operators:** if you see this warning, look for a plugin that sorts or moves items in open inventories, and make
+    it skip the screens of the module or plugin that the warning names.
+  - **Module authors and external plugin developers:** nothing to do, unless your code writes to the inventory of a
+    framework screen directly. Such a change no longer survives the next redraw and now logs this warning. Use
+    `GridSession.update` or the bound `SlotContainer` instead.
+  - This applies to the screens of modules and of external plugins connected with `UltiToolsAPI.connect(this)`. Screens
+    that a plugin opens with `Bukkit.createInventory` are not affected.
 
 - As of 7.13.1, a message key that has no text in the requested, the fallback or the source language logs one warning per
   key, which names the first language in which it was missing. Before, it logged one for each requested language. The
@@ -980,6 +1007,16 @@ This patch only fixes defects and adds no API for modules or plugins to call.
 
 #### UltiCloud and mail (7.13.1)
 
+- As of 7.13.1, `sendEmailAsync`, `sendHtmlEmailAsync` and `sendVerificationCodeEmailAsync` of the default
+  `EmailService` send on the framework's own threads, at most four emails at the same time. Further emails wait. Before,
+  they ran on the JVM's common pool, `ForkJoinPool.commonPool()`. An email that is not finished when the server stops
+  may be lost, as before. Module authors and connected external plugins need no code change. A replacement
+  `EmailService` implementation is not affected.
+  - A waiting email reads the settings when its turn comes. If `email.enable` is `false` by then, it returns `false`.
+  - Known limitation: when the mail server stops receiving in the middle of a very large email, that send ends only
+    when the connection does. An asynchronous email uses one of the four places until then.
+- As of 7.13.1, the delayed close of an UltiCloud connection runs on a thread of its own instead of the JVM's common
+  pool. Nothing needs to change.
 - As of 7.13.1, email over SSL or STARTTLS uses Java's default certificate settings, as they were fixed when the server
   process first used them. Previously it followed the process-wide settings, which other
   plugins can replace while the server runs. If your mail server uses a certificate that Java does not trust, such as a
