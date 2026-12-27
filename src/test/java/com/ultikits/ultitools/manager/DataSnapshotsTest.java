@@ -393,6 +393,31 @@ class DataSnapshotsTest {
         assertThat(folders()).doesNotContain(good).hasSize(3);
     }
 
+    @Test
+    @DisplayName("a copy that was written without an error but fails its check is not kept")
+    void copyFailsItsCheck() throws Exception {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + module("wallet"));
+             var statement = connection.createStatement()) {
+            statement.execute("PRAGMA journal_mode=WAL");
+            statement.execute("CREATE TABLE wallets (id TEXT PRIMARY KEY, money INTEGER)");
+            statement.execute("INSERT INTO wallets (id) VALUES ('alice')");
+            // A row without a value that the table requires. SQLite copies it as it is; only its check reports it.
+            statement.execute("PRAGMA writable_schema=ON");
+            statement.execute("UPDATE sqlite_master SET sql = 'CREATE TABLE wallets (id TEXT PRIMARY KEY, money INTEGER NOT NULL)'"
+                    + " WHERE name = 'wallets'");
+            statement.execute("PRAGMA writable_schema=RESET");
+        }
+        stoppedModule("guilds", 5);
+
+        snapshots().saveDaily();
+
+        JsonObject entry = list(folders().getFirst()).getAsJsonArray("entries").get(1).getAsJsonObject();
+        assertThat(entry.get("owner").getAsString()).isEqualTo("module:wallet");
+        assertThat(entry.get("status").getAsString()).isEqualTo("failed");
+        assertThat(entry.get("problem").getAsString()).contains("the copy failed its check: NULL value in wallets.money");
+        assertThat(in(folders().getFirst(), "modules/wallet.db.snapshot")).doesNotExist();
+    }
+
     /** What the framework creates when a module opens its database and there is none. */
     private void emptyDatabase() throws Exception {
         for (String suffix : List.of("", "-wal", "-shm")) {
