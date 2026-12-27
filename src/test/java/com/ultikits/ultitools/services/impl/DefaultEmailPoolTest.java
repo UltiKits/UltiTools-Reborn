@@ -193,9 +193,10 @@ class DefaultEmailPoolTest {
         final List<Socket> connections = new CopyOnWriteArrayList<>();
         // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- loopback test server.
         final ServerSocket listener = new ServerSocket(0, 500, InetAddress.getByName("localhost"));
+        private final Thread acceptor;
 
         HoldingServer() throws IOException {
-            Thread.ofVirtual().start(() -> {
+            acceptor = Thread.ofVirtual().start(() -> {
                 while (!listener.isClosed()) {
                     try {
                         connections.add(listener.accept());
@@ -217,8 +218,9 @@ class DefaultEmailPoolTest {
         }
 
         @Override
-        public void close() throws IOException {
+        public void close() throws IOException, InterruptedException {
             listener.close();
+            acceptor.join(); // It can still accept one more connection after the listener is closed.
             for (Socket connection : connections) {
                 connection.close();
             }

@@ -24,11 +24,13 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManagerFactory;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -37,9 +39,11 @@ import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.utils.FrameworkTls;
+import com.ultikits.ultitools.utils.TestHelper;
 
 @DisplayName("Encrypted mail goes only to the server named in email.smtp.host")
 @Timeout(value = 90, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class DefaultEmailTlsTest {
     private static final String STORE_PASSWORD = "changeit";
     private static final String HOST_REASON = "the server's certificate is not valid for the name in email.smtp.host.";
@@ -119,7 +123,55 @@ class DefaultEmailTlsTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"STARTTLS", "SSL"})
+    void asynchronousMailIsDeliveredOverAnEncryptedConnection(String mode, @TempDir Path dir) throws Exception {
+        boolean implicit = mode.equals("SSL");
+        KeyStore keys = certificate(dir, "localhost");
+        var keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagers.init(keys, STORE_PASSWORD.toCharArray());
+        var trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trustManagers.init(keys);
+        var context = SSLContext.getInstance("TLSv1.3");
+        context.init(keyManagers.getKeyManagers(), trustManagers.getTrustManagers(), null);
+
+        // Static mocks apply to one thread only, and these emails are sent on others.
+        SSLSocketFactory previous = replaceFrameworkFactory(context.getSocketFactory());
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- loopback test server; TLS starts on the accepted connection.
+        try (var listener = new ServerSocket(0, 5, InetAddress.getByName("localhost"));
+             var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            when(TestHelper.mockUltiToolsInstance().getConfig()).thenReturn(config(listener.getLocalPort(), implicit));
+            var service = new DefaultEmailService();
+            var messageSeen = executor.submit(() -> serveAll(listener, context, implicit));
+
+            boolean text = service.sendEmailAsync("user@example.invalid", "Subject", "Text").get(20, TimeUnit.SECONDS);
+            assertThat(text).as("text, last error: %s", service.getLastError()).isTrue();
+            boolean html = service.sendHtmlEmailAsync("user@example.invalid", "Subject", "<p>Text</p>").get(20, TimeUnit.SECONDS);
+            assertThat(html).as("HTML, last error: %s", service.getLastError()).isTrue();
+
+            listener.close();
+            assertThat(messageSeen.get(15, TimeUnit.SECONDS)).as("message received").isTrue();
+        } finally {
+            replaceFrameworkFactory(previous);
+        }
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // The framework offers no way to replace its settings.
+    private static SSLSocketFactory replaceFrameworkFactory(SSLSocketFactory factory) throws ReflectiveOperationException {
+        var field = FrameworkTls.class.getDeclaredField("socketFactory");
+        field.setAccessible(true);
+        var previous = (SSLSocketFactory) field.get(null);
+        field.set(null, factory);
+        return previous;
+    }
+
     private static void configure(MockedStatic<UltiTools> framework, int port, boolean implicit) {
+        var plugin = mock(UltiTools.class);
+        framework.when(UltiTools::getInstance).thenReturn(plugin);
+        when(plugin.getConfig()).thenReturn(config(port, implicit));
+    }
+
+    private static YamlConfiguration config(int port, boolean implicit) {
         var config = new YamlConfiguration();
         config.set("email.enable", true);
         config.set("email.smtp.host", "localhost");
@@ -128,9 +180,7 @@ class DefaultEmailTlsTest {
         config.set("email.smtp.starttls", !implicit);
         config.set("email.smtp.username", "sender@example.invalid");
         config.set("email.smtp.password", "test-password");
-        var plugin = mock(UltiTools.class);
-        framework.when(UltiTools::getInstance).thenReturn(plugin);
-        when(plugin.getConfig()).thenReturn(config);
+        return config;
     }
 
     private static void check(SSLContext context, boolean implicit, boolean trusted, boolean matches,
