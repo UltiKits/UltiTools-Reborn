@@ -44,12 +44,12 @@ class PlayerHoldsStopTest {
             Bukkit.getPluginManager().disablePlugin(plugin);
             framework.onDisable();
 
-            assertThat(cleared).containsExactly("Bob", "Alice");
             for (PlayerMock player : List.of(alice, bob)) {
                 assertThat(player.getInventory().getItem(40)).isEqualTo(new ItemStack(Material.SHIELD));
                 assertThat(player.getPersistentDataContainer().isEmpty()).as("no record left").isTrue();
             }
         });
+        assertThat(cleared).as("both hosts cleaned up themselves").containsExactly("Bob", "Alice");
     }
 
     private static PlayerMock player(String name) {

@@ -92,20 +92,6 @@ import org.mockito.MockedStatic;
 class PlayerHoldsTest {
     private static final NamespacedKey HOLD = new NamespacedKey("ultitools", "player_hold");
 
-    /** MockBukkit neither saves players nor lets a death be cancelled. */
-    private static final class TestPlayer extends PlayerMock {
-        private boolean dead;
-        private boolean broken;
-
-        TestPlayer(ServerMock server, String name, UUID id) { super(server, name, id); }
-        @Override public boolean isDead() { return dead; }
-        @Override public void saveData() { /* Nothing reads it. */ }
-        @Override public void setLevel(int level) {
-            if (broken) { throw new IllegalStateException("another plugin"); }
-            super.setLevel(level);
-        }
-    }
-
     @TempDir Path folder;
     private ServerMock server;
     private ManualScheduler.Engine clock;
@@ -187,7 +173,7 @@ class PlayerHoldsTest {
     private static void setInstance(UltiTools instance) {
         try {
             var field = UltiTools.class.getDeclaredField("ultiTools");
-            field.setAccessible(true);
+            field.setAccessible(true); // NOPMD - the framework has no public way to replace its instance
             field.set(null, instance);
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException(failure);
@@ -987,5 +973,19 @@ class PlayerHoldsTest {
         assertThat(data.get(key("items"), PersistentDataType.BYTE_ARRAY)).hasSizeGreaterThan(65_535);
         assertThat(holds.giveBack(alice)).isTrue();
         assertThat(alice.getInventory().getStorageContents()).containsExactly(books);
+    }
+
+    /** MockBukkit neither saves players nor lets a death be cancelled. */
+    private static final class TestPlayer extends PlayerMock {
+        private boolean dead;
+        private boolean broken;
+
+        TestPlayer(ServerMock server, String name, UUID id) { super(server, name, id); }
+        @Override public boolean isDead() { return dead; }
+        @Override public void saveData() { /* Nothing reads it. */ }
+        @Override public void setLevel(int level) {
+            if (broken) { throw new IllegalStateException("another plugin"); }
+            super.setLevel(level);
+        }
     }
 }

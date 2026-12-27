@@ -236,37 +236,41 @@ final class PlayerHoldManager implements Listener {
     /** @return whether nothing is held any more */
     private boolean giveBack(Player player, Moment moment) {
         if (!PlayerHoldRecord.exists(player)) { return true; }
-        PlayerHoldRecord held;
-        ItemStack[] items;
         try {
-            held = PlayerHoldRecord.read(player);
+            PlayerHoldRecord held = PlayerHoldRecord.read(player);
             if (player.isDead()) {
                 held.asDue().write(player);
                 return false;
             }
-            items = held.readItems(player.getInventory().getContents().length);
+            ItemStack[] items = held.readItems(player.getInventory().getContents().length);
+            if (items != null && (moment == Moment.PLAYING || moment == Moment.STOP)) {
+                endScreens(player);
+                // Closing calls events, in which other plugins can do anything.
+                if (!PlayerHoldRecord.exists(player) || player.isDead()) { return giveBack(player, moment); }
+            }
+            int gone = items == null ? 0 : count(player.getInventory().getContents());
+            restore(player, held, items);
+            if (held.taken() < started) { logLateReturn(player, held, items, gone); }
         } catch (Unreadable unreadable) {
             if (moment == Moment.JOIN || moment == Moment.PLAYING) { report(player, unreadable); }
             return false;
         }
-        if (items != null && (moment == Moment.PLAYING || moment == Moment.STOP)) {
-            // What an open screen still returns belongs to the game: make room for it, so that nothing drops.
-            player.getInventory().clear();
-            player.setItemOnCursor(null);
-            player.closeInventory();
-            if (plugins.uiManager != null) { plugins.uiManager.runtime().settleReturns(player, false); }
-            // Closing calls events, in which other plugins can do anything.
-            if (!PlayerHoldRecord.exists(player) || player.isDead()) { return giveBack(player, moment); }
-        }
-        int gone = items == null ? 0 : count(player.getInventory().getContents());
-        restore(player, held, items);
-        if (held.taken() < started) {
-            log(Level.INFO, "Gave " + player.getName() + " back what " + held.owner() + " had taken on "
-                    + TIME.format(Instant.ofEpochMilli(held.taken())) + ": " + describe(held, items)
-                    + (gone == 0 ? "." : ". This replaced the " + gone + " items the player had."), null);
-        }
         if (moment == Moment.PLAYING) { plugins.owedItems.handOverTo(player); }
         return true;
+    }
+
+    /** What an open screen still returns belongs to the game: makes room for it, so that nothing drops. */
+    private void endScreens(Player player) {
+        player.getInventory().clear();
+        player.setItemOnCursor(null);
+        player.closeInventory();
+        if (plugins.uiManager != null) { plugins.uiManager.runtime().settleReturns(player, false); }
+    }
+
+    private static void logLateReturn(Player player, PlayerHoldRecord held, ItemStack @Nullable [] items, int gone) {
+        log(Level.INFO, "Gave " + player.getName() + " back what " + held.owner() + " had taken on "
+                + TIME.format(Instant.ofEpochMilli(held.taken())) + ": " + describe(held, items)
+                + (gone == 0 ? "." : ". This replaced the " + gone + " items the player had."), null);
     }
 
     /** Calls no event. The record goes last: if anything fails before, all of it can be repeated. */
