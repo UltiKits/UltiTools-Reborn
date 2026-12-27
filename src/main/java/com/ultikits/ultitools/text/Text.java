@@ -15,7 +15,7 @@ import net.kyori.adventure.text.ComponentLike;
  * The set of permitted subtypes may grow in a 7.x minor release. Code outside the framework
  * must not switch over it exhaustively without a {@code default} branch.
  */
-public sealed interface Text permits Text.Literal, Text.Translated {
+public sealed interface Text permits Text.Literal, Text.Translated, ConfigText {
     /** Returns a fixed component, identical for all locales. */
     static Text literal(ComponentLike component) {
         Objects.requireNonNull(component, "component");

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.text.internal;
 
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.LocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
@@ -58,6 +59,9 @@ public final class MessageRenderer {
         Objects.requireNonNull(locale, "locale");
         if (text instanceof Text.Literal literal) {
             return literal.component();
+        }
+        if (text instanceof ConfigText config) {
+            return Component.text(config.raw());
         }
         Text.Translated translated = (Text.Translated) text;
         Catalogue catalogue = catalogues.apply(translated.key().namespace());
