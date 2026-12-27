@@ -634,6 +634,38 @@ class FileOperationTargetConsistencyTest {
         assertNonConfigurable();
     }
 
+    @Test
+    @DisplayName("overlapping alias root: the data snapshots are not listed, read, written or deleted; snapshots-old is")
+    void overlappingAliasRootReachesNoSnapshot() throws Exception {
+        Path framework = buildShadowRootFixture().getParent();
+        for (String folder : new String[] {"snapshots", "snapshots-old"}) {
+            Files.write(Files.createDirectories(framework.resolve(folder).resolve("day")).resolve("X.json.zip"),
+                    "copy".getBytes(StandardCharsets.UTF_8));
+        }
+        Path copy = framework.resolve("snapshots/day/X.json.zip");
+        for (String root : new String[] {"plugins/shadow", "plugins/UltiTools"}) {
+            String path = root + "/snapshots/day/X.json.zip";
+            dispatch(readRequest(path));
+            assertDenied(Capability.FILE_READ, "files.read", path, NOT_ALLOWED);
+            assertNonConfigurable();
+            dispatch(writeRequest(path, "OVERWRITTEN", versionOf(copy)));
+            assertDenied(Capability.FILE_WRITE, "files.write", path, NOT_ALLOWED);
+            assertNonConfigurable();
+            dispatch(deleteRequest(path));
+            assertDenied(Capability.FILE_DELETE, "files.delete", path, NOT_ALLOWED);
+            assertNonConfigurable();
+            dispatch(listRequest(root + "/snapshots"));
+            assertDenied(Capability.FILE_READ, "files.list", root + "/snapshots", NOT_ALLOWED);
+            assertNonConfigurable();
+            assertThat(readText(copy)).isEqualTo("copy");
+
+            dispatch(listRequest(root));
+            assertThat(listedNames()).contains("snapshots-old").doesNotContain("snapshots", "security");
+            dispatch(readRequest(root + "/snapshots-old/day/X.json.zip"));
+            assertThat(okPayload().getAsJsonObject("data").get("content").getAsString()).isEqualTo("copy");
+        }
+    }
+
     // ------------------------------------------------------------------------------------------
     // Fixtures.
     // ------------------------------------------------------------------------------------------

@@ -951,8 +951,12 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   descriptor, so two different builds with the same version, for example of a `-SNAPSHOT`, count as the same. A plugin
   should not open its framework-managed file a second time with its own connection.
 - The first start with 7.14.0 saves a snapshot of all data that it opens, because no earlier version is on record. A
-  module or plugin whose version changed waits for its snapshot before its data is opened. A plugin that is replaced
-  while the server runs gets no snapshot.
+  module or plugin whose version changed waits for its snapshot before its data is opened. That start takes about 0.1
+  seconds longer for each data file, measured as 4.5 seconds for 40 files, and more on a slow disk. The same happens
+  with every new version of UltiTools.
+- No snapshot is saved before a version change if a plugin is replaced while the server runs, or if a module opens its
+  data for the first time while the server stops. The same goes for a return from 7.14.0 to 7.13.1 and back with the
+  same module versions, because 7.13.1 does not record versions. Daily snapshots are saved as usual.
 - Server owners: 3 daily snapshots stay, and 2 from before a version change for each module or plugin. Of three version
   changes of one module in a row, only the snapshots of the last two stay. All together take 5 times the size of the
   data, for example about 500 MB for 100 MB, and 6 times while one is saved. Good copies that stay longer because newer
@@ -969,6 +973,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   to export the data by hand.
 - Each folder has a `RESTORE.txt` with the steps to restore by hand. The data of UltiTools itself, for example the items
   still owed to players and what players switched on or off, goes back as a whole. Rename a folder to keep it for good.
+- The file pages of the panel cannot open the snapshots folder. Copy a snapshot directly on the server.
 - To turn the feature off, add `snapshots.enabled: false` to `plugins/UltiTools/config.yml` and run `/ul reload`. An
   existing file does not get the new key. This also turns off the line for MySQL.
 

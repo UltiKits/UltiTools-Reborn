@@ -186,11 +186,13 @@ class RemoteFileChangesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"plugins/a.jar", "plugins/a.JAR", "plugins/a.sh", "plugins/ops.json", "plugins/.env.local",
-            "plugins/store.jks", "plugins/UltiTools/security/x.txt", "world/x.txt", ".ultikits/x.txt"})
+            "plugins/store.jks", "plugins/UltiTools/security/x.txt", "plugins/UltiTools/snapshots/x.txt", "world/x.txt",
+            ".ultikits/x.txt"})
     @DisplayName("a protected or outside target is refused with the rule, for all three requests")
     void refusedTargetsNameTheRule(String target) throws IOException {
         write("plugins/a.txt", "source\n");
         Files.createDirectories(tmp.resolve("plugins/UltiTools/security"));
+        Files.createDirectories(tmp.resolve("plugins/UltiTools/snapshots"));
         Files.createDirectories(tmp.resolve("world"));
         List<String> before = tree();
         String rule = files.isPathAllowed(target).getMessage();
@@ -207,9 +209,11 @@ class RemoteFileChangesTest {
     void refusedSourcesStay() throws IOException {
         write("plugins/store.p12", "secret");
         write("plugins/data.json", "secret");
+        write("plugins/UltiTools/snapshots/day/X.json.zip", "copy");
         Files.createSymbolicLink(tmp.resolve("plugins/innocent.txt"), tmp.resolve("plugins/data.json"));
         List<String> before = tree();
-        for (String source : new String[] {"plugins/store.p12", "plugins/data.json", "plugins/innocent.txt"}) {
+        for (String source : new String[] {"plugins/store.p12", "plugins/data.json", "plugins/innocent.txt",
+                "plugins/UltiTools/snapshots/day/X.json.zip"}) {
             assertError(move(source, "plugins/out.txt"), "path_not_allowed");
             assertError(copy(source, "plugins/out.txt"), "path_not_allowed");
         }
@@ -782,7 +786,7 @@ class RemoteFileChangesTest {
             "plugins/UltiTools/bootstrap/.contributions-1.tmp", "plugins/UltiTools/bootstrap/datapacks/m.a.zip",
             "plugins/UltiTools/messages/reference/xx.yml", "plugins/sub/data/.ultitools-journal/5.tmp",
             "plugins/sub/data/table.ultitools-journal/tmp/x.part",
-            "plugins/UltiTools/snapshots/2026-12-28_040512-daily/notes.txt"})
+            "plugins/sub/UltiTools/snapshots/2026-12-28_040512-daily/notes.txt"})
     @DisplayName("nothing new gets a name, or a place, whose files the framework deletes by itself")
     void namesTheFrameworkCleansUpAreRefused(String target) throws IOException {
         write("plugins/a.txt", "source\n");
