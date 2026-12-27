@@ -30,10 +30,11 @@ description.
 
 ## Design first for core additions
 
-If you want to add a **new feature or a new public API** to the core
-(`src/main/**` or `pom.xml`), open an issue to discuss the design first. Wait
-for the `design:accepted` label before writing code or opening a pull request.
-Only the project owner, @wisdommen, can skip this step. Other maintainers cannot.
+If you want to add a **new feature or a new public API** to any part of the
+framework, including the test kit, open an issue to discuss the design first.
+Wait for the `design:accepted` label before writing code or opening a pull
+request. Only the project owner, @wisdommen, can skip this step. Other
+maintainers cannot.
 
 1. Describe the problem and the proposed design in the issue. If the
    proposal adds an extension point, explain what needs to live in the
@@ -150,7 +151,8 @@ and body in English only. The `PR spec` check fails if one of these is missing:
 - `Breaking: none`, or what stops working for existing users.
 - `Docs: none`, or a link to the documentation change.
 
-Write each of the last three on its own line, once. Text inside `<!-- -->` does
+Write each of the last three on its own line, once. Start the line with `UAT:`,
+`Breaking:` or `Docs:`, with no bullet or backticks. Text inside `<!-- -->` does
 not count, and neither does a `Closes` line inside backticks or a code block.
 
 In **For every contributor**, preserve each edited file's line endings
@@ -184,5 +186,5 @@ request will be closed.
   request what changed. Please keep "Allow edits by maintainers" on.
 - For larger things, we ask you to make the change.
 - If you do not reply for 14 days, a maintainer may continue the work in a new
-  pull request, keeping your commits and your name on them, or close yours. A
-  closed pull request can be opened again.
+  pull request, keeping your commits and your name on them, or close yours.
+  You can ask us to reopen a closed pull request.

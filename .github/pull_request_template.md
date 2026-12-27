@@ -1,7 +1,7 @@
 ## Accepted issue
 
 <!--
-If you are adding a core feature or public API, enter the issue labeled design:accepted (e.g. #1234). Only the project owner can skip this.
+If you are adding a new feature or public API, including one in the test kit, enter the issue labeled design:accepted (e.g. #1234). Only the project owner can skip this.
 For a change that needs no accepted design, such as a bug fix or documentation, write N/A and why.
 See CONTRIBUTING.md for the design-first policy and for who can write large features.
 -->
