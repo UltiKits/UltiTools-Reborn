@@ -347,10 +347,14 @@ class ListenerManagerTest {
         final List<String> warnings = new ArrayList<>();
         final Handler capture = new Handler() {
             @Override public void publish(LogRecord record) {
-                if (record.getLevel() == Level.WARNING) warnings.add(record.getMessage());
+                if (Level.WARNING.equals(record.getLevel())) warnings.add(record.getMessage());
             }
-            @Override public void flush() {}
-            @Override public void close() {}
+            @Override public void flush() {
+                // Warnings are recorded immediately.
+            }
+            @Override public void close() {
+                // The in-memory capture owns no resources.
+            }
         };
 
         @BeforeEach
@@ -388,14 +392,29 @@ class ListenerManagerTest {
         }
 
         @Test
-        void aListenerRegisteredWithBukkitForTheFrameworkIsNotRegisteredAgain() throws Exception {
+        void directBukkitRegistrationAndScanningStillHandleAnEventTwice() throws Exception {
             var listener = new ScannedCountingListener();
             Bukkit.getPluginManager().registerEvents(listener, UltiTools.getInstance());
             when(mockPlugin.getContext()).thenReturn(contextFor(listener));
             listenerManager.registerAll(mockPlugin);
             fireBlockEvent();
+            assertThat(listener.hits).isEqualTo(2);
+            assertThat(warnings).isEmpty();
+        }
+
+        @Test
+        void bothOwnersCanRegisterAgainAfterUnregisterWithoutWarning() throws Exception {
+            var other = mock(UltiToolsPlugin.class);
+            var listener = new CountingListener();
+            registerViaClass(mockPlugin, CountingListener.class, listener);
+            registerViaClass(other, CountingListener.class, listener);
+            listenerManager.unregister(listener);
+            registerViaClass(mockPlugin, CountingListener.class, listener);
+            registerViaClass(other, CountingListener.class, listener);
+            fireBlockEvent();
             assertThat(listener.hits).isOne();
-            assertThat(warnings).hasSize(1);
+            assertThat(warnings).isEmpty();
+            listenerManager.unregisterAll(other);
         }
 
         private SimpleContainer contextFor(Listener listener) {

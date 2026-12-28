@@ -939,7 +939,7 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Events and listeners (7.14.1)
 
-- As of 7.14.1, the framework skips a listener object already registered with Bukkit under UltiTools. Previously,
+- As of 7.14.1, the framework skips repeat requests for a listener it has already registered and that is still active. Previously,
   calling `register(...)` twice for the same instance or registering a scanned `@EventListener` in `registerSelf()`
   without `manualRegister = true` made each event run twice. Calling `getListenerManager().registerAll(this)` there
   affected every scanned listener. Previously silent, duplicate requests now log one warning per object naming
@@ -948,9 +948,12 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
     warning, tell the module author. The listener stays active.
   - **Module authors:** if you see the warning, remove your own call, or set `@EventListener(manualRegister = true)` and
     register the listener once. If you halved an amount to make up for the second call, restore it. To turn a listener
-    off and on again, call `getListenerManager().unregister(listener)` before `register`. A listener still
-    registered for one event will skip registration for the others. A prior Bukkit registration under
-    UltiTools also counts. A direct Bukkit call after framework registration can still add duplicate handlers.
+    off and on again, call `getListenerManager().unregister(listener)` before `register`. This releases the object
+    for all hosts. If you remove only some handlers of a managed listener through Bukkit, a repeat request
+    skips the whole object while any of its handlers under UltiTools remain.
+    Direct Bukkit calls still work as in 7.14.0. Even under the UltiTools plugin, calling `registerEvent` for
+    one event before scanning leaves the annotated methods to the scanner. Calling `registerEvents` as well
+    as scanning the same object still runs those methods twice, in either order, without a duplicate warning.
   - **External plugin developers:** `UltiToolsAPI.connect(this)` registers scanned `@EventListener` classes under the
     UltiTools plugin. The framework does not see a registration under your own plugin. If you also call
     `registerEvents(listener, this)`, each event is still handled twice. Remove that call or set

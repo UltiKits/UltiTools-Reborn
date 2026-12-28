@@ -93,18 +93,18 @@ public class ListenerManager {
         // An inherited singleton can be the same object in two containers. Each owner
         // tracks it, but only the last one to leave should remove its Bukkit handlers.
         boolean owned = listeners.stream().anyMatch(existing -> existing == listener);
-        boolean onlyOthersOwnIt = !owned && hasOtherOwner(listeners, listener);
+        boolean tracked = owned || hasOtherOwner(listeners, listener);
         if (!owned) {
             listeners.add(listener);
         }
         ConfigSwitch enabled = switches.get(listener);
         if (enabled != null && !enabled.getAsBoolean()) return;
         var framework = UltiTools.getInstance();
-        // Bukkit does not deduplicate. An owner can still be tracked after explicit unregistration.
-        if (HandlerList.getRegisteredListeners(framework).stream()
+        // A direct Bukkit call may cover just one event. Check live handlers only for managed listeners.
+        if (!tracked || HandlerList.getRegisteredListeners(framework).stream()
                 .noneMatch(entry -> entry.getListener() == listener)) {
             Bukkit.getServer().getPluginManager().registerEvents(listener, framework);
-        } else if (!onlyOthersOwnIt && reportedTwice.add(listener)) {
+        } else if (owned && reportedTwice.add(listener)) {
             Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + configOwner.get().name()
                     + ": listener " + ProxyFactory.unwrap(listener.getClass()).getName()
                     + " was registered again and stays registered once, so each event is handled once."
@@ -129,8 +129,12 @@ public class ListenerManager {
         }
     }
 
+    private Stream<List<Listener>> ownerLists() {
+        return Stream.concat(listenerListMap.values().stream(), externalListenerMap.values().stream());
+    }
+
     private boolean hasOtherOwner(List<Listener> owner, Listener listener) {
-        return Stream.concat(listenerListMap.values().stream(), externalListenerMap.values().stream())
+        return ownerLists()
                 .filter(list -> list != owner)
                 .anyMatch(list -> list.stream().anyMatch(existing -> existing == listener));
     }
@@ -141,8 +145,10 @@ public class ListenerManager {
      * @param listener Listener
      */
     public void unregister(Listener listener) {
-        switches.remove(listener);
         HandlerList.unregisterAll(listener);
+        ownerLists().forEach(list -> list.removeIf(existing -> existing == listener));
+        switches.remove(listener);
+        reportedTwice.remove(listener);
     }
 
     /**

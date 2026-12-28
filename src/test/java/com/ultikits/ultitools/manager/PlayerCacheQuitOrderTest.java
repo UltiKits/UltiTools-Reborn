@@ -24,6 +24,7 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.nio.file.Path;
 import java.util.logging.Handler;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.event.EventException;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -105,6 +106,24 @@ class PlayerCacheQuitOrderTest {
         }
         probe.entries.put(alice.getUniqueId(), "first");
         return probe;
+    }
+
+    @Test
+    void aDirectJoinRegistrationInRegisterSelfStillAllowsTheScannedQuitHandler() {
+        Handler capture = mock(Handler.class);
+        Bukkit.getLogger().addHandler(capture);
+        try {
+            load(false);
+            var listener = module.getContext().getBean(QuitModule.MixedListener.class);
+            server.getPluginManager().callEvent(new PlayerJoinEvent(alice, Component.empty()));
+            server.getPluginManager().callEvent(quitEvent());
+            assertThat(listener.joins).isOne();
+            assertThat(listener.quits).isOne();
+            org.mockito.Mockito.verify(capture, org.mockito.Mockito.never()).publish(
+                    org.mockito.ArgumentMatchers.argThat(record -> record.getMessage().contains("was registered again")));
+        } finally {
+            Bukkit.getLogger().removeHandler(capture);
+        }
     }
 
     private PlayerQuitEvent quitEvent() {
@@ -202,7 +221,9 @@ class PlayerCacheQuitOrderTest {
 
     @CmdCD(60)
     @UsageLimit(UsageLimit.LimitType.SENDER)
-    void limitedCommand() {}
+    void limitedCommand() {
+        // The validators inspect the annotations without executing the command.
+    }
 
     @Test
     void commandCooldownsAndIdleLocksAreClearedBeforeAnOrdinaryQuitListener() throws Exception {
