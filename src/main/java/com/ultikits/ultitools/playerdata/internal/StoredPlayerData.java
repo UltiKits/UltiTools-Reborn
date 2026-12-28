@@ -28,6 +28,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
 import java.util.logging.Level;
@@ -48,12 +49,23 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
     private static final int CREATE_ATTEMPTS = 3;
     private static final long FIRST_RETRY_SECONDS = 5;
     private static final long LAST_RETRY_SECONDS = 60;
+    /** Accepting and downloading a resource pack comes between the login and the join. */
+    private static final Duration LONGEST_LOGIN = Duration.ofMinutes(10);
+    /** Fewer than the connections of the MySQL pool, so that others still get one. */
+    private static final int EXPECTED_READS = 4;
+    private static final int MOST_EXPECTED = 1000;
 
     private final String name;
     private final Constructor<T> newRow;
     private final DataOperator<T> rows;
     private final Scheduler scheduler;
     private final Map<UUID, Visit<T>> online = new ConcurrentHashMap<>();
+    /** Visits of players who are logging in. Not in {@code online}, because the same player may still be there. */
+    private final Map<UUID, Visit<T>> expected = new ConcurrentHashMap<>();
+    private final Semaphore expectedReads = new Semaphore(EXPECTED_READS);
+    private final AtomicBoolean cleanupPlanned = new AtomicBoolean();
+    /** Whether the log has said that a limit was reached, until the next cleanup. */
+    private final AtomicBoolean limitReported = new AtomicBoolean();
     /** Also the monitor of the queues, because an unload waits until those of all tables are empty at once. */
     private final HostPlayerData.Phase phase;
     /** Unfinished work per player. */
@@ -65,6 +77,8 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
         // Used only in the player's queue.
         private long retrySeconds;
         private boolean retryPlanned;
+        // Used only by the cleanup.
+        private boolean overdue;
     }
 
     /** One player's work, which exactly one thread takes on. */
@@ -135,6 +149,7 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
                 throw failure;
             } finally {
                 // Also after a failure: the write may have reached the database.
+                refreshExpected(playerId); // First, because a join moves it to the players who are online.
                 refresh(playerId);
             }
         };
@@ -147,8 +162,73 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
         }
     }
 
+    /**
+     * Reads the row of a player who is logging in, so that it is there as soon as the player joins. Anybody can start
+     * logins, so there are few of these reads at a time, and few rows are kept. Beyond that this completes at once,
+     * and the row is read after the join, as it is for every player who joins without this.
+     */
+    CompletableFuture<Void> expect(UUID playerId) {
+        if (expected.size() >= MOST_EXPECTED || !expectedReads.tryAcquire()) {
+            expected.remove(playerId); // Read for an earlier login, so it may be old.
+            if (!limitReported.getAndSet(true)) {
+                LOGGER.log(Level.INFO, "[UltiTools-API] " + scheduler.owner() + ": Many players are logging in, or storage is"
+                        + " slow. For now, some rows are read after the join instead of before it (" + name + ").");
+                planCleanup();
+            }
+            return CompletableFuture.completedFuture(null);
+        }
+        CompletableFuture<Void> done;
+        try {
+            done = submit(playerId, () -> {
+                expected.remove(playerId);
+                Visit<T> visit = new Visit<>();
+                visit.copy = read(playerId);
+                expected.put(playerId, visit);
+                planCleanup();
+                return null;
+            });
+        } catch (RejectedExecutionException unloaded) {
+            expectedReads.release();
+            throw unloaded;
+        }
+        done.whenComplete((nothing, failure) -> expectedReads.release());
+        // The player waits for this, and a scheduler task may start late: in tests with a manual clock, never.
+        drainOnOwnThread(playerId);
+        return done;
+    }
+
+    /** One task for all, because one per login could pile up. */
+    private void planCleanup() {
+        if (cleanupPlanned.compareAndSet(false, true)) {
+            try {
+                scheduler.async().runLater(LONGEST_LOGIN, this::dropOverdue);
+            } catch (RejectedExecutionException | IllegalPluginAccessException stopping) {
+                LOGGER.log(Level.FINE, "No cleanup while the owner stops", stopping);
+            }
+        }
+    }
+
+    /**
+     * Drops the rows of players who did not join, at the second run after they were read. Not when a connection
+     * closes: that is also reported for an older connection of the same player.
+     */
+    private void dropOverdue() {
+        cleanupPlanned.set(false);
+        limitReported.set(false);
+        expected.values().removeIf(visit -> visit.overdue);
+        expected.values().forEach(visit -> visit.overdue = true);
+        if (!expected.isEmpty()) {
+            planCleanup();
+        }
+    }
+
     void joined(UUID playerId) {
-        if (online.putIfAbsent(playerId, new Visit<>()) == null) {
+        Visit<T> visit = expected.get(playerId);
+        boolean first = online.putIfAbsent(playerId, visit == null ? new Visit<>() : visit) == null;
+        if (visit != null) {
+            expected.remove(playerId, visit); // Only now, so that a change always finds it in one of the two.
+        }
+        if (first) {
             enqueue(playerId, new Work<>(() -> {
                 refresh(playerId);
                 return null;
@@ -277,6 +357,18 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
             }
             if (!visit.retryPlanned) {
                 planRetry(playerId, visit);
+            }
+        }
+    }
+
+    private void refreshExpected(UUID playerId) {
+        Visit<T> visit = expected.get(playerId);
+        if (visit != null) {
+            try {
+                visit.copy = read(playerId);
+            } catch (Exception | Error failure) {
+                expected.remove(playerId, visit);
+                LOGGER.log(Level.FINE, "The row is loaded after the join instead", failure);
             }
         }
     }
@@ -421,6 +513,7 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
             queue.waiting.clear();
         });
         online.clear();
+        expected.clear();
         return () -> {
             if (!running.isEmpty() || !dropped.isEmpty()) {
                 LOGGER.log(Level.WARNING, "[UltiTools-API] " + scheduler.owner() + " was unloaded before storage of "
