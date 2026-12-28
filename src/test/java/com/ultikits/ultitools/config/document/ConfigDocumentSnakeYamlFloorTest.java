@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -65,6 +66,9 @@ class ConfigDocumentSnakeYamlFloorTest {
             assertThat(yaml.getClassLoader()).as("old SnakeYAML must not escape to the parent").isSameAs(loader);
             assertThat(Paths.get(yaml.getProtectionDomain().getCodeSource().getLocation().toURI()))
                     .as("the chosen version is really the copied fixture").isEqualTo(fixture);
+            Object sample = document.getMethod("parse", String.class).invoke(null, "time: 12:00\njoin: &aHi all\n");
+            assertThat(document.getMethod("unquoted").invoke(sample)).isEqualTo(Map.of(
+                    List.of("time"), Map.entry("12:00", "720"), List.of("join"), Map.entry("&aHi all", "all")));
             return renderModified(document);
         }
     }

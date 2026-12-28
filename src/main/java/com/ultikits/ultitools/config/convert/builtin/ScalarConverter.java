@@ -46,7 +46,11 @@ public final class ScalarConverter implements ConfigConverter<Object> {
         }
         if (target == UUID.class) {
             if (!(plain instanceof String)) { throw failure(ctx, "Expected UUID text"); }
-            try { return UUID.fromString((String) plain); }
+            try {
+                UUID id = UUID.fromString((String) plain);
+                if (!id.toString().equalsIgnoreCase((String) plain)) { throw failure(ctx, "Invalid UUID text"); }
+                return id;
+            }
             catch (IllegalArgumentException e) { throw failure(ctx, "Invalid UUID text"); }
         }
         if (!(plain instanceof Number) && !(plain instanceof String)) { throw failure(ctx, "Expected a number or numeric text"); }
@@ -75,12 +79,16 @@ public final class ScalarConverter implements ConfigConverter<Object> {
             if (target == Short.class) { return integer.shortValueExact(); }
             if (target == Integer.class) { return integer.intValueExact(); }
             if (target == Long.class) { return integer.longValueExact(); }
-        } catch (NumberFormatException | ArithmeticException e) {
-            throw new ConversionException("Number is not exactly representable as " + target.getName(),
+        } catch (NumberFormatException e) {
+            throw new ConversionException(plain instanceof String ? "Expected a number" : inexactReason(),
                     ctx.file(), ctx.path(), ctx.declaredType(), e);
+        } catch (ArithmeticException e) {
+            throw new ConversionException(inexactReason(), ctx.file(), ctx.path(), ctx.declaredType(), e);
         }
         throw failure(ctx, "Unsupported scalar type " + target.getName());
     }
+
+    private String inexactReason() { return "Number is not exactly representable as " + target.getName(); }
 
     private static BigDecimal decimal(Object value) {
         return value instanceof BigDecimal ? (BigDecimal) value : new BigDecimal(value.toString());

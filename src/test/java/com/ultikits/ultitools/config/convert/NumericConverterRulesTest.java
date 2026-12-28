@@ -20,6 +20,16 @@ class NumericConverterRulesTest {
     private final ConverterRegistry registry = ConverterRegistry.framework();
 
     @Test
+    void distinguishesNonNumericTextFromInexactNumbers() {
+        for (String text : List.of("lots", "1.5O")) {
+            assertThatThrownBy(() -> read(text, int.class)).hasMessageContaining("Expected a number");
+        }
+        for (Number number : List.of(2.5, 99999999999L, Double.POSITIVE_INFINITY, Double.NaN)) {
+            assertThatThrownBy(() -> read(number, int.class)).hasMessageContaining("Number is not exactly representable as java.lang.Integer");
+        }
+    }
+
+    @Test
     void integralConversionUsesExactValueAndRangeWithoutDoubleRounding() throws Exception {
         assertThat(read(7, long.class)).isEqualTo(7L);
         assertThat(read(7L, int.class)).isEqualTo(7);

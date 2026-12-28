@@ -32,6 +32,25 @@ class OperatorFileWriterLayoutRefusalListTest {
     @TempDir
     Path directory;
 
+    @ParameterizedTest
+    @ValueSource(strings = {"w: [minecraft:stone]", "w: [06:00, 12:00]", "w: {block: minecraft:stone}",
+            "b: 007", "b: 08", "b: 0123", "b:\n- 007", "007: x"})
+    void refusesUnownedScalarsThatWouldBeRequoted(String other) throws Exception {
+        String text = other + "\na: 1\n";
+        Path file = write(text);
+        assertThat(setA(file).outcome()).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
+        assertThat(read(file)).isEqualTo(text);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"w: ['minecraft:stone']", "w: ['06:00', '12:00']", "w: {block: 'minecraft:stone'}",
+            "b: '007'", "b: '08'", "b: '0123'", "b:\n- '007'", "'007': x", "b: 12:00", "b: minecraft:stone"})
+    void preservesQuotedFormsAndColonsOutsideBrackets(String other) throws Exception {
+        Path file = write(other + "\na: 1\n");
+        assertThat(setA(file).outcome()).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
+        assertThat(read(file)).isEqualTo(other + "\na: 2\n");
+    }
+
     static Stream<Arguments> refused() {
         return Stream.of(
                 Arguments.of("a whitespace-only line", "b: 2\n  \nc: 3\na: 1\n", 2),

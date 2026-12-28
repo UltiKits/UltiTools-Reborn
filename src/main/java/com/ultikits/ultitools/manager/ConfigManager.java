@@ -400,7 +400,8 @@ public class ConfigManager {
             try { entity.flushInitializationWrite(); }
             catch (IOException failure) {
                 java.util.logging.Logger.getLogger(ConfigManager.class.getName()).warning(
-                        "Configuration initialization write failed: " + entity.getConfigFilePath()
+                        com.ultikits.ultitools.abstracts.ConfigEntityPaths.ownerLabel(entity)
+                        + ": Configuration initialization write failed: " + entity.getConfigFilePath()
                         + "; file will not be overwritten until reload: " + failure.getClass().getSimpleName());
             }
         }
@@ -523,7 +524,7 @@ public class ConfigManager {
             if (batch != null) { batch.entities.add(configEntity); }
             configEntity.initForOwner(owner, batch != null);
         } catch (IOException e) {
-            UltiTools.getInstance().getLogger().log(Level.WARNING, "Configuration initialization failed! File path: " + configEntity.getConfigFilePath());
+            UltiTools.getInstance().getLogger().log(Level.WARNING, owner.diagnosticLabel() + ": Configuration initialization failed! File path: " + configEntity.getConfigFilePath());
         }
         Map<String, AbstractConfigEntity> configMap = pluginConfigMap.computeIfAbsent(owner.key(), unused -> new HashMap<>());
         configMap.put(configEntity.getConfigFilePath(), configEntity);
@@ -909,12 +910,7 @@ public class ConfigManager {
             pluginConfigMap.get(owner.key()).remove(path); // the load has logged why the file cannot be read
             return false;
         } catch (ConfigurationException failure) {
-            detail = Diagnostic.descriptionOf(failure);
-            // A new entity is initialized for the first time, but the operator can retry it on reload.
-            String startupAdvice = " - fix the value(s) and restart.";
-            if (detail != null && detail.endsWith(startupAdvice)) {
-                detail = detail.substring(0, detail.length() - startupAdvice.length()) + ".";
-            }
+            detail = newFileFailureDetail(owner, failure);
         } catch (RuntimeException failure) {
             Throwable cause = failure;
             // A module can supply a cycle or a throwing getCause().
@@ -929,6 +925,22 @@ public class ConfigManager {
         LOGGER.warning(owner.diagnosticLabel() + " did not load the new configuration file '" + path
                 + "' and runs without it. Fix the file, then run /ul reload; no restart is needed. Cause: " + detail);
         return false;
+    }
+
+    /** A new file is initialized as at startup, but the warning already names its host and explains how to retry. */
+    private static String newFileFailureDetail(ConfigOwner owner, ConfigurationException failure) {
+        String detail = Diagnostic.descriptionOf(failure);
+        if (detail == null) { return failure.getClass().getName(); }
+        String prefix = owner.diagnosticLabel() + " refused to load: ";
+        if (detail.startsWith(prefix)) { detail = detail.substring(prefix.length()); }
+        String startupAdvice = " - fix the value(s) and restart.";
+        if (detail.endsWith(startupAdvice)) {
+            return detail.substring(0, detail.length() - startupAdvice.length()) + ".";
+        }
+        if (detail.endsWith("Keep one form of each setting and restart.")) {
+            return detail.substring(0, detail.length() - " and restart.".length()) + ".";
+        }
+        return detail;
     }
 
     private void noteDirectories(ConfigOwner owner, MessageKey key, Set<String> paths) {
@@ -986,17 +998,17 @@ public class ConfigManager {
         if (configMap == null) {
             return;
         }
-        AtomicConfigWriter.withDirectoryMaintenance(() -> refreshComments(configMap.values()));
+        AtomicConfigWriter.withDirectoryMaintenance(() -> refreshComments(owner, configMap.values()));
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // one entity's failure must not stop the others or the reload
-    private static void refreshComments(Collection<AbstractConfigEntity> entities) {
+    private static void refreshComments(ConfigOwner owner, Collection<AbstractConfigEntity> entities) {
         for (AbstractConfigEntity configEntity : entities) {
             try {
                 configEntity.refreshFrameworkComments();
             } catch (RuntimeException failure) {
                 // Values are deliberately omitted: the failure's message may quote file content.
-                UltiTools.getInstance().getLogger().log(Level.WARNING, "Cannot refresh comments in "
+                UltiTools.getInstance().getLogger().log(Level.WARNING, owner.diagnosticLabel() + ": Cannot refresh comments in "
                         + configEntity.getConfigFilePath() + ": " + failure.getClass().getSimpleName()
                         + "; the file keeps its comments");
             }
@@ -1080,7 +1092,7 @@ public class ConfigManager {
                 }
             } catch (RuntimeException e) {
                 UltiTools.getInstance().getLogger().log(Level.WARNING,
-                        "Cannot report unsaved configuration changes: " + config.getConfigFilePath(), e);
+                        owner.diagnosticLabel() + ": Cannot report unsaved configuration changes: " + config.getConfigFilePath(), e);
             }
         }
     }

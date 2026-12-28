@@ -14,6 +14,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -25,6 +26,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,6 +42,7 @@ import org.yaml.snakeyaml.comments.CommentLine;
 import org.yaml.snakeyaml.comments.CommentType;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.events.AliasEvent;
 import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
@@ -102,13 +105,19 @@ public final class ConfigDocument {
     private final boolean anchored;
     private final String source;
     private final Map<String, Object> plain;
+    private final Map<List<String>, Map.Entry<String, String>> unquoted;
+
+    /** @return original spelling and YAML reading by path, for text diagnostics at load time */
+    public Map<List<String>, Map.Entry<String, String>> unquoted() { return unquoted; }
     private final NodeConstructor keyConstructor = new NodeConstructor();
     private MappingNode root;
     private boolean modified;
     /** Sections left with no value that this document made sections again, with the comment lines indented under them. */
     private final List<Expansion> expansions = new ArrayList<>();
 
-    private ConfigDocument(String source, MappingNode root, Map<String, Object> plain, DocumentStyle style, boolean anchored) {
+    private ConfigDocument(String source, MappingNode root, Map<String, Object> plain, DocumentStyle style,
+            boolean anchored, Map<List<String>, Map.Entry<String, String>> unquoted) {
+        this.unquoted = Collections.unmodifiableMap(unquoted);
         this.source = source;
         this.root = root;
         this.plain = plain;
@@ -122,7 +131,7 @@ public final class ConfigDocument {
      * @return a document without keys
      */
     public static ConfigDocument empty() {
-        return new ConfigDocument("", null, new LinkedHashMap<String, Object>(), DocumentStyle.defaults(), false);
+        return new ConfigDocument("", null, new LinkedHashMap<String, Object>(), DocumentStyle.defaults(), false, Map.of());
     }
 
     /**
@@ -146,23 +155,24 @@ public final class ConfigDocument {
             carryComments(root, mapping);
             root = mapping;
         }
+        boolean anchored = root != null && hasAnchors(root, Collections.newSetFromMap(new IdentityHashMap<>()));
+        PlainReader reader = new PlainReader(anchored ? text : "");
         Map<String, Object> plain = new LinkedHashMap<>();
         if (root != null) {
             // The plain view is built from a second, independent tree: reading flattens merge keys and drops
             // duplicate keys in place (as Bukkit does), which must not touch the tree that is written back.
             Node read = compose(text);
             try {
-                plain = new PlainReader().readMapping((MappingNode) read);
+                plain = reader.readMapping((MappingNode) read);
             } catch (YAMLException e) {
                 throw new ConfigParseException(e.getMessage(), e);
             }
         }
         DocumentStyle style = DocumentStyle.detect(text, root);
-        boolean anchored = root != null && hasAnchors(root, Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>()));
         if (root != null) {
             ConfigDocumentCommentPlacement.adjust(root);
         }
-        return new ConfigDocument(text, root, plain, style, anchored);
+        return new ConfigDocument(text, root, plain, style, anchored, reader.unquoted);
     }
 
     /**
@@ -981,18 +991,41 @@ public final class ConfigDocument {
         private final NodeConstructor constructor = new NodeConstructor();
         private final Set<Node> path = Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>());
 
+        private final Map<List<String>, Map.Entry<String, String>> unquoted = new LinkedHashMap<>();
+        private final List<String> at = new ArrayList<>();
+        private final Set<String> aliases = new HashSet<>();
+        private final int[] written;
+
+        PlainReader(String anchoredText) {
+            // Marks count code points in the stream after UnicodeReader consumes the BOM.
+            String text = anchoredText.startsWith("\uFEFF") ? anchoredText.substring(1) : anchoredText;
+            written = text.isEmpty() ? null : text.codePoints().toArray();
+            if (written != null) {
+                for (var event : new Yaml(loaderOptions()).parse(new StringReader(text))) {
+                    if (event instanceof AliasEvent alias) { aliases.add(alias.getAnchor()); }
+                }
+            }
+        }
+
         Map<String, Object> readMapping(MappingNode node) {
             enter(node);
             try {
                 constructor.flatten(node);
                 Map<String, Object> result = new LinkedHashMap<>();
                 for (NodeTuple tuple : node.getValue()) {
-                    result.put(String.valueOf(constructor.construct(tuple.getKeyNode())), read(tuple.getValueNode()));
+                    String key = String.valueOf(constructor.construct(tuple.getKeyNode()));
+                    result.put(key, readAt(key, tuple.getValueNode()));
                 }
                 return result;
             } finally {
                 path.remove(node);
             }
+        }
+
+        private Object readAt(String key, Node node) {
+            at.add(key);
+            try { return read(node); }
+            finally { at.removeLast(); }
         }
 
         private Object read(Node node) {
@@ -1004,14 +1037,30 @@ public final class ConfigDocument {
                 try {
                     List<Object> result = new ArrayList<>();
                     for (Node element : ((SequenceNode) node).getValue()) {
-                        result.add(read(element));
+                        result.add(readAt(Integer.toString(result.size()), element));
                     }
                     return result;
                 } finally {
                     path.remove(node);
                 }
             }
-            return constructor.construct(node);
+            Object value = constructor.construct(node);
+            if (node instanceof ScalarNode scalar) { noteReading(scalar, value); }
+            return value;
+        }
+
+        private void noteReading(ScalarNode node, Object value) {
+            var style = node.getScalarStyle();
+            String read = value == null ? "" : String.valueOf(value);
+            if (node.getAnchor() != null && !aliases.contains(node.getAnchor())
+                    && style != DumperOptions.ScalarStyle.LITERAL && style != DumperOptions.ScalarStyle.FOLDED) {
+                int start = node.getStartMark().getIndex();
+                String raw = new String(written, start, node.getEndMark().getIndex() - start);
+                unquoted.put(List.copyOf(at), Map.entry(raw.replaceAll("\\s*\\R\\s*", " "), read));
+            } else if (style == DumperOptions.ScalarStyle.PLAIN && (value instanceof Number || value instanceof Boolean)
+                    && !read.equals(node.getValue())) {
+                unquoted.put(List.copyOf(at), Map.entry(node.getValue(), read));
+            }
         }
 
         private void enter(Node node) {

@@ -4,11 +4,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
 /** Every split of a declared setting path's dots into keys a document holds (#612). */
 class ConfigDocumentReadingsTest {
+
+    @Test void capturesTheEffectiveReadingsIncludingMergedAndAliasedSections() throws ConfigParseException {
+        var document = ConfigDocument.parse("base: &b {time: 12:00}\ncopy: *b\nmerged: {<<: *b}\n"
+                + "a: &g hello\nb: *g\nc: 0123\nc: '0123'\nlines: [1.10, &aHi all]\n");
+        assertThat(document.unquoted()).containsExactly(
+                Map.entry(List.of("base", "time"), Map.entry("12:00", "720")),
+                Map.entry(List.of("copy", "time"), Map.entry("12:00", "720")),
+                Map.entry(List.of("merged", "time"), Map.entry("12:00", "720")),
+                Map.entry(List.of("lines", "0"), Map.entry("1.10", "1.1")),
+                Map.entry(List.of("lines", "1"), Map.entry("&aHi all", "all")));
+        assertThat(ConfigDocument.empty().unquoted()).isEmpty();
+    }
 
     @Test void nestedFlatAndMixedFormsAreEachOneReading() throws ConfigParseException {
         assertThat(ConfigDocument.parse("a:\n  b:\n    c: 1\n").readings("a.b.c"))

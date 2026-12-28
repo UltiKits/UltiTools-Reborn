@@ -60,6 +60,7 @@ class ConfigDirectoryReloadTest {
     private final SimpleContainer context = new SimpleContainer();
     private final Module module = mock(Module.class);
     private final Logger logger = Logger.getLogger(ConfigManager.class.getName());
+    private final Logger entityLogger = Logger.getLogger(AbstractConfigEntity.class.getName());
     private final List<String> logs = new ArrayList<>();
     private final Handler capture = new Handler() {
         @Override public void publish(LogRecord record) { logs.add(record.getMessage()); }
@@ -101,10 +102,14 @@ class ConfigDirectoryReloadTest {
         doCallRealMethod().when(module).reloadSelf();
         TestHelper.mockUltiToolsInstance((UltiTools tools) -> when(tools.getConfigManager()).thenReturn(configs));
         logger.addHandler(capture);
+        entityLogger.addHandler(capture);
     }
 
     @AfterEach
-    void detach() { logger.removeHandler(capture); }
+    void detach() {
+        logger.removeHandler(capture);
+        entityLogger.removeHandler(capture);
+    }
 
     private void register() throws IOException { configs.register(module, new Kit("kits")); }
 
@@ -315,7 +320,42 @@ class ConfigDirectoryReloadTest {
 
     @ConfigEntity("kits")
     public static class Other extends Kit {
+        @ConfigEntry(path = "display.title") public String title = "";
+
         public Other(String path) { super(path); }
+    }
+
+    @Test
+    void aNewFileWarnsAboutUnquotedTextOnlyOnFirstLoad() throws IOException {
+        configs.register(module, new Other("kits"));
+        Files.writeString(kits.resolve("d.yml"), "display:\n  title: 12:00\n");
+        assertThat(module.reloadWithReport().isPartial()).isFalse();
+        assertThat(module.getConfigs(Kit.class)).singleElement()
+                .satisfies(kit -> assertThat(((Other) kit).title).isEqualTo("720"));
+        assertThat(logs).filteredOn(line -> line.contains("not in quotes")).containsExactly(
+                "Module 'Kits', file 'kits/d.yml', key 'display.title': 12:00 is not in quotes, "
+                        + "so YAML reads it as 720; write '12:00' to keep the text");
+        logs.clear();
+        assertThat(module.reloadWithReport().isPartial()).isFalse();
+        assertThat(logs).noneMatch(line -> line.contains("not in quotes"));
+    }
+
+    @Test
+    void newFileRefusalsNameTheHostOnceAndSuggestReload() throws IOException {
+        configs.register(module, new Other("kits"));
+        Files.writeString(kits.resolve("d.yml"), "cooldown: [40");
+        Files.writeString(kits.resolve("e.yml"), "cooldown: -5");
+        Files.writeString(kits.resolve("f.yml"), "display.title: flat\ndisplay:\n  title: nested\n");
+        assertThat(module.reloadWithReport().isPartial()).isTrue();
+        assertThat(logs).filteredOn(line -> line.contains("Cannot load kits/d.yml")).singleElement()
+                .asString().startsWith("Module 'Kits': Cannot load kits/d.yml: invalid YAML");
+        assertThat(logs).anyMatch(line -> line.contains("Cause: configuration file 'kits/e.yml' violates")
+                && line.contains("out of range"));
+        assertThat(logs).anyMatch(line -> line.contains("Cause: configuration file 'kits/f.yml' writes settings")
+                && line.endsWith("Keep one form of each setting."));
+        assertThat(logs).filteredOn(line -> line.contains("did not load the new configuration file"))
+                .hasSize(2).allSatisfy(line -> assertThat(line).startsWith("Module 'Kits' did not load")
+                        .containsOnlyOnce("Module 'Kits'").contains("run /ul reload").doesNotContain("and restart"));
     }
 
     @Test

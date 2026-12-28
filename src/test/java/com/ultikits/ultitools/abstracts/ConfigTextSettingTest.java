@@ -92,7 +92,11 @@ class ConfigTextSettingTest {
         settings.reload();
         settings.save();
         assertThat(Files.readString(file)).isEqualTo(text.replace("volume: 5", "volume: 6"));
-        assertThat(log.messages()).isEmpty();
+        if ("1.50".equals(written)) {
+            assertThat(log.messages()).singleElement().asString().contains("key 'join'", "1.50 is not in quotes", "reads it as 1.5");
+        } else {
+            assertThat(log.messages()).isEmpty();
+        }
     }
 
     @ParameterizedTest

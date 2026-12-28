@@ -234,7 +234,7 @@ final class ConfigEntityComments {
         } catch (RuntimeException failure) {
             cause = failure;
         }
-        logger.warning("Cannot rewrite comments in " + entity.configFilePath + ": "
+        logger.warning(entity.configValidation().ownerLabel() + ": Cannot rewrite comments in " + entity.configFilePath + ": "
                 + cause.getClass().getSimpleName() + "; the file keeps its comments");
         return null;
     }

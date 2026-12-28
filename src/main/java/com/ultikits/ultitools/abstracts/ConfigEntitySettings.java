@@ -281,7 +281,7 @@ final class ConfigEntitySettings {
                     locations.add(entity.configValidation().secretPath(field, path) ? "<redacted>" : relative.toString());
                 }
                 logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_NULL_ELEMENTS_OMITTED,
-                        "File '" + entity.configFilePath + "', key '" + fieldPath(field)
+                        entity.configValidation().ownerLabel() + ": File '" + entity.configFilePath + "', key '" + fieldPath(field)
                                 + "': omitted null collection/array elements at " + String.join(", ", locations)));
             }
             return PlainData.copy(result.value());

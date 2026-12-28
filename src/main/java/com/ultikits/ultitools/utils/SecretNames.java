@@ -10,7 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class SecretNames {
     private static final List<String> WORDS = List.of("password", "secret", "token", "credential", "key", "auth",
-            "private", "cert");
+            "private", "cert", "passwd", "pwd");
     /** The user and password in front of the host of an address, up to the last {@code @}: a password can hold one. */
     private static final Pattern ADDRESS_LOGIN = Pattern.compile("://\\S+@");
     private static final String WORD = "(?i:" + String.join("|", WORDS) + ")";
@@ -38,7 +38,8 @@ public final class SecretNames {
      */
     public static boolean matches(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
-        return WORDS.stream().anyMatch(lower::contains);
+        String last = lower.substring(lower.lastIndexOf('.') + 1);
+        return last.equals("pass") || last.equals("pin") || WORDS.stream().anyMatch(lower::contains);
     }
 
     /**
