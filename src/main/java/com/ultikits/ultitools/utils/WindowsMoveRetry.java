@@ -38,6 +38,7 @@ public final class WindowsMoveRetry {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Throwable forbids self-suppression by identity.
     private IOException withSuppressed(IOException last) {
         for (IOException each : earlier) {
             if (each != last) { last.addSuppressed(each); }

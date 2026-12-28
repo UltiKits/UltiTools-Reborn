@@ -106,13 +106,13 @@ public final class ConfigDocument {
     private final String source;
     private final Map<String, Object> plain;
     private final Map<List<String>, Map.Entry<String, String>> unquoted;
-
-    /** @return original spelling and YAML reading by path, for text diagnostics at load time */
-    public Map<List<String>, Map.Entry<String, String>> unquoted() { return unquoted; }
     private final NodeConstructor keyConstructor = new NodeConstructor();
     private MappingNode root;
     private boolean modified;
-    private final Set<List<String>> editedComments = new java.util.HashSet<>();
+    private final Set<List<String>> editedComments = new HashSet<>();
+
+    /** @return original spelling and YAML reading by path, for text diagnostics at load time */
+    public Map<List<String>, Map.Entry<String, String>> unquoted() { return unquoted; }
 
     boolean commentsWithin(OwnedPaths owned, ConfigDocument original) {
         for (List<String> path : editedComments) {

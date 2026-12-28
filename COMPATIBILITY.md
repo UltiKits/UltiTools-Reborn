@@ -925,7 +925,8 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 - As of 7.15.0, a Windows file lock during a configuration move can delay a save by up to 150 ms of
   backoff. Previously the first such failure ended the save. The writer checks the destination before
   retrying after 10, 20, 40 and 80 ms. If another editor saved changes, reload and reconcile them.
-  If the lock persists, close the program holding the file and try again.
+  A lock that also prevents reading the destination ends the save immediately because the writer
+  cannot verify the file. Close the program holding the file and try again.
 
 Module authors and external plugin developers using the framework's configuration writer need no
 code changes. Keep handling write refusals and I/O errors. A plugin's own file operations are unaffected.
@@ -5586,6 +5587,15 @@ the file is read. The regression cases are in `OperatorFileWriterLayoutRefusalLi
 The following limits still apply.
 
 - Expand anchors, aliases and merge keys into independent settings before saving.
+- If an edit inside a section fails, match that section's indentation width to the rest of the file.
+  When a byte-order mark directly precedes `---`, editing the first key can still fail. Deleting the
+  first key in a file with a byte-order mark and unusual spelling elsewhere can also fail.
+  Save as UTF-8 without the byte-order mark before retrying.
+- A local edit can fail if rendering moves a comment across the edited lines. For example, adding
+  an entry by replacing a whole mapping can fail when it ends with a commented-out entry. Edit the
+  mapping by hand or write the new key separately. Before changing a value to multiline text,
+  move any inline note above the key. Before replacing a whole section with a scalar, save any
+  notes on its children separately. Replacing those children can still discard their notes.
 - If an edited key shares a line with an unowned key, put each setting on its own line.
   For example, expand a flow map before changing a single entry in it.
 - A block comment above a plain list item or a block mapping item can stay when another setting changes.
@@ -5606,14 +5616,12 @@ pinned by `OperatorFileWriterTest`). This applies to nested, dotted-section and 
 or no final line break. Real shared-line conflicts still refuse. To leave a text setting blank, write `key: ''`;
 a key with no value is null, not an empty string.
 
-Fixing the named line - removing the trailing space, the extra blank line or the alignment - lets the next write through.
-
-A 0-byte file, a file of blank lines only, and a file holding only comments at the start of their lines (optionally after
-blank lines) is an empty document to the gate: start-up inserts the declared keys after the existing bytes (there is no
-other byte to keep), and an operator change or a panel edit inserts the setting it names; a save never inserts. A file of
-spaces, a comment-only file with an indented comment and a BOM-only file are refused as layouts (above), with defaults in
-memory and the module loaded; a file holding only a tab, `---` or `...` cannot be parsed and is protected as an
-unparseable file (never written). So are the two layouts under "Layouts the reader cannot read" below
+As of 7.15.0, a file containing only spaces or indented comments can accept new settings, just like
+a zero-byte file or one containing only blank lines or unindented comments. Startup inserts the
+declared keys after the existing content. An operator change or panel edit inserts the named setting.
+A save never inserts missing settings. A file containing only a byte-order mark still fails the layout
+check, leaving the defaults in memory and the module loaded. A file holding only a tab, `---` or
+`...` cannot be parsed and is protected as an unparseable file (never written). So are the two layouts under "Layouts the reader cannot read" below
 ([#580](https://github.com/UltiKits/UltiTools-Reborn/issues/580), [#617](https://github.com/UltiKits/UltiTools-Reborn/issues/617)). An operator change or a panel edit of a file deleted since it was read creates the file,
 exclusively, holding only the named settings with their comments.
 

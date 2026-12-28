@@ -3,6 +3,7 @@ package com.ultikits.ultitools.config.document;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.Reader;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,7 +17,9 @@ import java.util.regex.Pattern;
 
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.comments.CommentType;
 import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.events.CommentEvent;
 import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
@@ -184,7 +187,15 @@ final class OperatorWriteVerification {
 
     // ---------------------------------------------------------------------------------------------- checks
 
-    private record Span(int start, int end) { }
+    private record Span(int start, int end) {
+        List<String> commentsIn(Map<Integer, String> comments) {
+            List<String> notes = new ArrayList<>();
+            for (int line = start; line < end; line++) {
+                if (comments.containsKey(line)) { notes.add(comments.get(line)); }
+            }
+            return notes;
+        }
+    }
     private record Patch(Span original, Span replacement) { }
 
     /**
@@ -206,6 +217,37 @@ final class OperatorWriteVerification {
                 || markSpans(left, right, changes, owned, written) != null || compareUnowned(left, right) == null) {
             return rendered;
         }
+        if (!preservesComments(text, rendered, left, right)) { return rendered; }
+        return applyPatches(text, rendered, left, right);
+    }
+
+    // Rendering can move a note across a patch boundary. Taking just the emitted value would
+    // then lose it or copy it twice. Compare actual YAML comments, ignoring hashes in strings.
+    private static boolean preservesComments(String text, String rendered, Side left, Side right) {
+        if (!text.contains("#") && !rendered.contains("#")) { return true; }
+        var before = comments(text);
+        var after = comments(rendered);
+        if (!left.unownedComments(before).equals(right.unownedComments(after))) { return false; }
+        for (var entry : left.values.entrySet()) {
+            Span replacement = right.values.get(entry.getKey());
+            if (replacement != null && !entry.getValue().commentsIn(before).equals(replacement.commentsIn(after))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<Integer, String> comments(String text) {
+        Map<Integer, String> result = new LinkedHashMap<>();
+        for (var event : new Yaml(ConfigDocument.loaderOptions()).parse(new StringReader(text))) {
+            if (event instanceof CommentEvent note && note.getCommentType() != CommentType.BLANK_LINE) {
+                result.put(note.getStartMark().getLine(), note.getValue());
+            }
+        }
+        return result;
+    }
+
+    private static String applyPatches(String text, String rendered, Side left, Side right) {
         List<Patch> patches = new ArrayList<>();
         for (var entry : right.spans.entrySet()) {
             var key = entry.getKey();
@@ -456,6 +498,15 @@ final class OperatorWriteVerification {
 
     private static final class Side {
         private final Map<SpanKey, Span> spans = new LinkedHashMap<>();
+        // Exclude explicitly edited comment runs above keys from the value comparison.
+        private final Map<List<String>, Span> values = new LinkedHashMap<>();
+        private final ConfigDocument document;
+        private final Node tree;
+        private final ConfigDocumentNodes.KeyPositions positions =
+                new ConfigDocumentNodes.KeyPositions(OperatorWriteVerification::identity);
+        private final List<String> lines;
+        private final boolean[] owned;
+        private final Map<Integer, List<List<Object>>> nodes;
 
         /** Newly declared keys are appended to their containing block, before its next sibling. */
         int appendAt(List<String> path) {
@@ -466,14 +517,9 @@ final class OperatorWriteVerification {
             return parent == null ? -1 : lastLine(parent, lines) + 1;
         }
 
-
-        private final ConfigDocument document;
-        private final Node tree;
-        private final ConfigDocumentNodes.KeyPositions positions =
-                new ConfigDocumentNodes.KeyPositions(OperatorWriteVerification::identity);
-        private final List<String> lines;
-        private final boolean[] owned;
-        private final Map<Integer, List<List<Object>>> nodes;
+        List<String> unownedComments(Map<Integer, String> comments) {
+            return comments.entrySet().stream().filter(e -> !owned[e.getKey()]).map(Map.Entry::getValue).toList();
+        }
 
         Side(ConfigDocument document, Node tree, List<String> lines) {
             this.document = document;
@@ -507,6 +553,7 @@ final class OperatorWriteVerification {
                     }
                 }
             }
+            values.put(path, new Span(keyLine, last + 1));
             spans.put(new SpanKey(path, 0), new Span(first, last + 1));
             mark(first, last + 1);
             return null;

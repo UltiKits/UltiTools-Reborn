@@ -855,6 +855,20 @@ class RemoteConfigUpdateTest {
     }
 
     @Test
+    void panelRefusesToDropAnInlineNoteWhenWritingMultilineText() throws Exception {
+        String before = CONFIG.replace("prefix: \"[Chat]\"", "prefix: # shown on join");
+        Files.writeString(file, before);
+        dispatchUpdate("01JB2Z8Y3K4M5N6P7Q8R9S0TWS", version(),
+                "[{\"key\":\"prefix\",\"value\":\"Hello\\nWorld\"}]");
+        JsonObject reply = payload("config.update.result");
+        assertThat(reply.get("status").getAsString()).isEqualTo("error");
+        assertThat(reply.get("code").getAsString()).isEqualTo("write_denied");
+        assertThat(reply.get("message").getAsString()).contains("prefix");
+        assertThat(Files.readString(file)).isEqualTo(before);
+        assertThat(entity.prefix).isEqualTo("[Chat]");
+    }
+
+    @Test
     void panelWritePreservesTrailingSpacesOnAnUnrelatedKey() throws Exception {
         String before = CONFIG + "note: x   \n";
         Files.writeString(file, before);
