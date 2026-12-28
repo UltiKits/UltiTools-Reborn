@@ -10,10 +10,10 @@ import org.jetbrains.annotations.NotNull;
  * Inject it into a module or into a connected external plugin.
  *
  * <p><b>Decide what happens while a player's choice is unknown.</b> That is so for as long as the database
- * cannot be read. As of 7.15.0, the choice is otherwise read while the player logs in, so a listener for
- * {@code PlayerJoinEvent} in a module or in a connected external plugin already gets the real answer. Versions
- * 7.14.x start reading only when the player joins, so there such a listener must expect an unknown choice. As of
- * 7.15.0 the choice is still unknown for a moment longer, until it was read after the join, if reading took
+ * cannot be read. As of 7.14.1, the choice is otherwise read while the player logs in, so a listener for
+ * {@code PlayerJoinEvent} in a module or in a connected external plugin already gets the real answer. Version
+ * 7.14.0 starts reading only when the player joins, so there such a listener must expect an unknown choice. As of
+ * 7.14.1 the choice is still unknown for a moment longer, until it was read after the join, if reading took
  * longer than two seconds, if very many players log in at once, if more than ten minutes passed between login
  * and join, and for players who were online before the first toggle was registered. While the choice is unknown,
  * a toggle answers with your default value, which is right for anything that only changes what a player sees. If
