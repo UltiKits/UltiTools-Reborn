@@ -1,0 +1,53 @@
+package com.ultikits.ultitools.ui.dialog.panel;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class PanelSettingsTest {
+    @Test
+    void freshInstallUsesGithub() throws Exception {
+        YamlConfiguration defaults = new YamlConfiguration();
+        defaults.loadFromString(Files.readString(Path.of("src/main/resources/config.yml")));
+        assertThat(defaults.getString("dialog-panel.mode")).isEqualTo("github");
+        assertThat(defaults.getString("dialog-panel.url")).isEmpty();
+        assertThat(defaults.isConfigurationSection("dialog-panel.colors")).isTrue();
+    }
+
+    @Test
+    void missingSettingsDoNotRewriteTheOperatorFileOrFollowTheFrameworkVersion() {
+        var config = new YamlConfiguration();
+        config.set("other", 4);
+        String before = config.saveToString();
+        var messages = new java.util.ArrayList<String>();
+        String release = PanelSettings.read(config, "7.15.0", messages::add).url();
+        assertThat(PanelSettings.read(config, "7.15.1", messages::add).url()).isEqualTo(release);
+        assertThat(PanelSettings.read(config, "7.15.0-SNAPSHOT", messages::add).url()).isNull();
+        assertThat(messages).hasSize(1);
+        assertThat(config.saveToString()).isEqualTo(before);
+    }
+
+    @Test
+    void invalidOverridesAreLocalAndTheAddressStaysOutOfWarnings() {
+        var config = new YamlConfiguration();
+        var messages = new java.util.ArrayList<String>();
+        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.url", "https://example.org/panel.zip");
+        config.set("dialog-panel.colors.primary", "#225533");
+        config.set("dialog-panel.colors.secondary", 44);
+        var settings = PanelSettings.read(config, "7.15.0-SNAPSHOT", messages::add);
+        assertThat(settings.url()).isEqualTo("https://example.org/panel.zip");
+        assertThat(settings.theme().colors().get("primary").value()).isEqualTo(0x225533);
+        assertThat(settings.theme().colors().get("secondary").value()).isEqualTo(0xd0dbea);
+        assertThat(messages).anyMatch(m -> m.contains("secondary"));
+        for (String bad : java.util.List.of("file:///test", "https://invalid path", "https://private@example.org/", "")) {
+            config.set("dialog-panel.url", bad);
+            assertThat(PanelSettings.read(config, "7.15.0", messages::add).url()).isNull();
+        }
+        assertThat(messages).noneMatch(m -> m.contains("private"));
+        config.set("dialog-panel.mode", "oops");
+        assertThat(PanelSettings.read(config, "7.15.0", messages::add).mode()).isEqualTo("off");
+    }
+}

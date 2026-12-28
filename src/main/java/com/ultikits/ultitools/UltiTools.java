@@ -1326,6 +1326,7 @@ public class UltiTools extends JavaPlugin {
         // Refresh the message locale from the new configuration
         initializeTextFallback();
         DependenceManagers managers = getDependenceManagers();
+        if (problem == null && managers != null) { managers.reloadPanels(getConfig()); }
         reloadFrameworkCatalogue(managers != null && managers.getContext() != null
                 ? managers.getContext().getBean(TextEngine.class) : null, getLogger());
         // Tell an open UltiCloud connection about a changed operator setting (plan 22-22); reads config only
