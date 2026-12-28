@@ -17,6 +17,18 @@ final class ServerLogErrors {
     private static final Pattern BARE_THROWABLE_LABEL = Pattern.compile("(?:Exception|Error|Throwable)(?=:|$)");
     private static final Pattern FRAME = Pattern.compile("(?:at [^\\s(]+\\([^)]*\\)|\\.\\.\\. \\d+ (?:more|common frames omitted)"
             + "|Caused by: |Suppressed: |\\[CIRCULAR REFERENCE:)");
+    private static final String POI = "Thread failed main thread check: Accessing poi chunk off-main, "
+            + "context=thread=Paper Common Worker #";
+    private static final String TICK_THREAD = "ca.spottedleaf.moonrise.common.util.TickThread";
+    private static final Pattern STOP = Pattern.compile("\\[\\d\\d:\\d\\d:\\d\\d INFO]: Stopping server");
+    private static final Pattern PAPER_FRAME = Pattern.compile(
+            "at (?:(?:net\\.minecraft|ca\\.spottedleaf\\.(?:moonrise|concurrentutil)|io\\.papermc\\.paper)\\."
+            + "[^\\s(]+|org\\.bukkit\\.craftbukkit\\.util\\.TransformerLevelAccessor\\.setBlock)"
+            + "\\([^)]*\\) ~?\\[paper-[\\d.]+\\.jar:[^]]+]");
+    private static final Pattern WORKER_FRAME = Pattern.compile(
+            "at ca\\.spottedleaf\\.concurrentutil\\.[^\\s(]+\\([^)]*\\) ~?\\[concurrentutil-[\\d.]+\\.jar:[^]]+]");
+    private static final Pattern JDK_FRAME = Pattern.compile(
+            "at (?:java\\.base/)?(?:java|jdk\\.internal)\\.[^\\s(]+\\([^)]*\\)(?: ~?\\[\\?:\\?])?");
     private static final int MAX_REPORTED_EVENTS = 10;
     private static final int MAX_LINES_PER_EVENT = 12;
     private static final long END_OF_LOG = 0;
@@ -70,6 +82,7 @@ final class ServerLogErrors {
         private Event event;
         private Event pendingTrace;
         private String previousPrefixedLine;
+        private boolean stopping;
 
         private Scan(List<String> allowed) {
             this.allowed = allowed;
@@ -84,6 +97,11 @@ final class ServerLogErrors {
                 event.append(line.raw());
             } else {
                 recordEvent();
+                if (line.raw().startsWith("----- UltiTools test kit: server ")) {
+                    stopping = false;
+                } else if (STOP.matcher(line.raw()).matches()) {
+                    stopping = true;
+                }
                 openEvent(line, throwable);
             }
             // Only an immediately preceding message can open an unprefixed throwable's entry.
@@ -107,6 +125,9 @@ final class ServerLogErrors {
             pendingTrace = null;
             if (line.severe()) {
                 event = new Event(line.raw());
+                if (stopping) {
+                    event.checkShutdownHeader(line);
+                }
             } else if (throwable) {
                 Event trace = openTrace(line);
                 if (line.message().startsWith("Exception in thread ")) {
@@ -131,7 +152,7 @@ final class ServerLogErrors {
         }
 
         private void recordEvent() {
-            if (event != null && !isFull() && allowed.stream().noneMatch(event.opening::contains)) {
+            if (event != null && !isFull() && !event.paperPoiTrace() && allowed.stream().noneMatch(event.opening::contains)) {
                 findings.add(String.join("\n", event.lines));
             }
         }
@@ -141,12 +162,38 @@ final class ServerLogErrors {
         private final String opening;
         private final List<String> lines = new ArrayList<>();
 
+        private boolean tickCheck;
+        private boolean taskFailure;
+        private boolean paperFrames = true;
+
+        private void checkShutdownHeader(LogLine line) {
+            tickCheck = line.raw().endsWith("]: [" + TICK_THREAD + "] " + line.message())
+                    && line.message().startsWith(POI);
+            taskFailure = !line.tagged() && line.message().equals("Error executing task on Server");
+        }
+
+        private boolean paperPoiTrace() {
+            if (!paperFrames || lines.size() < 3) {
+                return false;
+            }
+            String cause = lines.get(1);
+            return (tickCheck && cause.equals("java.lang.Throwable"))
+                    || (taskFailure && cause.startsWith("java.lang.IllegalStateException: " + POI));
+        }
+
         private Event(String opening) {
             this.opening = opening;
             lines.add(opening);
         }
 
         private void append(String line) {
+            // Check every frame even after the diagnostic display limit.
+            if ((tickCheck || taskFailure) && lines.size() >= 2 && paperFrames) {
+                String frame = line.strip();
+                paperFrames = (lines.size() > 2 || frame.startsWith("at " + TICK_THREAD + ".ensureTickThread("))
+                        && (PAPER_FRAME.matcher(frame).matches() || WORKER_FRAME.matcher(frame).matches()
+                        || JDK_FRAME.matcher(frame).matches());
+            }
             if (lines.size() < MAX_LINES_PER_EVENT) {
                 lines.add(line);
             } else if (lines.size() == MAX_LINES_PER_EVENT) {
