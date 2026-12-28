@@ -1070,7 +1070,7 @@ class ConfigManagerTest {
             verify(healthy, never()).save();
             verify(mockLogger).log(eq(Level.WARNING), org.mockito.ArgumentMatchers.contains("healthy.yml"));
             verify(mockLogger).log(eq(Level.WARNING),
-                eq("Cannot report unsaved configuration changes: config/failing.yml"),
+                eq("Module 'TestPlugin': Cannot report unsaved configuration changes: config/failing.yml"),
                 any(IllegalStateException.class));
         }
     }

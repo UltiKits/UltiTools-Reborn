@@ -288,16 +288,18 @@ final class ConfigEntityLoading {
     private void warnUnquotedTexts(ConfigDocument next, boolean initialize) {
         if (next.unquoted().isEmpty()) { return; }
         var previous = initialize || entity.document == null ? Map.of() : entity.document.unquoted();
-        var changed = next.unquoted().entrySet().stream().filter(e -> !e.getValue().equals(previous.get(e.getKey()))).toList();
+        var changed = next.unquoted().keySet().stream().filter(path -> !next.unquoted().get(path).equals(previous.get(path))).toList();
         if (changed.isEmpty()) { return; }
+        reportChangedTexts(next, changed);
+    }
+
+    private void reportChangedTexts(ConfigDocument next, List<List<String>> changed) {
         var settings = entity.configSettings();
-        var validation = entity.configValidation();
-        String file = singleLineDiagnostic(validation.ownerLabel() + ", file '" + entity.configFilePath + "'");
+        String file = singleLineDiagnostic(entity.configValidation().ownerLabel() + ", file '" + entity.configFilePath + "'");
         Map<List<String>, Field> fields = new LinkedHashMap<>();
         for (Field field : settings.configEntryFields()) { fields.put(settings.keysIn(next, field), field); }
         int count = 0;
-        for (var entry : changed) {
-            List<String> path = entry.getKey();
+        for (List<String> path : changed) {
             int size = path.size();
             while (size > 0 && !fields.containsKey(path.subList(0, size))) { size--; }
             if (size == 0) { continue; }
@@ -306,17 +308,22 @@ final class ConfigEntityLoading {
             if (!settings.registry().readsText(settings.declaredType(field), leaf)) { continue; }
             count++;
             if (count > UNDECLARED_KEYS_LISTED) { continue; }
-            String raw = entry.getValue().getKey();
-            String read = entry.getValue().getValue();
-            String advice = validation.secretPath(field, leaf)
-                    ? "the value is not in quotes, and YAML reads it as another text; put it in quotes to keep it as written"
-                    : raw + " is not in quotes, so YAML reads it as " + (read.isEmpty() ? "no value" : read)
-                            + "; write '" + raw.replace("'", "''") + "' to keep the text";
-            logger.warning(singleLineDiagnostic(file + ", key " + validation.describeKey(field, leaf) + ": " + advice));
+            warnUnquotedText(file, field, leaf, next.unquoted().get(path));
         }
         if (count > UNDECLARED_KEYS_LISTED) {
             logger.warning(file + ": " + (count - UNDECLARED_KEYS_LISTED) + " more texts are not in quotes and are read differently (not listed)");
         }
+    }
+
+    private void warnUnquotedText(String file, Field field, List<String> leaf, Map.Entry<String, String> reading) {
+        var validation = entity.configValidation();
+        String raw = reading.getKey();
+        String read = reading.getValue();
+        String advice = validation.secretPath(field, leaf)
+                ? "the value is not in quotes, and YAML reads it as another text; put it in quotes to keep it as written"
+                : raw + " is not in quotes, so YAML reads it as " + (read.isEmpty() ? "no value" : read)
+                        + "; write '" + raw.replace("'", "''") + "' to keep the text";
+        logger.warning(singleLineDiagnostic(file + ", key " + validation.describeKey(field, leaf) + ": " + advice));
     }
 
     /** The removed keys the entity's class and its superclasses declare, each with where it went; a subclass wins. */

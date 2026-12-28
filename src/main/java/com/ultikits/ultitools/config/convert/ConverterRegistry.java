@@ -585,7 +585,8 @@ public final class ConverterRegistry {
     }
 
     /** Whether this path reaches a text setting handled by the framework itself. */
-    public boolean readsText(Type type, List<String> below) {
+    public boolean readsText(Type declaredType, List<String> below) {
+        Type type = declaredType;
         for (String key : below) {
             Class<?> raw = rawClass(type);
             if (registered(raw) != null) { return false; }

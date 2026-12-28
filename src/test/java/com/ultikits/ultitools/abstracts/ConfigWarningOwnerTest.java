@@ -8,6 +8,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.config.document.ConfigDocument;
+import com.ultikits.ultitools.interfaces.ConfigChangeListener;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,11 +30,11 @@ class ConfigWarningOwnerTest {
         when(module.getPluginName()).thenReturn("Shop");
         when(module.getResourceFolderPath()).thenReturn(directory.toString());
         ConfigFileStubs.stubConfigFolder(module, directory.toFile());
-        check(UltiToolsPlugin.configOwner(module), "Module 'Shop'");
-        check(ConfigOwnerStubs.plugin(new Object(), "Homes", directory), "Plugin 'Homes'");
+        assertOwnerWarnings(UltiToolsPlugin.configOwner(module), "Module 'Shop'");
+        assertOwnerWarnings(ConfigOwnerStubs.plugin(new Object(), "Homes", directory), "Plugin 'Homes'");
     }
 
-    private void check(ConfigOwner owner, String label) throws IOException {
+    private void assertOwnerWarnings(ConfigOwner owner, String label) throws IOException {
         Path file = directory.resolve("s.yml");
         Files.writeString(file, "limit: lots\n");
         try (var log = ConfigWarningCapture.install()) {
@@ -44,6 +45,13 @@ class ConfigWarningOwnerTest {
             assertThat(settings.loadWarnings()).singleElement().asString().startsWith("File 's.yml'").doesNotContain(label);
             Files.writeString(file, "limit: 3\n");
             settings.reload();
+            ConfigChangeListener listener = ignored -> { throw new NoClassDefFoundError("OptionalPlugin"); };
+            settings.addChangeListener(listener);
+            settings.reload();
+            assertThat(log.messagesContaining("Config change listener")).singleElement().asString()
+                    .startsWith(label + ", file 's.yml': Config change listener ")
+                    .contains(listener.getClass().getName(), Settings.class.getName());
+            settings.removeChangeListener(listener);
             settings.limit = 4;
             Files.writeString(file, "limit: 5\n");
             settings.reload();

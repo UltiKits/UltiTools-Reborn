@@ -38,7 +38,8 @@ public final class SecretNames {
      */
     public static boolean matches(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
-        return lower.equals("pass") || lower.equals("pin") || WORDS.stream().anyMatch(lower::contains);
+        String last = lower.substring(lower.lastIndexOf('.') + 1);
+        return last.equals("pass") || last.equals("pin") || WORDS.stream().anyMatch(lower::contains);
     }
 
     /**

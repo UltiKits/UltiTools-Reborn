@@ -603,7 +603,7 @@ public abstract class AbstractConfigEntity {
             if (savedSnapshot == null) { return true; }
             try { return !ConfigEntitySettings.orderedEquals(savedSnapshot, configSettings().currentPlain(configSettings().configEntryFields())); }
             catch (RuntimeException failure) {
-                LOGGER.warning("Cannot compare the state of " + configFilePath + "; treating it as changed");
+                LOGGER.warning(configValidation().ownerLabel() + ": Cannot compare the state of " + configFilePath + "; treating it as changed");
                 return true;
             }
         }
@@ -1085,7 +1085,7 @@ public abstract class AbstractConfigEntity {
         /** Releases a staged file that has not been committed. */
         public void discard() {
             if (staged != null && !staged.discard()) {
-                LOGGER.warning("Could not remove staged configuration file for " + configFilePath);
+                LOGGER.warning(configValidation().ownerLabel() + ": Could not remove staged configuration file for " + configFilePath);
             }
         }
     }
@@ -1270,7 +1270,8 @@ public abstract class AbstractConfigEntity {
                 listener.onConfigReload(this);
             } catch (Exception | LinkageError e) {
                 LOGGER.log(Level.WARNING, 
-                    "Config change listener " + listener.getClass().getName() + " failed for " + getClass().getName(), e);
+                    configValidation().ownerLabel() + ", file '" + configFilePath + "': Config change listener "
+                            + listener.getClass().getName() + " failed for " + getClass().getName(), e);
             }
         }
     }

@@ -112,7 +112,7 @@ class ConfigUnquotedTextTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"password", "pass", "passwd", "pwd", "PIN"})
+    @ValueSource(strings = {"password", "pass", "passwd", "pwd", "PIN", "db.pass", "db.x.PIN"})
     void protectsSensitiveSettingsAndPreservesOrdinaryNames(String key) throws IOException {
         try (var log = ConfigWarningCapture.install()) {
             Values values = load(new Values(), "mysql: {" + key + ": 0777, bypass-text: 0123}\ncount: 2\n");

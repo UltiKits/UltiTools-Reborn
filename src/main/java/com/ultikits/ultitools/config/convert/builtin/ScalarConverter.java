@@ -79,13 +79,16 @@ public final class ScalarConverter implements ConfigConverter<Object> {
             if (target == Short.class) { return integer.shortValueExact(); }
             if (target == Integer.class) { return integer.intValueExact(); }
             if (target == Long.class) { return integer.longValueExact(); }
-        } catch (NumberFormatException | ArithmeticException e) {
-            throw new ConversionException(e instanceof NumberFormatException && plain instanceof String
-                    ? "Expected a number" : "Number is not exactly representable as " + target.getName(),
+        } catch (NumberFormatException e) {
+            throw new ConversionException(plain instanceof String ? "Expected a number" : inexactReason(),
                     ctx.file(), ctx.path(), ctx.declaredType(), e);
+        } catch (ArithmeticException e) {
+            throw new ConversionException(inexactReason(), ctx.file(), ctx.path(), ctx.declaredType(), e);
         }
         throw failure(ctx, "Unsupported scalar type " + target.getName());
     }
+
+    private String inexactReason() { return "Number is not exactly representable as " + target.getName(); }
 
     private static BigDecimal decimal(Object value) {
         return value instanceof BigDecimal ? (BigDecimal) value : new BigDecimal(value.toString());

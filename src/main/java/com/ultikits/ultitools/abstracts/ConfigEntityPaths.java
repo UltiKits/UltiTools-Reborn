@@ -16,6 +16,9 @@ public final class ConfigEntityPaths {
     private ConfigEntityPaths() {
     }
 
+    /** Identifies the owner of a relative file path in a deferred write diagnostic. */
+    public static String ownerLabel(AbstractConfigEntity entity) { return entity.configValidation().ownerLabel(); }
+
     /** Returns null if the setting is duplicated or its insertion point is ambiguous. */
     public static List<String> resolve(AbstractConfigEntity entity, ConfigDocument document, Field field) {
         ConfigEntitySettings settings = entity.configSettings();

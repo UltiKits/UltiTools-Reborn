@@ -362,7 +362,8 @@ public class ConfigManager {
             try { entity.flushInitializationWrite(); }
             catch (IOException failure) {
                 java.util.logging.Logger.getLogger(ConfigManager.class.getName()).warning(
-                        "Configuration initialization write failed: " + entity.getConfigFilePath()
+                        com.ultikits.ultitools.abstracts.ConfigEntityPaths.ownerLabel(entity)
+                        + ": Configuration initialization write failed: " + entity.getConfigFilePath()
                         + "; file will not be overwritten until reload: " + failure.getClass().getSimpleName());
             }
         }
@@ -928,7 +929,7 @@ public class ConfigManager {
                 }
             } catch (RuntimeException e) {
                 UltiTools.getInstance().getLogger().log(Level.WARNING,
-                        "Cannot report unsaved configuration changes: " + config.getConfigFilePath(), e);
+                        owner.diagnosticLabel() + ": Cannot report unsaved configuration changes: " + config.getConfigFilePath(), e);
             }
         }
     }
