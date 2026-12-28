@@ -2,6 +2,7 @@ package com.ultikits.ultitools.text.internal;
 
 import java.net.URI;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.event.HoverEvent.ShowItem;
 import net.kyori.adventure.text.minimessage.Context;
 import net.kyori.adventure.text.minimessage.tag.Tag;
 import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue;
@@ -38,17 +39,21 @@ final class CatalogueTags implements TagResolver {
             arguments.reset();
             Tag tag = TagResolver.standard().resolve(name, arguments, context);
             if ("show_item".equals(action) && tag instanceof net.kyori.adventure.text.minimessage.tag.Inserting inserting
-                    && inserting.value().hoverEvent().value() instanceof net.kyori.adventure.text.event.HoverEvent.ShowItem item) {
-                if (item.count() < 1 || item.count() > 99 || item.item().equals(Key.key("minecraft:air"))
-                        || (Bukkit.getServer() != null && item.dataComponents().keySet().stream()
-                                .anyMatch(key -> Registry.DATA_COMPONENT_TYPE.get(key) == null))) {
-                    throw new IllegalArgumentException("Invalid hover item");
-                }
+                    && inserting.value().hoverEvent().value() instanceof ShowItem item) {
+                checkItem(item);
             }
             return tag;
         } catch (RuntimeException invalid) {
             failure = invalid;
             return null;
+        }
+    }
+
+    private static void checkItem(ShowItem item) {
+        if (item.count() < 1 || item.count() > 99 || item.item().equals(Key.key("minecraft:air"))
+                || (Bukkit.getServer() != null && item.dataComponents().keySet().stream()
+                        .anyMatch(key -> Registry.DATA_COMPONENT_TYPE.get(key) == null))) {
+            throw new IllegalArgumentException("Invalid hover item");
         }
     }
 
