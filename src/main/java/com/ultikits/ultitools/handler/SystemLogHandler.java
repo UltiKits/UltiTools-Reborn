@@ -248,7 +248,7 @@ public class SystemLogHandler extends Handler {
                 if (target != null) {
                     Throwable failure = record.getThrown();
                     target.reportError(failure, extractModuleFromSource(determineLogSource(record)),
-                            inferTriggerFromStackTrace(failure));
+                            inferTriggerFromStackTrace(failure, record.getMessage()));
                 }
             } catch (RuntimeException ignored) {
                 // A reporting failure must not break the original logging call or report itself.
@@ -511,7 +511,7 @@ public class SystemLogHandler extends Handler {
     /**
      * Infer trigger context from exception stack trace.
      */
-    private static TriggerContext inferTriggerFromStackTrace(Throwable throwable) {
+    private static TriggerContext inferTriggerFromStackTrace(Throwable throwable, String message) {
         StackTraceElement[] frames = throwable.getStackTrace();
         for (StackTraceElement frame : frames) {
             String className = frame.getClassName();
@@ -523,8 +523,9 @@ public class SystemLogHandler extends Handler {
             }
 
             // Bukkit event handler
-            if (className.contains("EventExecutor")) {
-                return eventTrigger(frames);
+            if (className.contains("EventExecutor")
+                    || ("org.bukkit.plugin.RegisteredListener".equals(className) && "callEvent".equals(methodName))) {
+                return eventTrigger(message);
             }
 
             // Scheduled task
@@ -537,11 +538,12 @@ public class SystemLogHandler extends Handler {
         return TriggerContext.uncaught("unknown");
     }
 
-    private static TriggerContext eventTrigger(StackTraceElement[] frames) {
-        for (StackTraceElement frame : frames) {
-            String eventName = frame.getClassName();
-            if (eventName.endsWith("Event") || eventName.contains(".event.")) {
-                return TriggerContext.event(eventName.substring(eventName.lastIndexOf('.') + 1));
+    private static TriggerContext eventTrigger(String message) {
+        String prefix = "Could not pass event ";
+        if (message != null && message.startsWith(prefix)) {
+            int end = message.indexOf(" to ", prefix.length());
+            if (end > prefix.length() && end + 4 < message.length()) {
+                return TriggerContext.event(message.substring(prefix.length(), end));
             }
         }
         return TriggerContext.event("unknown");

@@ -395,4 +395,19 @@ class FileUtilsTest {
             assertThat(FileUtils.extName(".gitignore")).isEqualTo("gitignore");
         }
     }
+
+    @Test
+    void reportsIncompleteDeletionAndStillDeletesSiblings() throws IOException {
+        Path blocked = java.nio.file.Files.createDirectory(tempDir.resolve("z"));
+        java.nio.file.Files.createFile(blocked.resolve("child"));
+        Path sibling = java.nio.file.Files.createFile(tempDir.resolve("a"));
+        org.junit.jupiter.api.Assumptions.assumeTrue(blocked.toFile().setWritable(false));
+        try {
+            org.junit.jupiter.api.Assumptions.assumeFalse(java.nio.file.Files.isWritable(blocked));
+            assertThat(FileUtils.deleteDirectory(tempDir.toFile())).isFalse();
+            assertThat(sibling).doesNotExist();
+        } finally {
+            assertThat(blocked.toFile().setWritable(true)).isTrue();
+        }
+    }
 }

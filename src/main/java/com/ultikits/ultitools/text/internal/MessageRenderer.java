@@ -84,7 +84,7 @@ public final class MessageRenderer {
         String template = match.template();
         if (translated.args().isEmpty()) {
             try {
-                return catalogue.argumentFree(match, entry -> MiniMessage.builder().tags(TagResolver.standard())
+                return catalogue.argumentFree(match, entry -> MiniMessage.builder().tags(CatalogueTags.INSTANCE)
                         .build().deserialize(entry.template()));
             } catch (RuntimeException malformed) {
                 reportFormat(translated.key(), match.locale(), "template", malformed);
@@ -98,7 +98,7 @@ public final class MessageRenderer {
         }
         try {
             // Adventure gives the last-added resolver priority, including over built-in tags.
-            return MiniMessage.builder().tags(TagResolver.resolver(TagResolver.standard(), TagResolver.resolver(arguments)))
+            return MiniMessage.builder().tags(TagResolver.resolver(CatalogueTags.INSTANCE, TagResolver.resolver(arguments)))
                     .build().deserialize(template);
         } catch (RuntimeException malformed) {
             reportFormat(translated.key(), match.locale(), "template", malformed);

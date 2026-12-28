@@ -138,6 +138,7 @@ final class ProbeClient {
      * connection phase, which comes after the scheduler tasks of a tick.
      */
     void leave() {
+        awaitDelivered();
         closeReason = "the test disconnected this player";
         paper.close.on(paper.channel.on(connection));
         await("close its connection", () -> (boolean) paper.isConnected.on(serverSide) ? null : serverSide);
