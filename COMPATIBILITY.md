@@ -919,6 +919,11 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, the optional panel renderer assumes the default client font. A player font pack
+can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
+a dialog is open can leave blank lines until it reopens. Forms and content with unknown widths
+use plain dialogs. Server operators, module authors and external plugin developers need no code changes.
+
 As of 7.15.0, module authors and external plugin developers can add an icon, summary and status
 to any dialog, set the confirmation button's tone, and choose one to three columns and a cancel
 label for a `Choice`. Plain dialogs show status, summary and body in that order and append

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -31,14 +32,16 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private static final int LINE_HEIGHT = 9;
     private static final int BOX_PADDING = 8;
 
+    private static DialogBase.Builder base(Component title, boolean escapeCloses) {
+        return DialogBase.builder(title).canCloseWithEscape(escapeCloses)
+                .pause(false).afterAction(DialogBase.DialogAfterAction.CLOSE);
+    }
+
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
-        DialogBase base = DialogBase.builder(model.title())
+        DialogBase base = base(model.title(), model.escapeCloses())
                 .body(body(model).stream().map(DialogBody::plainMessage).toList())
                 .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
-                .canCloseWithEscape(model.escapeCloses())
-                .pause(false)
-                .afterAction(DialogBase.DialogAfterAction.CLOSE)
                 .build();
         List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {
@@ -48,6 +51,28 @@ public final class PaperDialogPresenter implements DialogPresenter {
             default -> throw new IllegalArgumentException("Unsupported dialog kind");
         };
         viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
+    }
+
+    /** Present an already measured page. Selection and fallback belong to the caller. */
+    public void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket) {
+        var base = base(Component.space(), page.escapeCloses())
+                .body(List.of(DialogBody.plainMessage(page.body(), page.width())))
+                .build();
+        var type = DialogType.multiAction(page.actions().stream().map(a -> panelButton(a, ticket)).toList())
+                .columns(page.columns());
+        if (page.exit() != null) type.exitAction(panelButton(page.exit(), ticket));
+        viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
+    }
+
+    private static ActionButton panelButton(PanelLayout.Action action, DialogTicket ticket) {
+        var builder = ActionButton.builder(action.label()).width(action.width()).action(click(action.role(), ticket));
+        if (action.tooltip() != null) builder.tooltip(action.tooltip());
+        return builder.build();
+    }
+
+    private static DialogAction click(ButtonRole role, DialogTicket ticket) {
+        return DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
+                ClickCallback.Options.builder().uses(1).lifetime(Duration.ofHours(12)).build());
     }
 
     static List<Component> body(DialogModel model) {
@@ -80,8 +105,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private static ActionButton button(DialogModel.Button button, DialogTicket ticket, int columns) {
         ButtonRole role = button.role();
         ActionButton.Builder builder = ActionButton.builder(label(button.label(), button.detail()))
-                .action(DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
-                        ClickCallback.Options.builder().uses(1).lifetime(Duration.ofHours(12)).build()));
+                .action(click(role, ticket));
         // Three 100px buttons and two 2px gaps fit the standard 320px GUI scale threshold.
         if (columns == 3) {
             builder.width(100);
