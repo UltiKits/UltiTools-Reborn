@@ -18,7 +18,7 @@ public record PanelPack(byte[] bytes, String sha1) {
     public static final String FILE_NAME = "ultitools-dialog-panel-" + VERSION + ".zip";
     static final String PREFIX = "ultitools.p" + VERSION + ".";
     static final String FONT = "panel" + VERSION;
-    static final int WIDTH = 302;
+    static final int WIDTH = 326;
     private static final String ROOT = "assets/ultitools/";
     private static final Gson JSON = new Gson();
 
@@ -29,7 +29,6 @@ public record PanelPack(byte[] bytes, String sha1) {
         var files = new TreeMap<String, byte[]>();
         var lang = new TreeMap<String, String>();
         addFont(files, lang);
-        addBands(lang);
         files.put(ROOT + "lang/en_us.json", json(lang));
         files.put("pack.mcmeta", json(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
                 "min_format", 90, "max_format", 9999)))));
@@ -39,48 +38,33 @@ public record PanelPack(byte[] bytes, String sha1) {
     private static void addFont(Map<String, byte[]> files, Map<String, String> lang) throws IOException {
         var providers = new ArrayList<Object>();
         var advances = new TreeMap<String, Number>();
-        for (int n = -WIDTH; n <= WIDTH; n++) {
-            advances.put(move(n), n);
-            lang.put(PREFIX + n, move(n));
+        for (int distance = -WIDTH; distance <= WIDTH; distance++) {
+            advances.put(move(distance), distance);
+            lang.put(PREFIX + distance, move(distance));
         }
         advances.put(move(WIDTH+1), 0.5);
         lang.put(PREFIX + "half", move(WIDTH+1));
         providers.add(new TreeMap<>(Map.of("type", "space", "advances", advances)));
-        for (Tile tile : Tile.values()) {
-            for (int size : List.of(1, 8, 64)) {
-                String file = "font/" + tile.ordinal() + "_" + size + ".png";
-                files.put(ROOT + "textures/" + file, tile.png(size));
-                providers.add(new TreeMap<>(Map.of("type", "bitmap", "file", "ultitools:" + file,
-                        "height", tile.height, "ascent", tile.ascent, "chars", List.of(tile.glyph(size)))));
-            }
+        var tiles = new Tiles(files, providers);
+        var sheet = new StringBuilder();
+        var frame = new StringBuilder();
+        for (int row = 0; row < 12; row++) {
+            int ascent = 20 - row*192;
+            String half = tiles.tile(162, 192, ascent, 228);
+            String edge = tiles.tile(1, 192, ascent, 255);
+            sheet.append(half.repeat(2)).append(move(-324));
+            frame.append(move(-1)).append(edge).append(move(324)).append(edge).append(move(-325));
+        }
+        lang.put(PREFIX + "sheet", sheet.toString());
+        lang.put(PREFIX + "frame", frame + tiles.tile(162, 1, -12, 255).repeat(2) + move(-324));
+        lang.put(PREFIX + "footer", move(-162) + tiles.tile(162, 1, 20, 255).repeat(2) + move(-162));
+        lang.put(PREFIX + "stripe", tiles.tile(2, 18, 12, 255));
+        for (int cols = 1; cols <= 3; cols++) {
+            int half = buttonWidth(cols)/2 - 2;
+            lang.put(PREFIX + "shine" + cols, tiles.tile(half, 1, 12, 255).repeat(2) + move(-2*half));
+            lang.put(PREFIX + "face" + cols, tiles.tile(half, 17, 11, 255).repeat(2) + move(-2*half));
         }
         files.put(ROOT + "font/" + FONT + ".json", json(Map.of("providers", providers)));
-    }
-
-    private static void addBands(Map<String, String> lang) {
-        // Each line advances 304, including the peak before the final bitmap backstep.
-        lang.put(PREFIX + "top", move(1) + Tile.LINE.strip(WIDTH) + move(1) + "\n");
-        lang.put(PREFIX + "pad", move(1) + Tile.BODY.strip(WIDTH) + move(1) + "\n");
-        for (var tile : List.of(Tile.BODY, Tile.END))
-            lang.put(PREFIX + tile, move(1) + tile.strip(WIDTH) + move(-294));
-        for (int cols = 1; cols <= 3; cols++) {
-            int w = buttonWidth(cols);
-            lang.put(PREFIX + "b" + cols, move(1-w/2) + Tile.FACE.strip(w-2) + move(w/2-w+1));
-            for (int i = 0; i < cols; i++) {
-                for (int count = i+1; count <= cols; count++) {
-                    int margin = 8 + (cols-count)*(w+2)/2;
-                    int left = i == 0 ? margin : 1;
-                    int right = i+1 == count ? margin : 1;
-                    for (boolean last : List.of(false, true)) {
-                        Tile side = last ? Tile.LAST : Tile.ROW;
-                        String band = move(-w/2-left) + side.strip(left) + move(w)
-                                + side.strip(right) + move(w/2-w-right);
-                        if (!last) band += move(-w/2) + Tile.JOIN.strip(w) + move(w/2-w);
-                        lang.put(PREFIX + bandKey(cols, i, count, last), band);
-                    }
-                }
-            }
-        }
     }
 
     private static PanelPack archive(Map<String, byte[]> files) throws IOException {
@@ -110,57 +94,47 @@ public record PanelPack(byte[] bytes, String sha1) {
         }
     }
 
-    static int buttonWidth(int cols) { return (WIDTH - 16 - 2*(cols-1))/cols; }
-    static String bandKey(int cols, int column, int count, boolean last) {
-        return (last ? "l" : "r") + cols + column + count;
-    }
+    static int buttonWidth(int cols) { return (286 - 2*(cols-1))/cols; }
 
-    private static String move(int n) { return Character.toString(0xe200 + n); }
+    private static String move(int distance) { return Character.toString(0xe200 + distance); }
     private static byte[] json(Object value) { return JSON.toJson(value).getBytes(StandardCharsets.UTF_8); }
 
     @ApiStatus.Internal
-    private enum Tile {
-        LINE(9, 7), BODY(9, 7), END(23, 7), FACE(18, 12), ROW(22, 13), LAST(20, 13), JOIN(2, -7);
-        final int height;
-        final int ascent;
-        Tile(int height, int ascent) { this.height = height; this.ascent = ascent; }
-
-        String glyph(int size) { return Character.toString(0xe400 + ordinal()*80 + size); }
-
-        String strip(int width) {
-            int remaining = width;
-            var text = new StringBuilder();
-            for (int size : List.of(64, 8, 1)) {
-                text.append((glyph(size) + move(-1)).repeat(remaining / size));
-                remaining %= size;
-            }
-            return text.toString();
+    private record Tiles(Map<String, byte[]> files, List<Object> providers) {
+        String tile(int width, int rows, int ascent, int alpha) throws IOException {
+            // Pad short rules with transparent rows. Bitmap ascent cannot exceed height.
+            int height = Math.max(rows, ascent);
+            String file = "font/" + width + "_" + height + "_" + alpha + ".png";
+            String path = ROOT + "textures/" + file;
+            if (!files.containsKey(path)) files.put(path, png(width, height, rows, alpha));
+            String glyph = Character.toString(0xe400 + providers.size());
+            providers.add(new TreeMap<>(Map.of("type", "bitmap", "file", "ultitools:" + file,
+                    "height", height, "ascent", ascent, "chars", List.of(glyph))));
+            return glyph + move(-1);
         }
 
-        // Grayscale PNG with a single uncompressed DEFLATE block, independent of system zlib.
-        byte[] png(int width) throws IOException {
+        // White with alpha, one uncompressed DEFLATE block independent of system zlib.
+        private static byte[] png(int width, int height, int rows, int alpha) throws IOException {
             var image = new ByteArrayOutputStream();
             var out = new DataOutputStream(image);
             out.writeLong(0x89504e470d0a1a0aL);
-            chunk(out, "IHDR", new byte[]{0,0,0,(byte)width,0,0,0,(byte)height,8,0,0,0,0});
-            byte[] raw = new byte[height*(width+1)];
-            for (int y = 0; y < height; y++) {
-                int tone = switch (this) {
-                    case FACE -> 255 - 4*y;
-                    case LINE -> y < 2 ? 255 : 155;
-                    default -> 255;
-                };
-                Arrays.fill(raw, y*(width+1)+1, (y+1)*(width+1), (byte)tone);
+            chunk(out, "IHDR", new byte[]{0,0,0,(byte)width,0,0,0,(byte)height,8,4,0,0,0});
+            byte[] raw = new byte[height*(2*width+1)];
+            for (int row = 0; row < rows*(2*width+1); row += 2*width+1) {
+                for (int pixel = row+1; pixel < row+2*width+1; pixel += 2) {
+                    raw[pixel] = (byte)255;
+                    raw[pixel+1] = (byte)alpha;
+                }
             }
             var checksum = new Adler32();
             checksum.update(raw);
             var data = new ByteArrayOutputStream();
-            var z = new DataOutputStream(data);
-            z.write(new byte[]{120,1,1});
-            z.writeShort(Short.reverseBytes((short)raw.length));
-            z.writeShort(Short.reverseBytes((short)~raw.length));
-            z.write(raw);
-            z.writeInt((int)checksum.getValue());
+            var block = new DataOutputStream(data);
+            block.write(new byte[]{120,1,1});
+            block.writeShort(Short.reverseBytes((short)raw.length));
+            block.writeShort(Short.reverseBytes((short)~raw.length));
+            block.write(raw);
+            block.writeInt((int)checksum.getValue());
             chunk(out, "IDAT", data.toByteArray());
             chunk(out, "IEND", new byte[0]);
             return image.toByteArray();

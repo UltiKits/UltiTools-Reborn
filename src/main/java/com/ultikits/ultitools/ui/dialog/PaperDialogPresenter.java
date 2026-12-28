@@ -39,7 +39,11 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
-        DialogBase base = base(model.title(), model.escapeCloses())
+        showNative(viewer, model, ticket, model.title());
+    }
+
+    public void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title) {
+        DialogBase base = base(title, model.escapeCloses())
                 .body(body(model).stream().map(DialogBody::plainMessage).toList())
                 .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
                 .build();
@@ -55,9 +59,14 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     /** Present an already measured page. Selection and fallback belong to the caller. */
     public void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket) {
-        var base = base(Component.space(), page.escapeCloses())
-                .body(List.of(DialogBody.plainMessage(page.body(), page.width())))
+        var base = base(page.title(), page.escapeCloses())
+                .body(page.body() == null ? List.of() : List.of(DialogBody.plainMessage(page.body(), page.width())))
                 .build();
+        if (page.notice()) {
+            var notice = DialogType.notice(panelButton(page.actions().getFirst(), ticket));
+            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(notice)));
+            return;
+        }
         var type = DialogType.multiAction(page.actions().stream().map(a -> panelButton(a, ticket)).toList())
                 .columns(page.columns());
         if (page.exit() != null) type.exitAction(panelButton(page.exit(), ticket));

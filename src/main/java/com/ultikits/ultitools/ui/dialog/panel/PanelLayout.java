@@ -1,12 +1,12 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.dialog.*;
 import java.util.*;
 import java.util.function.IntUnaryOperator;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.*;
-import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.*;
 import net.kyori.adventure.text.object.ObjectContents;
 import org.jetbrains.annotations.ApiStatus;
@@ -18,33 +18,34 @@ import static com.ultikits.ultitools.ui.dialog.panel.PanelPack.*;
 @ApiStatus.Internal
 public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
     @ApiStatus.Internal
-    public record Page(Component body, int width, List<Action> actions, @Nullable Action exit,
-                       int columns, boolean escapeCloses) {}
+    public record Page(Component title, @Nullable Component body, int width, List<Action> actions, @Nullable Action exit,
+                       int columns, boolean escapeCloses, boolean notice) {}
     @ApiStatus.Internal
     public record Action(Component label, @Nullable Component tooltip, ButtonRole role, int width) {}
     @ApiStatus.Internal
-    public record Result(@Nullable Page page, @Nullable String reason) {}
+    public record Result(@Nullable Page page, @Nullable Component nativeTitle, @Nullable String reason) {}
 
     public PanelLayout(PanelTheme theme) { this(theme, PanelText.defaults()); }
 
     public Result layout(DialogModel model) {
         try {
-            if (!model.inputs().isEmpty() || model.buttons().getFirst().role() instanceof ButtonRole.Submit)
-                return new Result(null, "form");
-            if (model.escapeCloses() && model.kind() != DialogModel.Kind.MULTI_ACTION)
-                return new Result(null, "native Escape action");
-            int size = model.buttons().size();
             int cols = model.kind() == DialogModel.Kind.CONFIRMATION ? 2 : model.columns();
-            if (cols < 1 || cols > 3 || size > 60) return new Result(null, "grid dimensions");
-            var actions = new ArrayList<Action>();
-            for (int i = 0; i < size; i++) {
-                int start = i - i%cols;
-                actions.add(action(model.buttons().get(i), cols, i%cols, Math.min(size-start, cols), start+cols >= size));
+            if (cols < 1 || cols > 3 || model.buttons().size() > 60 || model.buttons().isEmpty())
+                return new Result(null, null, "grid dimensions");
+            Component title = title(model);
+            if (!model.inputs().isEmpty() || model.buttons().stream().anyMatch(button -> button.role() instanceof ButtonRole.Submit)
+                    || model.escapeCloses() && model.kind() == DialogModel.Kind.CONFIRMATION)
+                return new Result(null, title, null);
+            try {
+                var actions = model.buttons().stream().map(button -> action(button, cols, false)).toList();
+                Action exit = model.exit() == null ? null : action(model.exit(), 1, true);
+                return new Result(new Page(title, body(model), 286, actions, exit, cols, model.escapeCloses(),
+                        model.kind() == DialogModel.Kind.NOTICE), null, null);
+            } catch (PanelText.Unmeasurable unknown) {
+                return new Result(null, title, null);
             }
-            Action exit = model.exit() == null ? null : action(model.exit(), 1, 0, 1, true);
-            return new Result(new Page(body(model), WIDTH + 2 + 8, List.copyOf(actions), exit, cols, model.escapeCloses()), null);
         } catch (RuntimeException failure) {
-            return new Result(null, Objects.toString(failure.getMessage(), "layout failed"));
+            return new Result(null, null, Objects.toString(failure.getMessage(), "layout failed"));
         }
     }
 
@@ -89,40 +90,48 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
         return text.halves()%2 == 0 ? value : value.append(decoration("half", "panel"));
     }
 
-    private Component body(DialogModel model) {
-        var lines = new ArrayList<PanelText>();
-        if (model.status() != null) lines.addAll(read(model.status()).wrap(278));
-        if (model.summary() != null) lines.addAll(read(model.summary().colorIfAbsent(theme.colors().get("secondary"))).wrap(278));
-        for (var line : model.body()) {
-            lines.addAll(read(line).wrap(278));
-            if (lines.size() > 128) throw new IllegalArgumentException("too many lines");
-        }
-        if (lines.size() > 128) throw new IllegalArgumentException("too many lines");
+    private Component title(DialogModel model) {
         var icon = icon(model.icon());
-        int iconWidth = icon.equals(Component.empty()) ? 0 : 12;
-        var full = read(model.title());
-        var title = full.clip(278-iconWidth, widths);
-        var heading = render(title).colorIfAbsent(theme.colors().get("text"));
-        if (title != full) heading = heading.hoverEvent(HoverEvent.showText(model.title()));
-        var result = Component.text().append(decoration("top", "border"), decoration("pad", "panel"),
-                decoration(lines.isEmpty() ? "END" : "BODY", "panel"), icon, heading,
-                space(295-iconWidth-title.width()));
-        for (int i = 0; i < lines.size(); i++) {
-            var line = lines.get(i);
-            result.append(Component.newline(), decoration(i+1 == lines.size() ? "END" : "BODY", "panel"),
-                    render(line).colorIfAbsent(theme.colors().get("text")), space(295-line.width()));
+        var heading = read(model.title().decorate(TextDecoration.BOLD));
+        int width = heading.width() + (icon.equals(Component.empty()) ? 0 : 12);
+        if (width > 256 || heading.glyphs().stream().anyMatch(glyph -> glyph.ch() == '\n'))
+            throw new IllegalArgumentException("title does not fit");
+        // Center the even-width title plus the native 10px gap and 20px warning button.
+        int offset = (width+1)/2 + 15 - WIDTH/2 + 1;
+        return Component.empty().append(space(offset)).append(decoration("sheet", "panel"))
+                .append(decoration("frame", "border")).append(space(-offset)).append(icon)
+                .append(render(heading).colorIfAbsent(theme.colors().get("text"))).append(space(width%2));
+    }
+
+    private @Nullable Component body(DialogModel model) {
+        var lines = new ArrayList<PanelText>();
+        boolean danger = model.kind() == DialogModel.Kind.CONFIRMATION && model.buttons().getFirst().tone() == Tone.DANGER;
+        if (model.status() != null) addLines(lines, model.status(), danger ? "danger-status" : "status");
+        if (model.summary() != null) addLines(lines, model.summary(), "secondary");
+        if (!lines.isEmpty() && !model.body().isEmpty()) lines.add(read(Component.empty()));
+        for (var line : model.body()) addLines(lines, line, "text");
+        if (lines.isEmpty()) return null;
+        var result = Component.text();
+        for (var line : lines) {
+            if (!result.children().isEmpty()) result.append(Component.newline());
+            result.append(space(4), render(line), space(274-line.width()));
         }
         return result.build();
     }
 
-    private Action action(DialogModel.Button button, int cols, int column, int count, boolean last) {
-        int w = buttonWidth(cols);
+    private void addLines(List<PanelText> lines, Component content, String color) {
+        lines.addAll(read(content.colorIfAbsent(theme.colors().get(color))).wrap(270));
+        if (lines.size() > 128) throw new IllegalArgumentException("too many lines");
+    }
+
+    private Action action(DialogModel.Button button, int cols, boolean footer) {
+        int width = buttonWidth(cols);
         var icon = icon(button.icon());
-        int available = w-16-(icon.equals(Component.empty()) ? 0 : 12);
+        int available = width-16-(icon.equals(Component.empty()) ? 0 : 12);
         var full = read(button.label());
         var suffix = read(button.detail() == null ? Component.empty() : button.detail());
         var detail = suffix.clip(available/2, widths);
-        int gap = button.detail() == null ? 0 : 10;
+        int gap = button.detail() == null ? 0 : 8;
         var label = full.clip(available-detail.width()-gap, widths);
         Component tooltip = button.tooltip();
         if (label != full || detail != suffix) {
@@ -131,16 +140,21 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
             if (tooltip != null) all.append(Component.newline(), tooltip);
             tooltip = all.build();
         }
-        var result = Component.text().append(decoration(bandKey(cols, column, count, last), "panel"),
-                decoration("b"+cols, button.tone().name().toLowerCase(Locale.ROOT)),
-                space(8-w/2), icon, render(label).colorIfAbsent(theme.colors().get("text")));
+        String face = button.tone() == Tone.DANGER ? "danger-button" : "button";
+        var base = theme.colors().get(face);
+        var shine = TextColor.color(Math.min(255, base.red()+16), Math.min(255, base.green()+16), Math.min(255, base.blue()+16));
+        var result = Component.text();
+        if (footer) result.append(decoration("footer", "border"));
+        result.append(space(1-width/2), decoration("stripe", button.tone().name().toLowerCase(Locale.ROOT)),
+                decoration("shine"+cols, face).color(shine), decoration("face"+cols, face),
+                space(5), icon, render(label).colorIfAbsent(theme.colors().get("text")));
         int remaining = available-label.width()-detail.width();
         if (button.detail() != null) {
-            result.append(Component.text(" \u00b7 ", theme.colors().get("secondary")), space(remaining-gap),
-                    render(detail).colorIfAbsent(theme.colors().get("secondary")));
+            result.append(Component.text("  "), space(remaining-gap),
+                    render(detail).colorIfAbsent(theme.colors().get("detail")));
             remaining = 0;
         }
-        result.append(space(remaining+8-w/2));
-        return new Action(result.build(), tooltip, button.role(), w);
+        result.append(space(remaining+8-width/2));
+        return new Action(result.build(), tooltip, button.role(), width);
     }
 }

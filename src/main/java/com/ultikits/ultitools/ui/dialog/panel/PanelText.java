@@ -16,6 +16,12 @@ record PanelText(List<Glyph> glyphs) {
     @ApiStatus.Internal
     record Glyph(char ch, Style style, int halves) {}
 
+    @ApiStatus.Internal
+    static final class Unmeasurable extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+        Unmeasurable() { super("unmeasurable text"); }
+    }
+
     static IntUnaryOperator defaults() {
         return cp -> TABLE.charAt(cp) - (TABLE.charAt(cp) >= '@' ? '@' : '0');
     }
@@ -35,12 +41,13 @@ record PanelText(List<Glyph> glyphs) {
     }
 
     private static void collect(Component value, Style parent, IntUnaryOperator widths, List<Glyph> out, int depth) {
-        if (depth > 32 || !(value instanceof TextComponent text))
+        if (depth > 32)
             throw new IllegalArgumentException("dynamic or deeply nested content");
+        if (!(value instanceof TextComponent text)) throw new Unmeasurable();
         Style style = value.style().merge(parent, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
         if (style.font() != null || style.hasDecoration(TextDecoration.OBFUSCATED)
                 || style.hoverEvent() != null || style.clickEvent() != null || style.insertion() != null)
-            throw new IllegalArgumentException("custom font or interactive text");
+            throw new Unmeasurable();
         appendText(text.content(), style, widths, out);
         for (var child : value.children()) collect(child, style, widths, out, depth+1);
     }
@@ -49,8 +56,9 @@ record PanelText(List<Glyph> glyphs) {
         for (int i = 0; i < content.length(); i++) {
             char c = content.charAt(i);
             int w = c == '\n' ? 0 : widths.applyAsInt(c);
-            if (out.size() >= 8192 || c != '\n' && (w <= 0 || w > 16 || Character.getType(c) == Character.PRIVATE_USE))
-                throw new IllegalArgumentException("unknown width or oversized content");
+            if (out.size() >= 8192) throw new IllegalArgumentException("oversized content");
+            if (c != '\n' && (w <= 0 || w > 16 || Character.getType(c) == Character.PRIVATE_USE))
+                throw new Unmeasurable();
             int bold = TABLE.charAt(c) >= '@' ? 1 : 2;
             out.add(new Glyph(c, style, 2*w + (style.hasDecoration(TextDecoration.BOLD) ? bold : 0)));
         }
