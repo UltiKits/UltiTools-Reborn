@@ -116,6 +116,7 @@ class PanelDeliveryTest {
             case DISCARD -> status(viewer, Status.DISCARDED);
             case OTHER_PACK -> delivery.status(new PlayerResourcePackStatusEvent(viewer, UUID.randomUUID(), Status.SUCCESSFULLY_LOADED));
             case UNSUPPORTED -> noOffer(viewer);
+            default -> throw new AssertionError("Unhandled pack change: " + change);
         }
     }
 

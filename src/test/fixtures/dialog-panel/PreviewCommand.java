@@ -50,21 +50,26 @@ public class PreviewCommand extends BaseCommandExecutor {
             if (error != null) {
                 answer = error.getClass().getSimpleName();
             } else if (result.isCompleted() && result.value() instanceof FormResponse response) {
-                var inputs = ((Form) screen).inputs();
-                String boat = response.get((TextInput) inputs.getFirst());
-                answer = switch (boat) {
-                    case "Oak", "Pine" -> "submitted " + boat;
-                    default -> "submitted other";
-                };
-                if (inputs.size() == 4) {
-                    answer += " " + response.get(inputs.get(1)) + " " + response.get(inputs.get(2))
-                            + " " + response.get(inputs.get(3));
-                }
+                answer = formAnswer((Form) screen, response);
             } else {
                 answer = String.valueOf(result);
             }
             sender.sendMessage("RESULT " + key + " " + answer);
         });
+    }
+
+    private static String formAnswer(Form form, FormResponse response) {
+        var inputs = form.inputs();
+        String boat = response.get((TextInput) inputs.getFirst());
+        String answer = switch (boat) {
+            case "Oak", "Pine" -> "submitted " + boat;
+            default -> "submitted other";
+        };
+        if (inputs.size() == 4) {
+            answer += " " + response.get(inputs.get(1)) + " " + response.get(inputs.get(2))
+                    + " " + response.get(inputs.get(3));
+        }
+        return answer;
     }
 }
 
