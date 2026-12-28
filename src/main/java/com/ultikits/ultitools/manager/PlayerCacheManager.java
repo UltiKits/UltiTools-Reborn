@@ -78,7 +78,7 @@ public class PlayerCacheManager {
      * <p>
      * <b>Idempotent per instance.</b> Calling this method more than once with the same instance
      * (by reference identity, not {@code equals}) results in exactly one tracked entry and one
-     * sweep per player quit -- see {@link #registerBean(Object)}.
+     * save callback per marked field on quit -- see {@link #registerBean(Object)}.
      * <p>
      * <b>The caller owns unregistration.</b> This method has no matching automatic teardown; a
      * caller that registers itself is responsible for calling {@link #tryUnregister(Object)} on
@@ -255,11 +255,8 @@ public class PlayerCacheManager {
     }
 
     /**
-     * Called when a player quits. Cleans up all tracked fields across all three supported shapes.
-     * <p>
-     * For each tracked field, in turn: if the field is {@code @PlayerCache(saveBeforeRemove = true)}
-     * and its bean implements {@link PlayerCacheSaver}, {@link PlayerCacheSaver#savePlayerData(UUID)}
-     * runs first; then the quitting player's entry is removed from the field.
+     * Saves and removes in one step. As of 7.14.1 the framework's quit listener runs
+     * {@link #saveOnQuit(UUID)} at NORMAL and {@link #removeOnQuit(UUID)} at MONITOR.
      * <p>
      * <b>Each field is isolated (as of 6.3.0, #643).</b> A save or a removal that throws -- any
      * {@link Exception}, such as a module's database error or a checked exception the saver
@@ -280,11 +277,14 @@ public class PlayerCacheManager {
      *
      * @param playerId the UUID of the player who quit
      */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // per-field isolation barrier -- see javadoc above (#643)
     public void onPlayerQuit(UUID playerId) {
-        // Snapshot, as sweepExpiredEntries does: a saver may register or unregister a tracked
-        // object (a validator's first-time registration, for example), which must not throw a
-        // ConcurrentModificationException out of the quit cleanup.
+        saveOnQuit(playerId);
+        removeOnQuit(playerId);
+    }
+
+    /** Save once per marked field. Preserve interleaved removal for savers that check earlier fields (#647). */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // per-field isolation barrier (#643)
+    void saveOnQuit(UUID playerId) {
         for (TrackedBean tracked : new ArrayList<>(trackedBeans)) {
             for (TrackedField tf : tracked.fields) {
                 // Registration only accepts saveBeforeRemove on a bean implementing PlayerCacheSaver.
@@ -295,15 +295,27 @@ public class PlayerCacheManager {
                         logQuitFailure("save", tracked, tf, playerId, e);
                     }
                 }
-                try {
-                    Object value = tf.field.get(tracked.bean);
-                    if (value != null) {
-                        sweepField(value, tf.shape, playerId);
-                    }
-                } catch (Exception | Error e) { // Exception also covers Field#get's IllegalAccessException
-                    logQuitFailure("remove the entry of", tracked, tf, playerId, e);
-                }
+                if (tracked.savesSeveralFields) removeEntry(tracked, tf, playerId);
             }
+        }
+    }
+
+    /** Evict from all still-tracked fields, including entries written by quit listeners after the save. */
+    void removeOnQuit(UUID playerId) {
+        for (TrackedBean tracked : new ArrayList<>(trackedBeans)) {
+            for (TrackedField tf : tracked.fields) {
+                removeEntry(tracked, tf, playerId);
+            }
+        }
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // per-field isolation barrier (#643)
+    private static void removeEntry(TrackedBean tracked, TrackedField tf, UUID playerId) {
+        try {
+            Object value = tf.field.get(tracked.bean);
+            if (value != null) sweepField(value, tf.shape, playerId);
+        } catch (Exception | Error e) { // Exception also covers Field#get's IllegalAccessException
+            logQuitFailure("remove the entry of", tracked, tf, playerId, e);
         }
     }
 
@@ -412,10 +424,12 @@ public class PlayerCacheManager {
     private static class TrackedBean {
         final Object bean;
         final List<TrackedField> fields;
+        final boolean savesSeveralFields;
 
         TrackedBean(Object bean, List<TrackedField> fields) {
             this.bean = bean;
             this.fields = fields;
+            this.savesSeveralFields = fields.stream().filter(field -> field.saveBeforeRemove).count() > 1;
         }
     }
 

@@ -19,6 +19,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
@@ -145,25 +148,6 @@ class ListenerManagerTest {
 
             assertThat(map).containsKey(mockPlugin);
             assertThat(map.get(mockPlugin)).contains(listener);
-        }
-
-        @Test
-        @DisplayName("不应该重复添加相同监听器")
-        void shouldNotAddDuplicateListener() throws Exception {
-            // Arrange
-            TestListener listener = new TestListener();
-
-            // Act
-            registerViaClass(mockPlugin, TestListener.class, listener);
-            registerViaClass(mockPlugin, TestListener.class, listener);
-
-            // Assert
-            Field mapField = ListenerManager.class.getDeclaredField("listenerListMap");
-            mapField.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            Map<UltiToolsPlugin, List<Listener>> map = (Map<UltiToolsPlugin, List<Listener>>) mapField.get(listenerManager);
-
-            assertThat(map.get(mockPlugin)).hasSize(1);
         }
 
         @Test
@@ -350,26 +334,165 @@ class ListenerManagerTest {
         @EventHandler public void count(BlockExpEvent event) { hits++; }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void sharedListenerCanBeRegisteredAfterExplicitRemoval(boolean bothAlreadyOwnIt) throws Exception {
-        var loader = MockBukkit.createMockPlugin().getPluginLoader();
-        when(UltiTools.getInstance().getPluginLoader()).thenReturn(loader);
-        var second = mock(UltiToolsPlugin.class);
-        var listener = new CountingListener();
-        registerViaClass(mockPlugin, CountingListener.class, listener);
-        if (bothAlreadyOwnIt) registerViaClass(second, CountingListener.class, listener);
-        fireBlockEvent();
-        assertThat(listener.hits).isOne();
-        if (bothAlreadyOwnIt) HandlerList.unregisterAll(listener);
-        else listenerManager.unregister(listener);
-        fireBlockEvent();
-        assertThat(listener.hits).isOne();
-        registerViaClass(second, CountingListener.class, listener);
-        fireBlockEvent();
-        assertThat(listener.hits).isEqualTo(2);
-        listenerManager.unregisterAll(second);
-        listenerManager.unregisterAll(mockPlugin);
+    @EventListener
+    static class ScannedCountingListener extends CountingListener {}
+
+    static class EqualListener extends CountingListener {
+        @Override public boolean equals(Object other) { return other instanceof EqualListener; }
+        @Override public int hashCode() { return 1; }
+    }
+
+    @Nested
+    class LiveRegistration {
+        final List<String> warnings = new ArrayList<>();
+        final Handler capture = new Handler() {
+            @Override public void publish(LogRecord record) {
+                if (Level.WARNING.equals(record.getLevel())) warnings.add(record.getMessage());
+            }
+            @Override public void flush() {
+                // Warnings are recorded immediately.
+            }
+            @Override public void close() {
+                // The in-memory capture owns no resources.
+            }
+        };
+
+        @BeforeEach
+        void enableHandlers() {
+            var loader = MockBukkit.createMockPlugin().getPluginLoader();
+            when(UltiTools.getInstance().getPluginLoader()).thenReturn(loader);
+            Bukkit.getLogger().addHandler(capture);
+        }
+
+        @AfterEach
+        void releaseHandlers() {
+            Bukkit.getLogger().removeHandler(capture);
+            listenerManager.unregisterAll(mockPlugin);
+        }
+
+        @Test
+        void registeringAListenerAgainHandlesAnEventOnceAndWarnsOnce() throws Exception {
+            var listener = new CountingListener();
+            for (int i = 0; i < 3; i++) registerViaClass(mockPlugin, CountingListener.class, listener);
+            fireBlockEvent();
+            assertThat(listener.hits).isOne();
+            assertThat(warnings).singleElement().asString()
+                    .contains("TestPlugin", CountingListener.class.getName(), "manualRegister = true");
+        }
+
+        @Test
+        void manualPlusAutomaticRegistrationHandlesAnEventOnce() throws Exception {
+            var listener = new ScannedCountingListener();
+            registerViaClass(mockPlugin, ScannedCountingListener.class, listener);
+            when(mockPlugin.getContext()).thenReturn(contextFor(listener));
+            listenerManager.registerAll(mockPlugin);
+            fireBlockEvent();
+            assertThat(listener.hits).isOne();
+            assertThat(warnings).hasSize(1);
+        }
+
+        @Test
+        void directBukkitRegistrationAndScanningStillHandleAnEventTwice() throws Exception {
+            var listener = new ScannedCountingListener();
+            Bukkit.getPluginManager().registerEvents(listener, UltiTools.getInstance());
+            when(mockPlugin.getContext()).thenReturn(contextFor(listener));
+            listenerManager.registerAll(mockPlugin);
+            fireBlockEvent();
+            assertThat(listener.hits).isEqualTo(2);
+            assertThat(warnings).isEmpty();
+        }
+
+        @Test
+        void bothOwnersCanRegisterAgainAfterUnregisterWithoutWarning() throws Exception {
+            var other = mock(UltiToolsPlugin.class);
+            var listener = new CountingListener();
+            registerViaClass(mockPlugin, CountingListener.class, listener);
+            registerViaClass(other, CountingListener.class, listener);
+            listenerManager.unregister(listener);
+            registerViaClass(mockPlugin, CountingListener.class, listener);
+            registerViaClass(other, CountingListener.class, listener);
+            fireBlockEvent();
+            assertThat(listener.hits).isOne();
+            assertThat(warnings).isEmpty();
+            listenerManager.unregisterAll(other);
+        }
+
+        private SimpleContainer contextFor(Listener listener) {
+            var context = new SimpleContainer();
+            context.registerSingleton("counter", listener);
+            return context;
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void aSharedListenerOutlivesItsFirstOwner(boolean external) throws Exception {
+            var listener = new ScannedCountingListener();
+            registerViaClass(mockPlugin, ScannedCountingListener.class, listener);
+            Runnable unload;
+            if (external) {
+                var adapter = mock(ExternalPluginAdapter.class);
+                when(adapter.getContext()).thenReturn(contextFor(listener));
+                listenerManager.registerAllExternal(adapter);
+                unload = () -> listenerManager.unregisterExternalOwner(adapter);
+            } else {
+                var other = mock(UltiToolsPlugin.class);
+                registerViaClass(other, ScannedCountingListener.class, listener);
+                unload = () -> listenerManager.unregisterAll(other);
+            }
+            fireBlockEvent();
+            assertThat(listener.hits).isOne();
+            assertThat(warnings).isEmpty();
+            listenerManager.unregisterAll(mockPlugin);
+            fireBlockEvent();
+            assertThat(listener.hits).isEqualTo(2);
+            unload.run();
+            fireBlockEvent();
+            assertThat(listener.hits).isEqualTo(2);
+        }
+
+        @Test
+        void equalButDistinctListenersAreBothRegistered() throws Exception {
+            var first = new EqualListener();
+            var second = new EqualListener();
+            registerViaClass(mockPlugin, EqualListener.class, first);
+            registerViaClass(mockPlugin, EqualListener.class, second);
+            fireBlockEvent();
+            assertThat(first.hits).isOne();
+            assertThat(second.hits).isOne();
+            assertThat(warnings).isEmpty();
+        }
+
+        @Test
+        void unloadingForgetsTheReportedListener() {
+            var listener = new CountingListener();
+            for (int cycle = 0; cycle < 2; cycle++) {
+                registerViaClass(mockPlugin, CountingListener.class, listener);
+                registerViaClass(mockPlugin, CountingListener.class, listener);
+                listenerManager.unregisterAll(mockPlugin);
+            }
+            assertThat(warnings).hasSize(2);
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void sharedListenerCanBeRegisteredAfterExplicitRemoval(boolean bothAlreadyOwnIt) throws Exception {
+            var second = mock(UltiToolsPlugin.class);
+            var listener = new CountingListener();
+            registerViaClass(mockPlugin, CountingListener.class, listener);
+            if (bothAlreadyOwnIt) registerViaClass(second, CountingListener.class, listener);
+            fireBlockEvent();
+            assertThat(listener.hits).isOne();
+            if (bothAlreadyOwnIt) HandlerList.unregisterAll(listener);
+            else listenerManager.unregister(listener);
+            fireBlockEvent();
+            assertThat(listener.hits).isOne();
+            registerViaClass(second, CountingListener.class, listener);
+            fireBlockEvent();
+            assertThat(listener.hits).isEqualTo(2);
+            assertThat(warnings).isEmpty();
+            listenerManager.unregisterAll(second);
+            listenerManager.unregisterAll(mockPlugin);
+        }
     }
 
     private static void fireBlockEvent() throws Exception {

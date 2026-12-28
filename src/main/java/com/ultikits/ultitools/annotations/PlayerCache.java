@@ -20,6 +20,12 @@ import java.lang.annotation.Target;
  * This only removes entries. To load a stored row for each online player, use
  * {@link com.ultikits.ultitools.playerdata.PlayerDataService}.
  *
+ * <p>As of 7.14.1, entries are removed at {@code EventPriority.MONITOR} of {@code PlayerQuitEvent}.
+ * Use a lower priority to read them. {@link PlayerCacheSaver#savePlayerData} still runs at
+ * {@code NORMAL}, before module and external plugin listeners of that priority, so later changes
+ * are not saved. A bean with several {@code saveBeforeRemove = true} fields is still cleaned
+ * field by field at {@code NORMAL}.
+ *
  * @since 6.2.0
  */
 @Target(ElementType.FIELD)

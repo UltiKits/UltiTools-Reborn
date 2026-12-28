@@ -4,6 +4,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.EventListener;
+import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
@@ -16,6 +17,7 @@ import org.jetbrains.annotations.ApiStatus;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 import java.util.stream.Stream;
 
 /**
@@ -26,6 +28,8 @@ public class ListenerManager {
     private final Map<ExternalPluginAdapter, List<Listener>> externalListenerMap = new IdentityHashMap<>();
     /** The {@code @EnabledBy} switch of each tracked listener that has one; dropped with its last owner. */
     private final Map<Listener, ConfigSwitch> switches = new IdentityHashMap<>();
+
+    private final Set<Listener> reportedTwice = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * Register listener.
@@ -88,17 +92,24 @@ public class ListenerManager {
         }
         // An inherited singleton can be the same object in two containers. Each owner
         // tracks it, but only the last one to leave should remove its Bukkit handlers.
-        boolean shared = hasOtherOwner(listeners, listener);
-        if (listeners.stream().noneMatch(existing -> existing == listener)) {
+        boolean owned = listeners.stream().anyMatch(existing -> existing == listener);
+        boolean tracked = owned || hasOtherOwner(listeners, listener);
+        if (!owned) {
             listeners.add(listener);
         }
         ConfigSwitch enabled = switches.get(listener);
         if (enabled != null && !enabled.getAsBoolean()) return;
         var framework = UltiTools.getInstance();
-        // Explicit unregistration can leave an owner in the map without a live Bukkit entry.
-        if (!shared || HandlerList.getRegisteredListeners(framework).stream()
+        // A direct Bukkit call may cover just one event. Check live handlers only for managed listeners.
+        if (!tracked || HandlerList.getRegisteredListeners(framework).stream()
                 .noneMatch(entry -> entry.getListener() == listener)) {
             Bukkit.getServer().getPluginManager().registerEvents(listener, framework);
+        } else if (owned && reportedTwice.add(listener)) {
+            Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + configOwner.get().name()
+                    + ": listener " + ProxyFactory.unwrap(listener.getClass()).getName()
+                    + " was registered again and stays registered once, so each event is handled once."
+                    + " The framework registers a scanned @EventListener class by itself. Remove the extra call,"
+                    + " or set manualRegister = true in the @EventListener annotation and register the listener once yourself.");
         }
     }
 
@@ -118,8 +129,12 @@ public class ListenerManager {
         }
     }
 
+    private Stream<List<Listener>> ownerLists() {
+        return Stream.concat(listenerListMap.values().stream(), externalListenerMap.values().stream());
+    }
+
     private boolean hasOtherOwner(List<Listener> owner, Listener listener) {
-        return Stream.concat(listenerListMap.values().stream(), externalListenerMap.values().stream())
+        return ownerLists()
                 .filter(list -> list != owner)
                 .anyMatch(list -> list.stream().anyMatch(existing -> existing == listener));
     }
@@ -130,8 +145,10 @@ public class ListenerManager {
      * @param listener Listener
      */
     public void unregister(Listener listener) {
-        switches.remove(listener);
         HandlerList.unregisterAll(listener);
+        ownerLists().forEach(list -> list.removeIf(existing -> existing == listener));
+        switches.remove(listener);
+        reportedTwice.remove(listener);
     }
 
     /**
@@ -197,6 +214,7 @@ public class ListenerManager {
         if (owned.isEmpty()) return;
         removeBukkitEntries(owned);
         owned.forEach(switches::remove);
+        owned.forEach(reportedTwice::remove);
     }
 
     private static void removeBukkitEntries(Collection<Listener> removed) {
