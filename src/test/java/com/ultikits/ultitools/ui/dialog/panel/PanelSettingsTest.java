@@ -10,7 +10,10 @@ class PanelSettingsTest {
     @Test
     void freshInstallUsesGithub() throws Exception {
         YamlConfiguration defaults = new YamlConfiguration();
-        defaults.loadFromString(Files.readString(Path.of("src/main/resources/config.yml")));
+        String example = Files.readString(Path.of("src/main/resources/config.yml"));
+        defaults.loadFromString(example);
+        PanelTheme.read(java.util.Map.of(), ignored -> { }).colors().forEach((key, color) ->
+                assertThat(example).contains(String.format(java.util.Locale.ROOT, "# %s #%06X ", key, color.value())));
         assertThat(defaults.getString("dialog-panel.mode")).isEqualTo("github");
         assertThat(defaults.getString("dialog-panel.url")).isEmpty();
         assertThat(defaults.isConfigurationSection("dialog-panel.colors")).isTrue();
@@ -36,7 +39,7 @@ class PanelSettingsTest {
         config.set("dialog-panel.colors.Panel", "#203040");
         var messages = new java.util.ArrayList<String>();
         var settings = PanelSettings.read(config, "7.15.0", messages::add);
-        assertThat(settings.theme().colors().get("panel").value()).isEqualTo(0x172233);
+        assertThat(settings.theme().colors().get("panel").value()).isEqualTo(0x10141c);
         assertThat(messages).hasSize(2).anyMatch(m -> m.contains("pannel")).anyMatch(m -> m.contains("Panel"));
     }
 
@@ -51,7 +54,7 @@ class PanelSettingsTest {
         var settings = PanelSettings.read(config, "7.15.0-SNAPSHOT", messages::add);
         assertThat(settings.url()).isEqualTo("https://example.org/panel.zip");
         assertThat(settings.theme().colors().get("primary").value()).isEqualTo(0x225533);
-        assertThat(settings.theme().colors().get("secondary").value()).isEqualTo(0xd0dbea);
+        assertThat(settings.theme().colors().get("secondary").value()).isEqualTo(0xa8b4c6);
         assertThat(messages).anyMatch(m -> m.contains("secondary"));
         for (String bad : java.util.List.of("file:///test", "https://invalid path", "https://private@example.org/", "")) {
             config.set("dialog-panel.url", bad);

@@ -54,9 +54,6 @@ class ConfigCommentTokenUpgradeTest {
 
     /**
      * What an older build wrote, then an operator edited: header, values, own comments, a blank line.
-     * The blank line is a true blank line: a line of spaces would be normalized by the renderer, so under
-     * the 2026-10-04 decision the gate refuses the comment write on such a file
-     * ({@link #whitespaceOnlyBlankLineBlocksTheCommentRewrite}).
      */
     private static final String UPGRADED_FILE = "# Operator header line\n"
             + "\n"
@@ -166,17 +163,13 @@ class ConfigCommentTokenUpgradeTest {
     }
 
     @Test
-    @DisplayName("a line of spaces outside the comment: the comment write is refused and the file keeps every byte")
-    void whitespaceOnlyBlankLineBlocksTheCommentRewrite() throws Exception {
+    void commentRewritePreservesWhitespaceOnlyBlankLine() throws Exception {
         String spaced = UPGRADED_FILE.replace("Custom\n\n", "Custom\n  \n");
         writeFile(spaced);
-        long mtime = pinModificationTime();
-
         UpgradeConfig config = new UpgradeConfig(PATH);
         config.init(plugin);
 
-        assertThat(readFile()).isEqualTo(spaced);
-        assertThat(file().toFile().lastModified()).isEqualTo(mtime);
+        assertThat(readFile()).isEqualTo(spaced.replace(OLD_ZH_COMMENT, EN_LIMIT));
         assertThat(config.limit).isEqualTo(25);
         assertThat(config.isModifiedSinceSnapshot()).isFalse();
     }

@@ -4,10 +4,10 @@ Use a disposable Paper 26.3 build 258 server, JDK 25 and a matching vanilla clie
 
 ## Setup
 
-From this directory, set `API` to the candidate JAR, `LIBS` to Paper's bundle libraries directory, `OUT` to a scratch directory and `PACK` to the matching panel ZIP. Skip compilation when both fixture JARs are supplied.
+Run the commands from the fixture source directory (`fixture-src/` in the handover). Use absolute paths. Set `API` to the candidate JAR, `LIBS` to Paper's bundle libraries directory, `OUT` to a scratch directory and `PACK` to the matching panel ZIP. Set `CONTROL` to the released 7.14.1 JAR. Skip compilation when the fixture JARs are supplied.
 
 ```sh
-bash "$PWD/build.sh" "$API" "$LIBS" "$OUT"
+bash "$PWD/build.sh" "$API" "$LIBS" "$OUT" "$CONTROL"
 bash "$PWD/serve.sh" "$PACK"
 ```
 
@@ -22,15 +22,42 @@ dialog-panel:
   colors: {}
 ```
 
-Use the console, substituting the exact player name for Alex. For each Go or Stay, open `harborm route-en Alex` first unless the choice is already open. The external equivalent is `harborx route-en Alex`. Both accept `-zh` and `-en` on route, menu, friends, grid7, grid9, scroll, long, unknown, form, notice and confirm. Use a fresh connection per section unless continuing an equipped session. Keep `plugins/UltiTools/dialog-used` after the first section. Restore the above block between source tests.
+Use the console, substituting the exact player name for Alex. For each Go or Stay, open `harborm route-en Alex` first unless the choice is already open. The external equivalent is `harborx route-en Alex`. Both accept `-zh` and `-en` on route, menu, friends, grid7, grid9, scroll, long, label, unknown, form, booking, pages, notice and confirm. Use a fresh connection per section unless continuing an equipped session. Keep `plugins/UltiTools/dialog-used` after the first section. Restore the above block between source tests.
 
 For every step keep screenshots, server and client logs and the corresponding interval of the mirror log. Match `JOIN <name> <uuid>`, `WORLD <name> timeout=...`, `PACK <name> <id> <status>` and exactly one `OPEN ... shown=true` and `RESULT ... Completed[value=Go]` or the specified answer per window. Panel ID is `34a5b37c-78cd-4705-bb56-9050bda39764`. Use the camera and logs to verify that the client remains connected through each required answer. Check visible labels and decoration separately from status. For absence of an offer, observe through world entry and the answer, with no panel prompt, status or GET. Use a successful join as a logging control. An unobserved timing condition leaves the case unverified.
+
+## Released control for all sections
+
+Start a separate clean server with only the two JARs from `control/` under `plugins/`. Run `harborx form-en Alex`, type Oak and save. Run `harborx route-en Alex`, click Go, reconnect with Prompt enabled and repeat for Stay. Check for plain controls, `CONTROL Oak=true`, `CONTROL Completed[value=Go]` and `CONTROL Completed[value=Stay]`. There is no panel prompt, GET, status, dialog-used file or panel color diagnostic in 7.14.1. A server.properties pack can still load independently. Multi-step pages and themed layouts require the candidate. Stop this server and return to the candidate before proceeding.
 
 ## ultitools.ui.panel-delivery
 
 1. On a fresh server confirm the marker is absent. Join, run `harborm form-en Alex`, replace the name with Oak and save. Expect `submitted Oak` and no marker. Rejoin and select Go. Expect plain English, no offer on either connection and an empty marker after Go.
 2. Restart Paper. Set the client language to Simplified Chinese (zh_cn). With an empty download cache join and leave the optional prompt open. In a second shell set `mirror` to the printed mirror PID. Run `kill -STOP "$mirror"`, accept, then move and select Stay before resuming. Keep the pause short. Capture movement and the plain window between ACCEPTED and DOWNLOADED.
 3. Always run `kill -CONT "$mirror"` even if the step fails. Check GET /panel.zip 200 and SUCCESSFULLY_LOADED. Run `harborx route-zh Alex`, capture 星湾港口 on a panel and click 出发. Check the last three choice results in order, module Go, module Stay, external Go. Return to en_us.
+
+## ultitools.ui.dialog-panel
+
+Continue on the loaded client. Run the following sequence first in en_us, then in zh_cn, changing every command suffix from `-en` to `-zh`. Capture each screen before acting. Require a dark sheet with side borders, a readable title and the original yellow warning icon. Check for overlapping text, missing glyphs, stray keys, line breaks through a row and clipped controls. Hover a button to check the native highlight. Match each click to one `Completed[value=…]` in the log.
+
+1. `harborx menu-en Alex` shows a lantern, status, summary and six icons with right-hand details. Compare the six left stripes in order (slate, blue, green, amber, red, cyan). Abandon job has a darker red background. Choose Board ferry / 搭乘渡船 for `service2`.
+2. `harborm friends-en Alex` shows ten head icons in two columns. Choose Pine / 松风 for `Pine`. Default heads are valid offline.
+3. `harborx grid9-en Alex` and `harborx grid7-en Alex` use three columns. Choose the last item on each, Diamond / 钻石 then Amethyst / 紫晶. Verify `Diamond`, `Amethyst` and that the short last row is visible and clickable.
+4. `harborm scroll-en Alex` lists 20 stops. Scroll to 20 and choose Sailhaven / 归帆港 for `stop20`.
+5. `harborm notice-en Alex` shows the wrapped ferry guide. Read to the end and acknowledge with Got it / 收好船票 for `ACK`.
+6. `harborx confirm-en Alex` shows a red status and two side-by-side actions. Press Esc and verify it stays open. Click Remove warp / 确认拆除 for `true`, then reopen and click Keep warp / 保留 for `false`. Restore en_us.
+
+## ultitools.ui.dialog-panel.neg-width
+
+With the same pack and English client, open `harborx label-en Alex`. Hover the first button. The label ends in an ellipsis and the tooltip includes “Move every passenger on this booking to the first ferry from Old Bridge Pier tomorrow morning”, “Free” and “Keep current seats”. Click it for `change`. Open `harborx unknown-en Alex` and check the ★ body, decorated title and native buttons. Click Show ticket for `pass`. Open `harborx long-en Alex` and check that the long title is presented without decorations. Click Decide later for `later`. Check one result per open.
+
+## ultitools.ui.panel-pages
+
+Keep the panel loaded. Set the client to zh_cn and use 20 ticks per second. Record continuously at 60 fps with click times and retain the console log. Run `harborm pages-zh Alex`. Double-click 下一步 at the same point about 100 ms apart. Require 行程 2 to stay put for a full second with no step2 action. Click 预订 once. About one second later expect 处理中… with 离开. At about three seconds after the click expect 行程 3. Press Esc and return to the world. Inspect every transition frame. All four screens must show the panel and there must be no world frame before Esc. Check one each of `VIEW … 1`, `ACTION … step1`, `VIEW … 2`, `ACTION … step2`, `VIEW … 3`, `RESULT … Closed[reason=PLAYER]` in order, with no step3 action. Restore en_us.
+
+## ultitools.ui.panel-form
+
+Run `harborx booking-en Alex` with the panel still loaded. Capture the decorated Ferry booking title and native controls. Type Oak, enable Round trip, cycle Deck to Upper, move Seats to the right endpoint (4) and click Book. Check one `submitted Oak true upper 4.0`. Reopen with the same command, capture the same decoration and controls, type Pine and click Cancel. Expect one `Closed[reason=PLAYER]` and no second submission. Return to the world.
 
 ## ultitools.ui.panel-delivery.neg-colors
 
@@ -44,13 +71,13 @@ With the same panel loaded, capture `harborx menu-en Alex` with the pointer off 
     primarry: "#563080"
 ```
 
-Run `ul reload`, reopen and click Board ferry again. Repeat once. Expect only the second button fill to change, `Completed[value=service2]` each time and all three diagnostics on **each** reload.
+Run `ul reload`, reopen and click Board ferry again. Repeat once. Expect only the second button’s left stripe to change, `Completed[value=service2]` each time and all three diagnostics on **each** reload.
 
 - `Invalid panel color danger, expected #RRGGBB. Using default.`
 - `Missing value for dialog-panel.colors.warning. Use a quoted '#RRGGBB'.`
 - `Unknown dialog-panel.colors.primarry. Ignored.`
 
-Restore `colors: {}`, reload and repeat. Compare the same non-text pixels against the original. Expect default fills, no such warning, no new PACK sequence or GET throughout.
+Restore `colors: {}`, reload and repeat. Compare the same non-text pixels against the original. Expect the default stripe, no such warning, no new PACK sequence or GET throughout.
 
 ## ultitools.ui.panel-delivery.neg-replaced
 
@@ -106,5 +133,3 @@ require-resource-pack=false
 ```
 
 Start and join with downloads enabled on a clean client. Verify GETs for other.zip and panel.zip, both packs in client reload logs, a stick with the diamond icon and a decorated Go. Set `require-resource-pack=true` while stopped and repeat on another clean client. Expect the marker icon, GET /other.zip only, `Server pack required or panel pack ID in use. Use dialog-panel.mode merged with your own pack.`, no panel status and a plain Stay. Restore the original properties while stopped. Close the clients and stop the mirror.
-
-For comparison, 7.14.1 has no panel delivery, marker, panel color diagnostics or themed windows. Use a plain Choice and Form compiled against that release for the control. A server.properties pack can still load independently.

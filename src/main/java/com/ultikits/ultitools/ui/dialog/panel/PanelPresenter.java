@@ -17,8 +17,9 @@ public final class PanelPresenter {
     /** Returns null on success or the reason to use the plain presenter before sending anything. */
     public @Nullable String tryShow(Player player, DialogModel model, DialogTicket ticket) {
         var result = layout.layout(model);
-        if (result.page() == null) return result.reason();
-        paper.showPanel(player, result.page(), ticket);
+        if (result.reason() != null) return result.reason();
+        if (result.nativeTitle() != null) paper.showNative(player, model, ticket, result.nativeTitle());
+        else paper.showPanel(player, result.page(), ticket);
         return null;
     }
 }

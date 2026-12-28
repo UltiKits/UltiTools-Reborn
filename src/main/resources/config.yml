@@ -251,6 +251,20 @@ dialog-panel:
   url: ""
   # Quote hex colors or YAML treats # as a comment. Example: colors: {panel: "#203040"}
   # 十六进制颜色必须加引号，否则 YAML 会把 # 后的内容当成注释。例如 colors: {panel: "#203040"}。默认值如下。
-  # panel #172233, border #55cfc2, text #ffffff, secondary #d0dbea, default #344966,
-  # primary #305ecc, success #17654f, warning #865118, danger #9e3547, info #226385.
+  # The six tones affect only the left stripe. / 六种操作色仅用于按钮左侧色条。
+  # panel #10141C — background, fixed alpha 228 / 底板，透明通道值固定为 228
+  # border #3C4658 — sides and horizontal separators / 竖边和上下分隔线
+  # text #FFFFFF — title, body and button labels / 标题、正文、按钮名称
+  # status #FFD666 — normal status / 普通状态
+  # danger-status #FF7078 — destructive confirmation status / 危险确认状态
+  # secondary #A8B4C6 — summary / 摘要
+  # detail #9EAABC — right-hand button detail / 按钮右侧小字
+  # button #262C38 — regular button background / 常规按钮底
+  # danger-button #3A222A — danger button background / 危险按钮底
+  # default #5C708C — default stripe / 默认色条
+  # primary #4A86FF — primary stripe / 主操作色条
+  # success #34BE78 — success stripe / 成功色条
+  # warning #F0A532 — warning stripe / 警告色条
+  # danger #EB4858 — danger stripe / 危险色条
+  # info #3CB4D7 — information stripe / 信息色条
   colors: {}

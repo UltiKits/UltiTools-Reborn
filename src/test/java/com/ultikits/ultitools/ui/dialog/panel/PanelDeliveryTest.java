@@ -1,6 +1,12 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.UiBackend;
+import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.ui.dialog.ClockedDialogs;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
@@ -11,6 +17,9 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -83,6 +92,76 @@ class PanelDeliveryTest {
         verify(p, never()).addResourcePack(any(), any(), any(), any(), anyBoolean());
     }
 
+    private enum PackChange {
+        LOAD("plain", "panel"), DISCARD("panel", "plain"),
+        OTHER_PACK("panel", "panel"), UNSUPPORTED("plain", "plain");
+
+        final List<String> frames;
+        PackChange(String first, String next) { frames = List.of(first, next); }
+    }
+
+    private Player startPages(PackChange change) {
+        use();
+        clearInvocations(plain);
+        var viewer = player();
+        if (change == PackChange.UNSUPPORTED) when(viewer.getProtocolVersion()).thenReturn(776);
+        enter(viewer);
+        if (change != PackChange.LOAD && change != PackChange.UNSUPPORTED) status(viewer, Status.SUCCESSFULLY_LOADED);
+        return viewer;
+    }
+
+    private void changePack(Player viewer, PackChange change) {
+        switch (change) {
+            case LOAD -> status(viewer, Status.SUCCESSFULLY_LOADED);
+            case DISCARD -> status(viewer, Status.DISCARDED);
+            case OTHER_PACK -> delivery.status(new PlayerResourcePackStatusEvent(viewer, UUID.randomUUID(), Status.SUCCESSFULLY_LOADED));
+            case UNSUPPORTED -> noOffer(viewer);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(PackChange.class)
+    void deliveryPreservesPageTicketsAndTransitionGuard(PackChange change) {
+        var viewer = startPages(change);
+        var frames = new ArrayList<String>();
+        var tickets = new ArrayList<DialogTicket>();
+        doAnswer(call -> { frames.add("plain"); tickets.add(call.getArgument(2)); return null; })
+                .when(plain).show(eq(viewer), any(), any());
+        doAnswer(call -> { frames.add("panel"); tickets.add(call.getArgument(2)); return null; })
+                .when(panel).tryShow(eq(viewer), any(), any());
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class), eq(viewer))).thenReturn(Component.text("Next"));
+        var clock = new AtomicLong();
+        var backend = ClockedDialogs.create(messages, delivery, mock(Logger.class), "Harbor", clock::get);
+        var session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(viewer);
+        when(session.isOpen()).thenReturn(true);
+        var callbacks = mock(UiBackend.BackendCallbacks.class);
+        var exit = new AtomicReference<Runnable>();
+        var answers = new ArrayList<String>();
+        backend.page(session, page("first"), exit, answers::add, callbacks);
+        when(session.wasShown()).thenReturn(true);
+        clock.set(1_000_000_000L);
+        changePack(viewer, change);
+        backend.page(session, page("next"), exit, answers::add, callbacks);
+        assertThat(frames).isEqualTo(change.frames);
+        verify(callbacks, times(2)).shown();
+        verify(plain, never()).dismiss(viewer);
+        var pick = new ButtonRole.Pick(0);
+        tickets.getFirst().accept(pick, null, viewer);
+        clock.addAndGet(299_000_000L);
+        tickets.getLast().accept(pick, null, viewer);
+        assertThat(answers).isEmpty();
+        clock.addAndGet(1_000_000L);
+        tickets.getLast().accept(pick, null, viewer);
+        tickets.getLast().accept(pick, null, viewer);
+        assertThat(answers).containsExactly("next");
+    }
+
+    private static Choice<String> page(String value) {
+        return Choice.<String>builder(Text.plain(value)).option(value, Text.plain("Next")).build();
+    }
+
     @Test
     void settingsWarningsRepeatOncePerLoad() throws Exception {
         config.set("dialog-panel.mode", "custom");
@@ -110,7 +189,7 @@ class PanelDeliveryTest {
             return panel;
         });
         delivery.reload(config);
-        assertThat(themes.getFirst().colors().get("panel").value()).isEqualTo(0x172233);
+        assertThat(themes.getFirst().colors().get("panel").value()).isEqualTo(0x10141c);
         assertThat(warnings).singleElement().asString().contains("colors.panel", "quote");
     }
 
@@ -176,6 +255,17 @@ class PanelDeliveryTest {
     }
 
     @Test
+    void mergedFormUsesNativeControlsWithoutEnablingOffers() {
+        config.set("dialog-panel.mode", "merged");
+        delivery.reload(config);
+        var viewer = player();
+        delivery.show(viewer, form, ticket);
+        verify(panel).tryShow(viewer, form, ticket);
+        verifyNoInteractions(plain);
+        assertThat(dir.resolve("dialog-used")).doesNotExist();
+    }
+
+    @Test
     void connectionAndPackIdentityControlRendering() {
         use();
         var a = player();
@@ -193,7 +283,8 @@ class PanelDeliveryTest {
         delivery.show(a, notice, ticket);
         verify(panel).tryShow(a, notice, ticket);
         delivery.show(a, form, ticket);
-        verify(plain).show(a, form, ticket);
+        verify(panel).tryShow(a, form, ticket);
+        verify(plain, never()).show(a, form, ticket);
         delivery.show(b, notice, ticket);
         verify(plain).show(b, notice, ticket);
         quit(a);

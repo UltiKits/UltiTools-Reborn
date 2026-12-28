@@ -38,6 +38,10 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme) {
                 mode = "off";
             }
         }
+        return new PanelSettings(mode, url, readTheme(config, warn));
+    }
+
+    private static PanelTheme readTheme(ConfigurationSection config, Consumer<String> warn) {
         var colors = new HashMap<String, String>();
         Object overrides = config.get("dialog-panel.colors");
         if (overrides instanceof ConfigurationSection section) {
@@ -49,7 +53,7 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme) {
         for (String name : colors.keySet()) {
             if (!theme.colors().containsKey(name)) warn.accept("Unknown dialog-panel.colors." + name + ". Ignored.");
         }
-        return new PanelSettings(mode, url, theme);
+        return theme;
     }
 
     private static @Nullable String mirror(String address) {

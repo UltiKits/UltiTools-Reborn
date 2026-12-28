@@ -34,10 +34,12 @@ import com.ultikits.ultitools.ui.RecordingScheduler;
 import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.UiBackend;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.ViewerItems;
+import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -107,6 +109,33 @@ class UiRuntimeTest {
         } finally {
             if (clock != null) { clock.close(); }
             MockBukkitHelper.safeUnmock();
+        }
+    }
+
+    @Test void timeQueuedBeforePageActionDoesNotConsumeItsBudget() {
+        var now = new java.util.concurrent.atomic.AtomicLong();
+        try (var delayed = new UiRuntime(scheduler, new NoContainerRuntime(), logger,
+                Thread.currentThread(), java.time.Duration.ofSeconds(10), now::get)) {
+            var dialogs = mock(DialogBackend.class);
+            when(dialogs.supports(any(), eq(viewer))).thenReturn(true);
+            delayed.register(dialogs);
+            var click = new AtomicReference<Runnable>();
+            doAnswer(call -> {
+                java.util.function.Consumer<Boolean> answer = call.getArgument(3);
+                click.set(() -> answer.accept(true));
+                return null;
+            }).when(dialogs).page(any(), any(), any(), any(), any());
+            var count = new AtomicInteger();
+            var session = UiPage.of(1).view(n -> Confirm.builder(TITLE).build())
+                    .on((n, yes) -> { count.incrementAndGet(); return UiPage.end(); })
+                    .show(delayed.service("Delayed"), viewer);
+            settle();
+            click.get().run();
+            now.set(TimeUnit.SECONDS.toNanos(11));
+            settle();
+            assertThat(count).hasValue(1);
+            assertThat(session.result().toCompletableFuture().join().isCompleted()).isTrue();
+            verify(dialogs, never()).notifyViewer(any(), any());
         }
     }
 

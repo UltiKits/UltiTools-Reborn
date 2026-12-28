@@ -51,6 +51,19 @@ public final class DialogMapper {
         };
     }
 
+    // A native notice or confirmation would reuse Ack or No for Escape.
+    DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting) {
+        DialogModel content = map(intent, viewer, false);
+        DialogModel.Button leave = button(Text.of(MessageKey.of("ultitools", "ui.leave")), new ButtonRole.Cancel(), viewer);
+        if (waiting) {
+            return new DialogModel(content.title(), List.of(), List.of(), List.of(leave), null,
+                    DialogModel.Kind.NOTICE, true);
+        }
+        return new DialogModel(content.title(), content.body(), content.inputs(), content.buttons(),
+                intent instanceof Choice<?> ? content.exit() : leave, DialogModel.Kind.MULTI_ACTION, true,
+                content.icon(), content.summary(), content.status(), intent instanceof Confirm ? 2 : content.columns());
+    }
+
     private DialogModel model(UiIntent<?> intent, Player viewer, List<Text> body, List<DialogModel.Input> inputs,
                               List<DialogModel.Button> buttons, DialogModel.Kind kind, boolean escapeCloses) {
         return model(intent, viewer, body, inputs, buttons, kind, escapeCloses, null);

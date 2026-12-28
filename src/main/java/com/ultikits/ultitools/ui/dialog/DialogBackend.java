@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
@@ -17,7 +19,10 @@ import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.entity.Player;
@@ -27,6 +32,8 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class DialogBackend implements UiBackend {
     static final boolean ESCAPE_CLOSES = false;
+    private final LongSupplier nanoTime;
+    private final Messages messages;
     private final DialogMapper mapper;
     private final DialogPresenter presenter;
     private final DialogAnswers answers;
@@ -37,6 +44,13 @@ public final class DialogBackend implements UiBackend {
     /** Creates an isolated backend; registration and message catalogues belong to runtime wiring. */
     public DialogBackend(Messages messages, DialogPresenter presenter, Logger logger,
                          Function<? super UiSession<?>, String> ownerNames) {
+        this(messages, presenter, logger, ownerNames, System::nanoTime);
+    }
+
+    DialogBackend(Messages messages, DialogPresenter presenter, Logger logger,
+                  Function<? super UiSession<?>, String> ownerNames, LongSupplier nanoTime) {
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
+        this.messages = messages;
         mapper = new DialogMapper(messages);
         this.presenter = Objects.requireNonNull(presenter, "presenter");
         this.logger = Objects.requireNonNull(logger, "logger");
@@ -96,6 +110,52 @@ public final class DialogBackend implements UiBackend {
         presenter.show(viewer, model, ticket);
         ticket.shown();
         callbacks.shown();
+    }
+
+    /** Presents another frame without clearing the previous one.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
+                         Consumer<? super A> answer, BackendCallbacks<?> callbacks) {
+        Player viewer = session.viewer();
+        boolean waiting = content == session.intent(); // NOPMD - the session owns one distinct waiting notice
+        DialogModel model = mapper.page(content, viewer, waiting);
+        String owner = ownerNames.apply(session);
+        DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, role -> {
+            if (waiting) { return; }
+            var result = answers.read(content, role, null, owner);
+            if (result.isCompleted()) {
+                // As in DialogTicket.report, the decoder validates against this exact typed intent.
+                @SuppressWarnings("unchecked") A value = (A) result.value();
+                answer.accept(value);
+            } else {
+                callbacks.closed(CloseReason.PLAYER);
+            }
+        }, callbacks::interrupted, !waiting && session.wasShown() ? nanoTime : null);
+        if (!session.isOpen()) { return; }
+        try {
+            presenter.show(viewer, model, ticket);
+        } catch (Throwable failure) {
+            ticket.invalidate();
+            throw failure;
+        }
+        if (!session.isOpen()) { ticket.invalidate(); return; }
+        DialogTicket previous = tickets.put(session, ticket);
+        if (previous != null) { previous.invalidate(); }
+        ticket.shown();
+        callbacks.shown();
+    }
+
+    /** Sends the final message in the viewer's locale.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void notifyViewer(Player viewer, Text message) { messages.send(viewer, message); }
+
+    /** Sends the reason supplied by a page action.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void replyToRefusal(Player viewer, Throwable failure) {
+        Refusals.reply(() -> messages, viewer, failure);
     }
 
     /** Reports game-driven dismissal only for this backend's shown dialogs, on the server thread. */

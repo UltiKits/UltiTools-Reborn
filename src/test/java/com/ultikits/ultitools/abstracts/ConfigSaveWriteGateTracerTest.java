@@ -550,8 +550,7 @@ class ConfigSaveWriteGateTracerTest {
     }
 
     @Test
-    @DisplayName("a file with a section's trailing comment after a blank line is not written by a save; the gate names the key")
-    void sectionTrailingCommentAfterABlankLineRefusesTheSave() throws Exception {
+    void saveLeavesSectionTrailingCommentAfterABlankLineIntact() throws Exception {
         String text = "a:\n  x: 1\n\n  # trailing section note\nb: 2\n";
         put("section.yml", text);
         SectionNote config = new SectionNote("section.yml");
@@ -561,8 +560,8 @@ class ConfigSaveWriteGateTracerTest {
         countFromHere();
         config.save();
 
-        assertThat(read("section.yml")).isEqualTo(text);
-        assertThat(warnings()).hasSize(1).allSatisfy(warning -> assertThat(warning).contains("section.yml", "b", "layout"));
+        assertThat(read("section.yml")).isEqualTo(text.replace("b: 2", "b: 3"));
+        assertThat(warnings()).isEmpty();
     }
 
     @Test

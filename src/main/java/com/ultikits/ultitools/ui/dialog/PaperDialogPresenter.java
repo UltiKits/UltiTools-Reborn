@@ -32,14 +32,19 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private static final int LINE_HEIGHT = 9;
     private static final int BOX_PADDING = 8;
 
-    private static DialogBase.Builder base(Component title, boolean escapeCloses) {
+    private static DialogBase.Builder base(Component title, boolean escapeCloses, DialogTicket ticket) {
         return DialogBase.builder(title).canCloseWithEscape(escapeCloses)
-                .pause(false).afterAction(DialogBase.DialogAfterAction.CLOSE);
+                .pause(false)
+                .afterAction(ticket.isPage() ? DialogBase.DialogAfterAction.NONE : DialogBase.DialogAfterAction.CLOSE);
     }
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
-        DialogBase base = base(model.title(), model.escapeCloses())
+        showNative(viewer, model, ticket, model.title());
+    }
+
+    public void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title) {
+        DialogBase base = base(title, model.escapeCloses(), ticket)
                 .body(body(model).stream().map(DialogBody::plainMessage).toList())
                 .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
                 .build();
@@ -55,9 +60,14 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     /** Present an already measured page. Selection and fallback belong to the caller. */
     public void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket) {
-        var base = base(Component.space(), page.escapeCloses())
-                .body(List.of(DialogBody.plainMessage(page.body(), page.width())))
+        var base = base(page.title(), page.escapeCloses(), ticket)
+                .body(page.body() == null ? List.of() : List.of(DialogBody.plainMessage(page.body(), page.width())))
                 .build();
+        if (page.notice()) {
+            var notice = DialogType.notice(panelButton(page.actions().getFirst(), ticket));
+            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(notice)));
+            return;
+        }
         var type = DialogType.multiAction(page.actions().stream().map(a -> panelButton(a, ticket)).toList())
                 .columns(page.columns());
         if (page.exit() != null) type.exitAction(panelButton(page.exit(), ticket));
@@ -71,8 +81,10 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private static DialogAction click(ButtonRole role, DialogTicket ticket) {
+        // Paper counts even ignored clicks. The ticket claims only the first eligible answer.
+        int uses = ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
         return DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
-                ClickCallback.Options.builder().uses(1).lifetime(Duration.ofHours(12)).build());
+                ClickCallback.Options.builder().uses(uses).lifetime(Duration.ofHours(12)).build());
     }
 
     static List<Component> body(DialogModel model) {

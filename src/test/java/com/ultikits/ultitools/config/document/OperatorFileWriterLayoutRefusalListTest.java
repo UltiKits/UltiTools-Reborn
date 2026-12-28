@@ -35,11 +35,11 @@ class OperatorFileWriterLayoutRefusalListTest {
     @ParameterizedTest
     @ValueSource(strings = {"w: [minecraft:stone]", "w: [06:00, 12:00]", "w: {block: minecraft:stone}",
             "b: 007", "b: 08", "b: 0123", "b:\n- 007", "007: x"})
-    void refusesUnownedScalarsThatWouldBeRequoted(String other) throws Exception {
+    void keepsUnownedScalarsThatWouldBeRequoted(String other) throws Exception {
         String text = other + "\na: 1\n";
         Path file = write(text);
-        assertThat(setA(file).outcome()).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
-        assertThat(read(file)).isEqualTo(text);
+        assertThat(setA(file).outcome()).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
+        assertThat(read(file)).isEqualTo(other + "\na: 2\n");
     }
 
     @ParameterizedTest
@@ -51,32 +51,32 @@ class OperatorFileWriterLayoutRefusalListTest {
         assertThat(read(file)).isEqualTo(other + "\na: 2\n");
     }
 
-    static Stream<Arguments> refused() {
+    static Stream<Arguments> formerlyRefused() {
         return Stream.of(
-                Arguments.of("a whitespace-only line", "b: 2\n  \nc: 3\na: 1\n", 2),
-                Arguments.of("a trailing space after a value", "b: 2 \nc: 3\na: 1\n", 1),
-                Arguments.of("a trailing space after a section key", "sec: \n  k: 1\na: 1\n", 1),
-                Arguments.of("an inline comment aligned with several spaces", "b: 2    # note\nc: 3\na: 1\n", 1),
-                Arguments.of("more than one space after a colon", "b:  2\nc: 3\na: 1\n", 1),
-                Arguments.of("spaces inside flow brackets", "w: [ x, y ]\na: 1\n", 1),
-                Arguments.of("a document start marker", "---\nb: 2\na: 1\n", 1),
-                Arguments.of("a document end marker", "b: 2\na: 1\n...\n", 3),
-                Arguments.of("a section-closing comment after a blank line", "sec:\n  k: 1\n\n  # closing\nb: 2\na: 1\n", 4),
-                Arguments.of("a comment indented deeper than the next key", "b: 2\n  # indented\nc: 3\na: 1\n", 2),
-                Arguments.of("two indentation widths in one file", "sec:\n  k: 1\nsec2:\n    k: 1\na: 1\n", 4),
-                Arguments.of("mixed line endings", "b: 2\r\nc: 3\na: 1\n", 2),
-                Arguments.of("a plain value continued onto the next line", "b: one\n  two\na: 1\n", 1),
-                Arguments.of("a tab inside a value", "b: x\ty\na: 1\n", 1),
-                Arguments.of("an explicit key (? key)", "? b\n: 2\na: 1\n", 1),
-                Arguments.of("an explicit tag (!!str)", "b: !!str 2\na: 1\n", 1),
-                Arguments.of("a whitespace-only file", "   \n", 1),
-                Arguments.of("a comment-only file with an indented comment", "# a\n  # indented\n", 2),
-                Arguments.of("a last block scalar with | in a file without a final line break", "a: 1\ns: |\n  x\n  y", 2),
-                Arguments.of("a last block scalar with |+ in a file without a final line break", "a: 1\ns: |+\n  x\n  y", 2),
-                Arguments.of("a last block scalar with > in a file without a final line break", "a: 1\ns: >\n  x\n\n  y", 2),
+                Arguments.of("a whitespace-only line", "b: 2\n  \nc: 3\na: 1\n"),
+                Arguments.of("a trailing space after a value", "b: 2 \nc: 3\na: 1\n"),
+                Arguments.of("a trailing space after a section key", "sec: \n  k: 1\na: 1\n"),
+                Arguments.of("an inline comment aligned with several spaces", "b: 2    # note\nc: 3\na: 1\n"),
+                Arguments.of("more than one space after a colon", "b:  2\nc: 3\na: 1\n"),
+                Arguments.of("spaces inside flow brackets", "w: [ x, y ]\na: 1\n"),
+                Arguments.of("a document start marker", "---\nb: 2\na: 1\n"),
+                Arguments.of("a document end marker", "b: 2\na: 1\n...\n"),
+                Arguments.of("a section-closing comment after a blank line", "sec:\n  k: 1\n\n  # closing\nb: 2\na: 1\n"),
+                Arguments.of("a comment indented deeper than the next key", "b: 2\n  # indented\nc: 3\na: 1\n"),
+                Arguments.of("two indentation widths in one file", "sec:\n  k: 1\nsec2:\n    k: 1\na: 1\n"),
+                Arguments.of("mixed line endings", "b: 2\r\nc: 3\na: 1\n"),
+                Arguments.of("a plain value continued onto the next line", "b: one\n  two\na: 1\n"),
+                Arguments.of("a tab inside a value", "b: x\ty\na: 1\n"),
+                Arguments.of("an explicit key (? key)", "? b\n: 2\na: 1\n"),
+                Arguments.of("an explicit tag (!!str)", "b: !!str 2\na: 1\n"),
+                Arguments.of("a whitespace-only file", "   \n"),
+                Arguments.of("a comment-only file with an indented comment", "# a\n  # indented\n"),
+                Arguments.of("a last block scalar with | in a file without a final line break", "a: 1\ns: |\n  x\n  y"),
+                Arguments.of("a last block scalar with |+ in a file without a final line break", "a: 1\ns: |+\n  x\n  y"),
+                Arguments.of("a last block scalar with > in a file without a final line break", "a: 1\ns: >\n  x\n\n  y"),
                 // #836: one Unicode spelling per document; the minority spelling would be re-rendered.
-                Arguments.of("raw non-ASCII text, then a \\u escape", "b: \u4E2D\nc: \"\\u4E2D\"\na: 1\n", 2),
-                Arguments.of("a \\u escape, then raw non-ASCII text", "c: \"\\u4E2D\"\nb: \u4E2D\na: 1\n", 1));
+                Arguments.of("raw non-ASCII text, then a \\u escape", "b: \u4E2D\nc: \"\\u4E2D\"\na: 1\n"),
+                Arguments.of("a \\u escape, then raw non-ASCII text", "c: \"\\u4E2D\"\nb: \u4E2D\na: 1\n"));
     }
 
     static Stream<Arguments> kept() {
@@ -104,16 +104,16 @@ class OperatorFileWriterLayoutRefusalListTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("refused")
-    void aLayoutTheRendererCannotKeepRefusesTheWriteNamingItsLine(String layout, String text, int line)
+    @MethodSource("formerlyRefused")
+    void unownedLinesAreCopiedEvenWhenTheRendererChangesTheirLayout(String layout, String text)
             throws Exception {
         Path file = write(text);
 
         OperatorFileWriter.Result result = setA(file);
 
-        assertThat(result.outcome()).as(layout).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
-        assertThat(result.reason()).as(layout).endsWith("(line " + line + ")");
-        assertThat(read(file)).as("the file keeps its bytes").isEqualTo(text);
+        assertThat(result.outcome()).as(layout).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
+        String expected = text.contains("a: 1") ? text.replace("a: 1", "a: 2") : text + "a: 2\n";
+        assertThat(read(file)).as(layout).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -142,22 +142,15 @@ class OperatorFileWriterLayoutRefusalListTest {
 
     @ParameterizedTest(name = "unowned plain key of {0} characters")
     @ValueSource(ints = {122, 123, 128, 129})
-    void plainKeyLengthLimitRefusesOnlyWhenItsRewrittenLayoutIsOutsideTheOwnedPaths(int length) throws Exception {
+    void unownedLongKeysKeepTheirOriginalLine(int length) throws Exception {
         String key = String.join("", Collections.nCopies(length, "k"));
         String text = key + ": keep\na: 1\n";
         Path file = write(text);
 
         OperatorFileWriter.Result result = setA(file);
 
-        // SnakeYAML counts the five-character !!str tag too and requires the total to be below 128.
-        if (length >= 123) {
-            assertThat(result.outcome()).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
-            assertThat(result.reason()).contains("layout").endsWith("(line 1)");
-            assertThat(read(file)).isEqualTo(text);
-        } else {
-            assertThat(result.outcome()).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
-            assertThat(read(file)).isEqualTo(text.replace("a: 1", "a: 2"));
-        }
+        assertThat(result.outcome()).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
+        assertThat(read(file)).isEqualTo(text.replace("a: 1", "a: 2"));
     }
 
     @ParameterizedTest(name = "owned plain key of {0} characters")
@@ -176,15 +169,12 @@ class OperatorFileWriterLayoutRefusalListTest {
     }
 
     static Stream<Arguments> listItemComments() {
-        String line2 = "the file's layout outside the keys this write owns would change (line 2)";
-        String line3 = "the file's layout outside the keys this write owns would change (line 3)";
-        String line4 = "the file's layout outside the keys this write owns would change (line 4)";
         String parseBack = "the rendered text would not parse back";
         return Stream.of(
-                Arguments.of("before a plain item", "a:\n- x\n# n\n- y\nc: 1\n", line3),
-                Arguments.of("before a mapping item", "a:\n- x\n# n\n- k: v\nc: 1\n", line3),
-                Arguments.of("before the first plain item", "a:\n# n\n- x\nc: 1\n", line2),
-                Arguments.of("after a block scalar, before a plain item", "a:\n- |-\n  x\n# n\n- y\nc: 1\n", line4),
+                Arguments.of("before a plain item", "a:\n- x\n# n\n- y\nc: 1\n", null),
+                Arguments.of("before a mapping item", "a:\n- x\n# n\n- k: v\nc: 1\n", null),
+                Arguments.of("before the first plain item", "a:\n# n\n- x\nc: 1\n", null),
+                Arguments.of("after a block scalar, before a plain item", "a:\n- |-\n  x\n# n\n- y\nc: 1\n", null),
                 Arguments.of("before a flow sequence item", "a:\n- x\n# n\n- [1, 2]\nc: 1\n", parseBack),
                 Arguments.of("before a flow mapping item", "a:\n- x\n# n\n- {k: v}\nc: 1\n", parseBack),
                 Arguments.of("before the first flow item", "a:\n# n\n- [1, 2]\nc: 1\n", parseBack),
@@ -196,7 +186,7 @@ class OperatorFileWriterLayoutRefusalListTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("listItemComments")
-    void aCommentBeforeAListItemRefusesAnotherKeyWithBytesAndMtimeUnchanged(
+    void unownedListCommentsSurviveUnlessTheRenderingCannotBeParsed(
             String layout, String text, String reason) throws Exception {
         Path file = write(text);
         Files.setLastModifiedTime(file, FileTime.fromMillis(1000000000000L));
@@ -207,8 +197,13 @@ class OperatorFileWriterLayoutRefusalListTest {
                 OwnedPaths.builder().value(Collections.singletonList("c")).build(), null,
                 document -> document.set(Collections.singletonList("c"), 2));
 
+        if (reason == null) {
+            assertThat(result.outcome()).as(layout).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
+            assertThat(read(file)).isEqualTo(text.replace("c: 1", "c: 2"));
+            return;
+        }
         assertThat(result.outcome()).as(layout).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
-        assertThat(result.reason()).as(layout).isEqualTo(reason);
+        assertThat(result.reason()).as(layout).startsWith(reason).contains("Edit c by hand");
         assertThat(Files.readAllBytes(file)).as("the file keeps its bytes").isEqualTo(bytes);
         assertThat(Files.getLastModifiedTime(file)).as("the file keeps its mtime").isEqualTo(modified);
     }
@@ -239,7 +234,7 @@ class OperatorFileWriterLayoutRefusalListTest {
                 document -> document.set(Collections.singletonList("a"), value));
 
         assertThat(result.outcome()).as(layout).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
-        assertThat(result.reason()).isEqualTo("the file's layout outside the keys this write owns would change (line " + line + ")");
+        assertThat(result.reason()).startsWith("the file's layout outside the keys this write owns would change (line " + line + ")");
         assertThat(Files.readAllBytes(file)).isEqualTo(bytes);
         assertThat(Files.getLastModifiedTime(file)).isEqualTo(modified);
     }
@@ -254,7 +249,7 @@ class OperatorFileWriterLayoutRefusalListTest {
                 document -> document.set(List.of("section"), Map.of("a", List.of("x", "z"))));
 
         assertThat(result.outcome()).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
-        assertThat(result.reason()).isEqualTo("the file's layout outside the keys this write owns would change (line 4)");
+        assertThat(result.reason()).startsWith("the file's layout outside the keys this write owns would change (line 4)");
         assertThat(read(file)).isEqualTo(text);
     }
 
@@ -302,7 +297,7 @@ class OperatorFileWriterLayoutRefusalListTest {
                         Arrays.asList("z", Arrays.asList(1, 2))));
 
         assertThat(result.outcome()).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
-        assertThat(result.reason()).isEqualTo("the rendered text would not parse back");
+        assertThat(result.reason()).startsWith("the rendered text would not parse back").contains("Edit a by hand");
         assertThat(Files.readAllBytes(file)).isEqualTo(bytes);
         assertThat(Files.getLastModifiedTime(file)).isEqualTo(modified);
     }

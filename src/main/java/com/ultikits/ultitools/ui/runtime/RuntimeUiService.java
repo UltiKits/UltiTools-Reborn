@@ -10,6 +10,7 @@ import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
@@ -63,6 +64,10 @@ final class RuntimeUiService implements UiService, ContainerHost {
     }
     @Override public <R> UiSession<R> show(Player viewer, UiIntent<R> intent) {
         return show(viewer, intent, ShowOptions.defaults());
+    }
+    @Override public <S, A> UiSession<Ack> page(Player viewer, UiPage<S, A> page) {
+        return start(new RuntimePageSession<>(this, Objects.requireNonNull(viewer, "viewer"),
+                Objects.requireNonNull(page, "page")), ShowOptions.defaults());
     }
     @Override public GridSession show(Player viewer, Grid grid) { return show(viewer, grid, ShowOptions.defaults()); }
     @Override public GridSession show(Player viewer, Grid grid, ShowOptions options) {

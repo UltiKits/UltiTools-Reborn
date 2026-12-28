@@ -33,6 +33,17 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import com.ultikits.ultitools.services.GameMailService;
+import com.ultikits.ultitools.services.MailResult;
+import java.util.UUID;
+import org.bukkit.block.Block;
+import org.bukkit.block.Crafter;
+import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemCraftResult;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.TransmuteRecipe;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -101,6 +112,7 @@ class RecipeLifecycleTest {
     void tearDown() {
         Bukkit.getLogger().removeHandler(capture);
         RecipeRegistrar.service = null;
+        RecipeRegistrar.mail = null;
         RecipeRegistrar.failAfterRegistering = false;
         singleton.close();
         MockBukkit.unmock();
@@ -109,8 +121,23 @@ class RecipeLifecycleTest {
     /** Records the order of player saves and recipe changes. MockBukkit implements neither of the first two methods. */
     private static final class RecordingServer extends ServerMock {
         private final List<String> calls = new ArrayList<>();
+        private Recipe match;
+        private ItemStack assembled;
+        private ItemStack[] lastGrid;
         private boolean stopping;
         private boolean savingFails;
+
+        @Override public ItemCraftResult craftItemResult(ItemStack[] matrix, org.bukkit.World world) {
+            assertThat(matrix).containsExactly(lastGrid);
+            ItemCraftResult result = mock(ItemCraftResult.class);
+            when(result.getResult()).thenReturn(assembled);
+            return result;
+        }
+
+        @Override public Recipe getCraftingRecipe(ItemStack[] matrix, org.bukkit.World world) {
+            lastGrid = matrix;
+            return match;
+        }
 
         @Override public boolean isStopping() { return stopping; }
         @Override public void savePlayers() {
@@ -149,6 +176,126 @@ class RecipeLifecycleTest {
 
     private void reloadData() {
         reloadData(() -> { /* No data pack recipe uses the keys under test. */ });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void crafterRechecksOnlyRemovedKeys(boolean moduleHost) {
+        Runnable detach = attach(moduleHost);
+        var cached = recipe(COMPASS, Material.COMPASS);
+        Block block = mock(Block.class);
+        Crafter crafter = mock(Crafter.class);
+        Inventory inventory = mock(Inventory.class);
+        ItemStack[] grid = new ItemStack[9];
+        grid[5] = ItemStack.of(Material.DIRT);
+        when(block.getState()).thenReturn(crafter);
+        when(block.getWorld()).thenReturn(server.addSimpleWorld("craft"));
+        when(crafter.getInventory()).thenReturn(inventory);
+        when(inventory.getContents()).thenReturn(grid);
+        if (moduleHost) {
+            detach.run();
+        } else {
+            assertThat(RecipeRegistrar.service.unregister(COMPASS)).isTrue();
+        }
+        var unrelated = new CrafterCraftEvent(block, recipe(CLOCK, Material.CLOCK), ItemStack.of(Material.CLOCK));
+        server.getPluginManager().callEvent(unrelated);
+        assertThat(unrelated.isCancelled()).isFalse();
+        assertThat(server.lastGrid).isNull();
+        var removed = new CrafterCraftEvent(block, cached, cached.getResult());
+        server.getPluginManager().callEvent(removed);
+        assertThat(removed.isCancelled()).isTrue();
+        var replacement = recipe(COMPASS, Material.SPYGLASS);
+        assertThat(server.lastGrid).containsExactly(grid);
+        server.match = replacement;
+        server.assembled = replacement.getResult();
+        var changed = new CrafterCraftEvent(block, cached, cached.getResult());
+        server.getPluginManager().callEvent(changed);
+        assertThat(changed.isCancelled()).isFalse();
+        assertThat(changed.getResult().getType()).isEqualTo(Material.SPYGLASS);
+        reloadData();
+        var fresh = new CrafterCraftEvent(block, cached, cached.getResult());
+        server.getPluginManager().callEvent(fresh);
+        assertThat(fresh.getResult().getType()).isEqualTo(Material.COMPASS);
+        assertThat(fresh.isCancelled()).isFalse();
+    }
+
+    @Test
+    void crafterKeepsComponentsWhenTransmutationIsRegisteredAgain() {
+        var recipes = service(this, "boxes");
+        var transmute = new TransmuteRecipe(COMPASS, Material.BLUE_SHULKER_BOX,
+                new RecipeChoice.MaterialChoice(Material.SHULKER_BOX),
+                new RecipeChoice.MaterialChoice(Material.DIAMOND));
+        recipes.register(transmute);
+        assertThat(recipes.unregister(COMPASS)).isTrue();
+        recipes.register(transmute);
+        ItemStack[] grid = new ItemStack[9];
+        grid[0] = ItemStack.of(Material.SHULKER_BOX);
+        var label = net.kyori.adventure.text.Component.text("kept data");
+        grid[0].editMeta(meta -> meta.displayName(label));
+        grid[1] = ItemStack.of(Material.DIAMOND);
+        Block block = mock(Block.class);
+        Crafter crafter = mock(Crafter.class);
+        Inventory inventory = mock(Inventory.class);
+        when(block.getState()).thenReturn(crafter);
+        when(block.getWorld()).thenReturn(server.addSimpleWorld("boxes"));
+        when(crafter.getInventory()).thenReturn(inventory);
+        when(inventory.getContents()).thenReturn(grid);
+        server.match = transmute;
+        server.assembled = ItemStack.of(Material.BLUE_SHULKER_BOX);
+        server.assembled.editMeta(meta -> meta.displayName(label));
+        var event = new CrafterCraftEvent(block, transmute, server.assembled.clone());
+        server.getPluginManager().callEvent(event);
+        assertThat(event.isCancelled()).isFalse();
+        assertThat(event.getResult()).isEqualTo(server.assembled);
+
+        server.match = mock(Recipe.class);
+        when(server.match.getResult()).thenReturn(ItemStack.empty());
+        var special = new CrafterCraftEvent(block, transmute, server.assembled.clone());
+        server.getPluginManager().callEvent(special);
+        assertThat(special.isCancelled()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void mailFollowsProviderRegistration(boolean moduleHost) {
+        UltiTools framework = UltiTools.getInstance();
+        var registered = MockBukkit.createMockPlugin("MailHost");
+        when(framework.getPluginLoader()).thenReturn(registered.getPluginLoader());
+        when(framework.getServer()).thenReturn(server);
+        when(framework.getName()).thenReturn("UltiTools");
+        when(framework.getDescription()).thenReturn(registered.getDescription());
+        when(framework.isEnabled()).thenReturn(true);
+        var dependencies = new DependenceManagers(framework, getClass().getClassLoader());
+        when(framework.getDependenceManagers()).thenReturn(dependencies);
+        try {
+            Runnable detach = attach(moduleHost);
+            try {
+                GameMailService mail = RecipeRegistrar.mail;
+                assertThat(mail.isAvailable()).isFalse();
+                checkMail(registered, mail);
+            } finally {
+                detach.run();
+            }
+        } finally {
+            dependencies.closeContext();
+        }
+    }
+
+    private void checkMail(org.bukkit.plugin.Plugin registered, GameMailService mail) {
+        var registry = server.getServicesManager();
+        UUID receiver = UUID.randomUUID();
+        var provider = mock(GameMailService.class);
+        when(provider.isAvailable()).thenReturn(true);
+        when(provider.sendMailTo(null, "admin", receiver, "gift", "body")).thenReturn(MailResult.SENT);
+        when(provider.sendSystemMailTo(receiver, "gift", "body")).thenReturn(MailResult.REFUSED);
+        registry.register(GameMailService.class, provider, registered, ServicePriority.Normal);
+        assertThat(mail.isAvailable()).isTrue();
+        assertThat(mail.sendMailTo(null, "admin", receiver, "gift", "body")).isEqualTo(MailResult.SENT);
+        assertThat(mail.sendSystemMailTo(receiver, "gift", "body")).isEqualTo(MailResult.REFUSED);
+        registry.unregister(GameMailService.class, provider);
+        assertThat(mail.sendSystemMailTo(receiver, "gift", "body")).isEqualTo(MailResult.UNAVAILABLE);
+        registry.register(GameMailService.class, mail, registered, ServicePriority.Normal);
+        assertThat(mail.isAvailable()).isFalse();
     }
 
     private Runnable attach(boolean moduleHost) {

@@ -16,6 +16,8 @@ import java.util.Objects;
  *       method that refuses leaves no {@code @CmdCD} cooldown, and validators receive {@code onRefused}.</li>
  *   <li>{@link com.ultikits.ultitools.command.BrigadierCommand} trees, but not across a redirect to another tree.</li>
  *   <li>{@link com.ultikits.ultitools.ui.GridAction}s and declarative click handlers; the screen stays open.</li>
+ *   <li>Actions of a {@link com.ultikits.ultitools.ui.UiPage}, including exceptional completion of the
+ *       returned stage. The session ends as interrupted.</li>
  * </ul>
  * A refusal passed on by reflection, {@code future.join()} or {@code future.get()} is recognized. Inside any
  * other exception it is an ordinary failure.
@@ -25,7 +27,7 @@ import java.util.Objects;
  * callbacks of a {@code SlotContainer} for storing and taking items. Catch it and send {@link #getText()}
  * yourself. A {@code TypeParser} throws {@code TypeParseException.localized} instead.
  *
- * <p><b>Lost, without a message or a log entry:</b> a refusal in a callback of a future, unless the command calls
+ * <p><b>Lost, without a message or a log entry:</b> a refusal in a callback of a future outside a page action's returned stage, unless the command calls
  * {@code join()}, which belongs in an asynchronous command. Returning the future is not enough. Without
  * {@code join()}, send the text in the callback.
  *

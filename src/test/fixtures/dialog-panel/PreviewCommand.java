@@ -13,7 +13,10 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 @CmdExecutor(alias = "harborx", description = "Preview harbor dialogs from the console")
 public class PreviewCommand extends BaseCommandExecutor {
@@ -26,24 +29,37 @@ public class PreviewCommand extends BaseCommandExecutor {
         if (!(sender instanceof ConsoleCommandSender)) return;
         Player player = Bukkit.getPlayerExact(name);
         if (player == null) { sender.sendMessage("Offline: " + name); return; }
-        if (!window.matches("(route|menu|friends|grid9|grid7|confirm|notice|long|scroll|unknown|form)-(zh|en)")) {
-            sender.sendMessage("Use route/menu/friends/grid9/grid7/confirm/notice/long/scroll/unknown/form with -zh or -en");
+        if (!window.matches("(route|menu|friends|grid9|grid7|confirm|notice|long|scroll|unknown|form|booking|pages|label)-(zh|en)")) {
+            sender.sendMessage("Use route/menu/friends/grid9/grid7/confirm/notice/long/scroll/unknown/form/booking/pages/label with -zh or -en");
             return;
         }
-        var screen = new Screens(window.endsWith("-zh")).build(window.split("-")[0], player.getUniqueId());
-        var session = ui.show(player, screen);
+        var screens = new Screens(window.endsWith("-zh"));
         String key = ui.owner() + " " + window + " " + player.getName();
+        if (window.startsWith("pages-")) {
+            var pages = screens.pages(sender, key).show(ui, player);
+            sender.sendMessage("OPEN " + key + " shown=" + pages.wasShown());
+            pages.result().whenComplete((result, error) -> sender.sendMessage("RESULT " + key + " "
+                    + (error == null ? result : error.getClass().getSimpleName())));
+            return;
+        }
+        var screen = screens.build(window.split("-")[0], player.getUniqueId());
+        var session = ui.show(player, screen);
         sender.sendMessage("OPEN " + key + " shown=" + session.wasShown());
         session.result().whenComplete((result, error) -> {
             String answer;
             if (error != null) {
                 answer = error.getClass().getSimpleName();
             } else if (result.isCompleted() && result.value() instanceof FormResponse response) {
-                String boat = response.get((TextInput) ((Form) screen).inputs().getFirst());
+                var inputs = ((Form) screen).inputs();
+                String boat = response.get((TextInput) inputs.getFirst());
                 answer = switch (boat) {
                     case "Oak", "Pine" -> "submitted " + boat;
                     default -> "submitted other";
                 };
+                if (inputs.size() == 4) {
+                    answer += " " + response.get(inputs.get(1)) + " " + response.get(inputs.get(2))
+                            + " " + response.get(inputs.get(3));
+                }
             } else {
                 answer = String.valueOf(result);
             }
@@ -76,8 +92,8 @@ record Screens(boolean zh) {
                     .addBody(t("晚霞消退后，请沿着蓝色灯笼走到三号泊位，带上船票和一组火把。渡船会在月亮升起时离港，途中经过珊瑚礁和沉船遗址。想看海豚的旅客可以在船头等候，甲板两侧请留出通道。如果你在小岛上迷路了，沿石阶向上走就能找到灯塔。返程的船会在日出前靠岸，最后一班船离开前，守塔人会敲响三次铜钟，请大家及时回到码头。",
                             "Follow the blue lanterns to Pier 3 at dusk. Bring a ticket and a torch. Watch for dolphins near the reef and return when the keeper rings the bell three times."))
                     .button(t("收好船票","Got it")).build();
-            case "long" -> choice("星湾港务局特别公告：关于北岸灯塔至珊瑚群岛航线冬季停航期间的船票改签安排",
-                    "Star Bay port authority winter timetable and ticket changes for the North Light ferry to Coral Island",1)
+            case "long", "label" -> (kind.equals("label") ? choice("改签","Change ticket",1) : choice("星湾港务局特别公告：关于北岸灯塔至珊瑚群岛航线冬季停航期间的船票改签安排",
+                    "Star Bay port authority winter timetable and ticket changes for the North Light ferry to Coral Island",1))
                     .option(ChoiceOption.builder("change",t("将我和所有同行旅客的往返船票改签到明天清晨从旧城区石桥码头出发的第一班渡船",
                             "Move every passenger on this booking to the first ferry from Old Bridge Pier tomorrow morning"))
                             .tone(Tone.PRIMARY).detail(t("免手续费","Free")).tooltip(t("保留原座位","Keep current seats")).build())
@@ -85,12 +101,36 @@ record Screens(boolean zh) {
             case "unknown" -> choice("夜航通行证","Night pass",1).icon(UiIcon.item(Material.NETHER_STAR))
                     .addBody(t("船票标记 ★ 请出示给检票员。","Show the ticket marked ★ at the gate."))
                     .option(ChoiceOption.builder("pass",t("出示船票","Show ticket")).tone(Tone.SUCCESS).build()).build();
+            case "booking" -> Form.builder(t("渡船预订","Ferry booking"))
+                    .input(TextInput.builder("boat", t("船名","Boat name")).maxLength(24).build())
+                    .input(ToggleInput.of("return", t("往返","Round trip"), false))
+                    .input(ChoiceInput.of("deck", t("甲板","Deck"), List.of(
+                            ChoiceOption.of("lower", t("下层","Lower")), ChoiceOption.of("upper", t("上层","Upper")))))
+                    .input(SliderInput.builder("seats", t("座位","Seats"), 1, 4).step(1).initial(1).build())
+                    .submit(t("预订","Book")).build();
             case "form" -> Form.builder(t("给船只命名","Name your boat"))
                     .addBody(t("最多输入二十四个字符。","Use up to 24 characters."))
                     .input(TextInput.builder("boat", t("船名","Boat name")).initial(zh ? "白帆号" : "White Sail").maxLength(24).build())
                     .submit(t("保存","Save")).build();
             default -> throw new IllegalArgumentException(kind);
         };
+    }
+
+    UiPage<Integer, String> pages(CommandSender sender, String key) {
+        return UiPage.of(1).<String>view(step -> {
+            sender.sendMessage("VIEW " + key + " " + step);
+            var label = switch (step) {
+                case 1 -> t("下一步", "Next");
+                case 2 -> t("预订", "Book");
+                default -> t("完成", "Finish");
+            };
+            return choice("行程 " + step, "Journey " + step, 1).option("step" + step, label).build();
+        }).onAsync((step, value) -> {
+            sender.sendMessage("ACTION " + key + " " + value);
+            if (step == 2) return CompletableFuture.supplyAsync(() -> UiPage.next(3),
+                    CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS));
+            return CompletableFuture.completedFuture(step == 1 ? UiPage.next(2) : UiPage.end());
+        });
     }
 
     private Choice<String> menu() {

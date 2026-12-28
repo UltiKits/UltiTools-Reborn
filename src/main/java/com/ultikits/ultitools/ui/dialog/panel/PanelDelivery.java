@@ -170,7 +170,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
         boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
-        if (form || !tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
+        if (!tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
         if (!form && !used) {
             used = true;
             try {

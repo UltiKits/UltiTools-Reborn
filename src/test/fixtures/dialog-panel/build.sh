@@ -17,3 +17,11 @@ for kind in module external; do
     jar --create --file "$out/$jarname" -C "$work/classes" . -C "$src" plugin.yml
     jar tf "$out/$jarname"
 done
+if [[ $# -ge 4 ]]; then
+    work=$(mktemp -d)
+    mkdir -p "$work/classes" "$out/control"
+    javac -encoding UTF-8 -proc:none --release 25 -parameters -classpath "$4:${classpath#*:}" -d "$work/classes" \
+        "$root/control/ControlCommand.java" "$root/external/PanelPlugin.java"
+    jar --create --file "$out/control/HarborExternal.jar" -C "$work/classes" . -C "$root/external" plugin.yml
+    jar tf "$out/control/HarborExternal.jar"
+fi
