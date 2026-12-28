@@ -1367,6 +1367,15 @@ class ExternalTypedConfigTest {
     }
 
     @Test
+    void missingNestedDirectoryAtConnectHasNoDefaultEntry() throws Exception {
+        loadProbe(List.of(ProbeLanguage.class));
+        UltiToolsAPI.connect(plugin);
+        var type = loader.loadClass(ProbeLanguage.class.getName()).asSubclass(AbstractConfigEntity.class);
+        assertThat(folder.resolve("config/lang")).doesNotExist();
+        assertThat(configs.getConfigEntitiesForOwner(owner(connectedAdapter()), type)).isEmpty();
+    }
+
+    @Test
     void directoryConfigurationFollowsItsFilesOnReload() throws Exception {
         loadProbe(List.of(ProbeEndpoints.class));
         Path directory = Files.createDirectories(folder.resolve("endpoints"));

@@ -919,6 +919,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can add an icon, summary and status
+to any dialog, set the confirmation button's tone, and choose one to three columns and a cancel
+label for a `Choice`. Plain dialogs show status, summary and body in that order and append
+option details with ` · `. They omit icons and tone colors. Keep essential information in text.
+Existing dialogs keep their defaults. Server operators need no configuration changes.
+
+As of 7.15.0, `ChoiceOption` has six record components instead of three. The original constructor,
+`of`, and accessors remain binary compatible. When recompiling, both kinds of developer must
+replace three-component record patterns with accessors or include `tone`, `icon` and `detail`
+after `tooltip`. These fields also participate in equality, hashing and string representation.
+
 ### Module loading and components (7.15)
 
 - As of 7.15.0, the shared `GameMailService` injected into modules and connected external plugins
@@ -932,6 +943,18 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
   Module authors and connected external plugin developers need no changes. If a crafter tried an
   input before its recipe was added, operators should run `/minecraft:reload` to clear the cached miss.
   Players with a crafting table already open should rearrange the ingredients.
+- As of 7.15.0, UltiTools treats a missing path as an empty directory when the entity and
+  `@ConfigEntity` name the same path, the last component has no dot and neither disk nor staged
+  resources contain it at startup. Previously UltiTools created a single
+  file and registered one entry. An INFO line identifies the owner and path. Existing files still load.
+  - **Operators** can restore the directory and its `.yml` files and run `/ul reload`. Keep directories
+    with a dot in their name in place. If removed entirely, they can still become files on restart.
+  - **Module authors and external plugin developers** who rely on generating a single extensionless file
+    must use a name such as `settings.yml` or put the file in place before registration. Module resource
+    extraction rules are unchanged.
+- As of 7.15.0, both test kit `RealServer.assertNoErrors` overloads ignore Paper's off-thread POI
+  chunk check and associated task failure during shutdown if every frame belongs to a recognized
+  server or JDK class. A plugin frame or an unknown frame keeps the error reportable.
 
 ## 7.14
 

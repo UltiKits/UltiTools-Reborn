@@ -5,6 +5,7 @@ import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -12,12 +13,20 @@ import org.jetbrains.annotations.Nullable;
  * reports {@code false}; callers must treat anything other than {@code Completed(true)} as "not confirmed".
  */
 public final class Confirm implements UiIntent<Boolean> {
+    private final @Nullable UiIcon icon;
+    private final @Nullable Text summary;
+    private final @Nullable Text status;
+    private final Tone yesTone;
     private final Text title;
     private final List<Text> body;
     private final Text yes;
     private final Text no;
 
     private Confirm(Builder builder) {
+        icon = builder.icon;
+        summary = builder.summary;
+        status = builder.status;
+        yesTone = builder.yesTone;
         title = builder.title;
         body = List.copyOf(builder.body);
         yes = builder.yes;
@@ -26,6 +35,19 @@ public final class Confirm implements UiIntent<Boolean> {
 
     /** Starts a question description. */
     public static Builder builder(Text title) { return new Builder(Objects.requireNonNull(title, "title")); }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable UiIcon icon() { return icon; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable Text summary() { return summary; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable Text status() { return status; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Tone yesTone() { return yesTone; }
+
     @Override public Text title() { return title; }
     /** Body lines in display order; unmodifiable. */
     public List<Text> body() { return body; }
@@ -37,20 +59,50 @@ public final class Confirm implements UiIntent<Boolean> {
     @Override
     public boolean equals(@Nullable Object o) {
         return this == o || o instanceof Confirm other && title.equals(other.title)
-                && body.equals(other.body) && yes.equals(other.yes) && no.equals(other.no);
+                && body.equals(other.body) && yes.equals(other.yes) && no.equals(other.no)
+                && Objects.equals(icon, other.icon)
+                && Objects.equals(summary, other.summary)
+                && Objects.equals(status, other.status)
+                && yesTone == other.yesTone;
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, yes, no); }
-    @Override public String toString() { return "Confirm[title=" + title + ", body=" + body + ", yes=" + yes + ", no=" + no + ']'; }
+    @Override public int hashCode() { return Objects.hash(title, body, yes, no, icon, summary, status, yesTone); }
+    @Override public String toString() { return "Confirm[title=" + title + ", body=" + body + ", yes=" + yes + ", no=" + no
+            + ", icon=" + icon
+            + ", summary=" + summary
+            + ", status=" + status
+            + ", yesTone=" + yesTone + ']'; }
 
     /** A reusable, non-thread-safe builder. */
     public static final class Builder {
+        private @Nullable UiIcon icon;
+        private @Nullable Text summary;
+        private @Nullable Text status;
+        private Tone yesTone = Tone.PRIMARY;
         private final Text title;
         private final List<Text> body = new ArrayList<>();
         private Text yes = Text.of(MessageKey.of("ultitools", "ui.yes"));
         private Text no = Text.of(MessageKey.of("ultitools", "ui.no"));
 
         private Builder(Text title) { this.title = title; }
+
+        /** Sets a decorative icon. Plain dialogs and form choice inputs omit it.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder icon(UiIcon value) { icon = Objects.requireNonNull(value, "icon"); return this; }
+        /** Adds a title summary. Plain dialogs show it after the status and before the body.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder summary(Text value) { summary = Objects.requireNonNull(value, "summary"); return this; }
+        /** Reports the previous action. Plain dialogs show this line first, before the summary.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder status(Text value) { status = Objects.requireNonNull(value, "status"); return this; }
+        /** Sets the tone of the yes button, which defaults to {@link Tone#PRIMARY}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder yesTone(Tone value) { yesTone = Objects.requireNonNull(value, "yesTone"); return this; }
+
 
         /** Replaces the body with a defensive copy. */
         public Builder body(List<? extends Text> lines) {
