@@ -111,6 +111,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     // break a query or an update that does not read it.
     static final Gson TREES = GSON.newBuilder().serializeSpecialFloatingPointValues().create();
 
+    private static final Gson STORED = EntityJsonReader.strictIntegers(GSON.newBuilder()).create();
+
     // Match the old Map<String, Object> reader, including numbers inside objects and arrays.
     // A tree reader's nextDouble() would widen 0.1f instead of parsing the JSON token "0.1".
     private static final Gson QUERY_VALUES = new GsonBuilder()
@@ -226,11 +228,18 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // table, which would wait for that mutex on any other thread.
             (first ? unknown.parallel() : unknown).forEach(dataFile -> {
                 T entity;
+                JsonObject row = null;
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
-                    entity = Objects.requireNonNull(entityReader.read(GSON, GSON.fromJson(reader, JsonObject.class)));
+                    row = GSON.fromJson(reader, JsonObject.class);
+                    entity = Objects.requireNonNull(entityReader.read(STORED, row));
                 } catch (Exception e) {
                     unreadable.add(dataFile);
-                    logUnreadable(dataFile, DataKeys.DATA_JSON_CORRUPTED);
+                    if (e instanceof EntityJsonReader.OutOfRange && row != null) {
+                        String field = entityReader.failingMember(row, data -> STORED.fromJson(data, type));
+                        logUnreadable(dataFile, DataKeys.DATA_JSON_NUMBER_RANGE, Arg.string("field", Objects.toString(field, "?")));
+                    } else {
+                        logUnreadable(dataFile, DataKeys.DATA_JSON_CORRUPTED);
+                    }
                     return;
                 }
                 String id;
@@ -245,6 +254,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                             "JSON id '" + id + "' does not match " + dataFile.getAbsolutePath());
                 }
+                rememberNames(key, row, entity);
                 loaded.put(key, entity);
             });
         }
@@ -272,9 +282,23 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
     }
 
-    private static void logUnreadable(File dataFile, MessageKey reason) {
+    private void rememberNames(Object key, JsonObject row, T entity) {
+        var unknown = entityReader.unknownNames(row, entity);
+        if (!unknown.isEmpty()) {
+            Map<String, JsonElement> names = new LinkedHashMap<>();
+            unknown.forEach((field, name) -> {
+                names.put(EntityJsonReader.jsonName(field), name);
+                ConditionValues.reportUnknownName(table.reportedNames, field, key, tableName(), name.getAsString());
+            });
+            table.unknownNames.put(entity, names);
+        }
+    }
+
+    private static void logUnreadable(File dataFile, MessageKey reason, Arg... more) {
         String path = dataFile.getAbsolutePath();
-        String message = FrameworkMessages.plain(reason, Arg.string("path", path));
+        Arg[] args = Arrays.copyOf(more, more.length + 1);
+        args[more.length] = Arg.string("path", path);
+        String message = FrameworkMessages.plain(reason, args);
         // Without a message catalogue the fallback is just the key.
         Bukkit.getLogger().log(Level.SEVERE, message.contains(path) ? message : message + " " + path);
     }
@@ -298,7 +322,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     private T read(Object key, BaseDataEntity<String> row) {
         try {
-            T entity = entityReader.read(GSON, GSON.fromJson(table.text(row), JsonObject.class));
+            JsonObject data = GSON.fromJson(table.text(row), JsonObject.class);
+            T entity = entityReader.read(STORED, data);
+            rememberNames(key, data, entity);
             if (entity.getId() != null) {
                 requireMatchingId(key, entity.getId());
             }
@@ -884,7 +910,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private T detach(T entity) {
         // Through a JSON tree rather than text: the same Gson form, without pretty-printing a
         // string only to parse it again.
-        return entityReader.read(GSON, finiteTree(entity));
+        T copy = entityReader.read(GSON, finiteTree(entity));
+        table.keepNames(copy, entity, null);
+        return copy;
     }
 
     /** A copy to store. Reading a finite number into its field can still overflow, for example in a map. */
@@ -1419,17 +1447,37 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             }
             // A Map<String, Object> round trip would round unrelated long values through Double.
             JsonObject row = TREES.toJsonTree(obj).getAsJsonObject();
-            putColumn(row, path, columnValue(path, value));
-            T updated = entityReader.read(GSON, row);
+            String member;
+            if (mapped == null) {
+                member = path == null ? "" : path.split("\\.", 2)[0];
+                putColumn(row, path, columnValue(path, value));
+            } else {
+                member = EntityJsonReader.jsonName(mapped);
+                row.add(member, TREES.toJsonTree(columnValue(path, value)));
+            }
+            T updated = value == null ? entityReader.read(STORED, row) : readUpdate(row, path, id, value);
             // A custom getId() can derive the key from another mapped field.
             if (!Objects.equals(obj.getId(), updated.getId())) {
                 throw primaryKeyUpdate();
             }
             // Reading the new value into its field can still overflow, for example at a nested path.
             finiteTree(updated);
-            store(id, updated, stored, obj, path == null ? "" : path.split("\\.", 2)[0]);
+            store(id, updated, stored, obj, member);
             return 1;
         });
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // Conversion errors can contain the given value.
+    private T readUpdate(JsonObject row, String path, String id, Object value) {
+        try {
+            T updated = entityReader.read(STORED, row);
+            if (entityReader.unknownNames(row, updated).isEmpty()) {
+                return updated;
+            }
+        } catch (RuntimeException invalid) {
+            // Same refusal as an unknown name.
+        }
+        throw ConditionValues.unwritable(path, id, tableName(), value);
     }
 
     private static boolean isIdPath(String path) {

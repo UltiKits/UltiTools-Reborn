@@ -35,6 +35,7 @@ import com.google.gson.JsonSyntaxException;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 
@@ -105,15 +106,22 @@ class RelationalReadPlanTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"2147483648", "-2147483649", "3.5"})
-    void nestedIntegerFailuresMatchStreamingReader(String invalid) {
+    void nestedIntegerFailuresMatchStreamingReader(String invalid) throws Exception {
         try (var pool = RelationalTestEngines.realSqlite(directory)) {
             var rows = new SQLiteDataOperator<>(pool, Row.class);
             Row row = new Row();
             rows.insert(row);
-            rows.update("counts", "[" + invalid + "]", row.getId());
+            assertThatThrownBy(() -> rows.update("counts", "[" + invalid + "]", row.getId()))
+                    .isInstanceOf(DataAccessException.class).hasNoCause();
+            try (var connection = pool.getConnection();
+                 var statement = connection.prepareStatement("UPDATE read_plan SET counts = ?")) {
+                statement.setString(1, "[" + invalid + "]");
+                statement.executeUpdate();
+            }
             assertThatThrownBy(() -> LEGACY.fromJson("{\"counts\":[" + invalid + "]}", Row.class))
                     .isInstanceOf(JsonSyntaxException.class);
-            assertThatThrownBy(() -> rows.getById(row.getId())).isInstanceOf(JsonSyntaxException.class);
+            assertThatThrownBy(() -> rows.getById(row.getId())).isInstanceOf(DataAccessException.class)
+                    .hasCauseInstanceOf(JsonSyntaxException.class);
         }
     }
 

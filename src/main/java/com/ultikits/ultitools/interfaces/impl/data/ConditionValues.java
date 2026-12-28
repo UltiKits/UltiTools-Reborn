@@ -4,7 +4,9 @@ import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -18,6 +20,7 @@ import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.SecretNames;
 
 /**
  * Rules every storage backend applies to the value of a {@link WhereCondition} before it
@@ -41,6 +44,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 @ApiStatus.Internal
 public final class ConditionValues {
 
+    private static final Logger LOGGER = Logger.getLogger(ConditionValues.class.getName());
     private static final Pattern JSON_TYPE = Pattern.compile("(?i)JSON\\b");
 
     private ConditionValues() {
@@ -179,6 +183,40 @@ public final class ConditionValues {
         return new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Field '" + field + "' of row '" + row
                 + "' in table '" + table + "' has no finite number: it is NaN, an infinity or too large for the field. "
                 + "No storage can keep it. Use a finite number.");
+    }
+
+    static DataAccessException unreadable(String field, Object row, String table, RuntimeException cause) {
+        String message = field == null
+                ? "Row '" + row + "' in table '" + table + "' cannot be read. Correct it in the database."
+                : "Field '" + field + "' of row '" + row + "' in table '" + table
+                        + "' cannot be read: the stored value does not fit the field. Correct it in the database, "
+                        + "or replace it with update(column, value, id).";
+        return new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, message, cause);
+    }
+
+    /** Conversion errors can include the argument. Only name its type in a write failure. */
+    public static DataAccessException unwritable(String field, Object row, String table, Object value) {
+        return new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Field '" + field + "' of row '" + row
+                + "' in table '" + table + "' was not written: the given " + value.getClass().getName()
+                + " cannot be read back into the field. Pass a value that the field can hold.");
+    }
+
+    public static void reportUnknownName(Set<String> reported, Field field, Object row, String table, String text) {
+        boolean last;
+        synchronized (reported) {
+            if (reported.size() >= UniqueKey.LISTED_ROWS || !reported.add(field.getName() + ":" + text)) {
+                return;
+            }
+            last = reported.size() == UniqueKey.LISTED_ROWS;
+        }
+        String shown = SecretNames.matches(field.getName()) ? "***"
+                : UniqueKey.shorten(text).replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ");
+        LOGGER.warning("Field '" + field.getName() + "' of row '" + row + "' in table '" + table + "' holds '"
+                + shown + "', which is no constant of " + field.getType().getName()
+                + ". It reads as null, and saving the row keeps the stored text while the field is null. "
+                + "This is normal after going back to an older version of the module or plugin. If the constant was "
+                + "renamed, its author can add the old name to @SerializedName as an alternate. Other rows with this text "
+                + "are not logged." + (last ? " Further texts in this table are not logged." : ""));
     }
 
     static boolean isNonFinite(Object value) {

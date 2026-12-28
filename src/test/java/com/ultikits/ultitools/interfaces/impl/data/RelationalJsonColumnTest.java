@@ -16,6 +16,7 @@ import com.google.gson.JsonSyntaxException;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
@@ -48,13 +49,18 @@ class RelationalJsonColumnTest {
     }
 
     @Test
-    void integerOverflow(@TempDir File folder) {
+    void integerOverflow(@TempDir File folder) throws Exception {
         try (var pool = RelationalTestEngines.realSqlite(folder)) {
             var rows = new SQLiteDataOperator<>(pool, IntegerRow.class);
             IntegerRow row = new IntegerRow();
             rows.insert(row);
-            rows.update("balance", 2147483648L, row.getId());
-            assertThatThrownBy(() -> rows.getById(row.getId())).isInstanceOf(JsonSyntaxException.class);
+            assertThatThrownBy(() -> rows.update("balance", 2147483648L, row.getId()))
+                    .isInstanceOf(DataAccessException.class).hasNoCause();
+            try (var connection = pool.getConnection(); var statement = connection.createStatement()) {
+                statement.executeUpdate("UPDATE integer_row SET balance = 2147483648");
+            }
+            assertThatThrownBy(() -> rows.getById(row.getId())).isInstanceOf(DataAccessException.class)
+                    .hasCauseInstanceOf(JsonSyntaxException.class);
         }
     }
 

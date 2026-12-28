@@ -118,7 +118,7 @@ public record UniqueKey(String table, String name, List<String> columns) {
                 + repair + ". Then start the server again.", cause);
     }
 
-    private static String shorten(String value) {
+    static String shorten(String value) {
         return value.length() <= SHOWN_LENGTH ? value : value.substring(0, SHOWN_LENGTH) + "...";
     }
 }

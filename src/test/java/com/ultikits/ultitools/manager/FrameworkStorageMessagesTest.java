@@ -94,7 +94,26 @@ class FrameworkStorageMessagesTest {
         }
     }
 
-    public static class Row extends BaseDataEntity<String> { }
+    public static class Row extends BaseDataEntity<String> {
+        int coins;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void numberOutsideTheFieldDoesNotMeanFileDamage(String code) throws Exception {
+        List<String> lines = new ArrayList<>();
+        Path table = Files.createDirectories(temp.resolve("table"));
+        Path file = Files.writeString(table.resolve("big.json"), "{\"id\":\"big\",\"coins\":2147483653}");
+        try (var support = new CommandMessageTestSupport(code);
+             var scope = FrameworkMessages.overrideForTests(support.messages(), Locale.forLanguageTag(code));
+             var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger(lines));
+            var operator = new SimpleJsonDataOperator<>(table.toString(), Row.class);
+            assertThat(operator.unreadableIds()).containsExactly("big");
+            assertThat(lines).singleElement().asString().contains(file.toString(), "coins",
+                    code.equals("en") ? "The file is not damaged" : "文件没有损坏");
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})

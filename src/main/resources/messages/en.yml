@@ -147,6 +147,7 @@ teleport:
 data:
   json:
     corrupted: "<red>Found corrupted data! Location: <path>"
+    number_range: "<red>Cannot read this row: <path>. The whole number in field <field> is outside the range of the field. The file is not damaged and stays as it is. Stop the server, correct the number, or go back to the version of the module or plugin that stored it, then start the server again."
     other_class: "<red>Cannot read this row: <path>. Another version of the module, or another entity class of the same table, stored it. The file is not damaged. Do not change or move it."
   mysql:
     connection_failed: "MySQL connection failed: <error>"

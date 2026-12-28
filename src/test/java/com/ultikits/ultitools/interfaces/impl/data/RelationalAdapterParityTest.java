@@ -38,6 +38,7 @@ import com.google.gson.stream.JsonWriter;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 
 class RelationalAdapterParityTest {
@@ -137,7 +138,8 @@ class RelationalAdapterParityTest {
                 assertThat(LEGACY.toJson(handler.handle(rs).getFirst()))
                         .isEqualTo(LEGACY.toJson(LEGACY.fromJson(text, Row.class)));
             } else {
-                assertThatThrownBy(() -> handler.handle(rs)).isExactlyInstanceOf(expected.getClass());
+                assertThatThrownBy(() -> handler.handle(rs)).isInstanceOf(DataAccessException.class)
+                        .hasCauseExactlyInstanceOf(expected.getClass());
             }
         }
     }
@@ -177,7 +179,8 @@ class RelationalAdapterParityTest {
             if (valid) {
                 assertThat(failure).isNull();
             } else {
-                assertThat(failure).isInstanceOfAny(NumberFormatException.class, com.google.gson.JsonSyntaxException.class);
+                assertThat(failure).isInstanceOf(DataAccessException.class);
+                assertThat(failure.getCause()).isInstanceOfAny(NumberFormatException.class, com.google.gson.JsonSyntaxException.class);
             }
         }
     }
