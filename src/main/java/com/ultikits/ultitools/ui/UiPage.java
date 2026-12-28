@@ -68,7 +68,7 @@ public final class UiPage<S, A> {
         private final S initial;
         private Initial(S initial) { this.initial = initial; }
 
-        /** Returns a choice, confirmation or notice for each state. Other intents end as unsupported.
+        /** Returns a choice, confirmation, form or notice for each state. Other intents end as unsupported.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public <A> Actions<S, A> view(Function<S, UiIntent<? extends A>> view) {

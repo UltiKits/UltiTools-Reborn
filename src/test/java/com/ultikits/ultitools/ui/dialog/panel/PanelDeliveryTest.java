@@ -140,11 +140,11 @@ class PanelDeliveryTest {
         var callbacks = mock(UiBackend.BackendCallbacks.class);
         var exit = new AtomicReference<Runnable>();
         var answers = new ArrayList<String>();
-        backend.page(session, page("first"), exit, answers::add, callbacks);
+        backend.page(session, page("first"), exit, answers::add, callbacks, null);
         when(session.wasShown()).thenReturn(true);
         clock.set(1_000_000_000L);
         changePack(viewer, change);
-        backend.page(session, page("next"), exit, answers::add, callbacks);
+        backend.page(session, page("next"), exit, answers::add, callbacks, null);
         assertThat(frames).isEqualTo(change.frames);
         verify(callbacks, times(2)).shown();
         verify(plain, never()).dismiss(viewer);

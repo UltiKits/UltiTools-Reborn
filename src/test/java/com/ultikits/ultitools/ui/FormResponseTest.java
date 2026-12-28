@@ -15,6 +15,17 @@ class FormResponseTest {
     private static final Text LABEL = Text.plain("Input");
 
     @Test
+    void inclusiveRangeAcceptsDecimalStepsButRejectsAdjacentSteps() {
+        var slider = SliderInput.builder("n", LABEL, 0, 1).step(0.1).build();
+        for (double bound : new double[]{0.3, 0.6, 0.7}) {
+            var form = Form.builder(LABEL).input(slider).range(slider, bound, bound, LABEL).build();
+            assertThat(form.firstError(FormResponse.of(form, Map.of(slider, bound)))).isNull();
+            assertThat(form.firstError(FormResponse.of(form, Map.of(slider, bound + 0.1)))).isEqualTo(LABEL);
+            assertThat(form.firstError(FormResponse.of(form, Map.of(slider, bound - 0.1)))).isEqualTo(LABEL);
+        }
+    }
+
+    @Test
     void get_returnsEveryTypedValueAndCopiesMap() {
         TextInput name = TextInput.builder("name", LABEL).build();
         ToggleInput flag = ToggleInput.of("flag", LABEL, false);

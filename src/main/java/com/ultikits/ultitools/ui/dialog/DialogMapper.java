@@ -8,6 +8,7 @@ import com.ultikits.ultitools.ui.ChoiceInput;
 import com.ultikits.ultitools.ui.ChoiceOption;
 import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.FormInput;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.Notice;
@@ -44,15 +45,25 @@ public final class DialogMapper {
                     new DialogModel.Button(messages.render(confirm.yes(), viewer), null, new ButtonRole.Yes(),
                             confirm.yesTone(), null, null),
                     button(confirm.no(), new ButtonRole.No(), viewer)), DialogModel.Kind.CONFIRMATION, escapeCloses);
-            case Form form -> form(form, viewer, escapeCloses);
+            case Form form -> form(form, viewer, escapeCloses, null);
             case Choice<?> choice -> choice(choice, viewer, escapeCloses);
             case Grid ignored -> throw new IllegalArgumentException("Dialogs do not support grids");
             default -> throw new IllegalArgumentException("Unsupported dialog intent");
         };
     }
 
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public record Retry(FormResponse values, Text error) {}
+
     // A native notice or confirmation would reuse Ack or No for Escape.
-    DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting) {
+    DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting, @Nullable Retry retry) {
+        if (intent instanceof Form form) {
+            DialogModel base = form(form, viewer, true, retry);
+            return new DialogModel(base.title(), base.body(), base.inputs(), base.buttons(), cancel(viewer),
+                    DialogModel.Kind.MULTI_ACTION, true, base.icon(), base.summary(),
+                    retry == null ? base.status() : messages.render(retry.error(), viewer), 1);
+        }
         DialogModel content = map(intent, viewer, false);
         DialogModel.Button leave = button(Text.of(MessageKey.of("ultitools", "ui.leave")), new ButtonRole.Cancel(), viewer);
         if (waiting) {
@@ -82,13 +93,13 @@ public final class DialogMapper {
         return text == null ? null : messages.render(text, viewer);
     }
 
-    private DialogModel form(Form form, Player viewer, boolean escapeCloses) {
+    private DialogModel form(Form form, Player viewer, boolean escapeCloses, @Nullable Retry retry) {
         DialogModel.Button submit = button(form.submit(), new ButtonRole.Submit(), viewer);
         List<DialogModel.Button> buttons = escapeCloses ? List.of(submit) : List.of(submit, cancel(viewer));
         DialogModel.Kind kind = escapeCloses ? DialogModel.Kind.NOTICE : DialogModel.Kind.CONFIRMATION;
         List<DialogModel.Input> inputs = new ArrayList<>();
         for (int index = 0; index < form.inputs().size(); index++) {
-            inputs.add(input(form.inputs().get(index), DialogModel.inputKey(index), viewer));
+            inputs.add(input(form.inputs().get(index), DialogModel.inputKey(index), viewer, retry == null ? null : retry.values()));
         }
         return model(form, viewer, form.body(), inputs, buttons, kind, escapeCloses);
     }
@@ -113,25 +124,25 @@ public final class DialogMapper {
                         : escapeCloses ? null : cancel(viewer));
     }
 
-    private DialogModel.Input input(FormInput<?> input, String wireKey, Player viewer) {
+    private DialogModel.Input input(FormInput<?> input, String wireKey, Player viewer, @Nullable FormResponse values) {
         Component label = messages.render(input.label(), viewer);
         return switch (input) {
-            case TextInput text -> new DialogModel.Text(wireKey, label, text.initial(), text.maxLength(), text.maxLines());
-            case ToggleInput toggle -> new DialogModel.Toggle(wireKey, label, toggle.initial());
-            case ChoiceInput<?> single -> single(single, wireKey, label, viewer);
+            case TextInput text -> new DialogModel.Text(wireKey, label, (values == null ? text.initial() : values.get(text)), text.maxLength(), text.maxLines());
+            case ToggleInput toggle -> new DialogModel.Toggle(wireKey, label, (values == null ? toggle.initial() : values.get(toggle)));
+            case ChoiceInput<?> single -> single(single, wireKey, label, viewer, values);
             case SliderInput range -> new DialogModel.Range(wireKey, label, (float) range.min(), (float) range.max(),
-                    (float) range.step(), (float) range.initial());
+                    (float) range.step(), (float) (values == null ? range.initial() : values.get(range)));
             default -> throw new IllegalArgumentException("Unsupported dialog input");
         };
     }
 
     /** Paper option entries have no tooltip field; form option tooltips are not displayed. */
-    private DialogModel.Single single(ChoiceInput<?> input, String wireKey, Component label, Player viewer) {
+    private DialogModel.Single single(ChoiceInput<?> input, String wireKey, Component label, Player viewer, @Nullable FormResponse values) {
         List<DialogModel.Option> options = new ArrayList<>();
         for (int index = 0; index < input.options().size(); index++) {
             ChoiceOption<?> option = input.options().get(index);
             options.add(new DialogModel.Option(Integer.toString(index), messages.render(option.label(), viewer),
-                    option.value().equals(input.initial()), render(option.detail(), viewer)));
+                    option.value().equals((values == null ? input.initial() : values.get(input))), render(option.detail(), viewer)));
         }
         return new DialogModel.Single(wireKey, label, options);
     }

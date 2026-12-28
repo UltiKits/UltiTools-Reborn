@@ -5,6 +5,7 @@ import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.item.impl.ItemServices;
 import com.ultikits.ultitools.item.ItemRenderer;
+import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -166,10 +167,15 @@ public class DependenceManagers {
     /** Installs listeners eagerly: scheduling, text and item services are all registered at this point. */
     private void initUi(UltiTools plugin) {
         // Unlike lazy core services, these listeners must exist before any module can open a screen.
-        panels = PanelDelivery.install(plugin);
+        DialogPresenter presenter;
+        if (plugin.getServer() instanceof DialogPresenter.TestServer test) {
+            presenter = test.dialogs();
+        } else {
+            panels = PanelDelivery.install(plugin);
+            presenter = panels == null ? new PaperDialogPresenter() : panels;
+        }
         uiManager = UiManager.create(context.getBean(Scheduler.class), context.getBean(Messages.class),
-                context.getBean(ItemRenderer.class), plugin.getLogger(), Thread.currentThread(),
-                panels == null ? new PaperDialogPresenter() : panels);
+                context.getBean(ItemRenderer.class), plugin.getLogger(), Thread.currentThread(), presenter);
         uiManager.registerListeners(plugin);
         context.registerSingleton(UiManager.class.getName(), uiManager);
         context.registerType(UiManager.class, uiManager);

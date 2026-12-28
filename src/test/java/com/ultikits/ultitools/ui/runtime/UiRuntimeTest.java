@@ -124,7 +124,7 @@ class UiRuntimeTest {
                 java.util.function.Consumer<Boolean> answer = call.getArgument(3);
                 click.set(() -> answer.accept(true));
                 return null;
-            }).when(dialogs).page(any(), any(), any(), any(), any());
+            }).when(dialogs).page(any(), any(), any(), any(), any(), any());
             var count = new AtomicInteger();
             var session = UiPage.of(1).view(n -> Confirm.builder(TITLE).build())
                     .on((n, yes) -> { count.incrementAndGet(); return UiPage.end(); })

@@ -1,4 +1,6 @@
 package com.ultikits.ultitools.testkit.internal;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
+import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -26,7 +28,10 @@ import net.kyori.adventure.text.Component;
  * scheduler refuses every task. MockBukkit keeps such tasks. This covers players that the server creates; a
  * {@code PlayerMock} that a test constructs itself keeps MockBukkit's scheduler.
  */
-final class InProcessServer extends ServerMock {
+final class InProcessServer extends ServerMock implements DialogPresenter.TestServer {
+    final TestDialogs capture = new TestDialogs();
+    @Override public DialogPresenter dialogs() { return capture.presenter(); }
+    @Override public long dialogNanos() { return getScheduler().getCurrentTick() * 50_000_000L; }
 
     @Override
     public PlayerMock addPlayer() {

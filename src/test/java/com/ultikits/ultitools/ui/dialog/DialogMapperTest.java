@@ -193,6 +193,23 @@ class DialogMapperTest {
         assertThatThrownBy(() -> single.options().clear()).isInstanceOf(UnsupportedOperationException.class);
     }
 
+    @Test
+    void retryRestoresEveryInput() {
+        var label = Text.plain("Field");
+        var text = TextInput.builder("name", label).build();
+        var flag = ToggleInput.of("flag", label, false);
+        var mode = ChoiceInput.of("mode", label, List.of(ChoiceOption.of(1, label), ChoiceOption.of(2, label)));
+        var level = SliderInput.builder("level", label, 0, 10).step(0.5).build();
+        var form = Form.builder(label).input(text).input(flag).input(mode).input(level).build();
+        var values = FormResponse.of(form, Map.of(text, "Ada", flag, true, mode, 2, level, 7.5));
+        var inputs = mapper.page(form, viewer, false, new DialogMapper.Retry(values, label)).inputs();
+        assertThat(((DialogModel.Text) inputs.get(0)).initial()).isEqualTo("Ada");
+        assertThat(((DialogModel.Toggle) inputs.get(1)).initial()).isTrue();
+        assertThat(((DialogModel.Single) inputs.get(2)).options()).extracting(DialogModel.Option::initial)
+                .containsExactly(false, true);
+        assertThat(((DialogModel.Range) inputs.get(3)).initial()).isEqualTo(7.5f);
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, 1, 2, 3})
     void form_reservedCallbackKeyIsIsolatedForEveryControl(int reservedPosition) {
@@ -356,14 +373,14 @@ class DialogMapperTest {
         var notice = Notice.builder(title).button(title).build();
         var confirm = Confirm.builder(title).yes(title).no(title).build();
         for (var intent : List.of(choice, notice, confirm)) {
-            var model = mapper.page(intent, viewer, false);
+            var model = mapper.page(intent, viewer, false, null);
             var panel = layout.layout(model).page();
             assertThat(panel.escapeCloses()).isTrue();
             assertThat(panel.exit().role()).isSameAs(model.exit().role()).isInstanceOf(ButtonRole.Cancel.class);
             assertThat(panel.actions()).extracting(PanelLayout.Action::role)
                     .containsExactlyElementsOf(model.buttons().stream().map(DialogModel.Button::role).toList());
         }
-        var waiting = mapper.page(Notice.builder(Text.plain("处理中…")).button(title).build(), viewer, true);
+        var waiting = mapper.page(Notice.builder(Text.plain("处理中…")).button(title).build(), viewer, true, null);
         var panel = layout.layout(waiting).page();
         assertThat(panel.notice()).isTrue();
         assertThat(panel.escapeCloses()).isTrue();
@@ -377,7 +394,7 @@ class DialogMapperTest {
         var layout = new PanelLayout(theme);
         var title = Text.plain("Delete");
         var confirm = Confirm.builder(title).status(title).yesTone(Tone.DANGER).yes(title).no(title).build();
-        for (var model : List.of(mapper.map(confirm, viewer, false), mapper.page(confirm, viewer, false))) {
+        for (var model : List.of(mapper.map(confirm, viewer, false), mapper.page(confirm, viewer, false, null))) {
             var body = layout.layout(model).page().body();
             assertThat(body.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST))
                     .extracting(Component::color).contains(theme.colors().get("danger-status"));

@@ -51,15 +51,18 @@ public final class DialogTicket {
     }
 
     DialogTicket(UUID viewerId, String ownerName, Logger logger, AtomicReference<Runnable> exit,
-                 Consumer<ButtonRole> click, Consumer<CloseCause> interrupt, @Nullable LongSupplier transitionClock) {
+                 BiConsumer<ButtonRole, @Nullable DialogResponseView> click, Consumer<CloseCause> interrupt, @Nullable LongSupplier transitionClock) {
         this.transitionClock = transitionClock;
         this.viewerId = viewerId;
         this.ownerName = ownerName;
         this.logger = logger;
         this.exit = exit;
-        handler = new AtomicReference<>(new Callbacks((role, ignored) -> click.accept(role), interrupt));
+        handler = new AtomicReference<>(new Callbacks(click, interrupt));
     }
 
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public boolean showing() { return showing.get(); }
     boolean isPage() { return exit != null; }
 
     boolean guardsAnswers() { return transitionClock != null; }

@@ -5,10 +5,13 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
-import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
-import com.ultikits.ultitools.ui.Confirm;
+import com.ultikits.ultitools.ui.dialog.DialogMapper.Retry;
+import com.ultikits.ultitools.ui.dialog.DialogPresenter;
+import java.util.function.Consumer;
 import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiIntent;
@@ -27,29 +30,51 @@ import org.jetbrains.annotations.ApiStatus;
 
 /** Each idle page and each pending action owns a new generation of viewer-lane work. */
 @ApiStatus.Internal
-final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
+final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
     private static final Duration IDLE = Duration.ofMinutes(10);
     private static final Duration WAIT = Duration.ofSeconds(1);
     private static final Duration LIMIT = Duration.ofSeconds(10);
     private static final Notice PROCESSING = Notice.builder(
             Text.of(MessageKey.of("ultitools", "ui.processing"))).build();
     private final UiPage<S, A> page;
+    private final R completionValue;
+    private Duration idle = IDLE;
     private final AtomicReference<Runnable> exit = new AtomicReference<>(() -> requestClose(CloseReason.PLAYER));
     private final List<TaskHandle> timers = new ArrayList<>();
     private AtomicReference<BiConsumer<Optional<S>, Throwable>> receiver = new AtomicReference<>();
     private DialogBackend dialogs;
     private long generation;
 
-    RuntimePageSession(RuntimeUiService service, Player viewer, UiPage<S, A> page) {
-        super(service, viewer, PROCESSING, null);
+    private RuntimePageSession(RuntimeUiService service, Player viewer, UiIntent<R> intent,
+                               RuntimeGridSession asker, UiPage<S, A> page, R completionValue) {
+        super(service, viewer, intent, asker);
         this.page = page;
+        this.completionValue = completionValue;
+    }
+
+    static <S, A> RuntimeSession<Ack> flow(RuntimeUiService service, Player viewer, UiPage<S, A> page) {
+        return new RuntimePageSession<>(service, viewer, PROCESSING, null, page, Ack.ACK);
+    }
+
+    static <R> RuntimeSession<R> single(RuntimeUiService service, Player viewer, UiIntent<R> intent,
+                                        RuntimeGridSession asker) {
+        return intent instanceof Form form && form.hasRules()
+                ? new RuntimePageSession<>(service, viewer, intent, asker, null, null)
+                : new RuntimeSession<>(service, viewer, intent, asker);
     }
 
     @Override void openTask(ShowOptions options) {
+        idle = options.timeout().orElse(IDLE);
+        if (asker != null && !asker.isOpen()) {
+            if (chooseLike(asker)) { dispatch(this::closeAndComplete); }
+            return;
+        }
         runIfCurrent(generation, () -> {
             if (runtime.select(this) instanceof DialogBackend selected) {
                 dialogs = selected;
-                display(page.initial());
+                if (page == null) {
+                    frame(intent(), value -> requestChoose(new UiResult.Completed<>(value)), null);
+                } else { display(page.initial()); }
             } else {
                 requestClose(CloseReason.UNSUPPORTED);
             }
@@ -64,9 +89,12 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
     }
 
     private void display(S state) {
-        UiIntent<? extends A> content = page.view(state);
+        frame(page.view(state), answer -> begin(state, answer), null);
+    }
+
+    private <V> void frame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry) {
         if (!active()) { return; }
-        if (!(content instanceof Choice<?> || content instanceof Confirm || content instanceof Notice)) {
+        if (!dialogs.supports(content, viewer)) {
             requestClose(CloseReason.UNSUPPORTED);
             return;
         }
@@ -77,18 +105,42 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
             if (!active()) { return; }
         }
         advance();
-        long frame = generation;
-        dialogs.page(this, content, exit, answer ->
-                dispatch(() -> runIfCurrent(frame, () -> begin(state, answer))), callbacks());
-        if (isOpen()) { later(IDLE, () -> requestClose(CloseReason.TIMED_OUT)); }
+        long current = generation;
+        dialogs.page(this, content, exit, answer -> dispatch(() -> runIfCurrent(current,
+                () -> validateAnswer(content, accepted, answer))), callbacks(), retry);
+        if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
+    }
+
+    private <V> void validateAnswer(UiIntent<V> content, Consumer<? super V> accepted, V answer) {
+        if (content instanceof Form form && answer instanceof FormResponse response) {
+            Text error;
+            try { error = form.firstError(response); }
+            catch (Throwable failure) {
+                UiRuntime.rethrowFatal(failure);
+                var diagnostic = new IllegalStateException(failure.getClass().getName());
+                diagnostic.setStackTrace(failure.getStackTrace());
+                fail(diagnostic);
+                return;
+            }
+            if (!active()) { return; }
+            if (error != null) {
+                frame(content, accepted, new Retry(response, error));
+                return;
+            }
+        }
+        accepted.accept(answer);
+    }
+
+    private long now() {
+        return viewer.getServer() instanceof DialogPresenter.TestServer test ? test.dialogNanos() : runtime.nowNanos();
     }
 
     private void begin(S state, A answer) {
         advance();
-        long started = runtime.nowNanos();
+        long started = now();
         long operation = generation;
         later(WAIT, () -> {
-            if (!expired(started)) { dialogs.page(this, PROCESSING, exit, ignored -> { }, callbacks()); }
+            if (!expired(started)) { dialogs.page(this, PROCESSING, exit, ignored -> { }, callbacks(), null); }
         });
         later(LIMIT, this::timedOut);
         CompletionStage<Optional<S>> stage;
@@ -102,7 +154,7 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
         receiver = new AtomicReference<>((value, failure) -> dispatch(() -> runIfCurrent(operation, () -> {
             if (expired(started)) { return; }
             if (failure != null) { actionFailed(failure); }
-            else if (value.isEmpty()) { requestChoose(new UiResult.Completed<>(Ack.ACK)); }
+            else if (value.isEmpty()) { requestChoose(new UiResult.Completed<>(completionValue)); }
             else { display(value.orElseThrow()); }
         })));
         // An unfinished stage must not keep the viewer or the owner's class loader alive after close.
@@ -114,7 +166,7 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
     }
 
     private boolean expired(long started) {
-        if (runtime.nowNanos() - started < LIMIT.toNanos()) { return false; }
+        if (now() - started < LIMIT.toNanos()) { return false; }
         timedOut();
         return true;
     }
@@ -132,7 +184,7 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
 
     private void fail(Throwable failure) {
         runtime.warn(service.owner(), "Page failed", failure);
-        if (finish(CloseReason.INTERRUPTED)) {
+        if (finish(page == null ? CloseReason.UNSUPPORTED : CloseReason.INTERRUPTED)) {
             dialogs.notifyViewer(viewer, Text.of(MessageKey.of("ultitools", "ui.error")));
         }
         UiRuntime.rethrowFatal(failure);

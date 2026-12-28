@@ -971,7 +971,7 @@ Server operators, module authors and external plugin developers need no code cha
 
 As of 7.15.0, module authors and external plugin developers can use the experimental
 `UiPage.of(state).view(...).on(...).show(ui, player)` or `onAsync` to move between choices,
-confirmations and notices without closing the dialog between steps. Existing single dialogs
+confirmations, forms and notices without closing the dialog between steps. Existing single dialogs
 still close on an answer. Server operators need no configuration changes.
 The returned `UiSession<Ack>` exposes `close()`, `closeCause()` and `result()`. Its `intent()`
 is the waiting notice. The first page accepts answers immediately. For 300 ms after sending
@@ -992,6 +992,27 @@ after exit, death, world change, respawn, disconnect, inventory open,
 framework replacement, timeout or owner unload. As with single dialogs, it cannot observe another
 plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
 may dismiss it.
+
+As of 7.15.0, module authors and external plugin developers can opt into server-side
+validation with `Form.Builder.required`, `range` and `check` (one field or the whole response).
+Previously authors had to validate and reopen the form themselves. A standalone form without
+rules still closes on submission. With rules, both `ui.show` and `UiPage` keep the dialog open
+and offer Cancel and Escape. The first failed rule replaces the status above the summary and
+body. All submitted fields stay filled in. Only a valid answer reaches the result or page action.
+Each retry restarts the idle timeout (ten minutes by default). As on a page change, the
+server ignores submissions for 300 ms after redisplay. Submit works again after that interval.
+Keep predicates fast and free of side effects. If a predicate throws, the framework closes the
+dialog, notifies the player and logs the owner. A standalone form ends with `UNSUPPORTED` and
+no close cause, just as when it cannot be displayed. An asking grid can resume. A form inside
+a `UiPage` ends the page session with `INTERRUPTED`.
+Server operators need no configuration changes.
+
+As of 7.15.0, both kinds of developers can inject `TestDialogs` into an `@UltiToolsTest`
+method to inspect a player's dialog with `current`, select a value with `click`, `submit` a map
+by field key or `close` the dialog. After a page change or retry, simulate time to read it
+with `time.advance(Duration.ofSeconds(1))` before answering. Use `TestTime.advanceTicks` for
+timeouts and `PlayerMock.setHealth(0)` for death. Read the session's `result()` and `closeCause()`.
+This in-process helper observes server-side content only. Client rendering requires a real client.
 
 As of 7.15.0, module authors and external plugin developers can add an icon, summary and status
 to any dialog, set the confirmation button's tone, and choose one to three columns and a cancel

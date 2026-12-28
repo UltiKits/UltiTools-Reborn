@@ -1,0 +1,157 @@
+package com.ultikits.ultitools.testkit.ui;
+
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.dialog.*;
+import io.papermc.paper.dialog.DialogResponseView;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
+import net.kyori.adventure.nbt.api.BinaryTagHolder;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.entity.Player;
+import org.jetbrains.annotations.ApiStatus;
+
+/**
+ * In-process test parameter for server-side dialogs. Advance TestTime between actions and for
+ * timeouts. For example, allow time to read a new page or retry with time.advance(Duration.ofSeconds(1)). Use PlayerMock.setHealth(0) for death. This cannot verify client rendering.
+ * @since 7.15.0
+ */
+@ApiStatus.Experimental
+public final class TestDialogs {
+    /** @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public TestDialogs() {}
+
+    private final Map<UUID, Frame> frames = new ConcurrentHashMap<>();
+    private record Frame(DialogTicket ticket, UiIntent<?> content, DialogModel model) {}
+    private static String plain(Component text) { return PlainTextComponentSerializer.plainText().serialize(text); }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public DialogPresenter presenter() {
+        return new DialogPresenter.Capture() {
+            @Override public void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content) {
+                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model));
+            }
+            @Override public void show(Player viewer, DialogModel model, DialogTicket ticket) {
+                throw new IllegalStateException("Missing dialog intent");
+            }
+            @Override public void dismiss(Player viewer) { frames.remove(viewer.getUniqueId()); }
+        };
+    }
+
+    private Optional<Frame> frame(Player player) {
+        return Optional.ofNullable(frames.computeIfPresent(player.getUniqueId(),
+                (id, frame) -> frame.ticket.showing() ? frame : null));
+    }
+
+    /** Returns the last visible dialog, including a pending action's waiting screen.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Optional<Shown> current(Player player) { return frame(player).map(Shown::new); }
+
+    /** Cancels the dialog as the viewer.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void close(Player player) {
+        frame(player).orElseThrow().ticket.accept(new ButtonRole.Cancel(), null, player);
+    }
+
+    /** Selects a choice value, a Boolean confirmation answer or Ack.ACK.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void click(Player player, Object value) {
+        Frame frame = frame(player).orElseThrow();
+        ButtonRole role = switch (frame.content) {
+            case Choice<?> choice -> new ButtonRole.Pick(index(choice.options(), value));
+            case Confirm _ when value instanceof Boolean yes -> yes ? new ButtonRole.Yes() : new ButtonRole.No();
+            case Notice _ when value == Ack.ACK -> new ButtonRole.Ack();
+            default -> throw new IllegalArgumentException("Invalid dialog action");
+        };
+        if (frame.model.buttons().stream().noneMatch(button -> button.role().equals(role))) {
+            throw new IllegalStateException("Button unavailable");
+        }
+        frame.ticket.accept(role, null, player);
+    }
+
+    private static int index(List<? extends ChoiceOption<?>> options, Object value) {
+        for (int i = 0; i < options.size(); i++) {
+            if (options.get(i).value().equals(value)) { return i; }
+        }
+        throw new IllegalArgumentException("Unknown choice");
+    }
+
+    /** Supplies all fields by author key, using String, Boolean, Double or the choice value.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void submit(Player player, Map<String, ?> values) {
+        Frame frame = frame(player).orElseThrow();
+        if (!(frame.content instanceof Form form) || values.size() != form.inputs().size()) {
+            throw new IllegalArgumentException("Expected one value per form field");
+        }
+        Map<FormInput<?>, Object> answers = new IdentityHashMap<>();
+        for (var input : form.inputs()) { answers.put(input, Objects.requireNonNull(values.get(input.key()), input.key())); }
+        FormResponse checked = FormResponse.of(form, answers);
+        Map<String, Object> wire = new HashMap<>();
+        for (int i = 0; i < form.inputs().size(); i++) {
+            var field = form.inputs().get(i);
+            Object value = checked.get(field);
+            wire.put(frame.model.inputs().get(i).key(), field instanceof ChoiceInput<?> choice
+                    ? Integer.toString(index(choice.options(), value)) : value);
+        }
+        frame.ticket.accept(new ButtonRole.Submit(), new DialogResponseView() {
+            @Override public BinaryTagHolder payload() { throw new UnsupportedOperationException(); }
+            @Override public String getText(String key) { return (String) wire.get(key); }
+            @Override public Boolean getBoolean(String key) { return (Boolean) wire.get(key); }
+            @Override public Float getFloat(String key) { return ((Double) wire.get(key)).floatValue(); }
+        }, player);
+    }
+
+    /** Immutable semantic snapshot.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class Shown {
+        private final DialogModel model;
+        private final Map<String, String> labels = new LinkedHashMap<>();
+        private final Map<String, Object> values = new LinkedHashMap<>();
+
+        private Shown(Frame frame) {
+            model = frame.model;
+            if (!(frame.content instanceof Form form)) { return; }
+            Map<FormInput<?>, Object> displayed = new IdentityHashMap<>();
+            for (int i = 0; i < model.inputs().size(); i++) {
+                var field = form.inputs().get(i);
+                var input = model.inputs().get(i);
+                labels.put(field.key(), plain(input.label()));
+                displayed.put(field, switch (input) {
+                    case DialogModel.Text text -> text.initial();
+                    case DialogModel.Toggle toggle -> toggle.initial();
+                    case DialogModel.Range range -> (double) range.initial();
+                    case DialogModel.Single single -> ((ChoiceInput<?>) field).options().get(Integer.parseInt(
+                            single.options().stream().filter(DialogModel.Option::initial).findFirst().orElseThrow().id())).value();
+                });
+            }
+            FormResponse snapped = FormResponse.of(form, displayed);
+            for (var field : form.inputs()) { values.put(field.key(), snapped.get(field)); }
+        }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public String title() { return plain(model.title()); }
+        /** Includes status and summary before the body.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public List<String> body() {
+            return PaperDialogPresenter.body(model).stream().map(TestDialogs::plain).toList();
+        }
+        /** Includes the exit button, if present.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public List<String> buttons() {
+            return Stream.concat(model.buttons().stream(), Stream.ofNullable(model.exit()))
+                    .map(b -> plain(PaperDialogPresenter.label(b.label(), b.detail()))).toList();
+        }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Map<String, String> labels() { return Collections.unmodifiableMap(labels); }
+        /** Initial and retained values, with sliders snapped as in {@link FormResponse#get}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Map<String, Object> values() { return Collections.unmodifiableMap(values); }
+    }
+}

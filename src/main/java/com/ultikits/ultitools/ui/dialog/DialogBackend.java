@@ -58,6 +58,11 @@ public final class DialogBackend implements UiBackend {
         answers = new DialogAnswers(logger);
     }
 
+    private void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content) {
+        if (presenter instanceof DialogPresenter.Capture capture) { capture.present(viewer, model, ticket, content); }
+        else { presenter.show(viewer, model, ticket); }
+    }
+
     @Override public Key id() { return Key.key("ultitools", "dialog"); }
     @Override public int priority() { return 100; }
 
@@ -107,7 +112,7 @@ public final class DialogBackend implements UiBackend {
         DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, ownerNames.apply(session));
         tickets.put(session, ticket);
         PlayerInventoryPreparation.beforeShow(viewer);
-        presenter.show(viewer, model, ticket);
+        present(viewer, model, ticket, session.intent());
         ticket.shown();
         callbacks.shown();
     }
@@ -116,14 +121,15 @@ public final class DialogBackend implements UiBackend {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
-                         Consumer<? super A> answer, BackendCallbacks<?> callbacks) {
+                         Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry) {
         Player viewer = session.viewer();
-        boolean waiting = content == session.intent(); // NOPMD - the session owns one distinct waiting notice
-        DialogModel model = mapper.page(content, viewer, waiting);
+        LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
+        boolean waiting = content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
+        DialogModel model = mapper.page(content, viewer, waiting, retry);
         String owner = ownerNames.apply(session);
-        DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, role -> {
+        DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
-            var result = answers.read(content, role, null, owner);
+            var result = answers.read(content, role, response, owner);
             if (result.isCompleted()) {
                 // As in DialogTicket.report, the decoder validates against this exact typed intent.
                 @SuppressWarnings("unchecked") A value = (A) result.value();
@@ -131,10 +137,10 @@ public final class DialogBackend implements UiBackend {
             } else {
                 callbacks.closed(CloseReason.PLAYER);
             }
-        }, callbacks::interrupted, !waiting && session.wasShown() ? nanoTime : null);
+        }, callbacks::interrupted, !waiting && session.wasShown() ? clock : null);
         if (!session.isOpen()) { return; }
         try {
-            presenter.show(viewer, model, ticket);
+            present(viewer, model, ticket, content);
         } catch (Throwable failure) {
             ticket.invalidate();
             throw failure;
