@@ -239,6 +239,7 @@ public final class RealServer {
     /**
      * Asserts that no unallowed error has appeared since the first launch, shutdowns included; uses the annotation's
      * allow-list. As of 7.14.0 it also works while the server is stopped.
+     * See {@link #assertNoErrors(String...)} for the Paper shutdown exception added in 7.15.0.
      */
     public void assertNoErrors() {
         assertNoErrors(new String[0]);
@@ -246,6 +247,8 @@ public final class RealServer {
 
     /**
      * Checks console output observed since the first launch for ERROR/SEVERE entries and Java exception stack traces.
+     * Since 7.15.0 both overloads ignore Paper's off-thread POI chunk check and its task failure during
+     * shutdown only when all frames are recognized server or JDK frames. Plugin frames still count.
      * Additional entries apply only to this call. Both lists match non-blank, case-sensitive literal substrings
      * of an entry's opening line. An unprefixed throwable and its stack frames immediately following a
      * prefixed message (including WARN or INFO) belong to that message's entry. A match permits the whole

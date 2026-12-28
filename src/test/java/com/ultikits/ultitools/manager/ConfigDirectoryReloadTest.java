@@ -113,6 +113,48 @@ class ConfigDirectoryReloadTest {
 
     private void register() throws IOException { configs.register(module, new Kit("kits")); }
 
+    @Test
+    void missingDirectoryAtStartupStaysEmptyUntilRestored() throws IOException {
+        Files.delete(kits);
+        register();
+        register();
+        assertThat(logs).filteredOn(line -> line.contains("treating missing configuration path"))
+                .containsExactly("Module 'Kits': treating missing configuration path 'kits' as an empty directory.");
+        assertThat(kits).doesNotExist();
+        assertThat(values()).isEmpty();
+        Files.writeString(Files.createDirectory(kits).resolve("a.yml"), "cooldown: 8\n");
+        module.reloadWithReport();
+        assertThat(values()).containsOnlyKeys("kits/a.yml");
+    }
+
+    @Test
+    void existingExtensionlessFileIsStillLoaded() throws IOException {
+        Files.delete(kits);
+        Files.writeString(kits, "cooldown: 8\n");
+        register();
+        assertThat(values()).containsEntry("kits", "8/999");
+    }
+
+    @Test
+    void bundledExtensionlessFileIsStillLoaded() throws IOException {
+        Files.delete(kits);
+        try (var startup = ConfigManager.beginExternalInitialization(module)) {
+            assertThat(ConfigManager.prepareBundledConfig(module, "kits", root.toFile(), kits,
+                    new ByteArrayInputStream("cooldown: 7\n".getBytes(StandardCharsets.UTF_8)))).isTrue();
+            register();
+            assertThat(values()).containsEntry("kits", "7/999");
+            ConfigManager.commitHostInitialization(module);
+        }
+        assertThat(kits).isRegularFile();
+    }
+
+    @Test
+    void missingSingleFileStillGetsDefaults() throws IOException {
+        configs.register(module, new Single("kits/a.yml"));
+        assertThat(kits.resolve("a.yml")).isRegularFile();
+        assertThat(values()).containsEntry("kits/a.yml", "60/999");
+    }
+
     private void populate(boolean again) throws IOException {
         Files.writeString(kits.resolve("a.yml"), "cooldown: 10\nmoney: 1\n");
         Files.writeString(kits.resolve("b.yml"), "cooldown: 20\nmoney: 2\n");
@@ -471,5 +513,34 @@ class ConfigDirectoryReloadTest {
         assumeTrue(!Files.isWritable(file));
         configs.reloadConfigs(module);
         assertThat(values()).containsEntry("kits/a.yml", "7/999");
+    }
+
+    @ConfigEntity("settings") public static class NoArg extends AbstractConfigEntity {
+        @ConfigEntry public int cooldown = 60;
+        public NoArg() { super("config/config.yml"); }
+    }
+
+    @Test
+    void explicitYmlEntityPathStillGetsItsFile() throws Exception {
+        Files.delete(kits);
+        configs.register(module, new Kit("kits/default.yml"));
+        assertThat(root.resolve("kits/default.yml")).isRegularFile();
+        assertThat(configs.getAllConfigEntities(module)).containsOnlyKeys("kits/default.yml");
+    }
+
+    @Test
+    void noArgEntityPathStillGetsItsFile() throws Exception {
+        configs.register(module, new NoArg());
+        assertThat(root.resolve("config/config.yml")).isRegularFile();
+        assertThat(configs.getAllConfigEntities(module)).containsOnlyKeys("config/config.yml");
+    }
+
+    @Test
+    void existingOperatorFileAtTheEntityPathIsStillLoaded() throws Exception {
+        Files.createDirectories(root.resolve("config"));
+        Files.writeString(root.resolve("config/config.yml"), "cooldown: 7\n");
+        configs.register(module, new NoArg());
+        assertThat(configs.getConfigEntity(module, NoArg.class)).isNotNull();
+        assertThat(configs.getConfigEntity(module, NoArg.class).cooldown).isEqualTo(7);
     }
 }
