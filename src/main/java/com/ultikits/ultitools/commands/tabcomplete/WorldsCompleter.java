@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands.tabcomplete;
 
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -36,7 +37,7 @@ public class WorldsCompleter implements TabCompleter {
     
     @Override
     public List<String> complete(TabCompletionContext context) {
-        String input = context.getCurrentInput().toLowerCase();
+        String input = context.getCurrentInput().toLowerCase(Locale.ROOT);
         List<String> worlds = new ArrayList<>();
         
         for (World world : Bukkit.getWorlds()) {
@@ -55,7 +56,7 @@ public class WorldsCompleter implements TabCompleter {
             }
             
             String name = world.getName();
-            if (name.toLowerCase().startsWith(input)) {
+            if (name.toLowerCase(Locale.ROOT).startsWith(input)) {
                 worlds.add(name);
             }
         }

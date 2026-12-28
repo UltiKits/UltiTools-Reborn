@@ -113,7 +113,7 @@ public final class EntityJsonReader<T> {
             double limit = Math.scalb(1.0, bits);
             builder.registerTypeAdapter(target, (JsonDeserializer<Number>) (json, type, context) -> {
                 if (json instanceof JsonPrimitive number && number.isNumber()) {
-                    double size = Math.abs(number.getAsDouble());
+                    double size = Math.floor(Math.abs(number.getAsDouble()));
                     // Only at the boundary can double rounding hide which side a long is on.
                     if (size > limit || (size == limit && new BigDecimal(number.getAsString()).toBigInteger().bitLength() > bits)) {
                         throw new OutOfRange();

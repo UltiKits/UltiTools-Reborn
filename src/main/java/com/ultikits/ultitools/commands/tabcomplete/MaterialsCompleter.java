@@ -40,11 +40,10 @@ public class MaterialsCompleter implements TabCompleter {
     
     @Override
     public List<String> complete(TabCompletionContext context) {
-        Locale locale = Locale.getDefault();
-        String input = context.getCurrentInput().toLowerCase(locale);
+        String input = context.getCurrentInput().toLowerCase(Locale.ROOT);
         // Search in enum order: '_' sorts after upper-case letters but before lower-case ones.
         String prefix = input.toUpperCase(Locale.ROOT);
-        if (!prefix.toLowerCase(locale).equals(input)) return new ArrayList<>();
+        if (!prefix.toLowerCase(Locale.ROOT).equals(input)) return new ArrayList<>();
         List<String> names = index;
         if (names == null) {
             names = buildIndex();

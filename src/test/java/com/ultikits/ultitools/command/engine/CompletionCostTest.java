@@ -64,12 +64,12 @@ class CompletionCostTest {
 
     @Test
     @org.junit.jupiter.api.parallel.ResourceLock(org.junit.jupiter.api.parallel.Resources.LOCALE)
-    void turkishLowercaseIDoesNotMatchAsciiMaterialNames() {
+    void turkishLowercaseIMatchesAsciiMaterialNames() {
         Locale previous = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("tr"));
             var materials = new MaterialsCompleter();
-            assertThat(materials.complete(TabCompletionContext.of(sender, "test", new String[]{"i"}))).isEmpty();
+            assertThat(materials.complete(TabCompletionContext.of(sender, "test", new String[]{"i"}))).contains("IRON_INGOT");
             assertThat(materials.complete(TabCompletionContext.of(sender, "test", new String[]{"I"}))).contains("IRON_INGOT");
         } finally {
             Locale.setDefault(previous);

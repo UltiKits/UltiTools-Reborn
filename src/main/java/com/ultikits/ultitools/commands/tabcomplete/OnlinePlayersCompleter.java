@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands.tabcomplete;
 
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -40,7 +41,7 @@ public class OnlinePlayersCompleter implements TabCompleter {
     @Override
     public List<String> complete(TabCompletionContext context) {
         Player requester = context.getPlayer();
-        String input = context.getCurrentInput().toLowerCase();
+        String input = context.getCurrentInput().toLowerCase(Locale.ROOT);
         
         List<String> players = new ArrayList<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -56,7 +57,7 @@ public class OnlinePlayersCompleter implements TabCompleter {
             }
             
             String name = player.getName();
-            if (name.toLowerCase().startsWith(input)) {
+            if (name.toLowerCase(Locale.ROOT).startsWith(input)) {
                 players.add(name);
             }
         }

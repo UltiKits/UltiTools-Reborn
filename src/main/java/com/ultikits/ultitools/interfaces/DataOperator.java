@@ -364,7 +364,7 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * To change one column, use {@link #update(String, Object, Object) update(column, value, id)}.
      * <p>
      * As of 7.14.1, the built-in operators keep a stored enum name that the class does not declare while
-     * the field is null. To clear it, use {@link #update(String, Object, Object)} with null.
+     * the field is null. To clear it, use {@link #update(String, Object, Object)} with null and read the entity again.
      *
      * @param obj Data record
      * @throws IllegalAccessException Please refer{@link IllegalAccessException}

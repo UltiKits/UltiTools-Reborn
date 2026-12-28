@@ -10,7 +10,7 @@ import com.ultikits.ultitools.events.EventPriority;
 
 /**
  * Marks a method as a module event handler.
- * The method must have exactly one parameter extending ModuleEvent.
+ * The method must be public and have exactly one parameter extending ModuleEvent.
  *
  * @since 6.2.2
  */

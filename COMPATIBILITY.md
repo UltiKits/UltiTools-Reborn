@@ -932,6 +932,9 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
     cannot be read or takes longer than 2 seconds, if very many players log in at once, if more than 10 minutes pass
     between login and join, and for players who were online before the first toggle was registered. In all of these cases
     the choice is read after the join, as in 7.14.0.
+- As of 7.14.1, `TeleportService.getLastTeleportLocation` returns a copy. Changing it used to change the stored
+  location. Module authors and external plugin developers should keep their own adjusted destinations. Operators need
+  no changes.
 
 #### Storage (7.14.1)
 
@@ -965,20 +968,25 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
     row that repeats the value, the newer version refuses to open the table until one of the rows is changed.
   - **Operators:** nothing to do. The names are there again when you return to a version that knows them.
   - **Module authors and external plugin developers:** saving a row no longer clears such a field. Call
-    `update(column, null, id)` and read the entity again. After renaming a constant, keep the old name with
+    `update(column, null, id)` and read the entity again. Also read it again before saving if a write did not take effect
+    (including a rollback or a failed condition), or before deleting and reinserting a cleared JSON row. Reusing the old
+    instance can lose the original name on SQL or restore it on JSON. After renaming a constant, keep the old name with
     `@SerializedName(value = "NEW_NAME", alternate = "OLD_NAME")`.
 - As of 7.14.1, on `datasource.type: json`, a row with a whole number outside the range of its `byte`, `short`, `int` or `long`
   field counts as unreadable (#2218). Before, the number could change silently. An `int` field read 2147483653 as
   -2147483643, and the next save stored that. Now the log names the file and the field, `getById` returns `null`, lists skip
   the row, `unreadableIds()` has its id, an `insert` with that id throws `DataAccessException`, an update writes nothing, and
-  the file stays as it is. This includes numbers inside lists, maps and objects. In-range fractions are still truncated.
+  the file stays as it is. This includes numbers inside lists, maps and objects. Fractions are truncated toward zero
+  before the range check.
   - **Operators:** if the log names such a file, do not delete it. Stop the server and correct the number, or go back to the
     version of the module or plugin that stored it. A number that an earlier version already changed cannot be recovered.
   - **Module authors and external plugin developers:** do not narrow a field, for example from `long` to `int`, while stored
     rows can hold larger numbers. Check `unreadableIds()` before you create a missing row.
 - As of 7.14.1, a SQLite or MySQL row whose value does not fit its field throws `DataAccessException` (`ULTI-3007`) that names
   the table, the row and, when identifiable, the field (#2097). The original conversion exception, such as
-  `JsonSyntaxException`, is now the cause. Previously it escaped directly. A read that includes the row still fails as a whole.
+  `JsonSyntaxException`, is now the cause. Previously it escaped directly. A read that includes the row fails as a whole.
+  This also covers mapped `byte` and `short` fields that previously wrapped positive numbers such as 200 and 40000
+  to negative values.
   - **Operators:** correct the value in the database.
   - **Module authors and external plugin developers:** catch `DataAccessException` instead of Gson's exceptions.
     `update(column, value, id)` can repair the value, and `del` with a condition on `id` can delete the row, because neither
@@ -996,13 +1004,49 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Configuration (7.14.1)
 
+- As of 7.14.1, a missing class or incompatible library in a configuration change listener logs a warning
+  and the remaining listeners run. Previously the reload could stop there. If the module's reload itself
+  fails to link after a panel edit, the panel now reports the saved file and the failed reload.
+  Operators can check the named dependency. Module authors and connected external plugin developers
+  need no code changes. Panel edits apply to modules only.
+
 #### Events and listeners (7.14.1)
 
+- As of 7.14.1, an error in a subscriber registered with `EventBus.subscribe` is logged and later
+  subscribers still run. Previously the error could reach the publisher or silently end async delivery.
+  This includes `AssertionError`. In tests, capture the result in the subscriber and assert it after dispatch.
+  Shutdown now warns once per event class name for rejected deliveries or discarded backlog.
+  Publications without subscribers remain silent.
+  Module authors and connected external plugin developers should use synchronous `publish` for teardown
+  while recipients are registered.
+- As of 7.14.1, both kinds of developer get warnings for previously silent mistakes. Make
+  `@ModuleEventHandler` methods public, implement Bukkit's `Listener` for Bukkit event handlers and use
+  `com.ultikits.ultitools.events.Cancellable` for `ignoreCancelled`. Registration and cancellation rules
+  are unchanged. Operators need no configuration changes for either event fix.
+
 #### Commands and economy (7.14.1)
+
+- As of 7.14.1, case-insensitive completion uses `Locale.ROOT`. For example, a Turkish JVM previously omitted
+  `IRON_INGOT` for `iron_ing`. Operators, module authors and external plugin developers need no changes.
+- As of 7.14.1, when only a VaultUnlocked economy is registered, startup and first-use logs name the registering
+  plugin instead of reporting a missing provider. The first-use warning begins `[UltiTools-API] Module '<name>'
+  requested the unavailable economy service.` A request before registration still reports the state at that time and
+  counts as the caller's one warning for the session. Operators should enable legacy Vault support in that plugin if
+  available. Economy access still requires the legacy service. Module authors and external plugin developers need no
+  changes.
+- As of 7.14.1, the Vault adapter returns `coins` for null singular or plural currency names instead of passing null
+  through. Empty names remain empty. Module authors and external plugin developers should use `EconomyUtils.format`
+  for amounts and no longer rely on a null name. Operators need no changes.
 
 #### Messages (7.14.1)
 
 #### Module loading and components (7.14.1)
+
+- As of 7.14.1, a module declaring a higher `api-version` still runs its early hook and keeps successful
+  contributions. When the main class resolves, the loader reports `ULTI-6020` before construction.
+  A missing class in the hook also yields `ULTI-6020` at enable. Previously operators could see a
+  construction or bootstrap failure instead. Upgrade the framework or install a compatible module build.
+  Module authors should declare the oldest API they require. External plugins keep Paper's version rules.
 
 #### Error reports and utilities (7.14.1)
 
@@ -6285,7 +6329,9 @@ Each such change must identify the affected version, explain the risk and tell c
   plugin that is installed but not enabled yet is not refused early, because it may still be
   enabled after UltiTools; that case is refused only if loading fails.
 - The first economy request a module makes while Vault is absent or has no provider logs one
-  WARNING, `Module '<name>' requested the economy service, but …` (#462, #483, #489). It names a loaded
+  WARNING, `Module '<name>' requested the economy service, but …` (#462, #483, #489).
+  As of 7.14.1, a VaultUnlocked-only registration has a [different warning](#commands-and-economy-7141).
+  The warning names a loaded
   module through its declared scan roots and its main class's own package, a connected External Plugin API
   consumer (by plugin name), and a module requesting the economy while it is still being registered (from its
   constructor, a `@PostConstruct` method or `registerSelf()`). A caller none of these covers is reported as

@@ -643,6 +643,17 @@ class RemoteConfigUpdateTest {
     }
 
     @Test
+    void reloadLinkageFailureStillAnswersThePanel() throws Exception {
+        entity.failReload = true;
+        dispatchUpdate("01JB2Z8Y3K4M5N6P7Q8R9S0TWM", version(), "[{\"key\":\"prefix\",\"value\":\"[C]\"}]");
+        JsonObject reply = payload("config.update.result");
+        assertThat(reply.get("status").getAsString()).isEqualTo("ok");
+        assertThat(reply.get("message").getAsString()).contains("config.yml", "NoSuchMethodError");
+        assertThat(read()).contains("prefix: \"[C]\"");
+        assertThat(entity.prefix).isEqualTo("[Chat]");
+    }
+
+    @Test
     void aWriteTheModuleCouldNotReloadIsAnsweredOkSayingSo() throws Exception {
         // The operator hand-edited another key of this file to a value its @Range refuses and did not
         // reload: the write is correct, but the module cannot take the new values until the file is fixed.
@@ -1100,6 +1111,16 @@ class RemoteConfigUpdateTest {
         public String code = "abc";
         @ConfigEntry(path = "items")
         public List<String> items = List.of("x", "y");
+
+        private boolean failReload;
+
+        @Override
+        public void reload() throws java.io.IOException {
+            if (failReload) {
+                throw new NoSuchMethodError();
+            }
+            super.reload();
+        }
 
         public PatchConfig(String configFilePath) {
             super(configFilePath);

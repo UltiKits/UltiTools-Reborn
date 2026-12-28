@@ -54,6 +54,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonSyntaxException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
@@ -275,8 +276,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Gson legacy = enumAliases.isEmpty() ? GSON : reader.create();
             return row -> legacy.fromJson(GSON.toJson(row), type);
         }
-        for (Class<?> integer : List.of(int.class, Integer.class, long.class, Long.class,
-                short.class, Short.class, byte.class, Byte.class)) {
+        for (Class<?> integer : List.of(int.class, Integer.class, long.class, Long.class)) {
             reader.registerTypeAdapter(integer, (JsonDeserializer<Number>)
                     (json, target, context) -> readInteger(json, integer));
         }
@@ -396,7 +396,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
-    /** Maps each column key in the table to its SQL type, which is empty unless the operator is for MySQL. */
+    /** Maps each column key to its SQL type, or an empty string on SQLite or when the driver omits the type. */
     private Map<String, String> readTableColumns(List<String> required) throws SQLException {
         // MySQL omits invisible columns from SELECT *, but still rejects adding them twice.
         boolean mysql = this instanceof MysqlDataOperator<?>;
@@ -408,7 +408,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 while (rs.next()) {
                     String name = rs.getString(1);
                     String key = columnKey(name);
-                    definitions.put(key, rs.getString(2));
+                    definitions.put(key, Objects.requireNonNullElse(rs.getString(2), ""));
                     if (!readColumns.containsKey(key) && EntityWarnings.requiredInMysql(rs)) {
                         required.add(name);
                     }
@@ -974,13 +974,24 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return fields.values();
     }
 
-    private record ReadColumn(Field field, Class<?> type, String key, boolean scalar, boolean tree, boolean json) {
+    private record ReadColumn(Field field, Class<?> type, String key, boolean scalar, boolean tree, boolean json,
+                              boolean narrow) {
         boolean treeSafe() {
             return (tree || BasicTypeUtil.isBasicType(type) || isTypedScalar(type))
                     && !field.isAnnotationPresent(JsonAdapter.class) && !type.isAnnotationPresent(JsonAdapter.class);
         }
 
         JsonElement read(Object raw) {
+            // Both the streaming and tree readers accept unsigned byte and short values and wrap them.
+            if (narrow && raw != null) {
+                JsonElement token = raw instanceof String text ? new JsonPrimitive(text) : readNonText(raw);
+                int number = readInteger(token, int.class).intValue();
+                int narrowed = Primitives.wrap(type) == Byte.class ? (byte) number : (short) number;
+                if (number != narrowed) {
+                    throw new JsonSyntaxException("Whole number outside the range of its field");
+                }
+                return new JsonPrimitive(number);
+            }
             Object value = type == boolean.class || type == Boolean.class ? normaliseBoolean(raw, key) : raw;
             if (value instanceof String text) {
                 String decoded = scalar ? readScalar(type, text) : text;
@@ -1019,14 +1030,15 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     && (field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0;
             boolean json = !ID_COLUMN.equals(key) && !BasicTypeUtil.isBasicType(raw)
                     && !CharSequence.class.isAssignableFrom(raw) && !raw.isEnum();
-            result.put(key, new ReadColumn(field, raw, key, scalar, tree, json));
+            boolean narrow = (Primitives.wrap(raw) == Byte.class || Primitives.wrap(raw) == Short.class)
+                    && !field.isAnnotationPresent(JsonAdapter.class) && !type.isAnnotationPresent(JsonAdapter.class);
+            result.put(key, new ReadColumn(field, raw, key, scalar, tree, json, narrow));
         }
         return result;
     }
 
     // Gson's tree reader narrows numeric tokens without a bounds check and rejects "42.0".
-    // Use exact parsing for ordinary integers, and the original streaming adapter for unusual
-    // spellings and range checks. Complex rows use the original streaming reader.
+    // Try exact parsing first, then the streaming adapter for decimal integers and exponents.
     private static Number readInteger(JsonElement json, Class<?> target) {
         if (json.isJsonPrimitive()) {
             String value = json.getAsString();
@@ -1034,15 +1046,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 if (target == long.class || target == Long.class) {
                     return Long.parseLong(value);
                 }
-                if (target == int.class || target == Integer.class) {
-                    return Integer.parseInt(value);
-                }
-                if (target == short.class || target == Short.class) {
-                    return Short.parseShort(value);
-                }
-                return Byte.parseByte(value);
+                return Integer.parseInt(value);
             } catch (NumberFormatException ignored) {
-                // Includes decimal integers, exponents and unsigned byte/short values.
+                // Includes decimal integers and exponents.
             }
         }
         return (Number) GSON.fromJson(json.toString(), target);

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands.tabcomplete;
 
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -53,11 +54,11 @@ public class StaticSuggestionsCompleter implements TabCompleter {
             return new ArrayList<>(suggestions);
         }
         
-        String matchInput = caseSensitive ? input : input.toLowerCase();
+        String matchInput = caseSensitive ? input : input.toLowerCase(Locale.ROOT);
         List<String> filtered = new ArrayList<>();
         
         for (String suggestion : suggestions) {
-            String matchSuggestion = caseSensitive ? suggestion : suggestion.toLowerCase();
+            String matchSuggestion = caseSensitive ? suggestion : suggestion.toLowerCase(Locale.ROOT);
             if (matchSuggestion.startsWith(matchInput)) {
                 filtered.add(suggestion);
             }

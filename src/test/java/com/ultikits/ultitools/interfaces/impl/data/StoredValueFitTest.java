@@ -2,6 +2,7 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -149,6 +151,7 @@ class StoredValueFitTest {
         test.pool = source;
         test.backend = Backend.MYSQL;
         test.assertSavesPreserveNames(EnumSet.allOf(Save.class));
+        test.assertSignedColumns();
         var rows = test.open(Member.class);
         assertThatThrownBy(() -> rows.update("coins", 2147483648L, "UPDATE"))
                 .isInstanceOf(DataAccessException.class).hasNoCause();
@@ -381,6 +384,76 @@ class StoredValueFitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"coins,-2147483648", "small,-32768", "tiny,-128"})
+    void jsonTruncatesBeforeCheckingTheLowerBound(String field, int minimum) throws Exception {
+        start(Backend.JSON);
+        Files.writeString(Files.createDirectory(folder.resolve("members")).resolve("a.json"),
+                "{\"id\":\"a\",\"" + field + "\":" + minimum + ".5}");
+        var rows = open(Numbers.class);
+        assertThat(rows.unreadableIds()).isEmpty();
+        Numbers row = rows.getById("a");
+        assertThat(switch (field) {
+            case "coins" -> row.coins;
+            case "small" -> (int) row.small;
+            case "tiny" -> (int) row.tiny;
+            default -> throw new AssertionError(field);
+        }).isEqualTo(minimum);
+    }
+
+    @Table("members")
+    static class Narrow extends BaseDataEntity<String> {
+        @Column("level_8") byte tiny;
+        @Column("level_16") Short small;
+    }
+
+    @Table("members")
+    static class WithList extends Narrow {
+        @Column("counts") List<Integer> counts;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Backend.class, names = {"SQLITE", "MYSQL"})
+    void sqlRejectsUnsignedValuesInSignedColumns(Backend kind) throws Exception {
+        start(kind);
+        assertSignedColumns();
+    }
+
+    private void assertSignedColumns() throws Exception {
+        var direct = open(Narrow.class);
+        var streaming = open(WithList.class);
+        Narrow row = new Narrow();
+        row.setId("a");
+        direct.insert(row);
+        for (DataOperator<? extends Narrow> rows : List.of(direct, streaming)) {
+            rows.update("level_8", -128, "a");
+            rows.update("level_16", -32768, "a");
+            assertThat(rows.getById("a").tiny).isEqualTo(Byte.MIN_VALUE);
+            assertThat(rows.getById("a").small).isEqualTo(Short.MIN_VALUE);
+            rows.update("level_8", "127.0", "a");
+            rows.update("level_16", 32767, "a");
+            assertThat(rows.getById("a").tiny).isEqualTo(Byte.MAX_VALUE);
+            assertThat(rows.getById("a").small).isEqualTo(Short.MAX_VALUE);
+        }
+        assertAll(() -> assertRefused(direct, "level_8", 200),
+                () -> assertRefused(streaming, "level_8", "128.0"),
+                () -> assertRefused(direct, "level_16", 40000),
+                () -> assertRefused(streaming, "level_16", 32768),
+                () -> assertThat(direct.getById("a").tiny).isEqualTo(Byte.MAX_VALUE),
+                () -> assertThat(direct.getById("a").small).isEqualTo(Short.MAX_VALUE),
+                () -> assertBadColumn("tiny", "UPDATE members SET level_8 = '200', level_16 = '0' WHERE id = 'a'"),
+                () -> assertBadColumn("small", "UPDATE members SET level_8 = '0', level_16 = '40000' WHERE id = 'a'"));
+    }
+
+    private void assertBadColumn(String field, String sql) throws Exception {
+        try (var connection = pool.getConnection(); var statement = connection.createStatement()) {
+            assertThat(statement.executeUpdate(sql)).isOne();
+        }
+        assertAll(List.of(open(Narrow.class), open(WithList.class)).stream().map(rows -> () ->
+                assertThatThrownBy(() -> rows.getById("a")).isInstanceOf(DataAccessException.class)
+                        .hasMessageContaining("Field '" + field + "' of row 'a' in table 'members'")));
+    }
+
+    @ParameterizedTest
     @EnumSource(value = Backend.class, names = {"SQLITE", "MYSQL"})
     void sqlFailureNamesTableRowAndField(Backend kind) throws Exception {
         start(kind);
@@ -468,7 +541,7 @@ class StoredValueFitTest {
         }
     }
 
-    private static void assertRefused(DataOperator<Member> rows, String column, Object value) {
+    private static void assertRefused(DataOperator<?> rows, String column, Object value) {
         assertThatThrownBy(() -> rows.update(column, value, "a")).isInstanceOf(DataAccessException.class)
                 .hasMessageContaining("of row 'a' in table 'members' was not written")
                 .hasMessageContaining(value.getClass().getName()).hasMessageNotContaining(value.toString())

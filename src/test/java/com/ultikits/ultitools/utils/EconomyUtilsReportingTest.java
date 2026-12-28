@@ -76,6 +76,40 @@ class EconomyUtilsReportingTest {
     }
 
     @Test
+    void vaultUnlockedOnlyNamesRegisteringPluginAtStartupAndFirstUse() {
+        MockBukkit.createMockPlugin("Vault");
+        var type = net.milkbowl.vault2.economy.Economy.class;
+        server.getServicesManager().register(type, mock(type), MockBukkit.createMockPlugin("Ledger"), ServicePriority.Normal);
+
+        EconomyUtils.logStartupState();
+        EconomyUtils.reportEconomyStateIfUnavailable("Shop");
+
+        var info = ArgumentCaptor.forClass(String.class);
+        var warning = ArgumentCaptor.forClass(String.class);
+        verify(mockLogger).info(info.capture());
+        verify(mockLogger).warning(warning.capture());
+        assertThat(info.getValue()).contains("Ledger", "VaultUnlocked", "legacy Vault");
+        assertThat(warning.getValue()).contains("Shop", "Ledger", "VaultUnlocked", "legacy Vault")
+                .doesNotContain("Install Vault");
+    }
+
+    @Test
+    void currencyNamesFallBackOnlyForNull() {
+        Plugin vault = MockBukkit.createMockPlugin("Vault");
+        Economy economy = mock(Economy.class);
+        server.getServicesManager().register(Economy.class, economy, vault, ServicePriority.Normal);
+        when(economy.currencyNameSingular()).thenReturn(null, "", "token");
+        when(economy.currencyNamePlural()).thenReturn(null, "", "tokens");
+
+        assertThat(EconomyUtils.getCurrencyName()).isEqualTo("coins");
+        assertThat(EconomyUtils.getCurrencyNamePlural()).isEqualTo("coins");
+        assertThat(EconomyUtils.getCurrencyName()).isEmpty();
+        assertThat(EconomyUtils.getCurrencyNamePlural()).isEmpty();
+        assertThat(EconomyUtils.getCurrencyName()).isEqualTo("token");
+        assertThat(EconomyUtils.getCurrencyNamePlural()).isEqualTo("tokens");
+    }
+
+    @Test
     @DisplayName("1: Vault absent — a module's first request logs exactly one WARNING naming the module, the missing-plugin cause, and the install instruction")
     void vaultAbsent_firstRequest_logsOneWarningWithModuleAndCauseAndInstruction() {
         EconomyUtils.reportEconomyStateIfUnavailable("ModuleA");
