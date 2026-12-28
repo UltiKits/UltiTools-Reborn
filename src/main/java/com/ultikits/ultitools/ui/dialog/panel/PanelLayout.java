@@ -55,12 +55,29 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
 
     private Component space(int width) { return decoration(Integer.toString(width), "panel"); }
 
+    private static final Properties SPRITES = spriteTable();
+
+    private static Properties spriteTable() {
+        var sprites = new Properties();
+        try (var in = PanelLayout.class.getResourceAsStream("/panel-sprites.properties")) {
+            sprites.load(Objects.requireNonNull(in));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return sprites;
+    }
+
+    static ObjectContents sprite(String name) {
+        String type = SPRITES.getProperty(name);
+        if (type == null) throw new IllegalArgumentException("no static sprite");
+        return ObjectContents.sprite(Key.key("minecraft:" + type + "s"), Key.key("minecraft:" + type + "/" + name));
+    }
+
     private Component icon(UiIcon icon) {
         if (icon == null) return Component.empty();
         var object = switch (icon) {
             case UiIcon.Head head -> ObjectContents.playerHead(head.playerId());
-            case UiIcon.Item item -> ObjectContents.sprite(Key.key("minecraft:items"),
-                    Key.key("minecraft:item/" + item.material().name().toLowerCase(Locale.ROOT)));
+            case UiIcon.Item item -> sprite(item.material().name().toLowerCase(Locale.ROOT));
         };
         return Component.object(object).append(Component.space());
     }
