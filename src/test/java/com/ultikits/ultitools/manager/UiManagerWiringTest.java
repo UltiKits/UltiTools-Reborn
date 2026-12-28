@@ -40,6 +40,7 @@ import com.ultikits.ultitools.ui.chest.ChestListener;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
+import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import java.nio.file.Files;
@@ -351,6 +352,7 @@ class UiManagerWiringTest {
         when(plugin.getPluginLoader()).thenReturn(registeredPlugin.getPluginLoader());
         when(plugin.getServer()).thenReturn(server);
         when(plugin.getDescription()).thenReturn(registeredPlugin.getDescription());
+        when(plugin.getPluginMeta()).thenReturn(registeredPlugin.getPluginMeta());
         when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
         when(plugin.getDataFolder()).thenReturn(Files.createDirectories(root.resolve("plugins/UltiTools")).toFile());
         when(plugin.getConfig()).thenReturn(new YamlConfiguration());
@@ -370,7 +372,7 @@ class UiManagerWiringTest {
                 assertThat(ReflectionUtil.getFieldValue(plugins, "uiManager")).isSameAs(dependencies.getUiManager());
                 assertThat(HandlerList.getRegisteredListeners(plugin))
                         .<Class<?>>extracting(listener -> listener.getListener().getClass())
-                        .contains(ChestListener.class, UiQuitListener.class, UiDialogInterruptListener.class);
+                        .contains(ChestListener.class, UiQuitListener.class, UiDialogInterruptListener.class, PanelDelivery.class);
             } finally {
                 dependencies.closeContext();
             }

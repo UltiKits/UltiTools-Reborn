@@ -65,8 +65,8 @@ public final class TestDialogs {
         Frame frame = frame(player).orElseThrow();
         ButtonRole role = switch (frame.content) {
             case Choice<?> choice -> new ButtonRole.Pick(index(choice.options(), value));
-            case Confirm ignored when value instanceof Boolean yes -> yes ? new ButtonRole.Yes() : new ButtonRole.No();
-            case Notice ignored when value == Ack.ACK -> new ButtonRole.Ack();
+            case Confirm _ when value instanceof Boolean yes -> yes ? new ButtonRole.Yes() : new ButtonRole.No();
+            case Notice _ when value == Ack.ACK -> new ButtonRole.Ack();
             default -> throw new IllegalArgumentException("Invalid dialog action");
         };
         if (frame.model.buttons().stream().noneMatch(button -> button.role().equals(role))) {
@@ -101,10 +101,10 @@ public final class TestDialogs {
                     ? Integer.toString(index(choice.options(), value)) : value);
         }
         frame.ticket.accept(new ButtonRole.Submit(), new DialogResponseView() {
-            public BinaryTagHolder payload() { throw new UnsupportedOperationException(); }
-            public String getText(String key) { return (String) wire.get(key); }
-            public Boolean getBoolean(String key) { return (Boolean) wire.get(key); }
-            public Float getFloat(String key) { return ((Double) wire.get(key)).floatValue(); }
+            @Override public BinaryTagHolder payload() { throw new UnsupportedOperationException(); }
+            @Override public String getText(String key) { return (String) wire.get(key); }
+            @Override public Boolean getBoolean(String key) { return (Boolean) wire.get(key); }
+            @Override public Float getFloat(String key) { return ((Double) wire.get(key)).floatValue(); }
         }, player);
     }
 

@@ -12,6 +12,9 @@ import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
+import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
+import com.ultikits.ultitools.ui.dialog.panel.PanelPresenter;
+import com.ultikits.ultitools.ui.dialog.panel.PanelTheme;
 import com.ultikits.ultitools.ui.runtime.UiRuntime;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -55,6 +58,7 @@ class UiPageTest implements DialogPresenter {
     private PlayerMock player;
     private DialogBackend backend;
     private long now;
+    private DialogPresenter renderer;
     private int dismissals;
     private int views;
     private int actions;
@@ -77,6 +81,7 @@ class UiPageTest implements DialogPresenter {
     }
 
     @Override public void show(Player viewer, DialogModel model, DialogTicket ticket) {
+        if (renderer != null) { renderer.show(viewer, model, ticket); }
         tickets.add(ticket);
         models.add(model);
         contexts.add(RecordingScheduler.inEntityTask(viewer));
@@ -263,6 +268,42 @@ class UiPageTest implements DialogPresenter {
         assertThat(session.result().toCompletableFuture().getNow(null).value().get(name)).isEmpty();
         assertThat(models).hasSize(1);
         assertThat(dismissals).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void invalidDoubleSubmitRendersOneNativeRetry(boolean decorated) {
+        try (var papers = mockConstruction(PaperDialogPresenter.class, (paper, context) ->
+                doCallRealMethod().when(paper).show(any(), any(), any()))) {
+            if (decorated) {
+                var panel = new PanelPresenter(PanelTheme.read(java.util.Map.of(), warning -> { throw new AssertionError(warning); }));
+                renderer = mock(DialogPresenter.class);
+                doAnswer(call -> {
+                    assertThat(panel.tryShow(call.getArgument(0), call.getArgument(1), call.getArgument(2))).isNull();
+                    return null;
+                }).when(renderer).show(any(), any(), any());
+            } else { renderer = new PaperDialogPresenter(); }
+            var name = TextInput.builder("name", Text.plain("Name")).build();
+            var form = Form.builder(Text.plain("Title")).input(name)
+                    .check(name, v -> v.length() > 2, Text.plain("Short")).build();
+            var session = ui.show(player, form);
+            tick();
+            var first = tickets.getFirst();
+            var response = mock(io.papermc.paper.dialog.DialogResponseView.class);
+            when(response.getText("i0")).thenReturn("Al");
+            first.accept(new ButtonRole.Submit(), response, player);
+            first.accept(new ButtonRole.Submit(), response, player);
+            tick();
+            assertThat(session.isOpen()).isTrue();
+            assertThat(tickets).hasSize(2);
+            var retry = models.getLast();
+            assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo("Al");
+            assertThat(PaperDialogPresenter.body(retry)).startsWith(Component.text("Short"));
+            var paper = papers.constructed().getFirst();
+            verify(paper, times(2)).showNative(eq(player), any(), any(), any());
+            verify(paper).showNative(eq(player), same(retry), same(tickets.getLast()),
+                    argThat(title -> decorated != title.equals(retry.title())));
+        }
     }
 
     @Test void pageRetriesWithoutCallingViewOrActionAndIgnoresOldSubmit() {

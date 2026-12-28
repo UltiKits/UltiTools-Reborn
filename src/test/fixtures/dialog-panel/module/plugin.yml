@@ -1,0 +1,4 @@
+name: HarborModule
+version: '1.0.0'
+main: demo.harbor.module.PanelModule
+api-version: 71500

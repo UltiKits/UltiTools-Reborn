@@ -1,0 +1,231 @@
+package com.ultikits.ultitools.ui.dialog.panel;
+
+import com.ultikits.ultitools.FrameworkConfigFile;
+import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.ui.dialog.DialogModel;
+import com.ultikits.ultitools.ui.dialog.DialogPresenter;
+import com.ultikits.ultitools.ui.dialog.DialogTicket;
+import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
+import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.plugin.Plugin;
+import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
+
+/** Main-thread only. A status belongs to a particular connection, even across rapid reconnects. */
+@ApiStatus.Internal
+public final class PanelDelivery implements DialogPresenter, Listener, AutoCloseable {
+    private enum State { CANDIDATE, WAITING, LOADED, STOPPED }
+    private static final int LIMIT = 3;
+    private final Map<Player, State> connections = new IdentityHashMap<>();
+    private final Set<UUID> failedDownloads = new HashSet<>();
+    private final Set<String> warnings = new HashSet<>();
+    private final Path marker;
+    private final String version;
+    private final Consumer<String> warn;
+    private final DialogPresenter plain;
+    private final Function<PanelTheme, PanelPresenter> renderer;
+    private final byte[] hash;
+    private PanelSettings settings;
+    private PanelPresenter panel;
+    private boolean used;
+    private int downloadFailures;
+    private int drawFailures;
+
+    public static @Nullable PanelDelivery install(Plugin plugin) {
+        try {
+            var delivery = new PanelDelivery(plugin.getDataFolder().toPath(), plugin.getPluginMeta().getVersion(),
+                    plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new);
+            delivery.reload(plugin.getConfig());
+            plugin.getServer().getPluginManager().registerEvents(delivery, plugin);
+            return delivery;
+        } catch (IOException | RuntimeException | LinkageError unavailable) {
+            plugin.getLogger().warning(diagnostic("Dialog panels unavailable. Using plain dialogs.", unavailable));
+            return null;
+        }
+    }
+
+    PanelDelivery(Path directory, String version, Consumer<String> warn, DialogPresenter plain,
+                  Function<PanelTheme, PanelPresenter> renderer) throws IOException {
+        marker = directory.resolve("dialog-used");
+        used = Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS);
+        this.version = version;
+        this.warn = warn;
+        this.plain = plain;
+        this.renderer = renderer;
+        hash = HexFormat.of().parseHex(PanelPack.generate().sha1());
+    }
+
+    public void reload(ConfigurationSection config) {
+        try {
+            PanelSettings next = PanelSettings.read(config, version, warn);
+            // Bukkit drops keys with no value, including unquoted hex colors parsed as comments.
+            FrameworkConfigFile.written(marker.resolveSibling("config.yml").toFile(), "dialog-panel", "colors")
+                    .keySet().forEach(name -> {
+                        String key = "dialog-panel.colors." + name;
+                        if (!config.isSet(key)) warn.accept("Missing value for " + key + ". Use a quoted '#RRGGBB'.");
+                    });
+            PanelPresenter nextPanel = renderer.apply(next.theme());
+            if (settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url())) {
+                connections.replaceAll((player, state) -> State.STOPPED);
+                failedDownloads.clear();
+                downloadFailures = 0;
+            }
+            settings = next;
+            panel = nextPanel;
+        } catch (RuntimeException | LinkageError unavailable) {
+            panel = null;
+            connections.replaceAll((player, state) -> State.STOPPED);
+            warn.accept(diagnostic("Dialog panel settings could not be applied. Using plain dialogs.", unavailable));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void join(PlayerJoinEvent event) {
+        connections.putIfAbsent(event.getPlayer(), used && canOffer() ? State.CANDIDATE : State.STOPPED);
+    }
+
+    private boolean canOffer() {
+        return panel != null && settings.url() != null && drawFailures < LIMIT && downloadFailures < LIMIT;
+    }
+
+    @EventHandler
+    public void loaded(PlayerClientLoadedWorldEvent event) {
+        Player player = event.getPlayer();
+        // Paper also fires this on timeout and will not fire it again for the late acknowledgment.
+        if (!connections.replace(player, State.CANDIDATE, State.STOPPED) || !canOffer()) return;
+        try {
+            if (!player.isOnline() || failedDownloads.contains(player.getUniqueId()) || !PanelClient.supported(player)) return;
+            // Paper 26.3 disconnects on ANY decline when the server pack is required, before firing the event.
+            var server = player.getServer();
+            var existing = server.getServerResourcePack();
+            if (server.isResourcePackRequired() || (existing != null && PanelPack.ID.equals(existing.getId()))) {
+                once("Server pack required or panel pack ID in use. Use dialog-panel.mode merged with your own pack.");
+                return;
+            }
+            connections.put(player, State.WAITING);
+            player.addResourcePack(PanelPack.ID, settings.url(), hash.clone(), null, false);
+        } catch (RuntimeException | LinkageError failure) {
+            connections.replace(player, State.STOPPED);
+            once("Cannot offer the dialog panel pack. Using plain dialogs.", failure);
+        }
+    }
+
+    @EventHandler
+    public void status(PlayerResourcePackStatusEvent event) {
+        if (!PanelPack.ID.equals(event.getID())) return;
+        Player player = event.getPlayer();
+        State state = connections.get(player);
+        if (state == null || state == State.STOPPED) return;
+        if (state == State.CANDIDATE) {
+            connections.put(player, State.STOPPED); // Another sender already used this ID.
+            return;
+        }
+        switch (event.getStatus()) {
+            case ACCEPTED, DOWNLOADED -> { }
+            case SUCCESSFULLY_LOADED -> {
+                if (connections.replace(player, State.WAITING, State.LOADED) && downloadFailures < LIMIT) {
+                    downloadFailures = 0;
+                }
+            }
+            case FAILED_DOWNLOAD -> {
+                connections.put(player, State.STOPPED);
+                if (!failedDownloads.add(player.getUniqueId()) || downloadFailures >= LIMIT) return;
+                downloadFailures++;
+                if (downloadFailures == LIMIT) {
+                    warn.accept("Dialog panel downloads failed for three players. Offers paused until restart or a source change. "
+                            + "Change dialog-panel.mode or the custom URL, reload and reconnect.");
+                }
+            }
+            default -> connections.put(player, State.STOPPED);
+        }
+    }
+
+    @EventHandler
+    public void quit(PlayerQuitEvent event) {
+        connections.remove(event.getPlayer());
+    }
+
+    @Override
+    public void show(Player viewer, DialogModel model, DialogTicket ticket) {
+        boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
+        if (!tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
+        if (!form && !used) {
+            used = true;
+            try {
+                Files.createFile(marker);
+            } catch (IOException | RuntimeException failure) {
+                once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog.", failure);
+            }
+        }
+    }
+
+    private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket) {
+        if (panel == null || drawFailures >= LIMIT) return false;
+        if (!settings.mode().equals("merged") && connections.get(viewer) != State.LOADED) return false;
+        if (!PanelClient.supported(viewer)) return false;
+        try {
+            // A later replacement can be silent. Versioned decorations disappear on a missing pack.
+            if (panel.tryShow(viewer, model, ticket) != null) {
+                once("Unsupported panel layout. Showing the original plain dialog.");
+                return false;
+            }
+            drawFailures = 0;
+            return true;
+        } catch (RuntimeException | LinkageError failure) {
+            once("Dialog panel rendering failed. Using plain dialogs.", failure);
+            drawFailures++;
+            if (drawFailures == LIMIT) warn.accept("Dialog panels disabled after three rendering failures until restart.");
+            return false;
+        }
+    }
+
+    private void once(String message) {
+        once(message, null);
+    }
+
+    private void once(String message, @Nullable Throwable failure) {
+        if (warnings.add(message)) warn.accept(failure == null ? message : diagnostic(message, failure));
+    }
+
+    private static String diagnostic(String message, Throwable failure) {
+        // Messages, causes and suppressed exceptions may contain dialog text or the download URL.
+        var result = new StringBuilder(message).append(' ').append(failure.getClass().getName());
+        for (var frame : failure.getStackTrace()) result.append("\n\tat ").append(frame);
+        return result.toString();
+    }
+
+    @Override
+    public void dismiss(Player viewer) {
+        plain.dismiss(viewer);
+    }
+
+    @Override
+    public void close() {
+        HandlerList.unregisterAll(this);
+        connections.clear();
+        failedDownloads.clear();
+        panel = null;
+    }
+}

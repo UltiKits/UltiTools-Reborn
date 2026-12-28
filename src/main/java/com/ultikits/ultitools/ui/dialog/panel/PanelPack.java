@@ -1,0 +1,153 @@
+package com.ultikits.ultitools.ui.dialog.panel;
+
+import com.google.gson.Gson;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.zip.*;
+import org.jetbrains.annotations.ApiStatus;
+
+/** The translation dictionary is the drawing protocol. Bump its version for any asset change. */
+@ApiStatus.Internal
+public record PanelPack(byte[] bytes, String sha1) {
+    public static final UUID ID = UUID.fromString("34a5b37c-78cd-4705-bb56-9050bda39764");
+    public static final int VERSION = 1;
+    public static final String FILE_NAME = "ultitools-dialog-panel-" + VERSION + ".zip";
+    static final String PREFIX = "ultitools.p" + VERSION + ".";
+    static final String FONT = "panel" + VERSION;
+    static final int WIDTH = 326;
+    private static final String ROOT = "assets/ultitools/";
+    private static final Gson JSON = new Gson();
+
+    public PanelPack { bytes = bytes.clone(); }
+    @Override public byte[] bytes() { return bytes.clone(); }
+
+    public static PanelPack generate() throws IOException {
+        var files = new TreeMap<String, byte[]>();
+        var lang = new TreeMap<String, String>();
+        addFont(files, lang);
+        files.put(ROOT + "lang/en_us.json", json(lang));
+        files.put("pack.mcmeta", json(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
+                "min_format", 90, "max_format", 9999)))));
+        return archive(files);
+    }
+
+    private static void addFont(Map<String, byte[]> files, Map<String, String> lang) throws IOException {
+        var providers = new ArrayList<Object>();
+        var advances = new TreeMap<String, Number>();
+        for (int distance = -WIDTH; distance <= WIDTH; distance++) {
+            advances.put(move(distance), distance);
+            lang.put(PREFIX + distance, move(distance));
+        }
+        advances.put(move(WIDTH+1), 0.5);
+        lang.put(PREFIX + "half", move(WIDTH+1));
+        providers.add(new TreeMap<>(Map.of("type", "space", "advances", advances)));
+        var tiles = new Tiles(files, providers);
+        var sheet = new StringBuilder();
+        var frame = new StringBuilder();
+        for (int row = 0; row < 12; row++) {
+            int ascent = 20 - row*192;
+            String half = tiles.tile(162, 192, ascent, 228);
+            String edge = tiles.tile(1, 192, ascent, 255);
+            sheet.append(half.repeat(2)).append(move(-324));
+            frame.append(move(-1)).append(edge).append(move(324)).append(edge).append(move(-325));
+        }
+        lang.put(PREFIX + "sheet", sheet.toString());
+        lang.put(PREFIX + "frame", frame + tiles.tile(162, 1, -12, 255).repeat(2) + move(-324));
+        lang.put(PREFIX + "footer", move(-162) + tiles.tile(162, 1, 20, 255).repeat(2) + move(-162));
+        lang.put(PREFIX + "stripe", tiles.tile(2, 18, 12, 255));
+        for (int cols = 1; cols <= 3; cols++) {
+            int half = buttonWidth(cols)/2 - 2;
+            lang.put(PREFIX + "shine" + cols, tiles.tile(half, 1, 12, 255).repeat(2) + move(-2*half));
+            lang.put(PREFIX + "face" + cols, tiles.tile(half, 17, 11, 255).repeat(2) + move(-2*half));
+        }
+        files.put(ROOT + "font/" + FONT + ".json", json(Map.of("providers", providers)));
+    }
+
+    private static PanelPack archive(Map<String, byte[]> files) throws IOException {
+        var out = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(out)) {
+            for (var file : files.entrySet()) {
+                var entry = new ZipEntry(file.getKey());
+                entry.setTimeLocal(LocalDateTime.of(2000, 1, 1, 0, 0));
+                entry.setMethod(ZipEntry.STORED);
+                byte[] data = file.getValue();
+                entry.setSize(data.length);
+                var crc = new CRC32();
+                crc.update(data);
+                entry.setCrc(crc.getValue());
+                zip.putNextEntry(entry);
+                zip.write(data);
+                zip.closeEntry();
+            }
+        }
+        byte[] bytes = out.toByteArray();
+        try {
+            // Minecraft requires SHA-1 for the resource pack identifier. It provides no authentication.
+            var digest = MessageDigest.getInstance("SHA-1"); // nosemgrep
+            return new PanelPack(bytes, HexFormat.of().formatHex(digest.digest(bytes)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IOException(ex);
+        }
+    }
+
+    static int buttonWidth(int cols) { return (286 - 2*(cols-1))/cols; }
+
+    private static String move(int distance) { return Character.toString(0xe200 + distance); }
+    private static byte[] json(Object value) { return JSON.toJson(value).getBytes(StandardCharsets.UTF_8); }
+
+    @ApiStatus.Internal
+    private record Tiles(Map<String, byte[]> files, List<Object> providers) {
+        String tile(int width, int rows, int ascent, int alpha) throws IOException {
+            // Pad short rules with transparent rows. Bitmap ascent cannot exceed height.
+            int height = Math.max(rows, ascent);
+            String file = "font/" + width + "_" + height + "_" + alpha + ".png";
+            String path = ROOT + "textures/" + file;
+            if (!files.containsKey(path)) files.put(path, png(width, height, rows, alpha));
+            String glyph = Character.toString(0xe400 + providers.size());
+            providers.add(new TreeMap<>(Map.of("type", "bitmap", "file", "ultitools:" + file,
+                    "height", height, "ascent", ascent, "chars", List.of(glyph))));
+            return glyph + move(-1);
+        }
+
+        // White with alpha, one uncompressed DEFLATE block independent of system zlib.
+        private static byte[] png(int width, int height, int rows, int alpha) throws IOException {
+            var image = new ByteArrayOutputStream();
+            var out = new DataOutputStream(image);
+            out.writeLong(0x89504e470d0a1a0aL);
+            chunk(out, "IHDR", new byte[]{0,0,0,(byte)width,0,0,0,(byte)height,8,4,0,0,0});
+            byte[] raw = new byte[height*(2*width+1)];
+            for (int row = 0; row < rows*(2*width+1); row += 2*width+1) {
+                for (int pixel = row+1; pixel < row+2*width+1; pixel += 2) {
+                    raw[pixel] = (byte)255;
+                    raw[pixel+1] = (byte)alpha;
+                }
+            }
+            var checksum = new Adler32();
+            checksum.update(raw);
+            var data = new ByteArrayOutputStream();
+            var block = new DataOutputStream(data);
+            block.write(new byte[]{120,1,1});
+            block.writeShort(Short.reverseBytes((short)raw.length));
+            block.writeShort(Short.reverseBytes((short)~raw.length));
+            block.write(raw);
+            block.writeInt((int)checksum.getValue());
+            chunk(out, "IDAT", data.toByteArray());
+            chunk(out, "IEND", new byte[0]);
+            return image.toByteArray();
+        }
+
+        private static void chunk(DataOutputStream out, String name, byte[] data) throws IOException {
+            var crc = new CRC32();
+            crc.update(name.getBytes(StandardCharsets.US_ASCII));
+            crc.update(data);
+            out.writeInt(data.length);
+            out.writeBytes(name);
+            out.write(data);
+            out.writeInt((int)crc.getValue());
+        }
+    }
+}

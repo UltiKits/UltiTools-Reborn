@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -31,14 +32,21 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private static final int LINE_HEIGHT = 9;
     private static final int BOX_PADDING = 8;
 
+    private static DialogBase.Builder base(Component title, boolean escapeCloses, DialogTicket ticket) {
+        return DialogBase.builder(title).canCloseWithEscape(escapeCloses)
+                .pause(false)
+                .afterAction(ticket.isPage() ? DialogBase.DialogAfterAction.NONE : DialogBase.DialogAfterAction.CLOSE);
+    }
+
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
-        DialogBase base = DialogBase.builder(model.title())
+        showNative(viewer, model, ticket, model.title());
+    }
+
+    public void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title) {
+        DialogBase base = base(title, model.escapeCloses(), ticket)
                 .body(body(model).stream().map(DialogBody::plainMessage).toList())
                 .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
-                .canCloseWithEscape(model.escapeCloses())
-                .pause(false)
-                .afterAction(ticket.isPage() ? DialogBase.DialogAfterAction.NONE : DialogBase.DialogAfterAction.CLOSE)
                 .build();
         List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {
@@ -48,6 +56,35 @@ public final class PaperDialogPresenter implements DialogPresenter {
             default -> throw new IllegalArgumentException("Unsupported dialog kind");
         };
         viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
+    }
+
+    /** Present an already measured page. Selection and fallback belong to the caller. */
+    public void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket) {
+        var base = base(page.title(), page.escapeCloses(), ticket)
+                .body(page.body() == null ? List.of() : List.of(DialogBody.plainMessage(page.body(), page.width())))
+                .build();
+        if (page.notice()) {
+            var notice = DialogType.notice(panelButton(page.actions().getFirst(), ticket));
+            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(notice)));
+            return;
+        }
+        var type = DialogType.multiAction(page.actions().stream().map(a -> panelButton(a, ticket)).toList())
+                .columns(page.columns());
+        if (page.exit() != null) type.exitAction(panelButton(page.exit(), ticket));
+        viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
+    }
+
+    private static ActionButton panelButton(PanelLayout.Action action, DialogTicket ticket) {
+        var builder = ActionButton.builder(action.label()).width(action.width()).action(click(action.role(), ticket));
+        if (action.tooltip() != null) builder.tooltip(action.tooltip());
+        return builder.build();
+    }
+
+    private static DialogAction click(ButtonRole role, DialogTicket ticket) {
+        // Paper counts even ignored clicks. The ticket claims only the first eligible answer.
+        int uses = ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
+        return DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
+                ClickCallback.Options.builder().uses(uses).lifetime(Duration.ofHours(12)).build());
     }
 
     /** @since 7.15.0 */
@@ -83,11 +120,8 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     private static ActionButton button(DialogModel.Button button, DialogTicket ticket, int columns) {
         ButtonRole role = button.role();
-        // Paper counts even ignored clicks. The ticket claims only the first eligible answer.
-        int uses = ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
         ActionButton.Builder builder = ActionButton.builder(label(button.label(), button.detail()))
-                .action(DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
-                        ClickCallback.Options.builder().uses(uses).lifetime(Duration.ofHours(12)).build()));
+                .action(click(role, ticket));
         // Three 100px buttons and two 2px gaps fit the standard 320px GUI scale threshold.
         if (columns == 3) {
             builder.width(100);

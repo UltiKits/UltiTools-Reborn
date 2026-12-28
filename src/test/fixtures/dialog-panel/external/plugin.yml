@@ -1,0 +1,12 @@
+name: HarborExternal
+version: '1.0.0'
+main: demo.harbor.external.PanelPlugin
+api-version: '26.3'
+depend: [UltiTools]
+commands:
+  harborpack:
+    usage: "harborpack <early|replace|clear> <player>"
+    permission: harbor.fixture
+permissions:
+  harbor.fixture:
+    default: op

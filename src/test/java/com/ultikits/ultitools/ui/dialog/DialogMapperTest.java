@@ -6,6 +6,9 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
+import com.ultikits.ultitools.ui.dialog.panel.PanelTheme;
+import java.util.Map;
 import com.ultikits.ultitools.ui.ChoiceInput;
 import com.ultikits.ultitools.ui.ChoiceOption;
 import com.ultikits.ultitools.ui.Confirm;
@@ -359,5 +362,42 @@ class DialogMapperTest {
     void rejectsInvalidColumns(int columns) {
         assertThatThrownBy(() -> Choice.builder(Text.plain("T")).columns(columns).option(1, Text.plain("A")).build())
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("columns");
+    }
+
+    @Test
+    void pagePanelsPreserveLeaveAndEscape() {
+        messages.put(MessageKey.of("ultitools", "ui.leave"), Locale.US, "Leave");
+        var layout = new PanelLayout(PanelTheme.read(Map.of(), warning -> { throw new AssertionError(warning); }));
+        var title = Text.plain("Title");
+        var choice = Choice.<Integer>builder(title).option(1, title).cancel(title).build();
+        var notice = Notice.builder(title).button(title).build();
+        var confirm = Confirm.builder(title).yes(title).no(title).build();
+        for (var intent : List.of(choice, notice, confirm)) {
+            var model = mapper.page(intent, viewer, false, null);
+            var panel = layout.layout(model).page();
+            assertThat(panel.escapeCloses()).isTrue();
+            assertThat(panel.exit().role()).isSameAs(model.exit().role()).isInstanceOf(ButtonRole.Cancel.class);
+            assertThat(panel.actions()).extracting(PanelLayout.Action::role)
+                    .containsExactlyElementsOf(model.buttons().stream().map(DialogModel.Button::role).toList());
+        }
+        var waiting = mapper.page(Notice.builder(Text.plain("处理中…")).button(title).build(), viewer, true, null);
+        var panel = layout.layout(waiting).page();
+        assertThat(panel.notice()).isTrue();
+        assertThat(panel.escapeCloses()).isTrue();
+        assertThat(panel.actions()).extracting(PanelLayout.Action::role).containsExactly(new ButtonRole.Cancel());
+    }
+
+    @Test
+    void dangerousConfirmationsKeepStatusColorAcrossPages() {
+        messages.put(MessageKey.of("ultitools", "ui.leave"), Locale.US, "Leave");
+        var theme = PanelTheme.read(Map.of(), warning -> { throw new AssertionError(warning); });
+        var layout = new PanelLayout(theme);
+        var title = Text.plain("Delete");
+        var confirm = Confirm.builder(title).status(title).yesTone(Tone.DANGER).yes(title).no(title).build();
+        for (var model : List.of(mapper.map(confirm, viewer, false), mapper.page(confirm, viewer, false, null))) {
+            var body = layout.layout(model).page().body();
+            assertThat(body.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST))
+                    .extracting(Component::color).contains(theme.colors().get("danger-status"));
+        }
     }
 }

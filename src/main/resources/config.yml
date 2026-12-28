@@ -236,3 +236,35 @@ ultipanel:
     # Whether the panel may create, change, delete and start scheduled tasks. Existing tasks keep running while this is off.
     # 面板是否可以新建、修改、删除和手动运行定时任务。关闭后，已有的任务照常运行。
     schedule: false
+
+# Dialog panels add backgrounds and borders. Offer this optional pack on joins after the first non-form dialog.
+# 对话框面板给对话框加上底色和边框。首次打开非表单对话框后，玩家下次进服时可选择下载对话框面板资源包。
+# ZIP: https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-1.zip
+dialog-panel:
+  # github: GitHub release ZIP (skipped on snapshots). custom: mirror the identical ZIP at url.
+  # merged: include assets/ultitools in your pack. "off": plain dialogs. Use merged for required packs.
+  # github 从发布页下载（快照版跳过），custom 从 url 下载原样 ZIP。
+  # merged 表示已把 assets/ultitools 合入自己的包，"off" 关闭对话框面板。强制资源包的服请用 merged。
+  mode: "github"
+  # Direct HTTP(S) link for custom mode. Players can see it. Do not include secrets.
+  # custom 模式的 HTTP(S) 直链，玩家可见，请勿带密钥。
+  url: ""
+  # Quote hex colors or YAML treats # as a comment. Example: colors: {panel: "#203040"}
+  # 十六进制颜色必须加引号，否则 YAML 会把 # 后的内容当成注释。例如 colors: {panel: "#203040"}。默认值如下。
+  # The six tones affect only the left stripe. / 六种操作色仅用于按钮左侧色条。
+  # panel #10141C — background, fixed alpha 228 / 底板，透明通道值固定为 228
+  # border #3C4658 — sides and horizontal separators / 竖边和上下分隔线
+  # text #FFFFFF — title, body and button labels / 标题、正文、按钮名称
+  # status #FFD666 — normal status / 普通状态
+  # danger-status #FF7078 — destructive confirmation status / 危险确认状态
+  # secondary #A8B4C6 — summary / 摘要
+  # detail #9EAABC — right-hand button detail / 按钮右侧小字
+  # button #262C38 — regular button background / 常规按钮底
+  # danger-button #3A222A — danger button background / 危险按钮底
+  # default #5C708C — default stripe / 默认色条
+  # primary #4A86FF — primary stripe / 主操作色条
+  # success #34BE78 — success stripe / 成功色条
+  # warning #F0A532 — warning stripe / 警告色条
+  # danger #EB4858 — danger stripe / 危险色条
+  # info #3CB4D7 — information stripe / 信息色条
+  colors: {}

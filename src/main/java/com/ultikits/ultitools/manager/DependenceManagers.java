@@ -5,7 +5,9 @@ import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.item.impl.ItemServices;
 import com.ultikits.ultitools.item.ItemRenderer;
+import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
+import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkSchedulerBean;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
@@ -45,6 +47,11 @@ public class DependenceManagers {
     private SimpleContainer context;
     @Getter
     private UiManager uiManager;
+    private PanelDelivery panels;
+
+    public void reloadPanels(org.bukkit.configuration.ConfigurationSection config) {
+        if (panels != null) { panels.reload(config); }
+    }
 
     public DependenceManagers(UltiTools plugin, ClassLoader classLoader) {
         this.context = new SimpleContainer();
@@ -160,10 +167,15 @@ public class DependenceManagers {
     /** Installs listeners eagerly: scheduling, text and item services are all registered at this point. */
     private void initUi(UltiTools plugin) {
         // Unlike lazy core services, these listeners must exist before any module can open a screen.
+        DialogPresenter presenter;
+        if (plugin.getServer() instanceof DialogPresenter.TestServer test) {
+            presenter = test.dialogs();
+        } else {
+            panels = PanelDelivery.install(plugin);
+            presenter = panels == null ? new PaperDialogPresenter() : panels;
+        }
         uiManager = UiManager.create(context.getBean(Scheduler.class), context.getBean(Messages.class),
-                context.getBean(ItemRenderer.class), plugin.getLogger(), Thread.currentThread(),
-                plugin.getServer() instanceof com.ultikits.ultitools.ui.dialog.DialogPresenter.TestServer test
-                        ? test.dialogs() : new PaperDialogPresenter());
+                context.getBean(ItemRenderer.class), plugin.getLogger(), Thread.currentThread(), presenter);
         uiManager.registerListeners(plugin);
         context.registerSingleton(UiManager.class.getName(), uiManager);
         context.registerType(UiManager.class, uiManager);
@@ -187,6 +199,7 @@ public class DependenceManagers {
             if (context != null) {
                 CommandRuntime.awaitAsyncCommands(context.getSingletonValues());
             }
+            if (panels != null) { panels.close(); }
             if (uiManager != null) { uiManager.close(); }
         } catch (Throwable failure) {
             uiFailure = failure;
