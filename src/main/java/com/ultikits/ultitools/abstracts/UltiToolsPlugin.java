@@ -414,7 +414,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * cases apart, so this refuses the module and names every missing entity instead of guessing.
      * <p>
      * A directory-backed entity is the exception to the path comparison. Auto-registration expands
-     * a {@code configFilePath} that names a directory on disk or in the staged configuration
+     * a {@code configFilePath} that names a directory on disk, in the staged configuration or by the missing dotless path rule
      * under {@code getResourceFolderPath()} into one registration
      * per direct child file ending in {@code .yml}. An empty directory produces no registrations.
      * The directory itself is never a registered key. An override counts as found only when its annotation names
@@ -487,6 +487,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             return false;
         }
         if (file.isDirectory()) { return true; }
+        if (ConfigOwner.missingDirectory(file, stagedConfigs == null ? List.of() : stagedConfigs)) { return true; }
         if (file.exists() || stagedConfigs == null) { return false; }
         return stagedConfigs.stream().anyMatch(path -> !path.equals(directory) && path.startsWith(directory));
     }

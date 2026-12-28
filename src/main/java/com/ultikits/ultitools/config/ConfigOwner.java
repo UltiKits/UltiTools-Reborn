@@ -8,6 +8,10 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
@@ -16,6 +20,15 @@ import java.util.function.Supplier;
 /** Configuration capabilities of one host. Registries compare its token by identity, not by name. */
 @ApiStatus.Internal
 public final class ConfigOwner {
+    /** Shared by registration and the module override check. Staged files take precedence over naming. */
+    public static boolean missingDirectory(File file, Collection<Path> staged) {
+        if (file.getName().contains(".") || !Files.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        Path folder = file.toPath().toAbsolutePath().normalize();
+        return staged.stream().noneMatch(path -> path.startsWith(folder));
+    }
+
     private final Object key;
     private final String kindLabel;
     private final Supplier<String> name;

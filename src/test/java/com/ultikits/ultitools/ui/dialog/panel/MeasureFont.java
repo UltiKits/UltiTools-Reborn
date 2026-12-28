@@ -18,8 +18,10 @@ final class MeasureFont {
             var range = element.getAsJsonObject();
             int width = range.get("right").getAsInt() - range.get("left").getAsInt() + 1;
             java.util.Arrays.fill(table, range.get("from").getAsString().charAt(0),
-                    range.get("to").getAsString().charAt(0) + 1, (char) ('1' + width / 2));
+                    range.get("to").getAsString().charAt(0) + 1, (char) ('A' + width / 2));
         }
+        // Unihex uses '@' + advance to distinguish its half-pixel bold offset.
+        table[0x3000] = 'I'; // Blank 16-bit unihex glyph.
         try (var jar = new ZipFile(args[0])) {
             var prefix = "assets/minecraft/";
             var json = jar.getInputStream(jar.getEntry(prefix + "font/include/default.json"));
@@ -35,7 +37,7 @@ final class MeasureFont {
                     int w = image.getWidth() / chars.length;
                     for (int j = 0; j < chars.length; j++) {
                         int cp = chars[j];
-                        if (!(cp >= 33 && cp <= 126 || cp == 183 || cp == 8230 || cp < 65536 && table[cp] != '0')) continue;
+                        if (!(cp >= 33 && cp <= 126 || cp >= 0xa1 && cp <= 0xff || cp >= 0x2010 && cp <= 0x2026 || cp < 65536 && table[cp] != '0')) continue;
                         int ink = 0;
                         for (int x = 0; x < w; x++) for (int y = 0; y < h; y++)
                             if (image.getRGB(j*w+x,i*h+y) >>> 24 != 0) ink = x+1;
@@ -45,6 +47,7 @@ final class MeasureFont {
             }
         }
         table[32] = '4';
+        table[0xa7] = '0'; // Legacy formatting control.
         Files.writeString(Path.of(args[2]), new String(table));
     }
 }
