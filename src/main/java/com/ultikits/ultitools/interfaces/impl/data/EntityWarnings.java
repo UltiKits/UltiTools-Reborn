@@ -2,7 +2,10 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.data.AuditableDataEntity;
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.sql.ResultSet;
@@ -33,16 +36,21 @@ final class EntityWarnings {
         }
         List<String> dates = new ArrayList<>();
         List<String> missing = new ArrayList<>();
-        for (Field field : type.getDeclaredFields()) {
+        for (Field field : ReflectionUtil.getAllFields(type)) {
+            Class<?> declaring = field.getDeclaringClass();
+            if (declaring == BaseDataEntity.class || declaring == AuditableDataEntity.class) {
+                break;
+            }
             if ((field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) != 0
                     || field.isSynthetic() || field.getName().endsWith("$delegate")) {
                 continue;
             }
+            String name = field.getName() + (declaring == type ? "" : " (declared in " + declaring.getName() + ")");
             if (Date.class.isAssignableFrom(field.getType())) {
-                dates.add(field.getName());
+                dates.add(name);
             }
             if (!field.isAnnotationPresent(Column.class)) {
-                missing.add(field.getName());
+                missing.add(name);
             }
         }
         if (!dates.isEmpty()) {
@@ -88,6 +96,7 @@ final class EntityWarnings {
                 : "Rebuild the SQLite table with nullable columns or drop obsolete columns.";
         LOGGER.warning(entity(type) + " does not map " + table + " columns " + names
                 + " (NOT NULL without a default). Inserts may fail. Stop the server and back up the table."
+                + " Do not change or drop a column if another entity class uses it."
                 + " Dropping a column deletes its values. After a rename, copy them to the new column first. " + advice);
     }
 }

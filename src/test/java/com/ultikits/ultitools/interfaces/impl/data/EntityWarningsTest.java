@@ -80,32 +80,38 @@ class EntityWarningsTest {
         }
     }
 
-    static class Parent extends BaseDataEntity<String> {
-        Date inherited;
-    }
-
     @Table("members")
-    static class Member extends Parent {
+    static class Member extends BaseDataEntity<String> {
         @Column("nick") String name;
         static Date shared;
         transient Date scratch;
         Date cache$delegate;
     }
 
+    static abstract class Parent extends Member {
+        @Column("created_at") Date inherited;
+        int kills;
+    }
+
     @Table("profiles")
-    static class Profile extends Member {
+    static class Profile extends Parent {
         String label;
         int visits;
     }
 
     @Test
-    void mysqlReportsMissingColumnsOnceAndNamesBothRemedies() {
+    void mysqlReportsInheritedFieldsOnceAndNamesTheirDeclaringClass() {
         try (var pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString()); var warnings = new Warnings()) {
             new MysqlDataOperator<>(pool, Profile.class);
             new MysqlDataOperator<>(pool, Profile.class);
-            assertThat(warnings.messages).singleElement().asString()
-                    .contains(Profile.class.getName(), "label", "visits", "@Column", "transient", "JSON")
-                    .doesNotContain("inherited", "shared", "scratch", "cache$delegate");
+            assertThat(warnings.messages).hasSize(2).allSatisfy(message ->
+                    assertThat(message).contains(Profile.class.getName(), Parent.class.getName())
+                            .doesNotContain("shared", "scratch", "cache$delegate", "BaseDataEntity"));
+            assertThat(warnings.messages).anySatisfy(message ->
+                    assertThat(message).contains("inherited", "Date").doesNotContain("kills"));
+            assertThat(warnings.messages).anySatisfy(message ->
+                    assertThat(message).contains("kills", "label", "visits", "@Column", "transient", "JSON")
+                            .doesNotContain("inherited"));
         }
     }
 
@@ -204,9 +210,20 @@ class EntityWarningsTest {
             anchor.transaction(() -> retained.getById("a"));
             assertThat(retained.getAll()).isEmpty();
             store.getOperator(scope, MemberView.class);
-            assertThat(warnings.messages).singleElement().asString().contains("members", "old_name");
+            assertThat(warnings.messages).singleElement().asString().contains("members", "old_name", "another entity class");
         } finally {
             store.destroyAllOperators();
+        }
+    }
+
+    @Test
+    void sqliteWarnsAboutNullButNotTheStringNullAsADefault() throws SQLException {
+        try (var pool = RelationalTestEngines.realSqlite(folder.toFile()); var warnings = new Warnings()) {
+            new QueryRunner(pool).update("CREATE TABLE members (id TEXT PRIMARY KEY, nick TEXT, "
+                    + "required_value TEXT NOT NULL DEFAULT null, literal TEXT NOT NULL DEFAULT 'NULL')");
+            new SQLiteDataOperator<>(pool, Member.class);
+            assertThat(warnings.messages).singleElement().asString()
+                    .contains("members", "required_value").doesNotContain("literal");
         }
     }
 

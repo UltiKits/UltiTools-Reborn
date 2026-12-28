@@ -386,7 +386,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     // table_info omits generated columns. A rowid alias is the only primary key with no index.
     private List<String> requiredInSqlite() {
         try {
-            return queryRunner.query("SELECT name FROM pragma_table_info(?) WHERE \"notnull\" = 1 AND dflt_value IS NULL "
+            return queryRunner.query("SELECT name FROM pragma_table_info(?) WHERE \"notnull\" = 1 "
+                    + "AND (dflt_value IS NULL OR upper(dflt_value) = 'NULL') "
                     + "AND (pk = 0 OR EXISTS (SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk'))",
                     new ColumnListHandler<String>(), tableName, tableName).stream()
                     .filter(name -> !readColumns.containsKey(columnKey(name))).toList();
