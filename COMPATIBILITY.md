@@ -924,8 +924,9 @@ As of 7.15.0, module authors and external plugin developers can use the experime
 confirmations and notices without closing the dialog between steps. Existing single dialogs
 still close on an answer. Server operators need no configuration changes.
 The returned `UiSession<Ack>` exposes `close()`, `closeCause()` and `result()`. Its `intent()`
-is the waiting notice. A fast second click can reach a button on the next page at the same
-position. Keep irreversible actions away from that position.
+is the waiting notice. The first page accepts answers immediately. For 300 ms after sending
+each subsequent page, including one that follows a waiting screen, the server ignores answers.
+The page stays open and players can retry. Escape and Leave work immediately.
 
 Each page accepts one answer and has a fresh ten-minute idle timeout. Escape exits even while
 waiting. A choice keeps its cancel label. Confirmations and notices add Leave so exiting cannot

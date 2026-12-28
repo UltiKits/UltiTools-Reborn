@@ -79,9 +79,11 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     private static ActionButton button(DialogModel.Button button, DialogTicket ticket, int columns) {
         ButtonRole role = button.role();
+        // Paper counts even ignored clicks. The ticket claims only the first eligible answer.
+        int uses = ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
         ActionButton.Builder builder = ActionButton.builder(label(button.label(), button.detail()))
                 .action(DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
-                        ClickCallback.Options.builder().uses(1).lifetime(Duration.ofHours(12)).build()));
+                        ClickCallback.Options.builder().uses(uses).lifetime(Duration.ofHours(12)).build()));
         // Three 100px buttons and two 2px gaps fit the standard 320px GUI scale threshold.
         if (columns == 3) {
             builder.width(100);

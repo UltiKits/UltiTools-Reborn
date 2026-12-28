@@ -20,8 +20,9 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>Timing starts when the action runs. After about one second a pending action shows a waiting screen. After about ten seconds the
  * dialog closes and asks the player to check later. Closing never cancels background work. Opening
  * another session can submit it again. Deduplicate charges and similar operations by business ID.
- * A second click may reach a new page if its button occupies the same position. Avoid placing
- * irreversible actions there. An action that throws or completes with a
+ * The first page accepts answers immediately. For 300 ms after sending each subsequent page,
+ * even after a waiting screen, the server ignores answers. Players can retry on the same page.
+ * Escape and Leave work immediately. An action that throws or completes with a
  * {@link com.ultikits.ultitools.exceptions.Refusal} interrupts the session and sends its text.
  * Any other action or view error closes the page, warns the player and logs the owner.
  *

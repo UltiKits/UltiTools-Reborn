@@ -7,6 +7,7 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.ui.dialog.ClockedDialogs;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
@@ -52,6 +53,7 @@ class UiPageTest implements DialogPresenter {
     private UiService ui;
     private PlayerMock player;
     private DialogBackend backend;
+    private long now;
     private int dismissals;
     private int views;
     private int actions;
@@ -65,7 +67,7 @@ class UiPageTest implements DialogPresenter {
             return text instanceof Text.Literal literal ? literal.component()
                     : Component.text(((Text.Translated) text).key().translationKey());
         });
-        backend = new DialogBackend(messages, this, mock(Logger.class), ignored -> ui.owner());
+        backend = ClockedDialogs.create(messages, this, mock(Logger.class), ui.owner(), () -> now);
         fixture.register(backend);
     }
 
@@ -113,6 +115,44 @@ class UiPageTest implements DialogPresenter {
         assertThat(tickets).hasSize(1);
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void onlyTheFirstValidAnswerAfterEachTransitionCounts(boolean slow) {
+        var result = start();
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(actions).isOne();
+        if (slow) {
+            fixture.advanceTicks(22);
+            now += Duration.ofSeconds(2).toNanos();
+            assertThat(tickets).hasSize(2);
+        }
+        pending.complete(UiPage.next(2));
+        tick();
+        assertThat(models.getLast().title()).isEqualTo(Component.text("Step 2"));
+        int frames = tickets.size();
+        now += Duration.ofMillis(299).toNanos();
+        click(new ButtonRole.Yes());
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(actions).isOne();
+        assertThat(result).isNotDone();
+        assertThat(dismissals).isZero();
+        assertThat(tickets).hasSize(frames);
+        now += Duration.ofMillis(1).toNanos();
+        click(new ButtonRole.Yes());
+        click(new ButtonRole.No());
+        tick();
+        assertThat(actions).isEqualTo(2);
+        assertThat(tickets).hasSize(frames + 1);
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(actions).isEqualTo(2);
+        click(new ButtonRole.Cancel());
+        tick();
+        assertThat(actions).isEqualTo(2);
+        assertThat(result).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
+    }
+
     @Test void synchronousExample() {
         UiPage.of(1)
             .view(n -> Choice.<Integer>builder(Text.plain("Page " + n))
@@ -125,6 +165,7 @@ class UiPageTest implements DialogPresenter {
         tick();
         assertThat(models.getLast().title()).isEqualTo(Component.text("Page 2"));
         assertThat(dismissals).isZero();
+        now += Duration.ofMillis(300).toNanos();
         click(new ButtonRole.Pick(1));
         tick();
         assertThat(dismissals).isOne();
@@ -147,6 +188,7 @@ class UiPageTest implements DialogPresenter {
         click(new ButtonRole.Yes());
         tick();
         assertThat(models.getLast().title()).isEqualTo(Component.text("Balance 42. Refresh?"));
+        now += Duration.ofMillis(300).toNanos();
         click(new ButtonRole.No());
         tick();
         assertThat(dismissals).isOne();
@@ -171,6 +213,7 @@ class UiPageTest implements DialogPresenter {
         assertThat(actions).isOne();
         assertThat(dismissals).isZero();
         assertThat(result).isNotDone();
+        now += Duration.ofMillis(300).toNanos();
         assertThat(contexts).containsOnly(true);
         click(new ButtonRole.Yes());
         tick();

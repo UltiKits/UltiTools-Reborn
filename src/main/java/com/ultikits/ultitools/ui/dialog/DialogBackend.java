@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.entity.Player;
@@ -31,6 +32,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class DialogBackend implements UiBackend {
     static final boolean ESCAPE_CLOSES = false;
+    private final LongSupplier nanoTime;
     private final Messages messages;
     private final DialogMapper mapper;
     private final DialogPresenter presenter;
@@ -42,6 +44,12 @@ public final class DialogBackend implements UiBackend {
     /** Creates an isolated backend; registration and message catalogues belong to runtime wiring. */
     public DialogBackend(Messages messages, DialogPresenter presenter, Logger logger,
                          Function<? super UiSession<?>, String> ownerNames) {
+        this(messages, presenter, logger, ownerNames, System::nanoTime);
+    }
+
+    DialogBackend(Messages messages, DialogPresenter presenter, Logger logger,
+                  Function<? super UiSession<?>, String> ownerNames, LongSupplier nanoTime) {
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.messages = messages;
         mapper = new DialogMapper(messages);
         this.presenter = Objects.requireNonNull(presenter, "presenter");
@@ -123,7 +131,7 @@ public final class DialogBackend implements UiBackend {
             } else {
                 callbacks.closed(CloseReason.PLAYER);
             }
-        }, callbacks::interrupted);
+        }, callbacks::interrupted, !waiting && session.wasShown() ? nanoTime : null);
         if (!session.isOpen()) { return; }
         try {
             presenter.show(viewer, model, ticket);
