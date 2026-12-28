@@ -921,6 +921,15 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Module loading and components (7.15)
 
+- As of 7.15.0, when an `@ConfigEntity` path is absent from disk and staged resources at startup and its
+  last component has no dot, UltiTools treats it as an empty directory. Previously it created a single
+  file and registered one entry. An INFO line identifies the owner and path. Existing files still load.
+  - **Operators** can restore the directory and its `.yml` files and run `/ul reload`. Keep directories
+    with a dot in their name in place. If removed entirely, they can still become files on restart.
+  - **Module authors and external plugin developers** who rely on generating a single extensionless file
+    must use a name such as `settings.yml` or put the file in place before registration. Module resource
+    extraction rules are unchanged.
+
 ## 7.14
 
 If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`

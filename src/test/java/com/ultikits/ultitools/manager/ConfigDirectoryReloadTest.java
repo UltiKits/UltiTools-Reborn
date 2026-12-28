@@ -113,6 +113,48 @@ class ConfigDirectoryReloadTest {
 
     private void register() throws IOException { configs.register(module, new Kit("kits")); }
 
+    @Test
+    void missingDirectoryAtStartupStaysEmptyUntilRestored() throws IOException {
+        Files.delete(kits);
+        register();
+        register();
+        assertThat(logs).filteredOn(line -> line.contains("treating missing configuration path"))
+                .containsExactly("Module 'Kits': treating missing configuration path 'kits' as an empty directory.");
+        assertThat(kits).doesNotExist();
+        assertThat(values()).isEmpty();
+        Files.writeString(Files.createDirectory(kits).resolve("a.yml"), "cooldown: 8\n");
+        module.reloadWithReport();
+        assertThat(values()).containsOnlyKeys("kits/a.yml");
+    }
+
+    @Test
+    void existingExtensionlessFileIsStillLoaded() throws IOException {
+        Files.delete(kits);
+        Files.writeString(kits, "cooldown: 8\n");
+        register();
+        assertThat(values()).containsEntry("kits", "8/999");
+    }
+
+    @Test
+    void bundledExtensionlessFileIsStillLoaded() throws IOException {
+        Files.delete(kits);
+        try (var startup = ConfigManager.beginExternalInitialization(module)) {
+            assertThat(ConfigManager.prepareBundledConfig(module, "kits", root.toFile(), kits,
+                    new ByteArrayInputStream("cooldown: 7\n".getBytes(StandardCharsets.UTF_8)))).isTrue();
+            register();
+            assertThat(values()).containsEntry("kits", "7/999");
+            ConfigManager.commitHostInitialization(module);
+        }
+        assertThat(kits).isRegularFile();
+    }
+
+    @Test
+    void missingSingleFileStillGetsDefaults() throws IOException {
+        configs.register(module, new Single("kits/a.yml"));
+        assertThat(kits.resolve("a.yml")).isRegularFile();
+        assertThat(values()).containsEntry("kits/a.yml", "60/999");
+    }
+
     private void populate(boolean again) throws IOException {
         Files.writeString(kits.resolve("a.yml"), "cooldown: 10\nmoney: 1\n");
         Files.writeString(kits.resolve("b.yml"), "cooldown: 20\nmoney: 2\n");
