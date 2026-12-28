@@ -41,8 +41,7 @@ final class EntityWarnings {
             if (declaring == BaseDataEntity.class || declaring == AuditableDataEntity.class) {
                 break;
             }
-            if ((field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) != 0
-                    || field.isSynthetic() || field.getName().endsWith("$delegate")) {
+            if (ignored(field)) {
                 continue;
             }
             String name = field.getName() + (declaring == type ? "" : " (declared in " + declaring.getName() + ")");
@@ -53,6 +52,15 @@ final class EntityWarnings {
                 missing.add(name);
             }
         }
+        warnAboutFields(type, dates, missing);
+    }
+
+    private static boolean ignored(Field field) {
+        return (field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) != 0
+                || field.isSynthetic() || field.getName().endsWith("$delegate");
+    }
+
+    private static void warnAboutFields(Class<?> type, List<String> dates, List<String> missing) {
         if (!dates.isEmpty()) {
             LOGGER.warning(entity(type) + " uses java.util.Date or a subtype for " + dates
                     + ". Default date text can lose milliseconds and the time zone, and text comparisons can give"
