@@ -501,7 +501,7 @@ public class InMemeryTeleportService implements TeleportService {
 
     @Override
     public Optional<Location> getLastTeleportLocation(UUID uuid) {
-        return Optional.ofNullable(inMemoryLocationRecord.get(uuid));
+        return Optional.ofNullable(inMemoryLocationRecord.get(uuid)).map(Location::clone);
     }
 
     /**
