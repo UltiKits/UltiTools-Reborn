@@ -554,6 +554,12 @@ class PlayerDirectoryTest {
             payload = search(null, "all", "name", null, 50);
         }
         assertThat(code(payload)).isEqualTo("internal_error");
+        // Reporting the error starts another scan. Let it finish before creating an empty directory.
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (PlayerDirectory.INDEX_THREAD.equals(thread.getName())) {
+                thread.join();
+            }
+        }
         saved("Back", NOW - DAY);
         for (int i = 0; i < 1000 && !"ok".equals(payload.get("status").getAsString()); i++) {
             payload = search(null, "all", "name", null, 50);

@@ -24,7 +24,7 @@ import java.util.logging.Logger;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
-import org.java_websocket.server.WebSocketServer;
+import com.ultikits.ultitools.stub.TestWebSocketServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -429,7 +429,7 @@ class HandshakeEndToEndTest {
      * A loopback gateway that validates every frame against the frozen schemas, answers the hello
      * only when the test says so, and records the reliable events it receives.
      */
-    private static final class Gateway extends WebSocketServer {
+    private static final class Gateway extends TestWebSocketServer {
         final CountDownLatch started = new CountDownLatch(1);
         final List<JsonObject> frames = new CopyOnWriteArrayList<>();
         final List<String> eventIds = new CopyOnWriteArrayList<>();
