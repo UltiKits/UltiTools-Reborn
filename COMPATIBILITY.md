@@ -965,7 +965,10 @@ and offer Cancel and Escape. The first failed rule replaces the status above the
 body. All submitted fields stay filled in. Only a valid answer reaches the result or page action.
 Each retry restarts the idle timeout (ten minutes by default). As on a page change, the
 server ignores submissions for 300 ms after redisplay. Submit works again after that interval.
-Keep predicates fast and free of side effects.
+Keep predicates fast and free of side effects. If a predicate throws, the framework closes the
+dialog, notifies the player and logs the owner. A standalone form ends with `UNSUPPORTED` and
+no close cause, just as when it cannot be displayed. An asking grid can resume. A form inside
+a `UiPage` ends the page session with `INTERRUPTED`.
 Server operators need no configuration changes.
 
 As of 7.15.0, both kinds of developers can inject `TestDialogs` into an `@UltiToolsTest`

@@ -119,11 +119,12 @@ public final class TestDialogs {
         private Shown(Frame frame) {
             model = frame.model;
             if (!(frame.content instanceof Form form)) { return; }
+            Map<FormInput<?>, Object> displayed = new IdentityHashMap<>();
             for (int i = 0; i < model.inputs().size(); i++) {
                 var field = form.inputs().get(i);
                 var input = model.inputs().get(i);
                 labels.put(field.key(), plain(input.label()));
-                values.put(field.key(), switch (input) {
+                displayed.put(field, switch (input) {
                     case DialogModel.Text text -> text.initial();
                     case DialogModel.Toggle toggle -> toggle.initial();
                     case DialogModel.Range range -> (double) range.initial();
@@ -131,6 +132,8 @@ public final class TestDialogs {
                             single.options().stream().filter(DialogModel.Option::initial).findFirst().orElseThrow().id())).value();
                 });
             }
+            FormResponse snapped = FormResponse.of(form, displayed);
+            for (var field : form.inputs()) { values.put(field.key(), snapped.get(field)); }
         }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public String title() { return plain(model.title()); }
@@ -147,7 +150,7 @@ public final class TestDialogs {
         }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Map<String, String> labels() { return Collections.unmodifiableMap(labels); }
-        /** Initial values as displayed, including retained values on retry.
+        /** Initial and retained values, with sliders snapped as in {@link FormResponse#get}.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Map<String, Object> values() { return Collections.unmodifiableMap(values); }
     }

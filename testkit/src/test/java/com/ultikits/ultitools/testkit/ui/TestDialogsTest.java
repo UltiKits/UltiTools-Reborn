@@ -20,6 +20,19 @@ import static org.assertj.core.api.Assertions.*;
 class TestDialogsTest {
     @Autowired private UiService ui;
 
+    @Test void fractionalSliderUsesResponsePrecision(ServerMock server, TestDialogs dialogs) {
+        var time = new TestTime(server);
+        var viewer = server.addPlayer();
+        var rate = SliderInput.builder("rate", Text.plain("Rate"), 0, 1).step(0.1).initial(0.1).build();
+        var form = Form.builder(Text.plain("Rate")).input(rate).range(rate, 0.5, 1, Text.plain("Low")).build();
+        ui.show(viewer, form);
+        time.advanceTicks(4);
+        assertThat(dialogs.current(viewer).orElseThrow().values()).containsEntry("rate", 0.1);
+        dialogs.submit(viewer, Map.of("rate", 0.2));
+        time.advanceTicks(4);
+        assertThat(dialogs.current(viewer).orElseThrow().values()).containsEntry("rate", 0.2);
+    }
+
     @Test void moduleRetriesWithEveryValue(ServerMock server, TestDialogs dialogs) {
         var time = new TestTime(server);
         var viewer = server.addPlayer();

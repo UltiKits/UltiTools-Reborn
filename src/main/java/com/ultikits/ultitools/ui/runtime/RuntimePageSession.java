@@ -184,7 +184,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
 
     private void fail(Throwable failure) {
         runtime.warn(service.owner(), "Page failed", failure);
-        if (finish(CloseReason.INTERRUPTED)) {
+        if (finish(page == null ? CloseReason.UNSUPPORTED : CloseReason.INTERRUPTED)) {
             dialogs.notifyViewer(viewer, Text.of(MessageKey.of("ultitools", "ui.error")));
         }
         UiRuntime.rethrowFatal(failure);

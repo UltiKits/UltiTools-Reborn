@@ -139,6 +139,9 @@ public final class Form implements UiIntent<FormResponse> {
         }
 
         /** Checks a single input handle belonging to this form.
+         * If the predicate throws, the player is notified and the owner is logged. A standalone form
+         * closes with {@link CloseReason#UNSUPPORTED} and no cause. A {@link UiPage} closes with
+         * {@link CloseReason#INTERRUPTED}.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public <T> Builder check(FormInput<T> input, Predicate<? super T> valid, Text error) {
@@ -148,6 +151,9 @@ public final class Form implements UiIntent<FormResponse> {
         }
 
         /** Checks a combination of submitted values.
+         * If the predicate throws, the player is notified and the owner is logged. A standalone form
+         * closes with {@link CloseReason#UNSUPPORTED} and no cause. A {@link UiPage} closes with
+         * {@link CloseReason#INTERRUPTED}.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder check(Predicate<? super FormResponse> valid, Text error) {
@@ -155,14 +161,18 @@ public final class Form implements UiIntent<FormResponse> {
             return this;
         }
 
-        /** Checks the snapped slider value against an inclusive finite range.
+        /** Checks the snapped slider value against an inclusive finite range, allowing for rounding in min + k * step.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder range(SliderInput input, double min, double max, Text error) {
             if (!Double.isFinite(min) || !Double.isFinite(max) || min > max) {
                 throw new IllegalArgumentException("Expected finite min <= max");
             }
-            return check(input, value -> value >= min && value <= max, error);
+            return check(input, value -> {
+                double rounding = 2 * Math.ulp(Math.max(Math.abs(input.min()), Math.abs(value)));
+                double tolerance = Math.min(rounding, input.step() * 1e-6);
+                return value >= min - tolerance && value <= max + tolerance;
+            }, error);
         }
 
         private Builder(Text title) { this.title = title; }

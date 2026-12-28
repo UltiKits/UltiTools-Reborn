@@ -308,17 +308,47 @@ class UiPageTest implements DialogPresenter {
         assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.TIMED_OUT));
     }
 
-    @Test void validatorFailureReportsOwnerTypeAndSource() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failedFormLeavesAskingGridOpen(boolean renderFailure) {
+        var chest = mock(UiBackend.class);
+        when(chest.id()).thenReturn(net.kyori.adventure.key.Key.key("test", "chest"));
+        when(chest.supports(any(), any())).thenAnswer(i -> i.getArgument(0) instanceof Grid);
+        doAnswer(i -> {
+            ((UiBackend.BackendCallbacks<?>) i.getArgument(1)).shown();
+            return null;
+        }).when(chest).open(any(), any());
+        fixture.register(chest);
+        var grid = ui.show(player, Grid.builder(Text.plain("Grid"), 1).build());
+        tick();
+        var title = Text.plain("Question");
+        if (renderFailure) { doThrow(new IllegalStateException()).when(messages).render(eq(title), any(Audience.class)); }
+        var name = TextInput.builder("name", Text.plain("Name")).build();
+        var question = grid.ask(Form.builder(title).input(name)
+                .check(r -> { throw new IllegalArgumentException(); }, Text.plain("Invalid")).build());
+        tick();
+        if (!renderFailure) { submit("bad"); }
+        tick();
+        assertThat(question.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.UNSUPPORTED));
+        assertThat(question.closeCause()).isEmpty();
+        assertThat(grid.isOpen()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void validatorFailureReportsOwnerTypeAndSource(boolean onPage) {
         var name = TextInput.builder("name", Text.plain("Name")).build();
         var form = Form.builder(Text.plain("Title")).input(name).check(name, value -> {
             contexts.add(RecordingScheduler.inEntityTask(player));
             throw new IllegalArgumentException(value);
         }, Text.plain("Invalid")).build();
-        var session = ui.show(player, form);
+        var session = onPage ? UiPage.of(1).view(n -> form).on((n, answer) -> UiPage.end()).show(ui, player)
+                : ui.show(player, form);
         tick();
         submit("private");
         assertThat(contexts).containsExactly(true, true);
-        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        var expected = onPage ? CloseReason.INTERRUPTED : CloseReason.UNSUPPORTED;
+        assertThat(session.result().toCompletableFuture().getNow(null)).isEqualTo(new UiResult.Closed<>(expected));
         var warning = fixture.warnings().getLast();
         assertThat(warning.getMessage()).contains("PageOwner");
         assertThat(warning.getThrown()).hasMessage("java.lang.IllegalArgumentException").hasNoCause();
