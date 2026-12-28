@@ -190,7 +190,7 @@ final class ModuleRegistration {
      */
     static boolean isClassNotFoundKind(Throwable thrown) {
         Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Throwable current = thrown; current != null && visited.add(current); current = current.getCause()) {
+        for (Throwable current = thrown; current != null && visited.add(current); current = Diagnostic.causeOf(current)) {
             if (current instanceof NoClassDefFoundError || current instanceof ClassNotFoundException) {
                 return true;
             }
