@@ -2,6 +2,7 @@ package com.ultikits.ultitools.utils;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -77,11 +78,15 @@ public final class FileUtils {
         }
 
         try (Stream<Path> walk = Files.walk(directory.toPath())) {
-            walk.sorted(Comparator.reverseOrder())
-                .map(Path::toFile)
-                .forEach(File::delete);
-            return true;
-        } catch (IOException e) {
+            var paths = walk.sorted(Comparator.reverseOrder()).iterator();
+            boolean complete = true;
+            while (paths.hasNext()) {
+                if (!paths.next().toFile().delete()) {
+                    complete = false;
+                }
+            }
+            return complete;
+        } catch (IOException | UncheckedIOException e) {
             return false;
         }
     }
