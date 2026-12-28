@@ -932,6 +932,19 @@ after `tooltip`. These fields also participate in equality, hashing and string r
 
 ### Module loading and components (7.15)
 
+- As of 7.15.0, UltiTools treats a missing path as an empty directory when the entity and
+  `@ConfigEntity` name the same path, the last component has no dot and neither disk nor staged
+  resources contain it at startup. Previously UltiTools created a single
+  file and registered one entry. An INFO line identifies the owner and path. Existing files still load.
+  - **Operators** can restore the directory and its `.yml` files and run `/ul reload`. Keep directories
+    with a dot in their name in place. If removed entirely, they can still become files on restart.
+  - **Module authors and external plugin developers** who rely on generating a single extensionless file
+    must use a name such as `settings.yml` or put the file in place before registration. Module resource
+    extraction rules are unchanged.
+- As of 7.15.0, both test kit `RealServer.assertNoErrors` overloads ignore Paper's off-thread POI
+  chunk check and associated task failure during shutdown if every frame belongs to a recognized
+  server or JDK class. A plugin frame or an unknown frame keeps the error reportable.
+
 ## 7.14
 
 If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`

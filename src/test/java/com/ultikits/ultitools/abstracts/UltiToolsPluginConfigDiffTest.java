@@ -278,10 +278,11 @@ class UltiToolsPluginConfigDiffTest {
             assertThat(snapshot()).as("resource folder unchanged").isEqualTo(before);
         }
 
-        @Test
-        @DisplayName("empty kits/ directory, entity class selected by the scan: loads")
-        void emptyDirectoryOverrideIsCovered() throws IOException {
-            assertThat(new File(resources, "kits").mkdirs()).isTrue();
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+        @DisplayName("empty or missing kits/ directory, entity class selected by the scan: loads")
+        void emptyDirectoryOverrideIsCovered(boolean exists) throws IOException {
+            if (exists) { assertThat(new File(resources, "kits").mkdirs()).isTrue(); }
             when(plugin.getAllConfigs()).thenAnswer(inv ->
                     Collections.singletonList(new KitsConfigEntity("kits")));
             when(mockConfigManager.getAllConfigEntities(plugin)).thenReturn(new HashMap<>());

@@ -161,6 +161,7 @@ public final class MessageRenderer {
     private void log(String message, String source, Locale locale, @Nullable String argument,
             @Nullable Throwable failure) {
         LogRecord record = new LogRecord(Level.WARNING, message);
+        record.setLoggerName(logger.getName());
         record.setParameters(new Object[] {source, locale.toLanguageTag(), argument});
         record.setThrown(failure);
         logger.log(record);

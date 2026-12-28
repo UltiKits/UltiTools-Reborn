@@ -310,10 +310,13 @@ public class ConfigManager {
         return path.toAbsolutePath().normalize();
     }
 
-    private boolean isConfigDirectory(ConfigOwner owner, File file) {
+    private boolean isConfigDirectory(ConfigOwner owner, File file, AbstractConfigEntity entity) {
         // A registered directory that is gone has no entries. It never becomes a single file of that name.
         if (file.isDirectory() || registeredDirectories(owner).containsKey(file)) { return true; }
         HostInitialization startup = startupFor(owner.key());
+        String entityPath = entity.getConfigFilePath();
+        if (entityPath != null && startupPath(file.toPath()).equals(startupPath(new File(owner.configFolder(), entityPath).toPath()))
+                && ConfigOwner.missingDirectory(file, startup == null ? Set.of() : startup.projected.keySet())) { return true; }
         if (startup == null || file.exists()) { return false; }
         Path folder = startupPath(file.toPath());
         return startup.projected.keySet().stream().anyMatch(path -> !path.equals(folder) && path.startsWith(folder));
@@ -431,7 +434,8 @@ public class ConfigManager {
             Supplier<ConverterRegistry> converterRegistry) throws IOException {
         if (!permitsConfigThreadForOwner(owner, "register")) { return; }
         ConfigEntity annotation = ReflectionUtil.getAnnotation(configEntity.getClass(), ConfigEntity.class);
-        boolean directory = annotation != null && isConfigDirectory(owner, new File(owner.configFolder(), annotation.value()));
+        boolean directory = annotation != null && isConfigDirectory(owner,
+                new File(owner.configFolder(), annotation.value()), configEntity);
         if (!directory) { registerImmediate(owner, configEntity, converterRegistry); return; }
         registerBatch(owner.key(), () -> registerImmediate(owner, configEntity, converterRegistry));
     }
@@ -458,7 +462,7 @@ public class ConfigManager {
         registry.checkEntityFieldsForOwner(configEntity.getClass(), owner, annotation.value());
         File folder = owner.configFolder();
         File file = new File(folder, annotation.value());
-        if (isConfigDirectory(owner, file)) {
+        if (isConfigDirectory(owner, file, configEntity)) {
             // #358 Part 1: a directory config expands to one entity per matching file in the
             // loop below - a later file's refusal must not leave an earlier file's entity
             // stranded in pluginConfigMap. Snapshot what this plugin already held before this
@@ -502,8 +506,14 @@ public class ConfigManager {
                     throw e;
                 }
             }
-            initializationBatch.get().directories.computeIfAbsent(owner.key(), unused -> new HashMap<>())
+            ConfigDirectory previous = initializationBatch.get().directories.computeIfAbsent(owner.key(), unused -> new HashMap<>())
                     .put(file, new ConfigDirectory(owner, configEntity.getClass()));
+            HostInitialization startup = startupFor(owner.key());
+            if (previous == null && known == null
+                    && ConfigOwner.missingDirectory(file, startup == null ? Set.of() : startup.projected.keySet())) {
+                LOGGER.info(owner.diagnosticLabel() + ": treating missing configuration path '" + annotation.value()
+                        + "' as an empty directory.");
+            }
         } else {
             addConfigEntity(owner, configEntity, registry);
         }
