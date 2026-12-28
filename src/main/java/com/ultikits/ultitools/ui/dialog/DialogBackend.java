@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
@@ -141,6 +142,13 @@ public final class DialogBackend implements UiBackend {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public void notifyViewer(Player viewer, Text message) { messages.send(viewer, message); }
+
+    /** Sends the reason supplied by a page action.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void replyToRefusal(Player viewer, Throwable failure) {
+        Refusals.reply(() -> messages, viewer, failure);
+    }
 
     /** Reports game-driven dismissal only for this backend's shown dialogs, on the server thread. */
     public void interrupt(Player player) { interrupt(player, CloseCause.OTHER); }

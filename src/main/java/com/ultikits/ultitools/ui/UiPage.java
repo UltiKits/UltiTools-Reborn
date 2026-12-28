@@ -17,13 +17,16 @@ import org.jetbrains.annotations.ApiStatus;
  * session, even while waiting for the next page. A choice keeps its cancel label. A confirmation or
  * notice gains a separate Leave button so Escape cannot trigger No or acknowledge the notice.
  *
- * <p>After about one second a pending action shows a waiting screen. After about ten seconds the
+ * <p>Timing starts when the action runs. After about one second a pending action shows a waiting screen. After about ten seconds the
  * dialog closes and asks the player to check later. Closing never cancels background work. Opening
  * another session can submit it again. Deduplicate charges and similar operations by business ID.
- * An action or view error closes the page, warns the player and logs the owner.
+ * A second click may reach a new page if its button occupies the same position. Avoid placing
+ * irreversible actions there. An action that throws or completes with a
+ * {@link com.ultikits.ultitools.exceptions.Refusal} interrupts the session and sends its text.
+ * Any other action or view error closes the page, warns the player and logs the owner.
  *
- * <p>Death, world changes, another inventory opening, another framework screen, disconnect and owner
- * unload end the session. Paper cannot report another plugin directly calling {@code Player.showDialog}.
+ * <p>Death, another framework screen, disconnect and owner unload end the session. World changes,
+ * respawns and inventory opens interrupt only after the first page appears. Paper cannot report another plugin directly calling {@code Player.showDialog}.
  * A later result may cover that dialog and a timeout may dismiss it.
  *
  * @param <S> state
@@ -117,7 +120,8 @@ public final class UiPage<S, A> {
     }
 
     /** Starts a session. Only {@link #end()} yields {@link Ack#ACK}. Errors interrupt the session.
+     * The session's {@link UiSession#intent()} is the framework waiting notice throughout the flow.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public CompletionStage<UiResult<Ack>> show(UiService ui, Player viewer) { return ui.page(viewer, this); }
+    public UiSession<Ack> show(UiService ui, Player viewer) { return ui.page(viewer, this); }
 }

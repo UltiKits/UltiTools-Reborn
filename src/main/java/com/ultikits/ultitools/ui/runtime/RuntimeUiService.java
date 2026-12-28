@@ -65,9 +65,9 @@ final class RuntimeUiService implements UiService, ContainerHost {
     @Override public <R> UiSession<R> show(Player viewer, UiIntent<R> intent) {
         return show(viewer, intent, ShowOptions.defaults());
     }
-    @Override public <S, A> CompletionStage<UiResult<Ack>> page(Player viewer, UiPage<S, A> page) {
+    @Override public <S, A> UiSession<Ack> page(Player viewer, UiPage<S, A> page) {
         return start(new RuntimePageSession<>(this, Objects.requireNonNull(viewer, "viewer"),
-                Objects.requireNonNull(page, "page")), ShowOptions.defaults()).result();
+                Objects.requireNonNull(page, "page")), ShowOptions.defaults());
     }
     @Override public GridSession show(Player viewer, Grid grid) { return show(viewer, grid, ShowOptions.defaults()); }
     @Override public GridSession show(Player viewer, Grid grid, ShowOptions options) {

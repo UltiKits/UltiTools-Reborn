@@ -2,7 +2,6 @@ package com.ultikits.ultitools.ui.runtime;
 
 import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.scheduling.Scheduler;
-import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Gesture;
 import com.ultikits.ultitools.ui.Grid;
@@ -406,18 +405,6 @@ public final class UiRuntime implements AutoCloseable {
                             && RuntimeGridSession.boundContainers(grid.renderedLocked()).contains(container)).toList();
         }
         watching.forEach(grid -> grid.dispatch(grid::redraw));
-    }
-
-    /** Covers the interval between admission and the first visible dialog ticket.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public void interruptOpeningPages(Player player, CloseCause cause) {
-        List<RuntimeSession<?>> opening;
-        synchronized (lock) {
-            opening = sessions.stream().filter(s -> s instanceof RuntimePageSession<?, ?>
-                    && s.viewer == player && !s.wasShown()).toList(); // NOPMD - connection identity
-        }
-        opening.forEach(session -> session.interrupt(cause));
     }
 
     long nowNanos() { return nanoTime.getAsLong(); }

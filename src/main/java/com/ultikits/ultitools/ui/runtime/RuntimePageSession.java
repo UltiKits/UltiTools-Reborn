@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.runtime;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.CloseCause;
@@ -18,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import org.bukkit.entity.Player;
@@ -29,7 +31,8 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
     private static final Duration IDLE = Duration.ofMinutes(10);
     private static final Duration WAIT = Duration.ofSeconds(1);
     private static final Duration LIMIT = Duration.ofSeconds(10);
-    private static final Notice PROCESSING = Notice.builder(message("ui.processing")).build();
+    private static final Notice PROCESSING = Notice.builder(
+            Text.of(MessageKey.of("ultitools", "ui.processing"))).build();
     private final UiPage<S, A> page;
     private final AtomicReference<Runnable> exit = new AtomicReference<>(() -> requestClose(CloseReason.PLAYER));
     private final List<TaskHandle> timers = new ArrayList<>();
@@ -41,8 +44,6 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
         super(service, viewer, PROCESSING, null);
         this.page = page;
     }
-
-    private static Text message(String key) { return Text.of(MessageKey.of("ultitools", key)); }
 
     @Override void openTask(ShowOptions options) {
         runIfCurrent(generation, () -> {
@@ -77,26 +78,30 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
         }
         advance();
         long frame = generation;
-        dialogs.page(this, content, exit, answer -> {
-            long started = runtime.nowNanos();
-            dispatch(() -> runIfCurrent(frame, () -> begin(state, answer, started)));
-        }, callbacks());
+        dialogs.page(this, content, exit, answer ->
+                dispatch(() -> runIfCurrent(frame, () -> begin(state, answer))), callbacks());
         if (isOpen()) { later(IDLE, () -> requestClose(CloseReason.TIMED_OUT)); }
     }
 
-    private void begin(S state, A answer, long started) {
+    private void begin(S state, A answer) {
         advance();
-        if (expired(started)) { return; }
+        long started = runtime.nowNanos();
         long operation = generation;
         later(WAIT, () -> {
             if (!expired(started)) { dialogs.page(this, PROCESSING, exit, ignored -> { }, callbacks()); }
         });
         later(LIMIT, this::timedOut);
-        var stage = page.on(state, answer);
+        CompletionStage<Optional<S>> stage;
+        try {
+            stage = page.on(state, answer);
+        } catch (Throwable failure) {
+            actionFailed(failure);
+            return;
+        }
         if (!active()) { return; }
         receiver = new AtomicReference<>((value, failure) -> dispatch(() -> runIfCurrent(operation, () -> {
             if (expired(started)) { return; }
-            if (failure != null) { fail(failure); }
+            if (failure != null) { actionFailed(failure); }
             else if (value.isEmpty()) { requestChoose(new UiResult.Completed<>(Ack.ACK)); }
             else { display(value.orElseThrow()); }
         })));
@@ -114,18 +119,29 @@ final class RuntimePageSession<S, A> extends RuntimeSession<Ack> {
         return true;
     }
 
-    private void timedOut() { finish(CloseReason.TIMED_OUT, "ui.pending"); }
+    private void timedOut() {
+        if (finish(CloseReason.TIMED_OUT)) {
+            dialogs.notifyViewer(viewer, Text.of(MessageKey.of("ultitools", "ui.pending")));
+        }
+    }
+
+    private void actionFailed(Throwable failure) {
+        if (Refusals.find(failure) == null) { fail(failure); }
+        else if (finish(CloseReason.INTERRUPTED)) { dialogs.replyToRefusal(viewer, failure); }
+    }
 
     private void fail(Throwable failure) {
         runtime.warn(service.owner(), "Page failed", failure);
-        finish(CloseReason.INTERRUPTED, "ui.error");
+        if (finish(CloseReason.INTERRUPTED)) {
+            dialogs.notifyViewer(viewer, Text.of(MessageKey.of("ultitools", "ui.error")));
+        }
         UiRuntime.rethrowFatal(failure);
     }
 
-    private void finish(CloseReason reason, String key) {
-        if (!choose(new UiResult.Closed<>(reason))) { return; }
+    private boolean finish(CloseReason reason) {
+        if (!choose(new UiResult.Closed<>(reason))) { return false; }
         closeAndComplete();
-        if (dialogs != null && runtime.isConnected(viewer)) { dialogs.notifyViewer(viewer, message(key)); }
+        return dialogs != null && runtime.isConnected(viewer);
     }
 
     private void runIfCurrent(long expected, Runnable body) {

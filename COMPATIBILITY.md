@@ -923,14 +923,21 @@ As of 7.15.0, module authors and external plugin developers can use the experime
 `UiPage.of(state).view(...).on(...).show(ui, player)` or `onAsync` to move between choices,
 confirmations and notices without closing the dialog between steps. Existing single dialogs
 still close on an answer. Server operators need no configuration changes.
+The returned `UiSession<Ack>` exposes `close()`, `closeCause()` and `result()`. Its `intent()`
+is the waiting notice. A fast second click can reach a button on the next page at the same
+position. Keep irreversible actions away from that position.
 
 Each page accepts one answer and has a fresh ten-minute idle timeout. Escape exits even while
 waiting. A choice keeps its cancel label. Confirmations and notices add Leave so exiting cannot
-answer No or acknowledge a notice. A pending action shows a waiting screen after about one
+answer No or acknowledge a notice. An action that throws a `Refusal` or returns a stage that
+fails with one ends the session and sends the supplied text without a page warning.
+Timing starts when the action runs. A pending action shows a waiting screen after about one
 second and closes with a reminder to check later after about ten seconds. Closing leaves the
 operation running. Deduplicate charges by business ID across retries and reopened sessions.
 
-The framework discards late results after exit, death, world change, disconnect, inventory open,
+Before the first page appears, world changes, respawns and inventory opens leave the queued
+request intact, as for single dialogs. Once shown, the framework discards late results
+after exit, death, world change, respawn, disconnect, inventory open,
 framework replacement, timeout or owner unload. As with single dialogs, it cannot observe another
 plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
 may dismiss it.

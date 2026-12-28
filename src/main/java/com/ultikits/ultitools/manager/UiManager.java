@@ -42,7 +42,7 @@ public final class UiManager implements AutoCloseable {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
         chestListener = new ChestListener(runtime);
         quitListener = new UiQuitListener(runtime);
-        interruptListener = new UiDialogInterruptListener(dialogs, runtime);
+        interruptListener = new UiDialogInterruptListener(dialogs);
     }
 
     /** Assembles both backends on the framework scheduler, never on a module's scheduler. */

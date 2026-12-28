@@ -13,7 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
 public interface UiSession<R> {
     /** The viewer. */
     Player viewer();
-    /** The originally submitted intent. */
+    /** The originally submitted intent. For a {@link UiPage}, this is the framework waiting notice. */
     UiIntent<R> intent();
     /**
      * The outcome. Completes exactly once, with the outcome chosen first (see {@link #isOpen()}); a minimal

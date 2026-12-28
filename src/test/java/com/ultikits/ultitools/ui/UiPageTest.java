@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.text.MessageKey;
@@ -94,7 +95,22 @@ class UiPageTest implements DialogPresenter {
             return pending;
         }).show(ui, player);
         tick();
-        return result.toCompletableFuture();
+        return result.result().toCompletableFuture();
+    }
+
+    @Test void callerCanCloseAPendingAction() {
+        UiSession<Ack> session = UiPage.of(1).view(n -> Notice.builder(Text.plain("Open")).build())
+                .onAsync((n, ack) -> pending).show(ui, player);
+        tick();
+        click(new ButtonRole.Ack());
+        tick();
+        assertThat(session.wasShown()).isTrue();
+        session.close();
+        pending.complete(UiPage.next(2));
+        tick();
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new UiResult.Closed<>(CloseReason.CLOSED_BY_CODE));
+        assertThat(tickets).hasSize(1);
     }
 
     @Test void synchronousExample() {
@@ -189,7 +205,7 @@ class UiPageTest implements DialogPresenter {
         var form = Form.builder(Text.plain("Form")).input(ToggleInput.of("key", Text.plain("Toggle"), false)).build();
         var result = UiPage.of(1).view(n -> form).on((n, answer) -> UiPage.end()).show(ui, player);
         tick();
-        assertThat(result.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.UNSUPPORTED));
+        assertThat(result.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.UNSUPPORTED));
         assertThat(old.isOpen()).isTrue();
         assertThat(tickets).hasSize(1);
         assertThat(dismissals).isZero();
@@ -206,7 +222,7 @@ class UiPageTest implements DialogPresenter {
         tick();
         click(new ButtonRole.Ack());
         tick();
-        assertThat(result.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
+        assertThat(result.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
         assertThat(views).isOne();
         assertThat(dismissals).isOne();
     }
@@ -336,20 +352,22 @@ class UiPageTest implements DialogPresenter {
         verify(messages, never()).send(eq(player), any(Text.class));
     }
 
-    @Test void interruptBeforeInitialDisplaySuppressesView() {
-        try (var runtime = new UiRuntime(fixture.scheduler(), new InMemoryContainerRuntime(), mock(Logger.class),
-                Thread.currentThread())) {
-            runtime.register(backend);
-            var result = UiPage.of(1).view(n -> {
-                views++;
-                return Notice.builder(Text.plain("Test")).build();
-            }).on((n, ack) -> UiPage.end()).show(runtime.service("PageOwner"), player);
-            runtime.interruptOpeningPages(player, CloseCause.WORLD_CHANGE);
-            tick();
-            assertThat(result.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
-            assertThat(views).isZero();
-            assertThat(tickets).isEmpty();
-        }
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void synchronousAndWrappedAsyncRefusalsOnlySendTheOriginalText(boolean async) {
+        var reason = Text.plain("Not enough money");
+        var page = UiPage.of(1).view(n -> Notice.builder(Text.plain("Buy")).build());
+        var refusal = Refusal.of(reason);
+        var result = (async
+                ? page.onAsync((n, ack) -> CompletableFuture.failedFuture(new java.util.concurrent.CompletionException(refusal)))
+                : page.on((n, ack) -> { throw refusal; })).show(ui, player);
+        tick();
+        click(new ButtonRole.Ack());
+        tick();
+        assertThat(result.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        verify(messages).send(player, reason);
+        verify(messages, times(1)).send(eq(player), any(Text.class));
+        assertThat(fixture.warnings()).isEmpty();
+        assertThat(dismissals).isOne();
     }
 
     @ParameterizedTest @ValueSource(strings = {"throw", "failed", "cancel", "nullStage", "nullValue", "view"})
@@ -374,7 +392,7 @@ class UiPageTest implements DialogPresenter {
             default -> { /* already thrown */ }
         }
         tick();
-        assertThat(result.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        assertThat(result.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
         assertThat(fixture.warnings()).singleElement().satisfies(w -> {
             assertThat(w.getMessage()).contains("PageOwner");
             assertThat(w.getThrown()).isNotNull();
@@ -392,13 +410,13 @@ class UiPageTest implements DialogPresenter {
         assertThat(models.getFirst().exit().label()).isEqualTo(Component.text("Back"));
         click(new ButtonRole.Cancel());
         tick();
-        assertThat(choice.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
+        assertThat(choice.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
         var notice = UiPage.of(1).view(n -> Notice.builder(Text.plain("Notice")).build())
                 .on((n, ack) -> { actions++; return UiPage.end(); }).show(ui, player);
         tick();
         click(new ButtonRole.Ack());
         tick();
         assertThat(actions).isOne();
-        assertThat(notice.toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+        assertThat(notice.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
     }
 }
