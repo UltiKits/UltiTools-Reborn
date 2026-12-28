@@ -79,6 +79,7 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - Code that relies on a server plugin it did not declare in `depend`/`softdepend` → not supported, by design → [Two-stage Paper startup and known limitations][C2].
 - Another plugin un-cancels a framework chest click (`setCancelled(false)` / `setResult(ALLOW)`) and duplicates display copies; number-key or Shift moves ignored during a pending redraw → documented limitation → [Chest backend known limitations][C3].
 - An unknown enum name inside a list, a map or a nested object is lost on save → documented limitation → [Storage (7.14.1)](COMPATIBILITY.md#storage-7141).
+- Reusing an entity after a failed or rolled-back enum write, or reinserting it after clearing the name on JSON → read the row again before reuse → [Storage (7.14.1)](COMPATIBILITY.md#storage-7141).
 - Storage-container writes to cursor, player inventory and offhand are not atomic if a server's setter throws → documented limitation → [Chest UI: storage container gestures][C4].
 - A bean creation callback synchronously waits for another thread that must create an unpublished singleton in the same container → documented limitation (deadlock by misuse) → [Bean creation and lifecycle ownership][C5].
 - Exception advice returns `null` (or `defaultValue = "null"`) for a primitive-returning method → documented, `NullPointerException` on unboxing → [Documentation-only notes (7.4)][C6].
@@ -111,6 +112,7 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - Behaviour on Paper or SnakeYAML versions other than Paper 26.3 build 258 → not promised, not planned → [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
 - Test state isolation under parallel test execution → not planned while each Surefire JVM runs its test classes sequentially (forked JVMs share no static state; they do share the working directory and `target/`) → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
 - Class-shaped status text or a bare tagged label followed directly by manually printed stack frames → `assertNoErrors()` groups transcript text without exception metadata; documented header and allow-list limitations → [Real-server test kit](COMPATIBILITY.md#real-server-test-kit-experimental).
+- An economy request before provider registration uses the caller's one warning for the session → documented in [Commands and economy (7.14.1)](COMPATIBILITY.md#commands-and-economy-7141).
 
 [C2]: COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700
 [C3]: COMPATIBILITY.md#chest-backend-known-limitations-as-of-700

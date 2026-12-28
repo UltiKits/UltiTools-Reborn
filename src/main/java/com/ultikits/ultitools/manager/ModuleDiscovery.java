@@ -412,7 +412,7 @@ final class ModuleDiscovery {
     }
 
     /** The installed framework's API level, or {@code null} when it cannot be read (no env.yml, malformed version). */
-    private Integer installedFrameworkApiVersion() {
+    Integer installedFrameworkApiVersion() {
         try {
             return frameworkVersion.getAsInt();
         } catch (RuntimeException e) {

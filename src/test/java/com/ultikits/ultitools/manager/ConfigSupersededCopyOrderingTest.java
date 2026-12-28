@@ -64,6 +64,7 @@ class ConfigSupersededCopyOrderingTest {
             try { Probe.observed = new String(Files.readAllBytes(Probe.file), StandardCharsets.UTF_8); }
             catch (Exception e) { throw new IllegalStateException(e); }
         }
+        @Override public int getMinUltiToolsVersion() { return 701; } // Refuse only after construction.
         @Override public boolean registerSelf() { return false; }
         @Override public List<AbstractConfigEntity> getAllConfigs() {
             return java.util.Collections.singletonList(new Values("incoming.yml"));
@@ -186,7 +187,7 @@ class ConfigSupersededCopyOrderingTest {
     private void initialize(Class<?> type) throws Exception {
         try (org.mockito.MockedStatic<com.ultikits.ultitools.UltiTools> core =
                 mockStatic(com.ultikits.ultitools.UltiTools.class, CALLS_REAL_METHODS)) {
-            core.when(com.ultikits.ultitools.UltiTools::getPluginVersion).thenReturn(630);
+            core.when(com.ultikits.ultitools.UltiTools::getPluginVersion).thenReturn(700);
             assertThat(plugins.register(type.asSubclass(UltiToolsPlugin.class))).isFalse();
         }
     }
@@ -200,7 +201,7 @@ class ConfigSupersededCopyOrderingTest {
                 while ((read = input.read(buffer)) != -1) { output.write(buffer, 0, read); }
             }
             output.closeEntry(); output.putNextEntry(new JarEntry("plugin.yml"));
-            output.write(("name: SupersededModule\nversion: 2.0.0\napi-version: 999999\n"
+            output.write(("name: SupersededModule\nversion: 2.0.0\napi-version: 700\n"
                     + (identity ? "main: example.Main\n" : "")).getBytes(StandardCharsets.UTF_8));
             output.closeEntry();
         }

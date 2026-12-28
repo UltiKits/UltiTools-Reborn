@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands.tabcomplete;
 
+import java.util.Locale;
 import org.bukkit.Bukkit;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
@@ -274,12 +275,12 @@ public class MethodInvocationCompleter implements TabCompleter {
         }
 
         // Filter by current input
-        String input = context.getCurrentInput().toLowerCase();
+        String input = context.getCurrentInput().toLowerCase(Locale.ROOT);
         if (!input.isEmpty()) {
             // Keep values the author quoted; the command engine decides whether the parameter accepts quotes.
             String quoted = '"' + input.replace("\\", "\\\\").replace("\"", "\\\"");
             suggestions.removeIf(s -> {
-                String value = s.toLowerCase();
+                String value = s.toLowerCase(Locale.ROOT);
                 return !value.startsWith(input) && !value.startsWith(quoted);
             });
         }

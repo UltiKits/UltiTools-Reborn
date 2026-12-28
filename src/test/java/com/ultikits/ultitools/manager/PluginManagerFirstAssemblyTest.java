@@ -269,6 +269,21 @@ class PluginManagerFirstAssemblyTest {
         }
     }
 
+    @Test
+    void newerDescriptorRefusesBeforeConstructorCanUseUnavailableClasses() throws Exception {
+        ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(700);
+        Class<?> type = AutoRegistrationFixtureModule.class;
+        File jar = buildFixtureJar("Newer", "main: " + type.getName() + "\napi-version: '701'\n", type);
+        try (var loader = new FixtureJarClassLoader(jar, type.getClassLoader(), type.getPackageName() + ".")) {
+            var module = loader.loadClass(type.getName()).asSubclass(UltiToolsPlugin.class);
+            var manager = org.mockito.Mockito.spy(new PluginManager());
+            org.mockito.Mockito.doThrow(new NoClassDefFoundError("NewApi")).when(manager).constructPlugin(module);
+            assertThat(manager.register(module)).isFalse();
+            assertThat(loggedWarnings()).contains("ULTI-6020", "Newer", "701", "700");
+            verify(manager, org.mockito.Mockito.never()).constructPlugin(module);
+        }
+    }
+
     @ParameterizedTest
     @CsvSource(quoteCharacter = '`', value = {
             "REGISTER_CLASS, 699, false", "REGISTER_INSTANCE, 699, false",
