@@ -914,6 +914,20 @@ If your module depends on 7.15.0 behavior, declare at least `api-version: 71500`
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
+### Players (7.15)
+
+- As of 7.15.0, what a player chose for the toggles of `PlayerToggles` is read while the player logs in. A listener for
+  `PlayerJoinEvent` in a module or in an external plugin connected with `UltiToolsAPI.connect(this)` therefore already
+  gets the player's own answer. 7.14.x starts reading only when the player joins, so there such a listener usually gets
+  the answer for an unknown choice.
+  - **Operators:** if the database is slow or cannot be reached, a login takes at most 2 seconds longer, and players can
+    still join. Without a registered toggle nothing is read. There is no setting for this, and stored data do not change.
+  - **Module authors and external plugin developers:** existing code needs no change. Keep `whenUnavailable` where a wrong
+    answer could cost the player something, because a choice can still be unknown when the player joins: if the database
+    cannot be read or takes longer than 2 seconds, if very many players log in at once, if more than 10 minutes pass
+    between login and join, and for players who were online before the first toggle was registered. In all of these cases
+    the choice is read after the join, as in 7.14.x.
+
 ### Storage (7.15)
 
 ### User interfaces and messages (7.15)
