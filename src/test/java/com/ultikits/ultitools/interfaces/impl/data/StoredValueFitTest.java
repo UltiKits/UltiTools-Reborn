@@ -183,6 +183,7 @@ class StoredValueFitTest {
                 case BATCH -> rows.updateAll(List.of(row));
                 case MODIFY -> rows.modify(id, item -> { item.note = "changed"; return true; });
                 case REINSERT -> { rows.delById(id); rows.insert(row); }
+                default -> throw new AssertionError("Unexpected save: " + save);
             }
         }
         flush(rows);
@@ -250,7 +251,9 @@ class StoredValueFitTest {
                 lines.add(log.getMessage());
             }
         }
-        @Override public void flush() { }
+        @Override public void flush() {
+            // The in-memory list is updated synchronously.
+        }
         @Override public void close() { logger.removeHandler(this); }
     }
 
@@ -508,6 +511,7 @@ class StoredValueFitTest {
                     assertThat(result.getTimestamp(1).toLocalDateTime()).isEqualTo(LocalDateTime.of(2026, 12, 28, 10, 0));
                 }
             }
+            default -> throw new AssertionError("Unexpected backend: " + kind);
         }
     }
 }

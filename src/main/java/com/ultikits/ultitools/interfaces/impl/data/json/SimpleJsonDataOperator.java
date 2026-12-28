@@ -232,14 +232,14 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
                     row = GSON.fromJson(reader, JsonObject.class);
                     entity = Objects.requireNonNull(entityReader.read(STORED, row));
+                } catch (EntityJsonReader.OutOfRange outside) {
+                    unreadable.add(dataFile);
+                    String field = row == null ? null : entityReader.failingMember(row, data -> STORED.fromJson(data, type));
+                    logUnreadable(dataFile, DataKeys.DATA_JSON_NUMBER_RANGE, Arg.string("field", Objects.toString(field, "?")));
+                    return;
                 } catch (Exception e) {
                     unreadable.add(dataFile);
-                    if (e instanceof EntityJsonReader.OutOfRange && row != null) {
-                        String field = entityReader.failingMember(row, data -> STORED.fromJson(data, type));
-                        logUnreadable(dataFile, DataKeys.DATA_JSON_NUMBER_RANGE, Arg.string("field", Objects.toString(field, "?")));
-                    } else {
-                        logUnreadable(dataFile, DataKeys.DATA_JSON_CORRUPTED);
-                    }
+                    logUnreadable(dataFile, DataKeys.DATA_JSON_CORRUPTED);
                     return;
                 }
                 String id;
