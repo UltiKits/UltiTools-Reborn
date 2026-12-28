@@ -410,4 +410,16 @@ class FileUtilsTest {
             assertThat(blocked.toFile().setWritable(true)).isTrue();
         }
     }
+
+    @Test
+    void unreadableChildReturnsFalseInsteadOfThrowing() throws IOException {
+        File child = java.nio.file.Files.createDirectory(tempDir.resolve("private")).toFile();
+        org.junit.jupiter.api.Assumptions.assumeTrue(child.setReadable(false, false));
+        try {
+            org.junit.jupiter.api.Assumptions.assumeFalse(child.canRead());
+            assertThat(FileUtils.deleteDirectory(tempDir.toFile())).isFalse();
+        } finally {
+            assertThat(child.setReadable(true)).isTrue();
+        }
+    }
 }

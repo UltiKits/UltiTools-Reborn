@@ -23,17 +23,29 @@ class CatalogueEventTest {
         return new MessageRenderer(ns -> catalogue, new FixedLocaleResolver(Locale.ENGLISH, Optional.empty()), logger);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"<hover:show_item:diamond_swrod>Sword</hover>", "<hover:show_item:'minecraft:stonne'>x</hover>",
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> badEvents() {
+        return java.util.stream.Stream.of("<hover:show_item:diamond:100>x</hover>", "<hover:show_item:diamond:0>x</hover>",
+            "<hover:show_item:air>x</hover>", "<hover:show_item:diamond:1:'minecraft:custom_nam':x>x</hover>",
+            "<click:suggest_command:'/a\n/b'>x</click>", "<click:open:x>x</click>",
+            "<hover:show_item:diamond_swrod>Sword</hover>", "<hover:show_item:'minecraft:stonne'>x</hover>",
             "<hover:show_entity:'minecraft:pigg':00000000-0000-0000-0000-000000000001>x</hover>",
-            "<click:open_url:'ftp://example.org'>x</click>", "<click:change_page:no>x</click>"})
-    void invalidEventsAreLiteralAndWarnOnce(String template) {
+            "<click:open_url:'ftp://example.org'>x</click>", "<click:change_page:no>x</click>")
+            .flatMap(tag -> java.util.stream.Stream.of(org.junit.jupiter.params.provider.Arguments.of(tag, true),
+                    org.junit.jupiter.params.provider.Arguments.of(tag, false)));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("badEvents")
+    void invalidEventsAreLiteralAndWarnOnce(String template, boolean withName) {
         MockBukkitHelper.ensureCleanState();
         MockBukkit.mock();
         try {
-            var renderer = renderer(template);
-            assertThat(renderer.render(Text.of(key), Locale.ENGLISH)).isEqualTo(Component.text(template));
-            assertThat(renderer.render(Text.of(key, Arg.string("unused", "a")), Locale.ENGLISH)).isEqualTo(Component.text(template));
+            var renderer = renderer("<green>Hi " + (withName ? "<name>" : "Alex") + " " + template);
+            Text message = withName ? Text.of(key, Arg.string("name", "Alex")) : Text.of(key);
+            for (int i = 0; i < 2; i++) {
+                assertThat(ComponentRuns.of(renderer.render(message, Locale.ENGLISH)))
+                        .isEqualTo("[Hi Alex " + template.replace("\n", "⏎") + "|green]");
+            }
             verify(logger).log(argThat((LogRecord record) -> record.getParameters()[0].equals(key.translationKey())
                     && record.getParameters()[1].equals("en")));
         } finally {
@@ -58,7 +70,9 @@ class CatalogueEventTest {
         MockBukkitHelper.ensureCleanState();
         MockBukkit.mock();
         try {
-            standardTagsStillWorkWithoutServer(template);
+            assertThat(renderer(template).render(Text.of(key), Locale.ENGLISH))
+                    .isEqualTo(MiniMessage.miniMessage().deserialize(template));
+            verifyNoInteractions(logger);
         } finally {
             MockBukkitHelper.safeUnmock();
         }

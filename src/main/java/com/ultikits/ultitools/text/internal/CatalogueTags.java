@@ -11,8 +11,10 @@ import org.bukkit.Registry;
 import org.jetbrains.annotations.Nullable;
 
 /** Keep the standard catalogue vocabulary, including tags unavailable in configuration text. */
-enum CatalogueTags implements TagResolver {
-    INSTANCE;
+final class CatalogueTags implements TagResolver {
+    private @Nullable RuntimeException failure;
+
+    @Nullable RuntimeException failure() { return failure; }
 
     @Override public boolean has(String name) { return TagResolver.standard().has(name); }
 
@@ -34,9 +36,19 @@ enum CatalogueTags implements TagResolver {
                 }
             }
             arguments.reset();
-            return TagResolver.standard().resolve(name, arguments, context);
+            Tag tag = TagResolver.standard().resolve(name, arguments, context);
+            if ("show_item".equals(action) && tag instanceof net.kyori.adventure.text.minimessage.tag.Inserting inserting
+                    && inserting.value().hoverEvent().value() instanceof net.kyori.adventure.text.event.HoverEvent.ShowItem item) {
+                if (item.count() < 1 || item.count() > 99 || item.item().equals(Key.key("minecraft:air"))
+                        || (Bukkit.getServer() != null && item.dataComponents().keySet().stream()
+                                .anyMatch(key -> Registry.DATA_COMPONENT_TYPE.get(key) == null))) {
+                    throw new IllegalArgumentException("Invalid hover item");
+                }
+            }
+            return tag;
         } catch (RuntimeException invalid) {
-            throw new IllegalArgumentException("Invalid " + name + " argument", invalid);
+            failure = invalid;
+            return null;
         }
     }
 
@@ -47,7 +59,8 @@ enum CatalogueTags implements TagResolver {
                 throw new IllegalArgumentException("Expected a web URL");
             }
         }
-        if ("open_file".equals(action) || ("run_command".equals(action) && value.chars().anyMatch(Character::isISOControl))) {
+        if ("open_file".equals(action) || (("run_command".equals(action) || "suggest_command".equals(action))
+                && value.chars().anyMatch(Character::isISOControl))) {
             throw new IllegalArgumentException("Unsupported click value");
         }
     }

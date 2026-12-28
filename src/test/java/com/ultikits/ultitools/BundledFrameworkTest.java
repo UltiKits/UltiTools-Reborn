@@ -1,5 +1,7 @@
 package com.ultikits.ultitools;
 
+import com.ultikits.ultitools.api.UltiToolsAPI;
+import static org.assertj.core.api.Assertions.assertThat;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,7 +42,7 @@ class BundledFrameworkTest {
     void connectDiagnosesSameCodeSource() {
         var plugin = mock(UltiTools.class);
         var failure = assertThrows(IllegalStateException.class,
-                () -> com.ultikits.ultitools.api.UltiToolsAPI.connect(plugin));
-        org.assertj.core.api.Assertions.assertThat(failure).hasMessageContainingAll("provided", "compileOnly");
+                () -> UltiToolsAPI.connect(plugin));
+        assertThat(failure).hasMessageContainingAll("provided", "compileOnly");
     }
 }

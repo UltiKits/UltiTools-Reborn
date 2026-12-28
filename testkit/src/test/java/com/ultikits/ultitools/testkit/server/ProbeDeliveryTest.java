@@ -30,6 +30,7 @@ class ProbeDeliveryTest {
         }
     }
 
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Install the fake network calls without starting Paper.
     private static void set(Object target, String name, Object value) throws ReflectiveOperationException {
         var field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);
