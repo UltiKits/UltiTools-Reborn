@@ -381,7 +381,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
     }
 
     /**
-     * {@link PlayerCacheSaver} hook: fired by {@link PlayerCacheManager#onPlayerQuit(UUID)}
+     * {@link PlayerCacheSaver} hook: fired by {@link PlayerCacheManager}
      * ("the quit sweep") for the quitting player -- before the generic {@code @PlayerCache}
      * field sweep removes the (by then already-empty) {@link #cooldowns} entry. Delegates to
      * the pre-existing {@link #clearCooldowns(UUID)} rather than re-deriving its predicate,

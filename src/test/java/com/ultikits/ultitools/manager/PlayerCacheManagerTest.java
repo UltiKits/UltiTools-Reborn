@@ -304,6 +304,31 @@ class PlayerCacheManagerTest {
     @DisplayName("Player Quit Cleanup")
     class Cleanup {
         @Test
+        void aBeanWithSeveralSaveMarkedFieldsIsStillCleanedFieldByField() {
+            class TwoCaches implements PlayerCacheSaver {
+                @PlayerCache(saveBeforeRemove = true) final Map<UUID, String> first = new HashMap<>();
+                @PlayerCache(saveBeforeRemove = true) final Map<UUID, String> second = new HashMap<>();
+                int calls;
+                int writes;
+
+                @Override public void savePlayerData(UUID id) {
+                    calls++;
+                    if (first.containsKey(id) && second.containsKey(id)) writes++;
+                }
+            }
+            var bean = new TwoCaches();
+            var player = UUID.randomUUID();
+            bean.first.put(player, "first");
+            bean.second.put(player, "second");
+            manager.registerBean(bean);
+            manager.onPlayerQuit(player);
+            assertThat(bean.calls).isEqualTo(2);
+            assertThat(bean.writes).isOne();
+            assertThat(bean.first).isEmpty();
+            assertThat(bean.second).isEmpty();
+        }
+
+        @Test
         @DisplayName("Removes player UUID from annotated map on quit")
         void removesFromAnnotatedMap() {
             TestService service = new TestService();

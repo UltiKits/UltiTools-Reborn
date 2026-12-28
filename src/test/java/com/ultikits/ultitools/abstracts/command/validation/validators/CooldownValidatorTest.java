@@ -775,9 +775,8 @@ class CooldownValidatorTest {
     /**
      * GEN-08 / D-03: {@link #cooldowns} is now registered with the live {@link
      * PlayerCacheManager} (lazy first-use, triggered from {@link CooldownValidator#validate}),
-     * so a quitting player's entry is pruned through the REAL quit path --
-     * {@link PlayerCacheManager#onPlayerQuit(UUID)}, the same method {@code PluginManager}'s
-     * {@code PlayerQuitEvent} listener calls -- rather than by calling {@link
+     * so {@link PlayerCacheManager#onPlayerQuit(UUID)} exercises both steps of the manager's
+     * cleanup together, without a direct call to {@link
      * CooldownValidator#clearCooldowns(UUID)} directly. These assertions fail on the
      * pre-migration build: nothing was ever registered, so {@code onPlayerQuit} had no tracked
      * field to sweep.

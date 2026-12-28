@@ -13,7 +13,8 @@ import java.util.UUID;
 public interface PlayerCacheSaver {
 
     /**
-     * Save any pending data for the given player before cache eviction.
+     * Save any pending data for the given player at {@code EventPriority.NORMAL}
+     * of {@code PlayerQuitEvent}, before cache eviction.
      * <p>
      * Called once per {@code @PlayerCache(saveBeforeRemove = true)} field of the implementing
      * bean. An exception or {@link Error} thrown here is logged as a WARNING by the framework and

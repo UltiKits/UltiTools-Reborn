@@ -127,7 +127,7 @@ class SystemLogHandlerSchedulerTest {
             // WARNING is streamed without an error report. Classify the original throwable directly,
             // without promoting its level or inventing execution frames.
             TriggerContext trigger = ReflectionUtil.invoke(handler, SystemLogHandler.class.getDeclaredMethod(
-                    "inferTriggerFromStackTrace", Throwable.class), warning.getThrown());
+                    "inferTriggerFromStackTrace", Throwable.class, String.class), warning.getThrown(), warning.getMessage());
             assertThat(trigger.getTriggerType()).isEqualTo(TriggerContext.TriggerType.SCHEDULED);
             assertThat(trigger.getTriggerDetail()).isEqualTo("Scheduler");
         } finally {
@@ -168,5 +168,27 @@ class SystemLogHandlerSchedulerTest {
         ArgumentCaptor<TriggerContext> trigger = ArgumentCaptor.forClass(TriggerContext.class);
         verify(collector).reportError(eq(failure), eq("Example"), trigger.capture());
         return trigger.getValue();
+    }
+
+    static class BrokenListener implements org.bukkit.event.Listener {
+        public void joined(PlayerJoinEvent event) { throw new IllegalStateException("listener failed"); }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Could not pass event PlayerJoinEvent to Example, PlayerJoinEvent", "other message, unknown"})
+    void listenerFailureUsesPaperEventName(String message, String detail) throws Exception {
+        var executor = org.bukkit.plugin.EventExecutor.create(
+                BrokenListener.class.getMethod("joined", PlayerJoinEvent.class), PlayerJoinEvent.class);
+        var listener = new org.bukkit.plugin.RegisteredListener(new BrokenListener(), executor,
+                org.bukkit.event.EventPriority.NORMAL, MockBukkit.createMockPlugin("Example"), false);
+        Throwable failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> listener.callEvent(new PlayerJoinEvent(server.addPlayer(), net.kyori.adventure.text.Component.text("joined"))));
+        LogRecord record = new LogRecord(Level.SEVERE, message);
+        record.setLoggerName("plugin.Example");
+        record.setThrown(failure);
+        SystemLogHandler.errorReportHandler(() -> collector, java.util.List.of()).publish(record);
+        TriggerContext trigger = capturedTrigger(failure);
+        assertThat(trigger.getTriggerType()).isEqualTo(TriggerContext.TriggerType.EVENT);
+        assertThat(trigger.getTriggerDetail()).isEqualTo(detail);
     }
 }

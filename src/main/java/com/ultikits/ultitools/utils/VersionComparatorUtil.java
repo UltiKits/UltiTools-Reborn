@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import java.math.BigInteger;
 import java.util.Locale;
 import java.util.Comparator;
 
@@ -116,8 +117,8 @@ public final class VersionComparatorUtil {
      */
     private static int compareSegment(String s1, String s2) {
         // Try comparing as numbers.
-        Integer n1 = parseIntOrNull(s1);
-        Integer n2 = parseIntOrNull(s2);
+        BigInteger n1 = parseIntOrNull(s1);
+        BigInteger n2 = parseIntOrNull(s2);
 
         if (n1 != null && n2 != null) {
             return n1.compareTo(n2);
@@ -142,9 +143,9 @@ public final class VersionComparatorUtil {
     /**
      * Parses an integer, returning null on failure.
      */
-    private static Integer parseIntOrNull(String s) {
+    private static BigInteger parseIntOrNull(String s) {
         try {
-            return Integer.parseInt(s);
+            return new BigInteger(s);
         } catch (NumberFormatException e) {
             return null;
         }

@@ -27,13 +27,14 @@ import java.lang.annotation.Target;
  * <b>Who can use it.</b> Module authors and developers of connected external plugins alike, on a singleton bean, as
  * for {@link OnReload}.
  * <p>
- * <b>When it runs.</b> On the server thread, after {@code AbstractConfigEntity.reload()} succeeded:
+ * <b>When it runs.</b> On the server thread, in the following cases:
  * <ul>
  *   <li>after a panel edit of that configuration file (the panel edits module configurations only);</li>
  *   <li>after the module or plugin itself called {@code reload()} on the configuration;</li>
  *   <li>during a reload of the whole module or plugin, once per method, when all its configurations, config-bound
  *       timings and messages are reloaded and before any {@link OnReload} method. If a configuration then fails to
  *       reload, the methods for those that did reload still run.</li>
+ *   <li>as of 7.14.1, also when such a reload only adds or removes files in a configuration directory of that class.</li>
  * </ul>
  * It runs whenever the file was read again, even if no value differs. It does not run for the first load at startup,
  * for a refused reload, for {@code save()} or for a value set in code.

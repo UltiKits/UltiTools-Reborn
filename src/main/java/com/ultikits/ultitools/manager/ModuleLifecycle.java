@@ -14,6 +14,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.server.PluginDisableEvent;
@@ -339,9 +340,21 @@ final class ModuleLifecycle {
         plugins.get().registerEvents(new Listener() {
             @EventHandler
             public void onPlayerQuit(PlayerQuitEvent event) {
-                CommandRuntime.playerQuit(event.getPlayer());
+                try {
+                    CommandRuntime.playerQuit(event.getPlayer());
+                } finally {
+                    // A failing command refusal must not let eviction run without a save.
+                    if (manager.playerCacheManager != null) {
+                        manager.playerCacheManager.saveOnQuit(event.getPlayer().getUniqueId());
+                    }
+                }
+            }
+
+            // Lower-priority quit listeners can still read the entries (#2108).
+            @EventHandler(priority = EventPriority.MONITOR)
+            public void onPlayerQuitEnd(PlayerQuitEvent event) {
                 if (manager.playerCacheManager != null) {
-                    manager.playerCacheManager.onPlayerQuit(event.getPlayer().getUniqueId());
+                    manager.playerCacheManager.removeOnQuit(event.getPlayer().getUniqueId());
                 }
             }
         }, plugins.get().getPlugin("UltiTools"));

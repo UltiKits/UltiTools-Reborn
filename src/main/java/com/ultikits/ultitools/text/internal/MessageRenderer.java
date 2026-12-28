@@ -82,10 +82,10 @@ public final class MessageRenderer {
             return Component.text(translated.key().translationKey());
         }
         String template = match.template();
+        CatalogueTags tags = new CatalogueTags();
         if (translated.args().isEmpty()) {
             try {
-                return catalogue.argumentFree(match, entry -> MiniMessage.builder().tags(TagResolver.standard())
-                        .build().deserialize(entry.template()));
+                return catalogue.argumentFree(match, entry -> parse(entry, translated.key(), tags, tags));
             } catch (RuntimeException malformed) {
                 reportFormat(translated.key(), match.locale(), "template", malformed);
                 return Component.text(template);
@@ -98,12 +98,19 @@ public final class MessageRenderer {
         }
         try {
             // Adventure gives the last-added resolver priority, including over built-in tags.
-            return MiniMessage.builder().tags(TagResolver.resolver(TagResolver.standard(), TagResolver.resolver(arguments)))
-                    .build().deserialize(template);
+            return parse(match, translated.key(), tags, TagResolver.resolver(tags, TagResolver.resolver(arguments)));
         } catch (RuntimeException malformed) {
             reportFormat(translated.key(), match.locale(), "template", malformed);
             return Component.text(template);
         }
+    }
+
+    private Component parse(Catalogue.Match match, MessageKey key, CatalogueTags tags, TagResolver resolver) {
+        Component result = MiniMessage.builder().tags(resolver).build().deserialize(match.template());
+        if (tags.failure() != null) {
+            reportFormat(key, match.locale(), "template", tags.failure());
+        }
+        return result;
     }
 
     private Component configText(ConfigText text, Locale locale) {

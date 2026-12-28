@@ -20,6 +20,7 @@ import java.util.List;
  * that failed (#595). As of 7.10.0 it also records every configuration problem the reload ran with: a value it
  * could not read and skipped or replaced by the declared default, an empty {@code @NotEmpty} list, set or map, a
  * violated {@code onViolation = USE_DEFAULT} constraint, and a warning from {@link AbstractConfigEntity#check} (#1855).
+ * As of 7.14.1 it also names files removed from configuration directories and new files that could not be loaded.
  * <p>
  * Record a part and carry on when the rest of the module still works. Throw instead when the reload
  * cannot continue at all: {@code reloadSelf()} then logs a failure line naming the module,
