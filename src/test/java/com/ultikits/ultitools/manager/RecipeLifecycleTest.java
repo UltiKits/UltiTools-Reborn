@@ -123,6 +123,9 @@ class RecipeLifecycleTest {
         private final List<String> calls = new ArrayList<>();
         private Recipe match;
         private ItemStack assembled;
+        private ItemStack[] lastGrid;
+        private boolean stopping;
+        private boolean savingFails;
 
         @Override public ItemCraftResult craftItemResult(ItemStack[] matrix, org.bukkit.World world) {
             assertThat(matrix).containsExactly(lastGrid);
@@ -131,15 +134,10 @@ class RecipeLifecycleTest {
             return result;
         }
 
-        private ItemStack[] lastGrid;
-
         @Override public Recipe getCraftingRecipe(ItemStack[] matrix, org.bukkit.World world) {
             lastGrid = matrix;
             return match;
         }
-
-        private boolean stopping;
-        private boolean savingFails;
 
         @Override public boolean isStopping() { return stopping; }
         @Override public void savePlayers() {
@@ -272,7 +270,9 @@ class RecipeLifecycleTest {
         try {
             Runnable detach = attach(moduleHost);
             try {
-                checkMail(registered);
+                GameMailService mail = RecipeRegistrar.mail;
+                assertThat(mail.isAvailable()).isFalse();
+                checkMail(registered, mail);
             } finally {
                 detach.run();
             }
@@ -281,11 +281,9 @@ class RecipeLifecycleTest {
         }
     }
 
-    private void checkMail(org.bukkit.plugin.Plugin registered) {
-        GameMailService mail = RecipeRegistrar.mail;
+    private void checkMail(org.bukkit.plugin.Plugin registered, GameMailService mail) {
         var registry = server.getServicesManager();
         UUID receiver = UUID.randomUUID();
-        assertThat(mail.isAvailable()).isFalse();
         var provider = mock(GameMailService.class);
         when(provider.isAvailable()).thenReturn(true);
         when(provider.sendMailTo(null, "admin", receiver, "gift", "body")).thenReturn(MailResult.SENT);
