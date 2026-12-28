@@ -85,6 +85,8 @@ reload:
   module_done: "模块 '<module>' 已重载。"
   module_failed: "模块 '<module>' 重载失败：<error>"
   language_pending: "config.yml 中的语言设置已从 <from> 改为 <to>；执行完整的 /ul reload 才会对所有模块生效"
+  files_removed: "已删除、不再使用的文件：<files>"
+  files_not_loaded: "新增但无法载入、没有使用的文件（原因见控制台）：<files>"
   hook_failed: "<hook> 执行失败：<error>"
   summary:
     failed: "重载失败 <failed:'0'> 个（共 <total:'0'> 个模块）：<modules>。每个失败的详情见控制台。"
