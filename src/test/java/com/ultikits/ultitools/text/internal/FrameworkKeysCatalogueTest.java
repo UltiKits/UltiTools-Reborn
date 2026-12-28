@@ -49,6 +49,8 @@ class FrameworkKeysCatalogueTest {
                 MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.module_done"),
                 MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.module_failed"),
                 MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.language_pending"),
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.files_removed"),
+                MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.files_not_loaded"),
                 MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.legacy_lang_folders"),
                 MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "startup.legacy_lang_folders_more")));
     }

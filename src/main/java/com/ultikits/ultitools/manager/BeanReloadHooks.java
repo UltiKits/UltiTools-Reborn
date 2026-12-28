@@ -93,6 +93,13 @@ public final class BeanReloadHooks {
         }
     }
 
+    /** The enclosing host reload will log the configuration report for this owner. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Owner tokens are compared by identity.
+    static boolean isDeferringFor(ConfigOwner owner) {
+        ActiveReload active = ACTIVE.get();
+        return active != null && active.deferring && active.ownerKey == owner.key();
+    }
+
     /** Called by a configuration after a successful reload. Runs its hooks now, or leaves them to the enclosing reload. */
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // Owner tokens are compared by identity.
     public static void configReloaded(ConfigOwner owner, AbstractConfigEntity config) {

@@ -35,6 +35,7 @@ import com.ultikits.testfixtures.externalconfig.InvalidReloadHookProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
 import com.ultikits.testfixtures.externalconfig.ProbeDurations;
+import com.ultikits.testfixtures.externalconfig.ProbeEndpoints;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
 import com.ultikits.testfixtures.externalconfig.ProbeRecords;
 import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
@@ -1363,6 +1364,31 @@ class ExternalTypedConfigTest {
         } finally {
             configs.unregisterAll(module);
         }
+    }
+
+    @Test
+    void directoryConfigurationFollowsItsFilesOnReload() throws Exception {
+        loadProbe(List.of(ProbeEndpoints.class));
+        Path directory = Files.createDirectories(folder.resolve("endpoints"));
+        Path first = Files.createFile(directory.resolve("first.yml"));
+        UltiToolsAPI.connect(plugin);
+        var host = owner(connectedAdapter());
+        var type = loader.loadClass(ProbeEndpoints.class.getName()).asSubclass(AbstractConfigEntity.class);
+        String reason = "removed files that are no longer in use: endpoints/first.yml";
+
+        Files.delete(first);
+        Path added = Files.createFile(directory.resolve("second.yml"));
+        assertThat(UltiToolsAPI.reload(plugin).getPartialReasons()).containsExactly(reason);
+        assertThat(configs.getConfigEntitiesForOwner(host, type)).extracting(AbstractConfigEntity::getConfigFilePath)
+                .containsExactly("endpoints/second.yml");
+        assertThat(Files.readString(added)).contains("# Probe endpoint documentation").doesNotContain("{config.endpoint}");
+
+        Files.createFile(first);
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        Files.delete(first);
+        var sender = mock(CommandSender.class);
+        new UltiToolsCommands().reloadPlugin(sender, NAME);
+        assertThat(commandReplies(sender)).singleElement().asString().contains("reloaded partially", reason);
     }
 
     @Test

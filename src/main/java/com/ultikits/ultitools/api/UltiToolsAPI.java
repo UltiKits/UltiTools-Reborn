@@ -85,6 +85,12 @@ public final class UltiToolsAPI {
     public static void connect(JavaPlugin plugin, Class<?>... additionalEntities) {
         UltiTools instance = UltiTools.getInstance();
         if (instance == null) {
+            var source = UltiTools.class.getProtectionDomain().getCodeSource();
+            if (plugin != null && source != null && source.getLocation() != null
+                    && source.equals(plugin.getClass().getProtectionDomain().getCodeSource())) {
+                throw new IllegalStateException("UltiTools is not loaded! Your plugin JAR bundles UltiTools-API. "
+                        + "Use provided (Maven) or compileOnly (Gradle) and install UltiTools separately.");
+            }
             throw new IllegalStateException("UltiTools is not loaded! If it is installed, it was disabled or did not start; the server log above says why. Otherwise declare UltiTools as a dependency: dependencies.server.UltiTools in paper-plugin.yml, or depend: [UltiTools] in plugin.yml");
         }
         ExternalPluginAdapter adapter;
