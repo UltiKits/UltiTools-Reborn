@@ -586,6 +586,25 @@ class PlayerTogglesTest {
         }
 
         @Test
+        void theSettingsPageOfTheOlderConnectionAndTheLoginDoNotUndoAChoice() {
+            Running running = start();
+            PlayerToggle fell = toggle(running, "Trees", "fell-tree", () -> true);
+            clock.advanceTicks(1); // Registering the first toggle looks for online players one tick later.
+            PlayerMock before = join(fell);
+            login(Result.ALLOWED);
+            await(running.toggles.reread(ALICE)); // Opening the page reads the row again.
+            await(fell.choose(ALICE, false));
+            assertThat(fell.reason(before)).isEqualTo(Reason.CHOSEN);
+            before.disconnect();
+            assertThat(answerInJoinListener(fell, this::joinAfterLogin)).isEqualTo("false CHOSEN");
+
+            await(fell.choose(ALICE, true));
+            await(running.toggles.reread(ALICE));
+            assertThat(fell.reason(before)).isEqualTo(Reason.CHOSEN);
+            assertThat(fell.isOn(before)).isTrue();
+        }
+
+        @Test
         void aPlayerWhoseChoicesCannotBeReadIsStillLetIn() {
             PlayerToggle fell = toggle(start(), "Trees", "fell-tree", () -> true);
             await(fell.choose(ALICE, false));
