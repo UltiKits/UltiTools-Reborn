@@ -11,7 +11,9 @@ import io.papermc.paper.registry.data.dialog.input.TextDialogInput;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import io.papermc.paper.registry.data.dialog.type.MultiActionType;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
@@ -32,13 +34,13 @@ public final class PaperDialogPresenter implements DialogPresenter {
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
         DialogBase base = DialogBase.builder(model.title())
-                .body(model.body().stream().map(DialogBody::plainMessage).toList())
+                .body(body(model).stream().map(DialogBody::plainMessage).toList())
                 .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
                 .canCloseWithEscape(model.escapeCloses())
                 .pause(false)
                 .afterAction(DialogBase.DialogAfterAction.CLOSE)
                 .build();
-        List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket)).toList();
+        List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {
             case NOTICE -> DialogType.notice(buttons.getFirst());
             case CONFIRMATION -> DialogType.confirmation(buttons.get(0), buttons.get(1));
@@ -48,19 +50,42 @@ public final class PaperDialogPresenter implements DialogPresenter {
         viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
     }
 
+    static List<Component> body(DialogModel model) {
+        if (model.status() == null && model.summary() == null) {
+            return model.body();
+        }
+        List<Component> lines = new ArrayList<>();
+        if (model.status() != null) {
+            lines.add(model.status());
+        }
+        if (model.summary() != null) {
+            lines.add(model.summary());
+        }
+        lines.addAll(model.body());
+        return lines;
+    }
+
+    static Component label(Component label, @Nullable Component detail) {
+        return detail == null ? label : Component.empty().append(label).append(Component.text(" · ")).append(detail);
+    }
+
     private static DialogType multiAction(DialogModel model, List<ActionButton> buttons, DialogTicket ticket) {
-        MultiActionType.Builder builder = DialogType.multiAction(buttons).columns(1);
+        MultiActionType.Builder builder = DialogType.multiAction(buttons).columns(model.columns());
         if (model.exit() != null) {
-            builder.exitAction(button(model.exit(), ticket));
+            builder.exitAction(button(model.exit(), ticket, 1));
         }
         return builder.build();
     }
 
-    private static ActionButton button(DialogModel.Button button, DialogTicket ticket) {
+    private static ActionButton button(DialogModel.Button button, DialogTicket ticket, int columns) {
         ButtonRole role = button.role();
-        ActionButton.Builder builder = ActionButton.builder(button.label())
+        ActionButton.Builder builder = ActionButton.builder(label(button.label(), button.detail()))
                 .action(DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
                         ClickCallback.Options.builder().uses(1).lifetime(Duration.ofHours(12)).build()));
+        // Three 100px buttons and two 2px gaps fit the standard 320px GUI scale threshold.
+        if (columns == 3) {
+            builder.width(100);
+        }
         if (button.tooltip() != null) {
             builder.tooltip(button.tooltip());
         }
@@ -72,7 +97,8 @@ public final class PaperDialogPresenter implements DialogPresenter {
             case DialogModel.Text text -> text(text);
             case DialogModel.Toggle toggle -> DialogInput.bool(toggle.key(), toggle.label()).initial(toggle.initial()).build();
             case DialogModel.Single single -> DialogInput.singleOption(single.key(), single.label(), single.options().stream()
-                    .map(option -> SingleOptionDialogInput.OptionEntry.create(option.id(), option.display(), option.initial())).toList()).build();
+                    .map(option -> SingleOptionDialogInput.OptionEntry.create(option.id(),
+                            label(option.display(), option.detail()), option.initial())).toList()).build();
             case DialogModel.Range range -> DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
                     .step(range.step()).initial(range.initial()).build();
             default -> throw new IllegalArgumentException("Unsupported dialog input");

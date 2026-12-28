@@ -919,6 +919,17 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can add an icon, summary and status
+to any dialog, set the confirmation button's tone, and choose one to three columns and a cancel
+label for a `Choice`. Plain dialogs show status, summary and body in that order and append
+option details with ` · `. They omit icons and tone colors. Keep essential information in text.
+Existing dialogs keep their defaults. Server operators need no configuration changes.
+
+As of 7.15.0, `ChoiceOption` has six record components instead of three. The original constructor,
+`of`, and accessors remain binary compatible. When recompiling, both kinds of developer must
+replace three-component record patterns with accessors or include `tone`, `icon` and `detail`
+after `tooltip`. These fields also participate in equality, hashing and string representation.
+
 ### Module loading and components (7.15)
 
 ## 7.14
