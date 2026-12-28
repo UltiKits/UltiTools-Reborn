@@ -1111,7 +1111,10 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 #### Commands and economy (7.14.1)
 
 - As of 7.14.1, case-insensitive completion uses `Locale.ROOT`. For example, a Turkish JVM previously omitted
-  `IRON_INGOT` for `iron_ing`. Operators, module authors and external plugin developers need no changes.
+  `IRON_INGOT` for `iron_ing`. The same locale-independent conversion applies to log level names,
+  `@ExceptionCatch` default value keywords, the `.jar` suffix check and pre-release labels. Results change only
+  where the JVM's default locale maps letters differently, as Turkish does for the `I` in `INFO`.
+  Operators, module authors and external plugin developers need no changes.
 - As of 7.14.1, when only a VaultUnlocked economy is registered, startup and first-use logs name the registering
   plugin instead of reporting a missing provider. The first-use warning begins `[UltiTools-API] Module '<name>'
   requested the unavailable economy service.` A request before registration still reports the state at that time and
@@ -1125,10 +1128,11 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 #### Messages (7.14.1)
 
 As of 7.14.1, a language file with an unknown hover item, entity or
-component name, an air item, a count outside 1–99, or an invalid web URL
-or command control character shows the affected tag literally instead of
-losing the message. Other formatting and arguments still render. Operators
-and both kinds of developer get one template warning per key and language.
+component name, an air item, a count outside 1–99, an invalid web URL,
+a `<click:open_file:...>` tag or a control character in a command
+shows the affected tag literally instead of losing the message. Other
+formatting and arguments still render. Operators and both kinds of
+developer get one template warning per key and language.
 Item component values are not validated and malformed values can still
 prevent delivery.
 
@@ -1161,6 +1165,11 @@ As of 7.14.1, listener error reports now identify the Paper event
 when available instead of reporting an unknown uncaught error. No action is required from operators or either kind of developer.
 
 #### Test kit (7.14.1)
+
+As of 7.14.1, new startup warnings about entity mappings, configuration values or duplicate listener
+registration can make `log.assertNoWarnings()` fail when testing modules and external plugins in process.
+Fix the reported problem first. If the test covers only a later action, check any expected startup warnings,
+call `log.clear()` just before that action and then call `log.assertNoWarnings()` after it.
 
 As of 7.14.1, a test player disconnect waits for packets already sent before
 closing the connection, avoiding a spurious delivery warning after death.
