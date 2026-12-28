@@ -919,21 +919,27 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces and messages (7.15)
 
-As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt after players enter
+As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
-`dialog-used` and offers the optional pack once per subsequent eligible connection. Existing
-configs default to `dialog-panel.mode: github` (GitHub release asset, skipped on snapshots).
+`dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper
+times out waiting for the client, the prompt can appear while the world is still loading.
+Existing configs default to `dialog-panel.mode: github` (GitHub release asset, skipped on snapshots).
 Players can decline. Until the pack loads, including after a download failure, dialogs stay
 plain. Three distinct download failures without a successful load pause offers until a restart
-or a mode or URL change. Players whose download failed are skipped until restart.
+or a change of mode or custom URL. Either action also lets players whose download failed
+receive an offer on their next connection.
 
 Server operators can set `custom` and `dialog-panel.url` to serve the identical ZIP from a
 public HTTP(S) URL, use `merged` after copying its complete `assets/ultitools` into their pack,
 or set `"off"` for plain dialogs. UltiTools skips offers when the server requires a pack.
-Use `merged` or `"off"` if another plugin enforces downloads. With `merged`, UltiTools draws
+Paper stores only the latest resource pack status for each connection. A plugin that kicks players
+on refusal or failure without checking the pack ID can act on the dialog pack's result.
+Use `merged` or `"off"` if such a plugin enforces downloads. With `merged`, UltiTools draws
 immediately. If the assets are missing or outdated, decorations disappear but panel spacing
 can remain. After `/ul reload`, colors and mode apply on the next display. A source change
 waits for a new connection to offer the pack. Reloading never removes installed packs.
+Quote hex colors in `dialog-panel.colors`, for example `panel: "#203040"`. Startup and each
+reload name invalid entries in the log and keep the default color for each affected entry.
 Three consecutive rendering errors disable panels until restart.
 
 Only recognized Java 26.3 clients qualify. A translating proxy can hide an older protocol

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.FrameworkConfigFile;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
@@ -60,7 +61,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             plugin.getServer().getPluginManager().registerEvents(delivery, plugin);
             return delivery;
         } catch (IOException | RuntimeException | LinkageError unavailable) {
-            plugin.getLogger().warning("Dialog panels unavailable. Using plain dialogs.");
+            plugin.getLogger().warning(diagnostic("Dialog panels unavailable. Using plain dialogs.", unavailable));
             return null;
         }
     }
@@ -78,10 +79,17 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     public void reload(ConfigurationSection config) {
         try {
-            PanelSettings next = PanelSettings.read(config, version, this::once);
+            PanelSettings next = PanelSettings.read(config, version, warn);
+            // Bukkit drops keys with no value, including unquoted hex colors parsed as comments.
+            FrameworkConfigFile.written(marker.resolveSibling("config.yml").toFile(), "dialog-panel", "colors")
+                    .keySet().forEach(name -> {
+                        String key = "dialog-panel.colors." + name;
+                        if (!config.isSet(key)) warn.accept("Missing value for " + key + ". Use a quoted '#RRGGBB'.");
+                    });
             PanelPresenter nextPanel = renderer.apply(next.theme());
             if (settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url())) {
                 connections.replaceAll((player, state) -> State.STOPPED);
+                failedDownloads.clear();
                 downloadFailures = 0;
             }
             settings = next;
@@ -89,7 +97,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         } catch (RuntimeException | LinkageError unavailable) {
             panel = null;
             connections.replaceAll((player, state) -> State.STOPPED);
-            once("Dialog panel settings could not be applied. Using plain dialogs.");
+            warn.accept(diagnostic("Dialog panel settings could not be applied. Using plain dialogs.", unavailable));
         }
     }
 
@@ -105,7 +113,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     @EventHandler
     public void loaded(PlayerClientLoadedWorldEvent event) {
         Player player = event.getPlayer();
-        if (!connections.replace(player, State.CANDIDATE, State.STOPPED) || event.isTimeout() || !canOffer()) return;
+        // Paper also fires this on timeout and will not fire it again for the late acknowledgment.
+        if (!connections.replace(player, State.CANDIDATE, State.STOPPED) || !canOffer()) return;
         try {
             if (!player.isOnline() || failedDownloads.contains(player.getUniqueId()) || !PanelClient.supported(player)) return;
             // Paper 26.3 disconnects on ANY decline when the server pack is required, before firing the event.
@@ -119,7 +128,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             player.addResourcePack(PanelPack.ID, settings.url(), hash.clone(), null, false);
         } catch (RuntimeException | LinkageError failure) {
             connections.replace(player, State.STOPPED);
-            once("Cannot offer the dialog panel pack. Using plain dialogs.");
+            once("Cannot offer the dialog panel pack. Using plain dialogs.", failure);
         }
     }
 
@@ -145,8 +154,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 if (!failedDownloads.add(player.getUniqueId()) || downloadFailures >= LIMIT) return;
                 downloadFailures++;
                 if (downloadFailures == LIMIT) {
-                    warn.accept("Panel downloads failed for three players. Offers paused until restart or a source change. "
-                            + "Try dialog-panel.mode custom or merged.");
+                    warn.accept("Dialog panel downloads failed for three players. Offers paused until restart or a source change. "
+                            + "Change dialog-panel.mode or the custom URL, reload and reconnect.");
                 }
             }
             default -> connections.put(player, State.STOPPED);
@@ -167,7 +176,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             try {
                 Files.createFile(marker);
             } catch (IOException | RuntimeException failure) {
-                once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog.");
+                once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog.", failure);
             }
         }
     }
@@ -185,7 +194,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             drawFailures = 0;
             return true;
         } catch (RuntimeException | LinkageError failure) {
-            once("Dialog panel rendering failed. Using plain dialogs.");
+            once("Dialog panel rendering failed. Using plain dialogs.", failure);
             drawFailures++;
             if (drawFailures == LIMIT) warn.accept("Dialog panels disabled after three rendering failures until restart.");
             return false;
@@ -193,7 +202,18 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     }
 
     private void once(String message) {
-        if (warnings.add(message)) warn.accept(message);
+        once(message, null);
+    }
+
+    private void once(String message, @Nullable Throwable failure) {
+        if (warnings.add(message)) warn.accept(failure == null ? message : diagnostic(message, failure));
+    }
+
+    private static String diagnostic(String message, Throwable failure) {
+        // Messages, causes and suppressed exceptions may contain dialog text or the download URL.
+        var result = new StringBuilder(message).append(' ').append(failure.getClass().getName());
+        for (var frame : failure.getStackTrace()) result.append("\n\tat ").append(frame);
+        return result.toString();
     }
 
     @Override

@@ -45,7 +45,11 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme) {
         } else if (overrides != null) {
             warn.accept("Invalid dialog-panel.colors. Using default colors.");
         }
-        return new PanelSettings(mode, url, PanelTheme.read(colors, warn));
+        PanelTheme theme = PanelTheme.read(colors, warn);
+        for (String name : colors.keySet()) {
+            if (!theme.colors().containsKey(name)) warn.accept("Unknown dialog-panel.colors." + name + ". Ignored.");
+        }
+        return new PanelSettings(mode, url, theme);
     }
 
     private static @Nullable String mirror(String address) {

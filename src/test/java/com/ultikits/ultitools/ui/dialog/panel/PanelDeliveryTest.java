@@ -84,6 +84,51 @@ class PanelDeliveryTest {
     }
 
     @Test
+    void settingsWarningsRepeatOncePerLoad() throws Exception {
+        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.url", "ftp://one");
+        config.set("dialog-panel.colors.primary", "red");
+        start();
+        config.set("dialog-panel.url", "example.org/two");
+        config.set("dialog-panel.colors.primary", "blue");
+        delivery.reload(config);
+        assertThat(warnings).filteredOn(m -> m.contains("primary")).hasSize(2);
+        assertThat(warnings).filteredOn(m -> m.contains("dialog-panel.url")).hasSize(2);
+        assertThat(warnings).hasSize(4);
+    }
+
+    @Test
+    void unquotedColorWarnsByNameEvenWhenBukkitDropsTheValue() throws Exception {
+        var path = dir.resolve("config.yml");
+        Files.writeString(path, "dialog-panel:\n  colors:\n    panel: #203040\n    text: '#ffffff'\n");
+        config.load(path.toFile());
+        config.setDefaults(YamlConfiguration.loadConfiguration(Path.of("src/main/resources/config.yml").toFile()));
+        assertThat(config.isSet("dialog-panel.colors.panel")).isFalse();
+        var themes = new ArrayList<PanelTheme>();
+        delivery = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> {
+            themes.add(theme);
+            return panel;
+        });
+        delivery.reload(config);
+        assertThat(themes.getFirst().colors().get("panel").value()).isEqualTo(0x172233);
+        assertThat(warnings).singleElement().asString().contains("colors.panel", "quote");
+    }
+
+    @Test
+    void firstFailureIncludesOnlyExceptionTypeAndFrames() {
+        config.set("dialog-panel.mode", "merged");
+        delivery.reload(config);
+        var p = player();
+        var cause = new IllegalArgumentException("https://example.org/private");
+        when(panel.tryShow(p, notice, ticket)).thenThrow(new IllegalStateException("player text", cause));
+        delivery.show(p, notice, ticket);
+        delivery.show(p, notice, ticket);
+        verify(plain, times(2)).show(p, notice, ticket);
+        assertThat(warnings).singleElement().asString().contains("IllegalStateException", "PanelDeliveryTest.java:")
+                .doesNotContain("player text", "example.org");
+    }
+
+    @Test
     void onlySuccessfulNonFormUseEnablesLaterJoinsIncludingAfterRestart() throws Exception {
         var first = player();
         delivery.show(first, form, ticket);
@@ -218,9 +263,11 @@ class PanelDeliveryTest {
         var fresh = player();
         enter(fresh);
         verify(fresh).addResourcePack(eq(PanelPack.ID), eq("https://example.com/a.zip"), any(), isNull(), eq(false));
+        load(reconnect);
+        noOffer(reconnect);
         quit(reconnect);
         enter(reconnect);
-        noOffer(reconnect);
+        verify(reconnect).addResourcePack(eq(PanelPack.ID), eq("https://example.com/a.zip"), any(), isNull(), eq(false));
     }
 
     @Test
@@ -264,7 +311,24 @@ class PanelDeliveryTest {
     }
 
     @Test
-    void requiredServerPackIdConflictTimeoutAndApiFailureNeverRetry() {
+    void worldLoadTimeoutOffersOnceAndLeavesTheOpenDialogAlone() {
+        use();
+        var slow = player();
+        join(slow);
+        delivery.show(slow, notice, ticket);
+        delivery.loaded(new PlayerClientLoadedWorldEvent(slow, true));
+        verify(slow).addResourcePack(eq(PanelPack.ID), any(), any(), isNull(), eq(false));
+        load(slow);
+        status(slow, Status.DECLINED);
+        verify(slow).addResourcePack(any(), any(), any(), any(), anyBoolean());
+        verify(plain, never()).dismiss(slow);
+        delivery.show(slow, notice, ticket);
+        verify(plain, times(2)).show(slow, notice, ticket);
+        verifyNoInteractions(panel);
+    }
+
+    @Test
+    void requiredServerPackIdConflictAndApiFailureNeverRetry() {
         use();
         var p = player();
         when(server.isResourcePackRequired()).thenReturn(true);
@@ -278,11 +342,6 @@ class PanelDeliveryTest {
         enter(conflict);
         noOffer(conflict);
         when(other.getId()).thenReturn(UUID.randomUUID());
-        var timeout = player();
-        join(timeout);
-        delivery.loaded(new PlayerClientLoadedWorldEvent(timeout, true));
-        load(timeout);
-        noOffer(timeout);
         var broken = player();
         doThrow(IllegalArgumentException.class).when(broken).addResourcePack(any(), any(), any(), any(), anyBoolean());
         enter(broken);

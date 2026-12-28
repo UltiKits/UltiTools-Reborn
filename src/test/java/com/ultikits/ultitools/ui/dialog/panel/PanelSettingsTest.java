@@ -30,6 +30,17 @@ class PanelSettingsTest {
     }
 
     @Test
+    void unknownColorNamesAreReportedWithoutChangingDefaults() {
+        var config = new YamlConfiguration();
+        config.set("dialog-panel.colors.pannel", "#203040");
+        config.set("dialog-panel.colors.Panel", "#203040");
+        var messages = new java.util.ArrayList<String>();
+        var settings = PanelSettings.read(config, "7.15.0", messages::add);
+        assertThat(settings.theme().colors().get("panel").value()).isEqualTo(0x172233);
+        assertThat(messages).hasSize(2).anyMatch(m -> m.contains("pannel")).anyMatch(m -> m.contains("Panel"));
+    }
+
+    @Test
     void invalidOverridesAreLocalAndTheAddressStaysOutOfWarnings() {
         var config = new YamlConfiguration();
         var messages = new java.util.ArrayList<String>();

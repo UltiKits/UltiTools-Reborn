@@ -237,19 +237,20 @@ ultipanel:
     # 面板是否可以新建、修改、删除和手动运行定时任务。关闭后，已有的任务照常运行。
     schedule: false
 
-# After the first non-form dialog, offer an optional panel pack on later joins.
-# 首次打开非表单对话框后，玩家下次进服时可选择下载面板资源包。
+# Dialog panels add backgrounds and borders. Offer this optional pack on joins after the first non-form dialog.
+# 对话框面板给对话框加上底色和边框。首次打开非表单对话框后，玩家下次进服时可选择下载对话框面板资源包。
+# ZIP: https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-1.zip
 dialog-panel:
   # github: GitHub release ZIP (skipped on snapshots). custom: mirror the identical ZIP at url.
   # merged: include assets/ultitools in your pack. "off": plain dialogs. Use merged for required packs.
   # github 从发布页下载（快照版跳过），custom 从 url 下载原样 ZIP。
-  # merged 表示已把 assets/ultitools 合入自己的包，"off" 关闭面板。强制资源包的服请用 merged。
+  # merged 表示已把 assets/ultitools 合入自己的包，"off" 关闭对话框面板。强制资源包的服请用 merged。
   mode: "github"
   # Direct HTTP(S) link for custom mode. Players can see it. Do not include secrets.
   # custom 模式的 HTTP(S) 直链，玩家可见，请勿带密钥。
   url: ""
-  # Override any color with a quoted hex value. Example: colors: {panel: "#203040"}
-  # 用带引号的十六进制颜色逐项覆盖，例如 colors: {panel: "#203040"}。默认值如下。
+  # Quote hex colors or YAML treats # as a comment. Example: colors: {panel: "#203040"}
+  # 十六进制颜色必须加引号，否则 YAML 会把 # 后的内容当成注释。例如 colors: {panel: "#203040"}。默认值如下。
   # panel #172233, border #55cfc2, text #ffffff, secondary #d0dbea, default #344966,
   # primary #305ecc, success #17654f, warning #865118, danger #9e3547, info #226385.
   colors: {}
