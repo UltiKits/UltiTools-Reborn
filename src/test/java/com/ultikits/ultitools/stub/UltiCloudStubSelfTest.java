@@ -1245,7 +1245,7 @@ class UltiCloudStubSelfTest {
     }
 
     /** A Java-WebSocket client that queues every text frame and records how the connection closed. */
-    static final class AgentClient extends WebSocketClient {
+    final class AgentClient extends WebSocketClient {
         private final BlockingQueue<String> texts = new LinkedBlockingQueue<>();
         private final CountDownLatch closed = new CountDownLatch(1);
         private volatile int closeCode = -1;
@@ -1288,7 +1288,7 @@ class UltiCloudStubSelfTest {
 
         String nextText(long timeoutMs) throws InterruptedException {
             String text = texts.poll(timeoutMs, TimeUnit.MILLISECONDS);
-            assertThat(text).as("a text frame within %d ms", timeoutMs).isNotNull();
+            assertThat(text).as(() -> "a text frame within " + timeoutMs + " ms\n" + stub.accessLog().text()).isNotNull();
             return text;
         }
 

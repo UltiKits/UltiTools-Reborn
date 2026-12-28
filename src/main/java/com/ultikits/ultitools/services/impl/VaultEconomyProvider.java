@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.services.impl;
 
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -205,7 +206,7 @@ public final class VaultEconomyProvider implements EconomyProvider {
             return "coins";
         }
         RegisteredServiceProvider<Economy> registration = Bukkit.getServicesManager().getRegistration(Economy.class);
-        return registration == null ? "coins" : registration.getProvider().currencyNameSingular();
+        return registration == null ? "coins" : Objects.requireNonNullElse(registration.getProvider().currencyNameSingular(), "coins");
     }
 
     @Override
@@ -214,6 +215,6 @@ public final class VaultEconomyProvider implements EconomyProvider {
             return "coins";
         }
         RegisteredServiceProvider<Economy> registration = Bukkit.getServicesManager().getRegistration(Economy.class);
-        return registration == null ? "coins" : registration.getProvider().currencyNamePlural();
+        return registration == null ? "coins" : Objects.requireNonNullElse(registration.getProvider().currencyNamePlural(), "coins");
     }
 }

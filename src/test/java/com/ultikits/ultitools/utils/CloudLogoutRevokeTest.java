@@ -31,7 +31,7 @@ import java.util.logging.Logger;
 import org.bukkit.command.ConsoleCommandSender;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
-import org.java_websocket.server.WebSocketServer;
+import com.ultikits.ultitools.stub.TestWebSocketServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -424,7 +424,7 @@ class CloudLogoutRevokeTest {
         }
     }
 
-    private final class Gateway extends WebSocketServer {
+    private final class Gateway extends TestWebSocketServer {
         final CountDownLatch started = new CountDownLatch(1);
         final AtomicInteger opens = new AtomicInteger();
         Gateway() { super(new InetSocketAddress("127.0.0.1", 0), 1); }
