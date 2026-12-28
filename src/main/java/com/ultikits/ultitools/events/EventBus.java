@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -46,6 +47,7 @@ public class EventBus {
     private final Object namedRegistrationLock = new Object();
 
     private final ThreadPoolExecutor asyncPool;
+    private final Set<String> shutdownWarnings = ConcurrentHashMap.newKeySet();
 
     /**
      * The module instance the framework is loading on this thread, if any (#506): set by
@@ -65,12 +67,29 @@ public class EventBus {
                     t.setDaemon(true);
                     return t;
                 },
-                new ThreadPoolExecutor.CallerRunsPolicy()
+                (task, pool) -> {
+                    if (pool.isShutdown()) {
+                        warnShutdown(task);
+                    } else {
+                        task.run();
+                    }
+                }
         );
         asyncPool.allowCoreThreadTimeOut(true);
     }
 
-    /** Keep CallerRunsPolicy for saturated background producers, never for the server thread. */
+    private record Delivery(Class<?> type, Runnable dispatch) implements Runnable {
+        @Override public void run() { dispatch.run(); }
+    }
+
+    private void warnShutdown(Runnable task) {
+        Class<?> type = ((Delivery) task).type();
+        if (shutdownWarnings.add(type.getName())) {
+            LOGGER.warning("[EventBus] Dropped async event " + type.getName() + " during shutdown. Use publish() for teardown.");
+        }
+    }
+
+    /** Keep inline dispatch for saturated background producers, never for the server thread. */
     static final class DispatchQueue extends LinkedBlockingQueue<Runnable> {
         private static final int SOFT_LIMIT = 256;
         private static final long WARNING_INTERVAL = TimeUnit.SECONDS.toNanos(30);
@@ -92,7 +111,7 @@ public class EventBus {
                     return false;
                 }
                 if (!super.offer(task)) {
-                    // Returning false here would invoke CallerRunsPolicy on the server thread.
+                    // Returning false here would run the task inline on the server thread.
                     throw new RejectedExecutionException("Async event queue capacity exhausted");
                 }
                 long now = System.nanoTime();
@@ -248,7 +267,13 @@ public class EventBus {
 
         private void add(HandlerEntry entry) {
             this.entry = entry;
-            handlers.computeIfAbsent(eventType, type -> new CopyOnWriteArrayList<>()).add(entry);
+            handlers.computeIfAbsent(eventType, type -> {
+                if (org.bukkit.event.Cancellable.class.isAssignableFrom(type) && !Cancellable.class.isAssignableFrom(type)) {
+                    LOGGER.warning("[EventBus] " + type.getName() + " implements org.bukkit.event.Cancellable. Use "
+                            + Cancellable.class.getName() + " for ignoreCancelled.");
+                }
+                return new CopyOnWriteArrayList<>();
+            }).add(entry);
         }
 
         @Override
@@ -463,6 +488,8 @@ public class EventBus {
      * publication queues and can increase memory use. Other publishers run the handlers inline.
      * A queued event skips handlers removed before dispatch and never targets later registrations.
      * Cancellable events are rejected — cancellation is only meaningful for sync dispatch.
+     * Shutdown drops async deliveries and warns once per event type with subscribers. Use {@link #publish}
+     * in {@code onUnregister()} and {@code @PreDestroy} while recipients are still registered.
      *
      * @throws RejectedExecutionException if the server thread reaches the queue's physical capacity
      */
@@ -477,14 +504,14 @@ public class EventBus {
         }
         // A blocked worker must not keep the subscriber's entire module alive through its backlog.
         var recipients = sorted.stream().map(WeakReference::new).toList();
-        asyncPool.submit(() -> {
+        asyncPool.execute(new Delivery(event.getClass(), () -> {
             for (var recipient : recipients) {
                 HandlerEntry entry = recipient.get();
                 if (entry != null && handlers.get(entry.getEventType()).contains(entry)) {
                     invokeHandler(entry, event);
                 }
             }
-        });
+        }));
     }
 
     /**
@@ -495,10 +522,10 @@ public class EventBus {
         asyncPool.shutdown();
         try {
             if (!asyncPool.awaitTermination(5, TimeUnit.SECONDS)) {
-                asyncPool.shutdownNow();
+                asyncPool.shutdownNow().forEach(this::warnShutdown);
             }
         } catch (InterruptedException e) {
-            asyncPool.shutdownNow();
+            asyncPool.shutdownNow().forEach(this::warnShutdown);
             Thread.currentThread().interrupt();
         }
     }
@@ -527,7 +554,7 @@ public class EventBus {
             } else {
                 entry.getMethod().invoke(entry.getInstance(), event);
             }
-        } catch (Exception e) {
+        } catch (Exception | Error e) {
             String handlerDesc = entry.isProgrammatic()
                     ? "programmatic handler"
                     : entry.getInstance().getClass().getName() + "#" + entry.getMethod().getName();
