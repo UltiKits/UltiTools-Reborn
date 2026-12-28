@@ -969,8 +969,48 @@ class ConditionValueParityTest {
         @Column("credit") @SerializedName("debit") int credit;
     }
 
+    @Table("cached_accounts")
+    static class CachedAccount extends BaseDataEntity<String> {
+        @Column("balance") int balance;
+        @Column("points") int points;
+        @Column("amount") @SerializedName("cached") int amount;
+        @Column("memo") String note;
+        @Column("display") @SerializedName("balance") transient String display = "12";
+        @Column("baseline") @SerializedName("points") static int baseline;
+        @Column("cached") transient int cached;
+    }
+
     abstract class RelationalContract extends Contract {
         HikariDataSource pool;
+
+        @Test
+        void excludedFieldsCannotOverwriteBoundMembers() throws Exception {
+            RelationalTestEngines.dropTableIfExists(pool, "cached_accounts");
+            try {
+                DataOperator<CachedAccount> rows = operator() instanceof SQLiteDataOperator<?>
+                        ? new SQLiteDataOperator<>(pool, CachedAccount.class) : new MysqlDataOperator<>(pool, CachedAccount.class);
+                CachedAccount sample = new CachedAccount();
+                sample.setId("a");
+                sample.balance = 99;
+                sample.points = 98;
+                sample.amount = 97;
+                rows.insert(sample);
+
+                CachedAccount read = rows.getById("a");
+                read.note = "updated";
+                rows.update(read);
+                CachedAccount saved = rows.getById("a");
+                assertSoftly(softly -> {
+                    softly.assertThat(saved.balance).isEqualTo(99);
+                    softly.assertThat(saved.points).isEqualTo(98);
+                    softly.assertThat(saved.amount).isEqualTo(97);
+                    softly.assertThat(saved.note).isEqualTo("updated");
+                    softly.assertThatCode(() -> rows.update("display", "text", "a")).doesNotThrowAnyException();
+                });
+            } finally {
+                RelationalTestEngines.dropTableIfExists(pool, "cached_accounts");
+            }
+        }
 
         @Test
         void renamedFieldsSurviveSqlReadsAndSaves() throws Exception {
