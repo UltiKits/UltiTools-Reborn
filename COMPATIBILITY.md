@@ -937,6 +937,25 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Configuration (7.14.1)
 
+- As of 7.14.1, `/ul reload` checks registered configuration directories such as `@ConfigEntity("kits")` for added
+  and removed files. Previously, a deleted file stayed in the list with its declared defaults and new files went
+  unnoticed until a restart or another registration. Single-file configurations work as before.
+  - **Operators** can add, rename or remove `.yml` files and run `/ul reload`. The partial reload report names
+    removed files and new files that could not be loaded. The console lists successful additions. Each list shows
+    up to ten paths and a count of any others. A new file that fails to load stays out of use until you fix it
+    and reload. Missing settings are added as at startup. Removing the directory drops its entries without
+    recreating it. Files bundled with a module can return at the next start.
+  - **Module authors and external plugin developers** can use `@OnConfigChange` even when a reload only adds or
+    removes files. A removed object keeps its last values and stops receiving reloads and change notifications.
+    Restoring the file creates a new object. Injected references and bindings such as `@Scheduled` and `@CmdCD`
+    still use the old object until restart. Saving the old object can recreate the file.
+  - **Module authors** can still register the directory again in `onReload`. Registering the same class again now
+    skips new files that fail to load and logs a warning. Refresh lists from `getConfigs` in `onReload` or
+    `@OnConfigChange`. To detect additions, compare with a copy from before the reload. For a removed path,
+    `getConfig(path, type)` returns `null` and `saveConfig(path, type)` throws `IllegalStateException`.
+  - **Known limitation** — A file that cannot be read at startup still produces an entry with the declared defaults.
+    Its settings return `false` from `isPresentInFile`.
+
 #### Events and listeners (7.14.1)
 
 #### Commands and economy (7.14.1)

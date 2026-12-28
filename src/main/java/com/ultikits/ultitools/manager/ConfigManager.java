@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.manager.ManagerKeys.RELOAD_FILES_NOT_LOADED;
+import static com.ultikits.ultitools.manager.ManagerKeys.RELOAD_FILES_REMOVED;
+
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
@@ -19,6 +22,9 @@ import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
@@ -53,7 +59,24 @@ public class ConfigManager {
     private final Map<Object, Map<String, AbstractConfigEntity>> pluginConfigMap = new IdentityHashMap<>();
     private final ThreadLocal<InitializationBatch> initializationBatch = new ThreadLocal<>();
 
+    private static final int PATHS_LISTED = 10;
+    /** The directories each host token registered, so that a reload can bring them up to date with their files. */
+    private final Map<Object, Map<File, ConfigDirectory>> configDirectories = new IdentityHashMap<>();
+    /** What the last reload of each host token has to report about its directories. */
+    private final Map<Object, List<String>> directoryNotes = new IdentityHashMap<>();
+
+    /** The owner a directory was registered with, and the class that loads its files. */
+    private record ConfigDirectory(ConfigOwner owner, Class<? extends AbstractConfigEntity> type) { }
+
+    private Map<File, ConfigDirectory> registeredDirectories(ConfigOwner owner) {
+        return configDirectories.getOrDefault(owner.key(), Map.of());
+    }
+    private static String registeredPath(ConfigOwner owner, File file) {
+        return file.getPath().replace(owner.configFolder() + File.separator, "").replace('\\', '/');
+    }
+
     private static final class InitializationBatch {
+        private final Map<Object, Map<File, ConfigDirectory>> directories = new IdentityHashMap<>();
         private int depth;
         private final Map<Object, Map<String, AbstractConfigEntity>> before = new IdentityHashMap<>();
         private final Set<AbstractConfigEntity> entities = new LinkedHashSet<>();
@@ -287,8 +310,9 @@ public class ConfigManager {
         return path.toAbsolutePath().normalize();
     }
 
-    private static boolean isConfigDirectory(ConfigOwner owner, File file) {
-        if (file.isDirectory()) { return true; }
+    private boolean isConfigDirectory(ConfigOwner owner, File file) {
+        // A registered directory that is gone has no entries. It never becomes a single file of that name.
+        if (file.isDirectory() || registeredDirectories(owner).containsKey(file)) { return true; }
         HostInitialization startup = startupFor(owner.key());
         if (startup == null || file.exists()) { return false; }
         Path folder = startupPath(file.toPath());
@@ -298,7 +322,12 @@ public class ConfigManager {
     private static Set<File> configDirectoryEntries(ConfigOwner owner, File file) {
         Set<File> entries = new LinkedHashSet<>();
         if (file.isDirectory()) {
-            Arrays.stream(file.listFiles()).filter(File::isFile).forEach(entries::add);
+            File[] children = file.listFiles();
+            if (children == null) {
+                throw new ConfigurationException(ErrorCode.CONFIG_LOAD_FAILED, "Cannot list the configuration directory '"
+                        + registeredPath(owner, file) + "'. Check that the server may read it.");
+            }
+            Arrays.stream(children).filter(File::isFile).forEach(entries::add);
         }
         HostInitialization startup = startupFor(owner.key());
         if (startup != null) {
@@ -358,6 +387,8 @@ public class ConfigManager {
         }
         if (--batch.depth != 0) { return; }
         initializationBatch.remove();
+        batch.directories.forEach((key, directories) ->
+                configDirectories.computeIfAbsent(key, unused -> new HashMap<>()).putAll(directories));
         for (AbstractConfigEntity entity : batch.entities) {
             try { entity.flushInitializationWrite(); }
             catch (IOException failure) {
@@ -374,6 +405,8 @@ public class ConfigManager {
      * class keep their values and receive future reloads. If a file is deleted and recreated
      * between calls, it looks like an ordinary edit. Call {@link AbstractConfigEntity#reload()}
      * on the retained instance to read the replacement.
+     * As of 7.14.1, {@code /ul reload} also picks up additions and removals in registered directories.
+     * Registering the same directory and class again leaves out new files that cannot be loaded and logs a warning.
      *
      * @param ultiToolsPlugin UltiTools module
      * @param configEntity    Config entity
@@ -433,6 +466,8 @@ public class ConfigManager {
                     pluginConfigMap.get(owner.key()).remove(path);
                 }
             }
+            ConfigDirectory known = registeredDirectories(owner).get(file);
+            boolean again = known != null && known.type() == configEntity.getClass();
             for (File listFile : entries) {
                 if (!listFile.getName().endsWith(".yml")) {
                     continue;
@@ -444,9 +479,13 @@ public class ConfigManager {
                 // every earlier file's entity stayed registered, un-rolled-back. Construction is
                 // now inside the guarded region too.
                 try {
-                    String path = listFile.getPath().replace(folder + File.separator, "").replace('\\', '/');
+                    String path = registeredPath(owner, listFile);
                     AbstractConfigEntity existing = registeredBeforeThisCall.get(path);
                     if (existing != null && existing.getClass() == configEntity.getClass()) {
+                        continue;
+                    }
+                    if (existing == null && again) {
+                        loadNewFile(known, path); // as a reload does: a refused file must not fail the module's onReload
                         continue;
                     }
                     addConfigEntity(owner, ReflectionUtil.newInstance(configEntity.getClass(), path), registry);
@@ -455,6 +494,8 @@ public class ConfigManager {
                     throw e;
                 }
             }
+            initializationBatch.get().directories.computeIfAbsent(owner.key(), unused -> new HashMap<>())
+                    .put(file, new ConfigDirectory(owner, configEntity.getClass()));
         } else {
             addConfigEntity(owner, configEntity, registry);
         }
@@ -745,13 +786,17 @@ public class ConfigManager {
     void unregisterAllForOwner(ConfigOwner owner) {
         if (!permitsConfigThreadForOwner(owner, "unregisterAll") || owner == null) { return; }
         pluginConfigMap.remove(owner.key());
+        configDirectories.remove(owner.key());
+        directoryNotes.remove(owner.key());
     }
 
     Set<UltiToolsPlugin> registeredOwners(Class<?> moduleClass) {
         requireConfigThread(null, "registeredOwners");
         Set<UltiToolsPlugin> owners = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Object key : pluginConfigMap.keySet()) {
-            if (key instanceof UltiToolsPlugin owner && owner.getClass() == moduleClass) { owners.add(owner); }
+        for (var registry : List.of(pluginConfigMap, configDirectories)) {
+            for (Object key : registry.keySet()) {
+                if (key instanceof UltiToolsPlugin owner && owner.getClass() == moduleClass) { owners.add(owner); }
+            }
         }
         return owners;
     }
@@ -769,6 +814,9 @@ public class ConfigManager {
 
     /**
      * Reload all configs.
+     * As of 7.14.1, first update each registered directory. Drop entries whose files are gone, load new
+     * {@code .yml} files and warn about new files that could not be loaded. If the reload fails, restore
+     * the previous list of configurations.
      * <p>
      * Since 6.3.0 (#589) a configuration that fails to reload is not logged and skipped: the failure
      * propagates, so the module's reload reports it ({@code /ul reload <name>} replies that the module
@@ -787,18 +835,103 @@ public class ConfigManager {
 
     void reloadConfigsForOwner(ConfigOwner owner) {
         if (!permitsConfigThreadForOwner(owner, "reloadConfigs") || owner == null) { return; }
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(owner.key());
-        if (configMap == null) {
+        if (!configDirectories.containsKey(owner.key())) {
+            var entities = pluginConfigMap.get(owner.key());
+            if (entities != null) { AtomicConfigWriter.withDirectoryMaintenance(() -> reloadEntities(entities.values())); }
             return;
         }
-        AtomicConfigWriter.withDirectoryMaintenance(() -> reloadEntities(configMap.values()));
+        directoryNotes.remove(owner.key());
+        AtomicConfigWriter.withDirectoryMaintenance(() -> reloadHost(owner));
     }
 
-    /** What the owner's configurations warned about in their last load, one line each, for the reload report. */
+    /** Brings the registered directories up to date with their files, then reloads the configurations that remain. */
+    private void reloadHost(ConfigOwner owner) {
+        Map<String, AbstractConfigEntity> before = snapshotRegisteredEntities(owner.key());
+        Set<String> refused = new TreeSet<>();
+        Map<String, AbstractConfigEntity> now;
+        boolean reloaded = false;
+        try {
+            // First, so that the change listeners of the remaining configurations already see the new list.
+            new TreeMap<>(registeredDirectories(owner)).forEach((folder, directory) -> readAgain(folder, directory, refused));
+            now = snapshotRegisteredEntities(owner.key());
+            reloadEntities(now.keySet().stream().filter(before::containsKey).map(now::get).toList());
+            reloaded = true;
+        } finally {
+            if (!reloaded) { rollBackRegisteredEntities(owner.key(), before); }
+        }
+        Set<String> removed = new TreeSet<>(before.keySet());
+        removed.removeAll(now.keySet());
+        Set<String> added = new TreeSet<>(now.keySet());
+        added.removeAll(before.keySet());
+        if (!added.isEmpty()) { LOGGER.info(owner.diagnosticLabel() + " loaded new configuration files: " + listed(added)); }
+        noteDirectories(owner, RELOAD_FILES_REMOVED, removed);
+        noteDirectories(owner, RELOAD_FILES_NOT_LOADED, refused);
+        // Without this, dropping the only file or loading the first one would run no @OnConfigChange method.
+        removed.forEach(path -> BeanReloadHooks.configReloaded(owner, before.get(path)));
+        added.forEach(path -> BeanReloadHooks.configReloaded(owner, now.get(path)));
+    }
+
+    /** Drops the entries of one registered directory whose file is gone and loads the files that have no entry. */
+    private void readAgain(File folder, ConfigDirectory directory, Set<String> refused) {
+        ConfigOwner owner = directory.owner();
+        Set<File> entries = configDirectoryEntries(owner, folder);
+        Map<String, AbstractConfigEntity> registered = snapshotRegisteredEntities(owner.key());
+        registered.forEach((path, entity) -> {
+            File file = new File(owner.configFolder(), path);
+            // Follows a link, as the load does. A path that cannot be checked is not proof of deletion.
+            if (entity.getClass() == directory.type() && folder.equals(file.getParentFile())
+                    && !entries.contains(file) && Files.notExists(file.toPath())) {
+                pluginConfigMap.get(owner.key()).remove(path);
+            }
+        });
+        for (File file : entries) {
+            String path = registeredPath(owner, file);
+            if (path.endsWith(".yml") && !registered.containsKey(path) && !loadNewFile(directory, path)) { refused.add(path); }
+        }
+    }
+
+    /** Loads one file that appeared after its directory was registered. A file that cannot be loaded is left out. */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // one new file's failure must not stop the others
+    private boolean loadNewFile(ConfigDirectory directory, String path) {
+        ConfigOwner owner = directory.owner();
+        try {
+            AbstractConfigEntity entity = ReflectionUtil.newInstance(directory.type(), path);
+            addConfigEntity(owner, entity, ConverterRegistry.forOwner(owner));
+            if (!entity.isLastLoadUnparseable() || entity.isProtectedByFailedInitializationWrite()) { return true; }
+            pluginConfigMap.get(owner.key()).remove(path); // the load has logged why the file cannot be read
+        } catch (RuntimeException failure) {
+            Throwable cause = failure;
+            // A module can supply a cycle or a throwing getCause().
+            for (int depth = 0; depth < 32; depth++) {
+                Throwable next = Diagnostic.causeOf(cause);
+                if (next == null) { break; }
+                cause = next;
+            }
+            // Only the framework's own messages redact secrets.
+            LOGGER.warning(owner.diagnosticLabel() + " did not load the new configuration file '" + path
+                    + "' and runs without it. Fix the file, then run /ul reload; no restart is needed. Cause: "
+                    + (failure instanceof ConfigurationException ? Diagnostic.descriptionOf(failure) : cause.getClass().getName()));
+        }
+        return false;
+    }
+
+    private void noteDirectories(ConfigOwner owner, MessageKey key, Set<String> paths) {
+        if (!paths.isEmpty()) {
+            directoryNotes.computeIfAbsent(owner.key(), unused -> new ArrayList<>())
+                    .add(FrameworkMessages.plain(key, Arg.string("files", listed(paths))));
+        }
+    }
+
+    private static String listed(Set<String> paths) {
+        String first = String.join(", ", paths.stream().limit(PATHS_LISTED).toList());
+        return paths.size() <= PATHS_LISTED ? first : first + ", +" + (paths.size() - PATHS_LISTED);
+    }
+
+    /** What the owner's directories and configurations have to report about their last load, one line each. */
     List<String> loadWarningsForOwner(ConfigOwner owner) {
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(owner.key());
-        return configMap == null ? List.of()
-                : configMap.values().stream().flatMap(entity -> entity.loadWarnings().stream()).toList();
+        List<String> warnings = new ArrayList<>(directoryNotes.getOrDefault(owner.key(), List.of()));
+        snapshotRegisteredEntities(owner.key()).values().forEach(entity -> warnings.addAll(entity.loadWarnings()));
+        return warnings;
     }
 
     private static void reloadEntities(Collection<AbstractConfigEntity> entities) {

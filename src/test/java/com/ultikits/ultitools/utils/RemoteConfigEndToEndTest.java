@@ -48,6 +48,8 @@ class RemoteConfigEndToEndTest {
     Path root;
     private Path file;
     private ChatConfig entity;
+    private UltiToolsPlugin module;
+    private final ConfigManager configs = new ConfigManager();
     private AgentMessageRouter router;
     private RecordingChannel channel;
 
@@ -58,13 +60,12 @@ class RemoteConfigEndToEndTest {
         file = folder.resolve("config.yml");
         Files.write(file, CONFIG.getBytes(StandardCharsets.UTF_8));
 
-        UltiToolsPlugin module = Mockito.mock(UltiToolsPlugin.class);
+        module = Mockito.mock(UltiToolsPlugin.class);
         lenient().when(module.getPluginName()).thenReturn("Chat");
         lenient().when(module.getResourceFolderPath()).thenReturn(folder.toString());
         ConfigFileStubs.stubConfigFolder(module, folder.toFile());
 
         entity = new ChatConfig("config.yml");
-        ConfigManager configs = new ConfigManager();
         configs.register(module, entity);
 
         RemoteConfigHandler handler = new RemoteConfigHandler(
@@ -72,6 +73,28 @@ class RemoteConfigEndToEndTest {
         router = new AgentMessageRouter(capability -> true, capability -> "denied");
         handler.register(router);
         channel = new RecordingChannel();
+    }
+
+    @ConfigEntity("channels")
+    public static class Channel extends AbstractConfigEntity {
+        @ConfigEntry public String name = "global";
+        public Channel(String path) { super(path); }
+    }
+
+    @Test
+    void treeFollowsDirectoryFilesOnReload() throws Exception {
+        Path directory = Files.createDirectory(file.resolveSibling("channels"));
+        Path old = Files.createFile(directory.resolve("old.yml"));
+        configs.register(module, new Channel("channels"));
+        Files.move(old, directory.resolve("new.yml"));
+        configs.reloadConfigs(module);
+
+        dispatch("config.tree", "01JB2Z8Y3K4M5N6P7Q8R9S0TV1", "{}");
+        var data = onlyFrame("config.tree.result").getAsJsonObject("payload").getAsJsonObject("data");
+        var files = data.getAsJsonArray("plugins").get(0).getAsJsonObject().getAsJsonArray("files");
+        assertThat(files).extracting(entry -> entry.getAsJsonObject().get("path").getAsString())
+                .containsExactlyInAnyOrder("plugins/UltiTools/pluginConfig/Chat/config.yml",
+                        "plugins/UltiTools/pluginConfig/Chat/channels/new.yml");
     }
 
     @Test

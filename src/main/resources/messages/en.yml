@@ -85,6 +85,8 @@ reload:
   module_done: "Module '<module>' reloaded."
   module_failed: "Module '<module>' failed to reload: <error>"
   language_pending: "the language setting in config.yml changed from <from> to <to>; a full /ul reload applies it to every module"
+  files_removed: "removed files that are no longer in use: <files>"
+  files_not_loaded: "new files that could not be loaded and are not in use (see the console): <files>"
   hook_failed: "<hook> failed: <error>"
   summary:
     failed: "Failed to reload <failed:'0'> of <total:'0'> modules: <modules>. See the console for each failure."
