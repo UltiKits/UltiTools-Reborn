@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712), [7.13](#713), [7.14](#714) and [7.15](#715).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712), [7.13](#713) and [7.14](#714).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -45,7 +45,7 @@ As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Centr
 As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
 As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
 As of `7.14.0`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
-As of `7.15.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
+As of `7.14.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -907,18 +907,23 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
-## 7.15
+## 7.14
 
-If your module depends on 7.15.0 behavior, declare at least `api-version: 71500`
+If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`
 (see [how levels are numbered](#module-loading-79)).
 External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
 UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
-### Players (7.15)
+### Additional changes in 7.14.1
 
-- As of 7.15.0, what a player chose for the toggles of `PlayerToggles` is read while the player logs in. A listener for
+This patch only fixes defects and adds no API for modules or plugins to call.
+If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`.
+
+#### Players (7.14.1)
+
+- As of 7.14.1, what a player chose for the toggles of `PlayerToggles` is read while the player logs in. A listener for
   `PlayerJoinEvent` in a module or in an external plugin connected with `UltiToolsAPI.connect(this)` therefore already
-  gets the player's own answer. 7.14.x starts reading only when the player joins, so there such a listener usually gets
+  gets the player's own answer. 7.14.0 starts reading only when the player joins, so there such a listener usually gets
   the answer for an unknown choice.
   - **Operators:** if the database is slow or cannot be reached, a login takes at most 2 seconds longer, and players can
     still join. Without a registered toggle nothing is read. There is no setting for this, and stored data do not change.
@@ -926,20 +931,38 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
     answer could cost the player something, because a choice can still be unknown when the player joins: if the database
     cannot be read or takes longer than 2 seconds, if very many players log in at once, if more than 10 minutes pass
     between login and join, and for players who were online before the first toggle was registered. In all of these cases
-    the choice is read after the join, as in 7.14.x.
+    the choice is read after the join, as in 7.14.0.
+- As of 7.14.1, `TeleportService.getLastTeleportLocation` returns a copy. Changing it used to change the stored
+  location. Module authors and external plugin developers should keep their own adjusted destinations. Operators need
+  no changes.
 
-### Storage (7.15)
+#### Storage (7.14.1)
 
-### User interfaces and messages (7.15)
+#### Configuration (7.14.1)
 
-### Module loading and components (7.15)
+#### Events and listeners (7.14.1)
 
-## 7.14
+#### Commands and economy (7.14.1)
 
-If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`
-(see [how levels are numbered](#module-loading-79)).
-External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
-UltiTools release separately. Paper's `api-version` does not enforce this floor.
+- As of 7.14.1, case-insensitive completion uses `Locale.ROOT`. For example, a Turkish JVM previously omitted
+  `IRON_INGOT` for `iron_ing`. Operators, module authors and external plugin developers need no changes.
+- As of 7.14.1, when only a VaultUnlocked economy is registered, startup and first-use logs name the registering
+  plugin instead of reporting a missing provider. The first-use warning begins `[UltiTools-API] Module '<name>'
+  requested the unavailable economy service.` A request before registration still reports the state at that time and
+  counts as the caller's one warning for the session. Operators should enable legacy Vault support in that plugin if
+  available. Economy access still requires the legacy service. Module authors and external plugin developers need no
+  changes.
+- As of 7.14.1, the Vault adapter returns `coins` for null singular or plural currency names instead of passing null
+  through. Empty names remain empty. Module authors and external plugin developers should use `EconomyUtils.format`
+  for amounts and no longer rely on a null name. Operators need no changes.
+
+#### Messages (7.14.1)
+
+#### Module loading and components (7.14.1)
+
+#### Error reports and utilities (7.14.1)
+
+#### Test kit (7.14.1)
 
 ### Placeholders (7.14)
 
@@ -3374,7 +3397,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.13.0 | `71300` |
 | 7.13.1 | `71301` |
 | 7.14.0 | `71400` |
-| 7.15.0 | `71500` |
+| 7.14.1 | `71401` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
@@ -6218,7 +6241,9 @@ Each such change must identify the affected version, explain the risk and tell c
   plugin that is installed but not enabled yet is not refused early, because it may still be
   enabled after UltiTools; that case is refused only if loading fails.
 - The first economy request a module makes while Vault is absent or has no provider logs one
-  WARNING, `Module '<name>' requested the economy service, but …` (#462, #483, #489). It names a loaded
+  WARNING, `Module '<name>' requested the economy service, but …` (#462, #483, #489).
+  As of 7.14.1, a VaultUnlocked-only registration has a [different warning](#commands-and-economy-7141).
+  The warning names a loaded
   module through its declared scan roots and its main class's own package, a connected External Plugin API
   consumer (by plugin name), and a module requesting the economy while it is still being registered (from its
   constructor, a `@PostConstruct` method or `registerSelf()`). A caller none of these covers is reported as
