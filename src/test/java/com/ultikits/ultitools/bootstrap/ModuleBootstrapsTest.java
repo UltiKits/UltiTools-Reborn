@@ -214,6 +214,20 @@ class ModuleBootstrapsTest {
     }
 
     @Test
+    void newerModuleStillContributesEnchantmentsBeforeEnableRefusal() throws Exception {
+        Path newer = jar(temporary.resolve("newer.jar"),
+                descriptor("Newer", "fixture.Newer").replace("700", "99999"),
+                Collections.singletonMap("fixture.Newer", BootstrapFixtures.contentHook("fixture.Newer", null)));
+        var admission = admission(newer);
+        var registry = new ContributionRegistry(admission, logger);
+        try (var loader = loader(newer)) {
+            assertThat(ModuleBootstraps.runAll(admission, loader, logger, registry).failures).isEmpty();
+            assertThat(registry.modules()).singleElement().satisfies(module ->
+                    assertThat(module.enchantmentsByKey()).containsOnlyKeys(net.kyori.adventure.key.Key.key("newer:edge")));
+        }
+    }
+
+    @Test
     void noHookOrRefusedApi_isNotAttempted() throws Exception {
         Path ordinary = jar(temporary.resolve("ordinary.jar"), descriptor("Ordinary", null), Collections.emptyMap());
         Path refused = jar(temporary.resolve("refused.jar"), descriptor("Refused", "fixture.Refused").replace("700", "630"),
