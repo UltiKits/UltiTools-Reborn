@@ -192,6 +192,7 @@ final class ConfigEntityLoading {
                         : fallback.outcome()));
             }
         }
+        warnUnquotedTexts(next, initialize);
         validateLoaded(initialize);
         if (initialize && loaded.state() == ConfigLoadResult.State.LOADED) { warnUndeclaredKeys(loadedPresence); }
         warnUnknownRecordKeys(next);
@@ -230,8 +231,8 @@ final class ConfigEntityLoading {
         }
         acknowledgeLoad(entity.document, baseline, bound);
         if (!conflicts.isEmpty()) {
-            logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
-                    "Configuration file '" + entity.configFilePath + "': " + String.join("; ", conflicts)));
+            entity.configValidation().warn(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
+                    "Configuration file '" + entity.configFilePath + "': " + String.join("; ", conflicts));
         }
     }
 
@@ -267,7 +268,7 @@ final class ConfigEntityLoading {
             }
         }
         List<List<String>> unknown = new ArrayList<>();
-        collectUndeclaredRoots(read, Collections.emptyList(), owned, structural, unknown);
+        collectUndeclaredRoots(read, Collections.emptyList(), owned, structural, removed.keySet(), unknown);
         unknown.sort(Comparator.comparing(path -> removalNotice(removed, path).isEmpty()));
         // #829: at most UNDECLARED_KEYS_LISTED lines name a key; one more line counts the rest.
         for (List<String> path : unknown.subList(0, Math.min(unknown.size(), UNDECLARED_KEYS_LISTED))) {
@@ -280,6 +281,41 @@ final class ConfigEntityLoading {
             logger.warning(ConfigEntityValidation.diagnosticLine(entity.configOwner.diagnosticLabel()) + ", file '"
                     + ConfigEntityValidation.diagnosticLine(entity.configFilePath) + "': " + (unknown.size() - UNDECLARED_KEYS_LISTED)
                     + " more keys have no @ConfigEntry declaration (not listed); left unchanged");
+        }
+    }
+
+    /** Log only: the configured values still load, so these notices do not make a reload partial. */
+    private void warnUnquotedTexts(ConfigDocument next, boolean initialize) {
+        if (next.unquoted().isEmpty()) { return; }
+        var previous = initialize || entity.document == null ? Map.of() : entity.document.unquoted();
+        var changed = next.unquoted().entrySet().stream().filter(e -> !e.getValue().equals(previous.get(e.getKey()))).toList();
+        if (changed.isEmpty()) { return; }
+        var settings = entity.configSettings();
+        var validation = entity.configValidation();
+        String file = singleLineDiagnostic(validation.ownerLabel() + ", file '" + entity.configFilePath + "'");
+        Map<List<String>, Field> fields = new LinkedHashMap<>();
+        for (Field field : settings.configEntryFields()) { fields.put(settings.keysIn(next, field), field); }
+        int count = 0;
+        for (var entry : changed) {
+            List<String> path = entry.getKey();
+            int size = path.size();
+            while (size > 0 && !fields.containsKey(path.subList(0, size))) { size--; }
+            if (size == 0) { continue; }
+            Field field = fields.get(path.subList(0, size));
+            List<String> leaf = path.subList(size, path.size());
+            if (!settings.registry().readsText(settings.declaredType(field), leaf)) { continue; }
+            count++;
+            if (count > UNDECLARED_KEYS_LISTED) { continue; }
+            String raw = entry.getValue().getKey();
+            String read = entry.getValue().getValue();
+            String advice = validation.secretPath(field, leaf)
+                    ? "the value is not in quotes, and YAML reads it as another text; put it in quotes to keep it as written"
+                    : raw + " is not in quotes, so YAML reads it as " + (read.isEmpty() ? "no value" : read)
+                            + "; write '" + raw.replace("'", "''") + "' to keep the text";
+            logger.warning(singleLineDiagnostic(file + ", key " + validation.describeKey(field, leaf) + ": " + advice));
+        }
+        if (count > UNDECLARED_KEYS_LISTED) {
+            logger.warning(file + ": " + (count - UNDECLARED_KEYS_LISTED) + " more texts are not in quotes and are read differently (not listed)");
         }
     }
 
@@ -329,7 +365,7 @@ final class ConfigEntityLoading {
 
     /** Traverses only structural maps, reporting an unowned subtree once without inspecting its descendants. */
     private static void collectUndeclaredRoots(Map<?, ?> values, List<String> prefix, Set<List<String>> owned,
-            Set<List<String>> structural, List<List<String>> unknown) {
+            Set<List<String>> structural, Set<String> removed, List<List<String>> unknown) {
         for (Map.Entry<?, ?> entry : values.entrySet()) {
             List<String> path = new ArrayList<>(prefix);
             path.add(String.valueOf(entry.getKey()));
@@ -337,7 +373,9 @@ final class ConfigEntityLoading {
             if (!structural.contains(path)) {
                 unknown.add(Collections.unmodifiableList(path));
             } else if (entry.getValue() instanceof Map) {
-                collectUndeclaredRoots((Map<?, ?>) entry.getValue(), path, owned, structural, unknown);
+                collectUndeclaredRoots((Map<?, ?>) entry.getValue(), path, owned, structural, removed, unknown);
+            } else if (entry.getValue() != null && removed.contains(String.join(".", path))) {
+                unknown.add(path);
             }
         }
     }
@@ -356,7 +394,7 @@ final class ConfigEntityLoading {
     private void bindDeclaredDefault(Field field, boolean deleted) {
         ReflectionUtil.setFieldValue(entity, field, entity.configValidation().declaredDefault(field));
         if (deleted) {
-            logger.warning("File " + entity.configFilePath + ", key '" + entity.configSettings().fieldPath(field) + "': missing from the file; using the"
+            logger.warning(entity.configValidation().ownerLabel() + ": File " + entity.configFilePath + ", key '" + entity.configSettings().fieldPath(field) + "': missing from the file; using the"
                     + " declared default (the file is not changed)");
         }
     }
@@ -367,7 +405,7 @@ final class ConfigEntityLoading {
      * in memory, and the file is not changed (17-65 review round 2 R2-02).
      */
     void warnGateFailure(String action, RuntimeException failure) {
-        logger.warning("Cannot " + action + " " + entity.configFilePath + ": " + failure.getClass().getSimpleName()
+        logger.warning(entity.configValidation().ownerLabel() + ": Cannot " + action + " " + entity.configFilePath + ": " + failure.getClass().getSimpleName()
                 + "; the declared defaults are used in memory and the file is unchanged");
     }
 
@@ -403,10 +441,11 @@ final class ConfigEntityLoading {
         Map<String, List<String>> unplaced = new LinkedHashMap<>();
         for (Field field : inserted.keySet()) {
             List<String> path = absent ? entity.configSettings().keys(field) : entity.configSettings().insertKeysIn(read, field);
-            if (path != null) { at.put(field, path); continue; }
-            String reason = entity.configSettings().unplacedReason(read, field);
-            if (!unplaced.containsKey(reason)) { unplaced.put(reason, new ArrayList<String>()); }
-            unplaced.get(reason).add("'" + entity.configSettings().fieldPath(field) + "'");
+            String reason = path == null ? entity.configSettings().unplacedReason(read, field)
+                    + ". The declared defaults are used in memory; delete one of the forms, or add the settings by hand."
+                    : blockedSection(read, path);
+            if (reason == null) { at.put(field, path); continue; }
+            unplaced.computeIfAbsent(reason, ignored -> new ArrayList<>()).add("'" + entity.configSettings().fieldPath(field) + "'");
         }
         warnUnplacedDefaults(unplaced);
         OwnedPaths owned = OwnedPaths.wholeFile();
@@ -426,13 +465,24 @@ final class ConfigEntityLoading {
                 }, () -> failure -> initializationNotPublished(read, entity.savedSnapshot, expected, failure));
     }
 
+    private static String blockedSection(ConfigDocument read, List<String> path) {
+        for (int size = 1; size < path.size(); size++) {
+            List<String> section = path.subList(0, size);
+            Object value = read.get(section);
+            if (value != null && !(value instanceof Map)) {
+                return "the key '" + String.join(".", section) + "' holds a value where a section is needed."
+                        + " The declared defaults are used in memory; delete that key and restart, or write the section by hand.";
+            }
+        }
+        return null;
+    }
+
     private void warnUnplacedDefaults(Map<String, List<String>> unplaced) {
         for (Map.Entry<String, List<String>> entry : unplaced.entrySet()) {
             // Names and the reason only, never a value; the declared defaults run in memory (#614).
             logger.warning("Configuration file " + entity.configOwner.configFile(entity.configFilePath).getAbsolutePath() + ": "
                     + (entry.getValue().size() == 1 ? "setting " : "settings ") + String.join(", ", entry.getValue())
-                    + (entry.getValue().size() == 1 ? " was" : " were") + " not inserted: " + entry.getKey()
-                    + ". The declared defaults are used in memory; delete one of the forms, or add the settings by hand.");
+                    + (entry.getValue().size() == 1 ? " was" : " were") + " not inserted: " + entry.getKey());
         }
     }
 

@@ -747,9 +747,9 @@ class ConfigValidationTest {
             assertThatThrownBy(() -> new KeyShapedConfig("mysql.yml").init(mockPlugin))
                     .isInstanceOf(ConfigurationException.class)
                     .hasMessageContaining("refused to load")
-                    .hasMessageContaining("field 'pass' value <redacted> does not match pattern '^\\w+$'")
-                    .hasMessageContaining("field 'pin' value <redacted> is out of range [0.0, 9999.0]")
-                    .hasMessageContaining("field 'database' value 'main db' does not match pattern '^\\w+$'")
+                    .hasMessageContaining("field 'pass' (key 'mysql.password') value <redacted> does not match pattern '^\\w+$'")
+                    .hasMessageContaining("field 'pin' (key 'auth.pin') value <redacted> is out of range [0.0, 9999.0]")
+                    .hasMessageContaining("field 'database' (key 'mysql.database') value 'main db' does not match pattern '^\\w+$'")
                     .hasMessageNotContaining("specimen")
                     .hasMessageNotContaining("48151623");
         }
@@ -765,9 +765,9 @@ class ConfigValidationTest {
             assertThatThrownBy(config::reload)
                     .isInstanceOf(ConfigurationException.class)
                     .hasMessageContaining("did not reload")
-                    .hasMessageContaining("field 'pass' value <redacted> does not match pattern '^\\w+$'")
-                    .hasMessageContaining("field 'pin' value <redacted> is out of range [0.0, 9999.0]")
-                    .hasMessageContaining("field 'database' value 'main db' does not match pattern '^\\w+$'")
+                    .hasMessageContaining("field 'pass' (key 'mysql.password') value <redacted> does not match pattern '^\\w+$'")
+                    .hasMessageContaining("field 'pin' (key 'auth.pin') value <redacted> is out of range [0.0, 9999.0]")
+                    .hasMessageContaining("field 'database' (key 'mysql.database') value 'main db' does not match pattern '^\\w+$'")
                     .hasMessageNotContaining("specimen")
                     .hasMessageNotContaining("48151623");
         }

@@ -83,6 +83,18 @@ class ConfigManagerTest {
         configManager = new ConfigManager();
     }
 
+    @Test
+    void initializationAndCommentFailuresNameTheOwner() throws IOException {
+        ConfigFileStubs.stubConfigFolder(mockPlugin, tempDir);
+        TestConfigEntity entity = org.mockito.Mockito.spy(new TestConfigEntity("config/test.yml"));
+        doThrow(new IOException()).when(entity).initForOwner(any(), eq(false));
+        configManager.register(mockPlugin, entity);
+        verify(mockLogger).log(Level.WARNING, "Module 'TestPlugin': Configuration initialization failed! File path: config/test.yml");
+        doThrow(new IllegalStateException()).when(entity).refreshFrameworkComments();
+        configManager.refreshFrameworkComments(mockPlugin);
+        verify(mockLogger).log(eq(Level.WARNING), org.mockito.ArgumentMatchers.startsWith("Module 'TestPlugin': Cannot refresh comments in config/test.yml"));
+    }
+
     @AfterEach
     void tearDown() {
         com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();

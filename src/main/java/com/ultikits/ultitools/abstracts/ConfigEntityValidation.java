@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -187,7 +186,7 @@ final class ConfigEntityValidation {
                 violations.addAll(validateSingleField(field));
             } catch (IllegalAccessException e) {
                 logger.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
-                        "Could not validate field '" + field.getDeclaringClass().getName() + "#" + field.getName()
+                        ownerLabel() + ": Could not validate field '" + field.getDeclaringClass().getName() + "#" + field.getName()
                                 + "' (key '" + entity.configSettings().fieldPath(field) + "') in file '" + entity.configFilePath + "': field was not accessible"), e);
             }
         }
@@ -211,7 +210,7 @@ final class ConfigEntityValidation {
     }
 
     /** Logs a problem the configuration runs with. */
-    void warn(ErrorCode code, String whatHappened) { logger.warning(configDiagnostic(code, whatHappened)); }
+    void warn(ErrorCode code, String whatHappened) { logger.warning(configDiagnostic(code, ownerLabel() + ": " + whatHappened)); }
 
     /** Logs a problem this load runs with and keeps it for the reload report ({@link AbstractConfigEntity#loadWarnings()}). */
     void warnLoaded(ErrorCode code, String whatHappened) {
@@ -242,14 +241,15 @@ final class ConfigEntityValidation {
                         + ". The file and running values are unchanged - correct the proposed value(s) and try again.");
     }
 
-    private String ownerLabel() {
+    String ownerLabel() {
         return entity.configOwner == null ? "Module '" + entity.getClass().getSimpleName() + "'" : entity.configOwner.diagnosticLabel();
     }
 
     /** The declared key for an edit, retaining the established Java-field diagnostics at load and reload. */
     private String validationLocation(Field field) {
-        return entity.validatingEdit ? "key " + describeKey(field, Collections.<String>emptyList())
-                : "field '" + field.getName() + "'";
+        String key = "key " + describeKey(field, List.of());
+        if (entity.validatingEdit) { return key; }
+        return "field '" + field.getName() + "'" + (field.getName().equals(entity.configSettings().fieldPath(field)) ? "" : " (" + key + ")");
     }
 
     /**

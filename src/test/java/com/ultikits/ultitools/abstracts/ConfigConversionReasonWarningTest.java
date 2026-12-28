@@ -122,7 +122,7 @@ class ConfigConversionReasonWarningTest {
     void builtInReasonIsShown() throws IOException {
         List<String> warnings = loadWarnings("limits:\n  a: 1\n  c: lots\n");
         assertThat(warnings).filteredOn(line -> line.contains("limits.c")).hasSize(1)
-                .allSatisfy(line -> assertThat(line).contains("lots", "Number is not exactly representable"));
+                .allSatisfy(line -> assertThat(line).contains("lots", "Expected a number"));
     }
 
     @Test

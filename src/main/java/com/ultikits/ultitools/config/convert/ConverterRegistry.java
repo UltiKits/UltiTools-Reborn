@@ -584,6 +584,23 @@ public final class ConverterRegistry {
         return Collections.unmodifiableList(unknown);
     }
 
+    /** Whether this path reaches a text setting handled by the framework itself. */
+    public boolean readsText(Type type, List<String> below) {
+        for (String key : below) {
+            Class<?> raw = rawClass(type);
+            if (registered(raw) != null) { return false; }
+            if (isRecord(type)) {
+                type = RecordConverter.components(type).stream().filter(c -> c.key().equals(key))
+                        .map(RecordConverter.Component::type).findFirst().orElse(Object.class);
+            } else if (Map.class.isAssignableFrom(raw)) { type = ConversionTypes.argument(type, Map.class, 1); }
+            else if (raw.isArray()) { type = ConversionTypes.component(type); }
+            else if (Collection.class.isAssignableFrom(raw)) { type = ConversionTypes.argument(type, Collection.class, 0); }
+            else { return false; }
+        }
+        Class<?> raw = rawClass(type);
+        return (raw == String.class || raw == ConfigText.class) && registered(raw) == FRAMEWORK.registered(raw);
+    }
+
     /** Descends where the writer descends: only through declared types the generic converter writes, and records. */
     private void scanFileKeys(Context ctx, List<List<String>> found, List<List<String>> unknown) {
         Class<?> raw = rawClass(ctx.declaredType());

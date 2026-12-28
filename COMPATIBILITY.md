@@ -937,6 +937,27 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Configuration (7.14.1)
 
+- As of 7.14.1, the framework warns when YAML changes unquoted text in a `String` or `ConfigText` setting,
+  including list and array items, map values and record components. For example, YAML reads `12:00` as `720`,
+  `0123` as `83`, `1.10` as `1.1`, `yes` as `true` and `&aWelcome everyone` as `everyone`. Previously this
+  happened silently. The values stay the same. The notice alone never makes a reload partial. At startup the log
+  names up to ten affected keys per file and counts the rest. Reloads report only new or changed readings since
+  the last successful load. Custom converters are excluded. Operators, module authors and external plugin
+  developers should quote these texts in the files they edit or ship.
+- As of 7.14.1, UUID settings require the full 36-character form, in either letter case. Previously `1-2-3-4-5`
+  became `00000001-0002-0003-0004-000000000005`. Operators should supply the full UUID. Until then the usual
+  conversion warning applies and the setting uses its default or skips the affected list item or map entry.
+  Module authors and external plugin developers can keep using framework-written UUIDs, which already use the full form.
+- As of 7.14.1, configuration warnings identify the module or plugin before a relative file path. Validation refusals
+  that named only a Java field also give its file key when different, as in `field 'maxHomes' (key 'home.limit')`.
+  Non-numeric text now gets `Expected a number` instead of a precision error. Diagnostics hide values for names
+  containing `passwd` or `pwd` and exact names `pass` or `pin`, ignoring case. Operators should update log filters.
+  Module authors and external plugin developers should update tests that compare these messages.
+- As of 7.14.1, a value left where a section is now declared gets the startup notice for its `@RemovedKey`.
+  Previously this case missed the notice and blocked insertion of unrelated settings. Startup now lists the
+  blocked defaults separately and inserts other settings when safe. Operators can remove the old key and restart.
+  Module authors and external plugin developers can use `@RemovedKey` to name the replacement.
+
 #### Events and listeners (7.14.1)
 
 #### Commands and economy (7.14.1)
@@ -5354,6 +5375,9 @@ layouts that refuse (pinned by `OperatorFileWriterLayoutRefusalListTest` unless 
   ([#836](https://github.com/UltiKits/UltiTools-Reborn/issues/836)). Use one spelling per file - raw UTF-8
   (recommended) or escapes throughout;
 - mixed line endings (CRLF on some lines, LF on others);
+- an unquoted number with a leading zero (`007`, `0123`, `08`) as a value, list item or key, or an unquoted
+  text containing a colon inside flow brackets (`[minecraft:stone]`, `[06:00, 12:00]`, `{block: minecraft:stone}`).
+  Quote those entries. Outside brackets, `12:00` and `minecraft:stone` keep their spelling;
 - a plain value continued onto the next line, a tab inside a value, an explicit `? key`, an explicit tag (`!!str`);
 - a file holding only a byte-order mark (an emptied file saved as UTF-8 with BOM; the reason names the mark);
 - an entry holding `null` with an inline comment (`foo: ~  # placeholder`) that a write replaces with a map: the YAML
@@ -5373,7 +5397,7 @@ when every other check succeeds; long keys do **not** imply that all writes are 
 Kept byte for byte (a write elsewhere goes through): one space before an inline comment, a block scalar without a blank
 line after it (including a comment line right after it attached to the next key, exactly as after a plain value -
 [#592](https://github.com/UltiKits/UltiTools-Reborn/issues/592)), and an unchanged block scalar with trailing
-empty lines; flow maps and flow lists without inner spaces, quoted
+empty lines; flow maps and flow lists without inner spaces (except the unquoted forms above), quoted
 values, consistent four-space indentation, list items at the key's column, CRLF or LF throughout, a missing final line
 break (also in a file holding block scalars, apart from the last-value case above), a byte-order mark, `#comment` without
 a space, several blank lines, hexadecimal numbers, `~` and empty values. These kept layouts exclude every list item
@@ -5430,7 +5454,7 @@ Two valid YAML layouts were observed to be unreadable by the framework's comment
 SnakeYAML 2.2 and comments enabled. In the measured 2.2 environment, the framework treats such a file as **unparseable**:
 it is never written (no insert, comment rewrite, save, operator change or panel edit touches it), the module runs on its
 declared defaults at start-up (a reload keeps the running values), and the existing SEVERE line names the file:
-`Cannot load <file>: <parser location>; file will not be overwritten`. Nothing is lost - the file keeps every byte - but
+`<Module or Plugin 'name'>: Cannot load <file>: <parser location>; file will not be overwritten`. Nothing is lost - the file keeps every byte - but
 the operator's values in it are not used until the layout is changed.
 
 - **A block anchor with a comment before its first child**

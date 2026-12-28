@@ -803,7 +803,7 @@ public abstract class AbstractConfigEntity {
         String cause = ConfigEntityLoading.failedLoadCause(loaded);
         if (cause == null) { return false; }
         protectFile(false);
-        LOGGER.severe("Cannot load " + configFilePath + ": " + cause + "; file will not be overwritten");
+        LOGGER.severe(configValidation().ownerLabel() + ": Cannot load " + configFilePath + ": " + cause + "; file will not be overwritten");
         return true;
     }
 

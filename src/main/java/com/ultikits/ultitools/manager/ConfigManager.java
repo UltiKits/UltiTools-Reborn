@@ -475,7 +475,7 @@ public class ConfigManager {
             if (batch != null) { batch.entities.add(configEntity); }
             configEntity.initForOwner(owner, batch != null);
         } catch (IOException e) {
-            UltiTools.getInstance().getLogger().log(Level.WARNING, "Configuration initialization failed! File path: " + configEntity.getConfigFilePath());
+            UltiTools.getInstance().getLogger().log(Level.WARNING, owner.diagnosticLabel() + ": Configuration initialization failed! File path: " + configEntity.getConfigFilePath());
         }
         Map<String, AbstractConfigEntity> configMap = pluginConfigMap.computeIfAbsent(owner.key(), unused -> new HashMap<>());
         configMap.put(configEntity.getConfigFilePath(), configEntity);
@@ -834,17 +834,17 @@ public class ConfigManager {
         if (configMap == null) {
             return;
         }
-        AtomicConfigWriter.withDirectoryMaintenance(() -> refreshComments(configMap.values()));
+        AtomicConfigWriter.withDirectoryMaintenance(() -> refreshComments(owner, configMap.values()));
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // one entity's failure must not stop the others or the reload
-    private static void refreshComments(Collection<AbstractConfigEntity> entities) {
+    private static void refreshComments(ConfigOwner owner, Collection<AbstractConfigEntity> entities) {
         for (AbstractConfigEntity configEntity : entities) {
             try {
                 configEntity.refreshFrameworkComments();
             } catch (RuntimeException failure) {
                 // Values are deliberately omitted: the failure's message may quote file content.
-                UltiTools.getInstance().getLogger().log(Level.WARNING, "Cannot refresh comments in "
+                UltiTools.getInstance().getLogger().log(Level.WARNING, owner.diagnosticLabel() + ": Cannot refresh comments in "
                         + configEntity.getConfigFilePath() + ": " + failure.getClass().getSimpleName()
                         + "; the file keeps its comments");
             }
