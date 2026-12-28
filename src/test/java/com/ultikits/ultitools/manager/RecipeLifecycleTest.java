@@ -40,6 +40,9 @@ import org.bukkit.block.Block;
 import org.bukkit.block.Crafter;
 import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemCraftResult;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.TransmuteRecipe;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -119,6 +122,15 @@ class RecipeLifecycleTest {
     private static final class RecordingServer extends ServerMock {
         private final List<String> calls = new ArrayList<>();
         private Recipe match;
+        private ItemStack assembled;
+
+        @Override public ItemCraftResult craftItemResult(ItemStack[] matrix, org.bukkit.World world) {
+            assertThat(matrix).containsExactly(lastGrid);
+            ItemCraftResult result = mock(ItemCraftResult.class);
+            when(result.getResult()).thenReturn(assembled);
+            return result;
+        }
+
         private ItemStack[] lastGrid;
 
         @Override public Recipe getCraftingRecipe(ItemStack[] matrix, org.bukkit.World world) {
@@ -197,6 +209,7 @@ class RecipeLifecycleTest {
         var replacement = recipe(COMPASS, Material.SPYGLASS);
         assertThat(server.lastGrid).containsExactly(grid);
         server.match = replacement;
+        server.assembled = replacement.getResult();
         var changed = new CrafterCraftEvent(block, cached, cached.getResult());
         server.getPluginManager().callEvent(changed);
         assertThat(changed.isCancelled()).isFalse();
@@ -206,6 +219,42 @@ class RecipeLifecycleTest {
         server.getPluginManager().callEvent(fresh);
         assertThat(fresh.getResult().getType()).isEqualTo(Material.COMPASS);
         assertThat(fresh.isCancelled()).isFalse();
+    }
+
+    @Test
+    void crafterKeepsComponentsWhenTransmutationIsRegisteredAgain() {
+        var recipes = service(this, "boxes");
+        var transmute = new TransmuteRecipe(COMPASS, Material.BLUE_SHULKER_BOX,
+                new RecipeChoice.MaterialChoice(Material.SHULKER_BOX),
+                new RecipeChoice.MaterialChoice(Material.DIAMOND));
+        recipes.register(transmute);
+        assertThat(recipes.unregister(COMPASS)).isTrue();
+        recipes.register(transmute);
+        ItemStack[] grid = new ItemStack[9];
+        grid[0] = ItemStack.of(Material.SHULKER_BOX);
+        var label = net.kyori.adventure.text.Component.text("kept data");
+        grid[0].editMeta(meta -> meta.displayName(label));
+        grid[1] = ItemStack.of(Material.DIAMOND);
+        Block block = mock(Block.class);
+        Crafter crafter = mock(Crafter.class);
+        Inventory inventory = mock(Inventory.class);
+        when(block.getState()).thenReturn(crafter);
+        when(block.getWorld()).thenReturn(server.addSimpleWorld("boxes"));
+        when(crafter.getInventory()).thenReturn(inventory);
+        when(inventory.getContents()).thenReturn(grid);
+        server.match = transmute;
+        server.assembled = ItemStack.of(Material.BLUE_SHULKER_BOX);
+        server.assembled.editMeta(meta -> meta.displayName(label));
+        var event = new CrafterCraftEvent(block, transmute, server.assembled.clone());
+        server.getPluginManager().callEvent(event);
+        assertThat(event.isCancelled()).isFalse();
+        assertThat(event.getResult()).isEqualTo(server.assembled);
+
+        server.match = mock(Recipe.class);
+        when(server.match.getResult()).thenReturn(ItemStack.empty());
+        var special = new CrafterCraftEvent(block, transmute, server.assembled.clone());
+        server.getPluginManager().callEvent(special);
+        assertThat(special.isCancelled()).isTrue();
     }
 
     @ParameterizedTest

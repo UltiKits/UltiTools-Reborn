@@ -15,6 +15,8 @@ import org.jetbrains.annotations.NotNull;
  *
  * <p>As of 7.15.0, crafters recheck removed recipes against the current grid. If a crafter already
  * tried an input before its recipe was added, run {@code /minecraft:reload} to clear the cached miss.
+ * If a cached match now maps to a special recipe without a fixed output, such as book copying,
+ * crafting stops to protect the original items. Use the same reload command to refresh the cache.
  * Players with a crafting table open must rearrange the ingredients to refresh the result.
  *
  * <pre>{@code

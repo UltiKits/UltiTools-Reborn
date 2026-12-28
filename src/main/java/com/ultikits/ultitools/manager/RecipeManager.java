@@ -43,11 +43,20 @@ final class RecipeManager implements Listener {
             event.setCancelled(true);
             return;
         }
-        Recipe current = Bukkit.getCraftingRecipe(crafter.getInventory().getContents(), block.getWorld());
-        if (current == null) {
+        var contents = crafter.getInventory().getContents();
+        Recipe current = Bukkit.getCraftingRecipe(contents, block.getWorld());
+        // Paper still returns leftovers from the cached recipe. Special recipes such as book
+        // copying can require different leftovers, so wait for the cache to refresh.
+        if (current == null || current.getResult().isEmpty()) {
             event.setCancelled(true);
-        } else {
-            event.setResult(current.getResult());
+            return;
+        }
+        // The recipe template lacks components inherited from ingredients, such as box contents.
+        var assembled = Bukkit.craftItemResult(contents, block.getWorld()).getResult();
+        if (assembled.isEmpty()) {
+            event.setCancelled(true);
+        } else if (!assembled.equals(event.getResult())) {
+            event.setResult(assembled);
         }
     }
 
