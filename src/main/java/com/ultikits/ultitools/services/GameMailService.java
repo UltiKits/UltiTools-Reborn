@@ -13,7 +13,11 @@ import com.ultikits.ultitools.interfaces.BaseService;
 
 /**
  * Game mail service interface for in-game mail system.
- * This service provides cross-module mail functionality.
+ * As of 7.15.0, the shared service injected into modules and connected external plugins looks up
+ * the current provider in Bukkit's {@link org.bukkit.plugin.ServicesManager} on each call.
+ * Without a provider, {@link #isAvailable()} returns false. To share mail, register your implementation
+ * under {@code GameMailService.class} and unregister the same instance on unload. A local
+ * {@code @Service} alone is visible only inside its own container.
  *
  * @author wisdomme
  * @version 1.0.0
