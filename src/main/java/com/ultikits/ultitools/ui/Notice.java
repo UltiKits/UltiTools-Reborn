@@ -5,15 +5,22 @@ import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /** A message with one acknowledge button. Completes with {@link Ack#ACK} when acknowledged. */
 public final class Notice implements UiIntent<Ack> {
+    private final @Nullable UiIcon icon;
+    private final @Nullable Text summary;
+    private final @Nullable Text status;
     private final Text title;
     private final List<Text> body;
     private final Text button;
 
     private Notice(Builder builder) {
+        icon = builder.icon;
+        summary = builder.summary;
+        status = builder.status;
         title = builder.title;
         body = List.copyOf(builder.body);
         button = builder.button;
@@ -24,6 +31,16 @@ public final class Notice implements UiIntent<Ack> {
         return new Builder(Objects.requireNonNull(title, "title"));
     }
 
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable UiIcon icon() { return icon; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable Text summary() { return summary; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable Text status() { return status; }
+
     @Override public Text title() { return title; }
     /** Body lines, unmodifiable and in display order. */
     public List<Text> body() { return body; }
@@ -33,19 +50,39 @@ public final class Notice implements UiIntent<Ack> {
     @Override
     public boolean equals(@Nullable Object o) {
         return this == o || o instanceof Notice other && title.equals(other.title)
-                && body.equals(other.body) && button.equals(other.button);
+                && body.equals(other.body) && button.equals(other.button)
+                && Objects.equals(icon, other.icon)
+                && Objects.equals(summary, other.summary)
+                && Objects.equals(status, other.status);
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, button); }
-    @Override public String toString() { return "Notice[title=" + title + ", body=" + body + ", button=" + button + ']'; }
+    @Override public int hashCode() { return Objects.hash(title, body, button, icon, summary, status); }
+    @Override public String toString() { return "Notice[title=" + title + ", body=" + body + ", button=" + button
+            + ", icon=" + icon
+            + ", summary=" + summary
+            + ", status=" + status + ']'; }
 
     /** A reusable, non-thread-safe builder; builds are independent snapshots. */
     public static final class Builder {
+        private @Nullable UiIcon icon;
+        private @Nullable Text summary;
+        private @Nullable Text status;
         private final Text title;
         private final List<Text> body = new ArrayList<>();
         private Text button = Text.of(MessageKey.of("ultitools", "ui.ok"));
 
         private Builder(Text title) { this.title = title; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder icon(UiIcon value) { icon = Objects.requireNonNull(value, "icon"); return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder summary(Text value) { summary = Objects.requireNonNull(value, "summary"); return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder status(Text value) { status = Objects.requireNonNull(value, "status"); return this; }
+
 
         /** Replaces the body with a defensive copy. */
         public Builder body(List<? extends Text> lines) {

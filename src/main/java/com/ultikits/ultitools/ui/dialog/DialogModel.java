@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.UiIcon;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
@@ -17,7 +19,13 @@ import org.jetbrains.annotations.Nullable;
  */
 @ApiStatus.Internal
 public record DialogModel(Component title, List<Component> body, List<Input> inputs,
-                          List<Button> buttons, @Nullable Button exit, Kind kind, boolean escapeCloses) {
+                          List<Button> buttons, @Nullable Button exit, Kind kind, boolean escapeCloses,
+                          @Nullable UiIcon icon, @Nullable Component summary, @Nullable Component status, int columns) {
+    public DialogModel(Component title, List<Component> body, List<Input> inputs, List<Button> buttons,
+                       @Nullable Button exit, Kind kind, boolean escapeCloses) {
+        this(title, body, inputs, buttons, exit, kind, escapeCloses, null, null, null, 1);
+    }
+
     /** Copies all collections before publication. */
     public DialogModel {
         body = List.copyOf(body);
@@ -41,7 +49,12 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      * @param role semantic action
      */
     @ApiStatus.Internal
-    public record Button(Component label, @Nullable Component tooltip, ButtonRole role) {}
+    public record Button(Component label, @Nullable Component tooltip, ButtonRole role,
+                         Tone tone, @Nullable UiIcon icon, @Nullable Component detail) {
+        public Button(Component label, @Nullable Component tooltip, ButtonRole role) {
+            this(label, tooltip, role, role instanceof ButtonRole.Yes ? Tone.PRIMARY : Tone.DEFAULT, null, null);
+        }
+    }
 
     /** A form control; positional wire keys are mapped back to the original handles on submission. */
     @ApiStatus.Internal
@@ -91,7 +104,11 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      * @param initial whether initially selected
      */
     @ApiStatus.Internal
-    public record Option(String id, Component display, boolean initial) {}
+    public record Option(String id, Component display, boolean initial, @Nullable Component detail) {
+        public Option(String id, Component display, boolean initial) {
+            this(id, display, initial, null);
+        }
+    }
 
     /**
      * Single-precision numeric control.

@@ -39,10 +39,11 @@ public final class DialogMapper {
         Objects.requireNonNull(viewer, "viewer");
         return switch (intent) {
             case Notice notice -> model(notice, viewer, notice.body(), List.of(),
-                    List.of(button(notice.button(), null, new ButtonRole.Ack(), viewer)), DialogModel.Kind.NOTICE, escapeCloses);
+                    List.of(button(notice.button(), new ButtonRole.Ack(), viewer)), DialogModel.Kind.NOTICE, escapeCloses);
             case Confirm confirm -> model(confirm, viewer, confirm.body(), List.of(), List.of(
-                    button(confirm.yes(), null, new ButtonRole.Yes(), viewer),
-                    button(confirm.no(), null, new ButtonRole.No(), viewer)), DialogModel.Kind.CONFIRMATION, escapeCloses);
+                    new DialogModel.Button(messages.render(confirm.yes(), viewer), null, new ButtonRole.Yes(),
+                            confirm.yesTone(), null, null),
+                    button(confirm.no(), new ButtonRole.No(), viewer)), DialogModel.Kind.CONFIRMATION, escapeCloses);
             case Form form -> form(form, viewer, escapeCloses);
             case Choice<?> choice -> choice(choice, viewer, escapeCloses);
             case Grid ignored -> throw new IllegalArgumentException("Dialogs do not support grids");
@@ -59,11 +60,17 @@ public final class DialogMapper {
                               List<DialogModel.Button> buttons, DialogModel.Kind kind, boolean escapeCloses,
                               @Nullable DialogModel.Button exit) {
         return new DialogModel(messages.render(intent.title(), viewer),
-                body.stream().map(line -> messages.render(line, viewer)).toList(), inputs, buttons, exit, kind, escapeCloses);
+                body.stream().map(line -> messages.render(line, viewer)).toList(), inputs, buttons, exit, kind, escapeCloses,
+                intent.icon(), render(intent.summary(), viewer), render(intent.status(), viewer),
+                intent instanceof Choice<?> choice ? choice.columns() : 1);
+    }
+
+    private @Nullable Component render(@Nullable Text text, Player viewer) {
+        return text == null ? null : messages.render(text, viewer);
     }
 
     private DialogModel form(Form form, Player viewer, boolean escapeCloses) {
-        DialogModel.Button submit = button(form.submit(), null, new ButtonRole.Submit(), viewer);
+        DialogModel.Button submit = button(form.submit(), new ButtonRole.Submit(), viewer);
         List<DialogModel.Button> buttons = escapeCloses ? List.of(submit) : List.of(submit, cancel(viewer));
         DialogModel.Kind kind = escapeCloses ? DialogModel.Kind.NOTICE : DialogModel.Kind.CONFIRMATION;
         List<DialogModel.Input> inputs = new ArrayList<>();
@@ -74,22 +81,23 @@ public final class DialogMapper {
     }
 
     private DialogModel.Button cancel(Player viewer) {
-        return button(Text.of(MessageKey.of("ultitools", "ui.cancel")), null, new ButtonRole.Cancel(), viewer);
+        return button(Text.of(MessageKey.of("ultitools", "ui.cancel")), new ButtonRole.Cancel(), viewer);
     }
 
-    private DialogModel.Button button(Text label, @Nullable Text tooltip, ButtonRole role, Player viewer) {
-        Component renderedTooltip = tooltip == null ? null : messages.render(tooltip, viewer);
-        return new DialogModel.Button(messages.render(label, viewer), renderedTooltip, role);
+    private DialogModel.Button button(Text label, ButtonRole role, Player viewer) {
+        return new DialogModel.Button(messages.render(label, viewer), null, role);
     }
 
     private DialogModel choice(Choice<?> choice, Player viewer, boolean escapeCloses) {
         List<DialogModel.Button> buttons = new ArrayList<>();
         for (int index = 0; index < choice.options().size(); index++) {
             ChoiceOption<?> option = choice.options().get(index);
-            buttons.add(button(option.label(), option.tooltip(), new ButtonRole.Pick(index), viewer));
+            buttons.add(new DialogModel.Button(messages.render(option.label(), viewer), render(option.tooltip(), viewer),
+                    new ButtonRole.Pick(index), option.tone(), option.icon(), render(option.detail(), viewer)));
         }
         return model(choice, viewer, choice.body(), List.of(), buttons, DialogModel.Kind.MULTI_ACTION, escapeCloses,
-                escapeCloses ? null : cancel(viewer));
+                choice.cancel() != null ? button(choice.cancel(), new ButtonRole.Cancel(), viewer)
+                        : escapeCloses ? null : cancel(viewer));
     }
 
     private DialogModel.Input input(FormInput<?> input, String wireKey, Player viewer) {
@@ -110,7 +118,7 @@ public final class DialogMapper {
         for (int index = 0; index < input.options().size(); index++) {
             ChoiceOption<?> option = input.options().get(index);
             options.add(new DialogModel.Option(Integer.toString(index), messages.render(option.label(), viewer),
-                    option.value().equals(input.initial())));
+                    option.value().equals(input.initial()), render(option.detail(), viewer)));
         }
         return new DialogModel.Single(wireKey, label, options);
     }

@@ -18,6 +18,8 @@ import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.ToggleInput;
 import com.ultikits.ultitools.ui.UiResult;
+import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.UiIcon;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -244,5 +246,93 @@ class DialogMapperTest {
 
     private record Value(int value) {
         @Override public String toString() { return "same"; }
+    }
+
+    @Test
+    void semanticContentSurvivesMappingAndPlainRendering() {
+        UiIcon head = UiIcon.head(java.util.UUID.randomUUID());
+        UiIcon item = UiIcon.item(org.bukkit.Material.BOOK);
+        var option = ChoiceOption.builder(1, Text.plain("Open")).icon(head).tone(Tone.INFO)
+                .tooltip(Text.plain("hint")).detail(Text.plain("world")).build();
+        var choice = Choice.<Integer>builder(Text.plain("Title")).icon(item).status(Text.plain("done"))
+                .summary(Text.plain("1/2")).addBody(Text.plain("body")).columns(2)
+                .option(option).option(2, Text.plain("Next")).cancel(Text.plain("Back")).build();
+        DialogModel model = mapper.map(choice, viewer, false);
+        assertThat(model.icon()).isEqualTo(item);
+        assertThat(model.columns()).isEqualTo(2);
+        assertThat(model.exit().label()).isEqualTo(Component.text("Back"));
+        assertThat(model.exit().role()).isInstanceOf(ButtonRole.Cancel.class);
+        assertThat(model.body()).containsExactly(Component.text("body"));
+        assertThat(PaperDialogPresenter.body(model)).containsExactly(
+                Component.text("done"), Component.text("1/2"), Component.text("body"));
+        var button = model.buttons().getFirst();
+        assertThat(button.icon()).isEqualTo(head);
+        assertThat(button.tone()).isEqualTo(Tone.INFO);
+        assertThat(button.tooltip()).isEqualTo(Component.text("hint"));
+        assertThat(button.role()).isEqualTo(new ButtonRole.Pick(0));
+        assertThat(button.detail()).isEqualTo(Component.text("world"));
+        Component expected = Component.empty().append(Component.text("Open")).append(Component.text(" · "))
+                .append(Component.text("world"));
+        assertThat(PaperDialogPresenter.label(button.label(), button.detail())).isEqualTo(expected);
+        var form = Form.builder(Text.plain("Title")).icon(head).summary(Text.plain("summary"))
+                .status(Text.plain("status")).input(ChoiceInput.of("pick", Text.plain("Pick"), List.of(option))).build();
+        var mapped = mapper.map(form, viewer, true);
+        var entry = ((DialogModel.Single) mapped.inputs().getFirst()).options().getFirst();
+        assertThat(PaperDialogPresenter.label(entry.display(), entry.detail())).isEqualTo(expected);
+        assertThat(mapped.icon()).isEqualTo(head);
+        assertThat(PaperDialogPresenter.body(mapped)).containsExactly(Component.text("status"), Component.text("summary"));
+    }
+
+    @Test
+    void legacyContentPassesThroughUnchanged() {
+        Text title = Text.plain("Title");
+        Text line = Text.plain("line");
+        var legacy = new ChoiceOption<>(1, title, null);
+        assertThat(ChoiceOption.builder(1, title).build()).isEqualTo(legacy).isEqualTo(ChoiceOption.of(1, title));
+        for (var intent : List.of(Notice.builder(title).addBody(line).build(),
+                Confirm.builder(title).addBody(line).build(),
+                Choice.<Integer>builder(title).addBody(line).option(legacy).build(),
+                Form.builder(title).addBody(line).input(ChoiceInput.of("id", line, List.of(legacy))).build())) {
+            for (boolean escape : List.of(true, false)) {
+                var model = mapper.map(intent, viewer, escape);
+                assertThat(model.columns()).isOne();
+                assertThat(model.escapeCloses()).isEqualTo(escape);
+                assertThat(PaperDialogPresenter.body(model)).isSameAs(model.body()).containsExactly(Component.text("line"));
+                for (var button : model.buttons()) {
+                    assertThat(PaperDialogPresenter.label(button.label(), button.detail())).isSameAs(button.label());
+                    assertThat(button.tone()).isEqualTo(button.role() instanceof ButtonRole.Yes ? Tone.PRIMARY : Tone.DEFAULT);
+                }
+                if (intent instanceof Choice<?>) {
+                    assertThat(model.exit() == null).isEqualTo(escape);
+                }
+            }
+        }
+    }
+
+    @Test
+    void headersAndToneArePartOfTheValue() {
+        Text title = Text.plain("Title");
+        UiIcon icon = UiIcon.head(java.util.UUID.randomUUID());
+        var builder = Confirm.builder(title).icon(icon).summary(title).status(title);
+        var first = builder.build();
+        var second = builder.yesTone(Tone.DANGER).build();
+        assertThat(first).isNotEqualTo(second);
+        assertThat(second).hasToString(builder.build().toString());
+        assertThat(mapper.map(second, viewer, true).buttons().getFirst().tone()).isEqualTo(Tone.DANGER);
+        var notice = Notice.builder(title).icon(icon).summary(title).status(title).build();
+        assertThat(notice).isNotEqualTo(Notice.builder(title).build());
+        for (var intent : List.of(notice, second)) {
+            var model = mapper.map(intent, viewer, true);
+            assertThat(model.icon()).isEqualTo(icon);
+            assertThat(model.status()).isEqualTo(Component.text("Title"));
+            assertThat(model.summary()).isEqualTo(Component.text("Title"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 4})
+    void rejectsInvalidColumns(int columns) {
+        assertThatThrownBy(() -> Choice.builder(Text.plain("T")).columns(columns).option(1, Text.plain("A")).build())
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("columns");
     }
 }
