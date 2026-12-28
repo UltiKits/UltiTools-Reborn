@@ -183,13 +183,21 @@ class CrashSafeYamlFilesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"items: [unterminated\n", "base: &b {x: 1}\ncopy: *b\nitems: old\n",
-            "unknown:    aligned   # hand spacing\nitems: old\n"})
-    void malformedAnchoredOrUnpreservableYamlIsNeverRepaired(String before) throws Exception {
+    @ValueSource(strings = {"items: [unterminated\n", "base: &b {x: 1}\ncopy: *b\nitems: old\n"})
+    void malformedOrAnchoredYamlIsNeverRepaired(String before) throws Exception {
         OperatorFiles.Snapshot snapshot = snapshot(before);
         assertThat(CrashSafeYamlFiles.write(snapshot, change("items", "new")))
                 .isEqualTo(OperatorFiles.WriteResult.REFUSED);
         assertThat(text()).isEqualTo(before);
+        assertNoStages();
+    }
+
+    @Test
+    void strictEditPreservesHandSpacing() throws Exception {
+        String before = "unknown:    aligned   # hand spacing\nitems: old\n";
+        assertThat(CrashSafeYamlFiles.write(snapshot(before), change("items", "new")))
+                .isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+        assertThat(text()).isEqualTo(before.replace("items: old", "items: new"));
         assertNoStages();
     }
 

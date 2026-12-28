@@ -106,26 +106,29 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
         }
         advance();
         long current = generation;
-        dialogs.page(this, content, exit, answer -> dispatch(() -> runIfCurrent(current, () -> {
-            if (content instanceof Form form && answer instanceof FormResponse response) {
-                Text error;
-                try { error = form.firstError(response); }
-                catch (Throwable failure) {
-                    UiRuntime.rethrowFatal(failure);
-                    var diagnostic = new IllegalStateException(failure.getClass().getName());
-                    diagnostic.setStackTrace(failure.getStackTrace());
-                    fail(diagnostic);
-                    return;
-                }
-                if (!active()) { return; }
-                if (error != null) {
-                    frame(content, accepted, new Retry(response, error));
-                    return;
-                }
-            }
-            accepted.accept(answer);
-        })), callbacks(), retry);
+        dialogs.page(this, content, exit, answer -> dispatch(() -> runIfCurrent(current,
+                () -> validateAnswer(content, accepted, answer))), callbacks(), retry);
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
+    }
+
+    private <V> void validateAnswer(UiIntent<V> content, Consumer<? super V> accepted, V answer) {
+        if (content instanceof Form form && answer instanceof FormResponse response) {
+            Text error;
+            try { error = form.firstError(response); }
+            catch (Throwable failure) {
+                UiRuntime.rethrowFatal(failure);
+                var diagnostic = new IllegalStateException(failure.getClass().getName());
+                diagnostic.setStackTrace(failure.getStackTrace());
+                fail(diagnostic);
+                return;
+            }
+            if (!active()) { return; }
+            if (error != null) {
+                frame(content, accepted, new Retry(response, error));
+                return;
+            }
+        }
+        accepted.accept(answer);
     }
 
     private long now() {

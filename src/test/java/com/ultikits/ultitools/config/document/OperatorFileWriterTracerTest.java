@@ -34,10 +34,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * Tracer of the config write gate (UltiKits/UltiTools-Reborn#600): one missing key is inserted through
- * {@link OperatorFileWriter} end to end with every other byte unchanged, and a file whose unrelated lines
- * an operator aligned by hand is not written at all - the declared default runs in memory and one warning
- * names the file, the key and the layout reason (maintainer decision 2026-10-04, "what code may write, by
- * file type": insert only, never change existing content; verify, or abandon with a warning).
+ * {@link OperatorFileWriter} end to end, even beside hand-aligned lines.
  */
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class OperatorFileWriterTracerTest {
@@ -152,24 +149,19 @@ class OperatorFileWriterTracerTest {
     }
 
     @Test
-    void handAlignedFileMissingAKeyIsNotWrittenAndOneWarningNamesFileKeyAndLayout() throws Exception {
+    void startupInsertLeavesHandAlignedLinesUntouched() throws Exception {
         put("# Interval in seconds\ninterval: 317\nmessage:    greeting-value-x   # aligned\nlist: [ 60,30 , 10 ]\n");
         byte[] before = bytes();
 
         Tracer config = new Tracer(PATH);
         config.init(plugin);
 
-        assertThat(bytes()).isEqualTo(before);
-        assertThat(Files.getLastModifiedTime(file())).isEqualTo(OLD);
-        assertThat(config.enabled).as("the declared default runs in memory").isTrue();
+        assertThat(new String(bytes(), StandardCharsets.UTF_8)).isEqualTo(new String(before, StandardCharsets.UTF_8)
+                + "# Whether the feature is enabled\nenabled: true\n");
+        assertThat(config.enabled).isTrue();
         assertThat(config.interval).isEqualTo(317);
         assertThat(config.message).isEqualTo("greeting-value-x");
-        assertThat(warnings).hasSize(1);
-        String message = warnings.get(0).getMessage();
-        assertThat(message).contains(file().toAbsolutePath().toString()).contains("enabled").contains("layout");
-        String withoutPath = message.replace(file().toAbsolutePath().toString(), "<file>");
-        assertThat(withoutPath).doesNotContain("317").doesNotContain("greeting-value-x").doesNotContain("60,30");
-        assertThat(withoutPath).doesNotContainPattern("\\btrue\\b");
+        assertThat(warnings).isEmpty();
     }
 
     @Test

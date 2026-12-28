@@ -47,8 +47,13 @@ class TestDialogsTest {
         assertThat(retry.body()).containsExactly("Too many", "Preview", "Edit");
         assertThat(retry.values()).isEqualTo(data);
         assertThat(session.isOpen()).isTrue();
-        dialogs.submit(viewer, Map.of("name", "OK", "enabled", false, "count", 5.0, "mode", 10));
+        var corrected = Map.of("name", "OK", "enabled", false, "count", 5.0, "mode", 10);
+        dialogs.submit(viewer, corrected);
+        time.advance(java.time.Duration.ofSeconds(1));
+        assertThat(session.isOpen()).isTrue();
+        dialogs.submit(viewer, corrected);
         time.advanceTicks(4);
+        assertThat(session.result().toCompletableFuture()).isDone();
         var result = session.result().toCompletableFuture().getNow(null).value();
         assertThat(result.get(name)).isEqualTo("OK");
         assertThat(result.get(mode)).isEqualTo(10);
@@ -69,6 +74,7 @@ class TestDialogsTest {
         dialogs.click(viewer, 7);
         time.advanceTicks(4);
         assertThat(dialogs.current(viewer).orElseThrow().title()).isEqualTo("Step 7");
+        time.advance(java.time.Duration.ofSeconds(1));
         dialogs.click(viewer, 7);
         time.advanceTicks(26);
         assertThat(dialogs.current(viewer).orElseThrow().title()).isEqualTo("Processing…");

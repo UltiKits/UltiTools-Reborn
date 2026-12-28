@@ -202,18 +202,17 @@ class OperatorFilesTest {
     }
 
     @Test
-    void aHandAlignedFileIsRefusedWithOneWarning() throws Exception {
+    void explicitChangeKeepsHandAlignment() throws Exception {
         String aligned = "icon:    CHEST   # aligned by hand\nitems: old-serialized\n";
-        long modified = write(aligned);
+        write(aligned);
         OperatorFiles.Snapshot snapshot = OperatorFiles.read(file.toFile());
 
         OperatorFiles.WriteResult result = OperatorFiles.write(snapshot, values(Collections.singletonList("items"),
                 "new-serialized"));
 
-        assertThat(result).isEqualTo(OperatorFiles.WriteResult.REFUSED);
-        assertUnchanged(aligned, modified);
-        assertThat(warnings).hasSize(1);
-        assertThat(warnings.get(0).getMessage()).contains("items").contains("line 1").doesNotContain("new-serialized");
+        assertThat(result).isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+        assertThat(Files.readString(file)).isEqualTo(aligned.replace("old-serialized", "new-serialized"));
+        assertThat(warnings).isEmpty();
     }
 
     @Test

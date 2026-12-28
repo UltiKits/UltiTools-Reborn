@@ -6,11 +6,13 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiSession;
 import io.papermc.paper.dialog.DialogResponseView;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import org.bukkit.entity.Player;
@@ -20,6 +22,9 @@ import org.jetbrains.annotations.Nullable;
 /** Invalidatable lifetime boundary for server-retained button callbacks. */
 @ApiStatus.Internal
 public final class DialogTicket {
+    private static final long TRANSITION_NANOS = Duration.ofMillis(300).toNanos();
+    private final @Nullable LongSupplier transitionClock;
+    private long shownAt;
     private final UUID viewerId;
     private final String ownerName;
     private final Logger logger;
@@ -35,6 +40,7 @@ public final class DialogTicket {
     <R> DialogTicket(UiSession<R> session, BackendCallbacks<R> callbacks, DialogAnswers answers, Logger logger,
                      String ownerName) {
         exit = null;
+        transitionClock = null;
         viewerId = session.viewer().getUniqueId();
         this.logger = logger;
         this.ownerName = ownerName;
@@ -45,7 +51,8 @@ public final class DialogTicket {
     }
 
     DialogTicket(UUID viewerId, String ownerName, Logger logger, AtomicReference<Runnable> exit,
-                 BiConsumer<ButtonRole, @Nullable DialogResponseView> click, Consumer<CloseCause> interrupt) {
+                 BiConsumer<ButtonRole, @Nullable DialogResponseView> click, Consumer<CloseCause> interrupt, @Nullable LongSupplier transitionClock) {
+        this.transitionClock = transitionClock;
         this.viewerId = viewerId;
         this.ownerName = ownerName;
         this.logger = logger;
@@ -57,6 +64,8 @@ public final class DialogTicket {
     @ApiStatus.Experimental
     public boolean showing() { return showing.get(); }
     boolean isPage() { return exit != null; }
+
+    boolean guardsAnswers() { return transitionClock != null; }
 
     /**
      * Forwards only the value type validated against this same intent.
@@ -75,6 +84,7 @@ public final class DialogTicket {
 
     /** Marks the screen visible only after the presenter returns successfully on the entity lane. */
     void shown() {
+        if (transitionClock != null) { shownAt = transitionClock.getAsLong(); }
         showing.set(true);
     }
 
@@ -98,7 +108,11 @@ public final class DialogTicket {
             Runnable leave = exit.getAndSet(null);
             if (leave != null) { leave.run(); }
         } else if (exit != null) {
-            if (current != null && claimed.compareAndSet(false, true)) { current.answer().accept(role, response); }
+            if (current == null) { return; }
+            if (transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS)) {
+                return;
+            }
+            if (claimed.compareAndSet(false, true)) { current.answer().accept(role, response); }
         } else if (handler.compareAndSet(current, null)) {
             showing.set(false);
             current.answer().accept(role, response);

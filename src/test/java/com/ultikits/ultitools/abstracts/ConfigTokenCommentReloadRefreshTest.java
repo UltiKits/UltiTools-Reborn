@@ -43,7 +43,7 @@ import com.ultikits.ultitools.manager.PluginManager;
  * "the framework only refreshes comments on reload"), through the config write gate over a fresh read of the
  * file: the write owns only the comment lines the framework can identify as its own (#604), so a value, a key,
  * an operator's invalid value, a key deleted to reset it and a hand-written comment stay exactly as typed; an
- * anchored or hand-aligned file is refused by the gate with its one warning; a file that failed to read or parse
+ * anchored file is refused by the gate with its one warning; a file that failed to read or parse
  * is not touched; a failed write marks nothing for a later save (#597 review F1, F2 and F5 pinned below).
  */
 @DisplayName("Framework comments follow a language switch on reload (#594)")
@@ -284,26 +284,19 @@ class ConfigTokenCommentReloadRefreshTest {
         assertThat(text()).contains("interval: 3O0");
     }
 
-    /**
-     * 17-64 review round 1 R1-03: a file the gate refuses (here a value the operator spaced by hand) is named once per
-     * {@code /ul reload}, not once by the reload's own comment write and again by the refresh.
-     */
     @Test
-    @DisplayName("a file the gate refuses is warned about once per reload, whichever write was refused")
-    void aRefusedFileIsWarnedOncePerReload() throws Exception {
+    void languageSwitchKeepsHandSpacingAcrossRepeatedReloads() throws Exception {
         UltiToolsPlugin plugin = moduleWithConfig();
         edit("interval: 300", "interval:  300");
         plugin.reloadWithReport();
-        byte[] before = Files.readAllBytes(file());
-
+        String before = text();
         switchServerLanguageTo("en");
         for (int reload = 1; reload <= 3; reload++) {
             warnings.clear();
             plugin.reloadWithReport();
-            assertThat(warningsNamingTheFile()).as("refusal warnings in reload " + reload)
-                    .filteredOn(message -> message.contains("was not written")).hasSize(1);
+            assertThat(warningsNamingTheFile()).noneMatch(message -> message.contains("was not written"));
+            assertThat(text()).isEqualTo(before.replace(ZH_INTERVAL, EN_INTERVAL).replace(ZH_NAME, EN_NAME));
         }
-        assertThat(Files.readAllBytes(file())).isEqualTo(before);
     }
 
     @Test
