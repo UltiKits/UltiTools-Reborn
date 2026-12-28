@@ -921,6 +921,16 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Module loading and components (7.15)
 
+- As of 7.15.0, the shared `GameMailService` injected into modules and connected external plugins
+  checks Bukkit's `ServicesManager` on each call. It used to report mail unavailable even with a
+  registered provider. Providers must register their implementation under `GameMailService.class`
+  and unregister it on unload. Consumers and server operators need no changes.
+- As of 7.15.0, crafters that remember a recipe removed through `RecipeService` check the grid again.
+  They used to produce the old item. Now they produce the current result or stop if nothing matches.
+  Module authors and connected external plugin developers need no changes. If a crafter tried an
+  input before its recipe was added, operators should run `/minecraft:reload` to clear the cached miss.
+  Players with a crafting table already open should rearrange the ingredients.
+
 ## 7.14
 
 If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`

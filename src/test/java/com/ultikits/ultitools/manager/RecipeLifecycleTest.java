@@ -33,6 +33,14 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import com.ultikits.ultitools.services.GameMailService;
+import com.ultikits.ultitools.services.MailResult;
+import java.util.UUID;
+import org.bukkit.block.Block;
+import org.bukkit.block.Crafter;
+import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -101,6 +109,7 @@ class RecipeLifecycleTest {
     void tearDown() {
         Bukkit.getLogger().removeHandler(capture);
         RecipeRegistrar.service = null;
+        RecipeRegistrar.mail = null;
         RecipeRegistrar.failAfterRegistering = false;
         singleton.close();
         MockBukkit.unmock();
@@ -109,6 +118,14 @@ class RecipeLifecycleTest {
     /** Records the order of player saves and recipe changes. MockBukkit implements neither of the first two methods. */
     private static final class RecordingServer extends ServerMock {
         private final List<String> calls = new ArrayList<>();
+        private Recipe match;
+        private ItemStack[] lastGrid;
+
+        @Override public Recipe getCraftingRecipe(ItemStack[] matrix, org.bukkit.World world) {
+            lastGrid = matrix;
+            return match;
+        }
+
         private boolean stopping;
         private boolean savingFails;
 
@@ -149,6 +166,89 @@ class RecipeLifecycleTest {
 
     private void reloadData() {
         reloadData(() -> { /* No data pack recipe uses the keys under test. */ });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void crafterRechecksOnlyRemovedKeys(boolean moduleHost) {
+        Runnable detach = attach(moduleHost);
+        var cached = recipe(COMPASS, Material.COMPASS);
+        Block block = mock(Block.class);
+        Crafter crafter = mock(Crafter.class);
+        Inventory inventory = mock(Inventory.class);
+        ItemStack[] grid = new ItemStack[9];
+        grid[5] = ItemStack.of(Material.DIRT);
+        when(block.getState()).thenReturn(crafter);
+        when(block.getWorld()).thenReturn(server.addSimpleWorld("craft"));
+        when(crafter.getInventory()).thenReturn(inventory);
+        when(inventory.getContents()).thenReturn(grid);
+        if (moduleHost) {
+            detach.run();
+        } else {
+            assertThat(RecipeRegistrar.service.unregister(COMPASS)).isTrue();
+        }
+        var unrelated = new CrafterCraftEvent(block, recipe(CLOCK, Material.CLOCK), ItemStack.of(Material.CLOCK));
+        server.getPluginManager().callEvent(unrelated);
+        assertThat(unrelated.isCancelled()).isFalse();
+        assertThat(server.lastGrid).isNull();
+        var removed = new CrafterCraftEvent(block, cached, cached.getResult());
+        server.getPluginManager().callEvent(removed);
+        assertThat(removed.isCancelled()).isTrue();
+        var replacement = recipe(COMPASS, Material.SPYGLASS);
+        assertThat(server.lastGrid).containsExactly(grid);
+        server.match = replacement;
+        var changed = new CrafterCraftEvent(block, cached, cached.getResult());
+        server.getPluginManager().callEvent(changed);
+        assertThat(changed.isCancelled()).isFalse();
+        assertThat(changed.getResult().getType()).isEqualTo(Material.SPYGLASS);
+        reloadData();
+        var fresh = new CrafterCraftEvent(block, cached, cached.getResult());
+        server.getPluginManager().callEvent(fresh);
+        assertThat(fresh.getResult().getType()).isEqualTo(Material.COMPASS);
+        assertThat(fresh.isCancelled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void mailFollowsProviderRegistration(boolean moduleHost) {
+        UltiTools framework = UltiTools.getInstance();
+        var registered = MockBukkit.createMockPlugin("MailHost");
+        when(framework.getPluginLoader()).thenReturn(registered.getPluginLoader());
+        when(framework.getServer()).thenReturn(server);
+        when(framework.getName()).thenReturn("UltiTools");
+        when(framework.getDescription()).thenReturn(registered.getDescription());
+        when(framework.isEnabled()).thenReturn(true);
+        var dependencies = new DependenceManagers(framework, getClass().getClassLoader());
+        when(framework.getDependenceManagers()).thenReturn(dependencies);
+        try {
+            Runnable detach = attach(moduleHost);
+            try {
+                checkMail(registered);
+            } finally {
+                detach.run();
+            }
+        } finally {
+            dependencies.closeContext();
+        }
+    }
+
+    private void checkMail(org.bukkit.plugin.Plugin registered) {
+        GameMailService mail = RecipeRegistrar.mail;
+        var registry = server.getServicesManager();
+        UUID receiver = UUID.randomUUID();
+        assertThat(mail.isAvailable()).isFalse();
+        var provider = mock(GameMailService.class);
+        when(provider.isAvailable()).thenReturn(true);
+        when(provider.sendMailTo(null, "admin", receiver, "gift", "body")).thenReturn(MailResult.SENT);
+        when(provider.sendSystemMailTo(receiver, "gift", "body")).thenReturn(MailResult.REFUSED);
+        registry.register(GameMailService.class, provider, registered, ServicePriority.Normal);
+        assertThat(mail.isAvailable()).isTrue();
+        assertThat(mail.sendMailTo(null, "admin", receiver, "gift", "body")).isEqualTo(MailResult.SENT);
+        assertThat(mail.sendSystemMailTo(receiver, "gift", "body")).isEqualTo(MailResult.REFUSED);
+        registry.unregister(GameMailService.class, provider);
+        assertThat(mail.sendSystemMailTo(receiver, "gift", "body")).isEqualTo(MailResult.UNAVAILABLE);
+        registry.register(GameMailService.class, mail, registered, ServicePriority.Normal);
+        assertThat(mail.isAvailable()).isFalse();
     }
 
     private Runnable attach(boolean moduleHost) {

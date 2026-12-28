@@ -16,6 +16,8 @@ import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.Crafter;
+import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -27,6 +29,27 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Internal
 final class RecipeManager implements Listener {
     private final Map<Object, HostRecipes> hosts = new IdentityHashMap<>();
+
+    // A crafter can reuse a cached match even after the server forgets the recipe.
+    private final Set<NamespacedKey> removed = new HashSet<>();
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onCrafterCraft(CrafterCraftEvent event) {
+        if (!removed.contains(event.getRecipe().getKey())) {
+            return;
+        }
+        var block = event.getBlock();
+        if (!(block.getState() instanceof Crafter crafter)) {
+            event.setCancelled(true);
+            return;
+        }
+        Recipe current = Bukkit.getCraftingRecipe(crafter.getInventory().getContents(), block.getWorld());
+        if (current == null) {
+            event.setCancelled(true);
+        } else {
+            event.setResult(current.getResult());
+        }
+    }
 
     /** Issues one service per host instance; names do not identify a module copy. */
     RecipeService serviceFor(Object ownerToken, String name) {
@@ -54,6 +77,7 @@ final class RecipeManager implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onResourcesReloaded(ServerResourcesReloadedEvent event) {
         // No storePlayers() here: the server stored the advancements itself just before it replaced the table.
+        removed.clear();
         hosts.values().forEach(HostRecipes::onTableReplaced);
     }
 
@@ -68,13 +92,14 @@ final class RecipeManager implements Listener {
     }
 
     /** Storing the players can fail, so update the bookkeeping only after this returns. */
-    private static void removeFromServer(Collection<NamespacedKey> keys) {
+    private void removeFromServer(Collection<NamespacedKey> keys) {
         // Recipes end with the process. During a stop the server stores the players only after disabling the plugins.
         if (keys.isEmpty() || playersCanLoseProgress() && Bukkit.isStopping()) {
             return;
         }
         storePlayers();
         Bukkit.removeRecipes(keys);
+        removed.addAll(keys);
     }
 
     /** In-process tests keep no player files, and MockBukkit implements neither savePlayers nor isStopping. */
@@ -82,7 +107,7 @@ final class RecipeManager implements Listener {
         return !Bukkit.getOnlinePlayers().isEmpty() && !UltiTools.getInstance().isTestBoot();
     }
 
-    private static final class HostRecipes implements RecipeService {
+    private final class HostRecipes implements RecipeService {
         private final String owner;
         private final Map<NamespacedKey, Recipe> recipes = new LinkedHashMap<>();
         /** The keys that currently hold this host's recipe; the others belong to somebody else. */
@@ -186,7 +211,9 @@ final class RecipeManager implements Listener {
         private void restoreAlone(Recipe recipe) {
             NamespacedKey key = ((Keyed) recipe).getKey();
             try {
-                Bukkit.removeRecipe(key);
+                if (Bukkit.removeRecipe(key)) {
+                    removed.add(key);
+                }
                 Bukkit.addRecipe(recipe);
                 live.add(key);
             } catch (RuntimeException failure) {

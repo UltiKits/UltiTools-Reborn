@@ -13,6 +13,10 @@ import org.jetbrains.annotations.NotNull;
  * disabled. It also puts them back after the server reloads its data, for example with
  * {@code /minecraft:reload}, which drops every recipe that was added at runtime.
  *
+ * <p>As of 7.15.0, crafters recheck removed recipes against the current grid. If a crafter already
+ * tried an input before its recipe was added, run {@code /minecraft:reload} to clear the cached miss.
+ * Players with a crafting table open must rearrange the ingredients to refresh the result.
+ *
  * <pre>{@code
  * @Service
  * public class Recipes {
