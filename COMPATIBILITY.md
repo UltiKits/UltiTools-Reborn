@@ -935,6 +935,21 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Storage (7.14.1)
 
+- As of 7.14.1, opening a table warns about three previously silent problems. These checks change neither the
+  schema nor the stored data.
+  - SQLite, MySQL and JSON warn once per entity class about directly declared fields without `@Column` (#2111)
+    and once about `java.util.Date` fields, including subtypes such as `java.sql.Timestamp` (#2098). Both checks
+    skip static, transient, synthetic and Kotlin delegate fields.
+  - SQLite and MySQL also warn once per table about unmapped `NOT NULL` columns without defaults that can
+    prevent inserts (#2096). This check needs column metadata and skips generated and auto-increment columns.
+    JSON has no SQL schema to inspect.
+  - **Operators:** send warnings to the module author or external plugin developer. Stop the server and back
+    up the database before any manual change. Dropping an old column deletes its values.
+  - **Module authors and external plugin developers:** JSON can persist unannotated fields that SQL ignores.
+    Add `@Column` for persistence or mark temporary fields `transient`. Default date text can lose milliseconds
+    and omit the time zone. Text order can differ from time order. Prefer `long` epoch milliseconds for new
+    timestamps. Plan a migration for existing data. After a rename, copy old values before removing the old
+    column. Make obsolete required columns nullable or remove them after migration.
 - As of 7.14.1, saving a row keeps an enum name that the running version does not know (#2095). This can happen after
   a downgrade or when a module or plugin removes or renames a constant.
   - The field still reads as `null`. Before, the next save of the whole row replaced the name with `null` without a message.

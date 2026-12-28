@@ -252,7 +252,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.readColumns = buildReadColumns();
         this.rowReader = buildRowReader(reader);
         this.enumBinaryType = initializeTable();
-        var definitions = reconcileColumns();
+        List<String> required = new ArrayList<>();
+        var definitions = reconcileColumns(required);
+        if (this instanceof SQLiteDataOperator<?> && definitions.size() > readColumns.size()) {
+            required = requiredInSqlite();
+        }
+        EntityWarnings.requiredColumns(type, state, tableName, required, this instanceof MysqlDataOperator<?>);
         this.textColumns = definitions.entrySet().stream().filter(e -> UNTRIMMED_TEXT.matcher(e.getValue()).find())
                 .map(Map.Entry::getKey).collect(Collectors.toSet());
         warnNarrowColumns(definitions);
@@ -378,8 +383,20 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return new String(key);
     }
 
+    // table_info omits generated columns. A rowid alias is the only primary key with no index.
+    private List<String> requiredInSqlite() {
+        try {
+            return queryRunner.query("SELECT name FROM pragma_table_info(?) WHERE \"notnull\" = 1 AND dflt_value IS NULL "
+                    + "AND (pk = 0 OR EXISTS (SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk'))",
+                    new ColumnListHandler<String>(), tableName, tableName).stream()
+                    .filter(name -> !readColumns.containsKey(columnKey(name))).toList();
+        } catch (SQLException | UnsupportedOperationException unavailable) {
+            return List.of();
+        }
+    }
+
     /** Maps each column key in the table to its SQL type, which is empty unless the operator is for MySQL. */
-    private Map<String, String> readTableColumns() throws SQLException {
+    private Map<String, String> readTableColumns(List<String> required) throws SQLException {
         // MySQL omits invisible columns from SELECT *, but still rejects adding them twice.
         boolean mysql = this instanceof MysqlDataOperator<?>;
         String sql = mysql ? "SHOW COLUMNS FROM `" + tableName + "`"
@@ -388,7 +405,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Map<String, String> definitions = new HashMap<>();
             if (mysql) {
                 while (rs.next()) {
-                    definitions.put(columnKey(rs.getString(1)), rs.getString(2));
+                    String name = rs.getString(1);
+                    String key = columnKey(name);
+                    definitions.put(key, rs.getString(2));
+                    if (!readColumns.containsKey(key) && EntityWarnings.requiredInMysql(rs)) {
+                        required.add(name);
+                    }
                 }
             } else {
                 ResultSetMetaData metadata = rs.getMetaData();
@@ -400,10 +422,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         });
     }
 
-    private Map<String, String> reconcileColumns() {
+    private Map<String, String> reconcileColumns(List<String> required) {
         Map<String, String> existing;
         try {
-            existing = readTableColumns();
+            existing = readTableColumns(required);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to inspect table " + tableName + " for columns " + knownColumns, e);
@@ -425,7 +447,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 queryRunner.update("ALTER TABLE `" + tableName + "` ADD COLUMN `" + name + "` " + definition);
                 existing.put(columnKey(name), definition);
             } catch (SQLException e) {
-                existing = columnsAfterFailedAddition(name, target, e);
+                existing = columnsAfterFailedAddition(name, target, e, required);
             }
         }
         return existing;
@@ -435,9 +457,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * Another server sharing the table can add the column between the inspection and the ALTER.
      * Decide from the table itself, and return its real definitions instead of the declared ones.
      */
-    private Map<String, String> columnsAfterFailedAddition(String name, String target, SQLException failure) {
+    private Map<String, String> columnsAfterFailedAddition(String name, String target, SQLException failure,
+                                                           List<String> required) {
         try {
-            Map<String, String> current = readTableColumns();
+            required.clear();
+            Map<String, String> current = readTableColumns(required);
             if (current.containsKey(columnKey(name))) {
                 return current;
             }

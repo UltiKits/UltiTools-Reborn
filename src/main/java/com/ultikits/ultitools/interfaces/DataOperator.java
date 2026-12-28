@@ -359,7 +359,10 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     }
 
     /**
-     * Update data record by object. It will not update the fields that the incoming entity does not have.
+     * Writes every mapped column. A stale entity can overwrite another writer's changes.
+     * If another writer may change this row, use {@link #modify(Object, Predicate)}.
+     * To change one column, use {@link #update(String, Object, Object) update(column, value, id)}.
+     * <p>
      * As of 7.14.1, the built-in operators keep a stored enum name that the class does not declare while
      * the field is null. To clear it, use {@link #update(String, Object, Object)} with null.
      *
@@ -715,6 +718,10 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * Update multiple entities atomically: on every shipped backend either all of them are
      * updated or, if one fails, none is. Uses JDBC batch for SQL backends; on JSON the batch is
      * one transaction. Inside an active transaction the batch joins it.
+     * <p>
+     * Each update writes every mapped column. A stale entity can overwrite another writer's changes.
+     * If another writer may change a row, use {@link #modify(Object, Predicate)}.
+     * To change one column, use {@link #update(String, Object, Object) update(column, value, id)}.
      * <p>
      * This default implementation, used only by a third-party operator that does not override
      * it, updates the entities one by one without a transaction.
