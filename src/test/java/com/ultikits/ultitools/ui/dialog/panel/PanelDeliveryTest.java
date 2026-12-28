@@ -1,0 +1,518 @@
+package com.ultikits.ultitools.ui.dialog.panel;
+
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.UiBackend;
+import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.ui.dialog.ClockedDialogs;
+import com.ultikits.ultitools.ui.dialog.DialogModel;
+import com.ultikits.ultitools.ui.dialog.DialogPresenter;
+import com.ultikits.ultitools.ui.dialog.DialogTicket;
+import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Server;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
+import org.bukkit.packs.ResourcePack;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.*;
+
+class PanelDeliveryTest {
+    @TempDir Path dir;
+    private final Server server = mock(Server.class);
+    private final PluginManager plugins = mock(PluginManager.class);
+    private final DialogPresenter plain = mock(DialogPresenter.class);
+    private final PanelPresenter panel = mock(PanelPresenter.class);
+    private final DialogTicket ticket = mock(DialogTicket.class);
+    private final YamlConfiguration config = new YamlConfiguration();
+    private final List<String> warnings = new ArrayList<>();
+    private final DialogModel notice = model(new ButtonRole.Ack());
+    private final DialogModel form = model(new ButtonRole.Submit());
+    private PanelDelivery delivery;
+
+    private static DialogModel model(ButtonRole role) {
+        return new DialogModel(Component.text("Title"), List.of(), List.of(),
+                List.of(new DialogModel.Button(Component.text("Done"), null, role)), null, DialogModel.Kind.NOTICE, false);
+    }
+
+    @BeforeEach
+    void setup() throws Exception {
+        when(server.getPluginManager()).thenReturn(plugins);
+        start();
+    }
+
+    private void start() throws Exception {
+        delivery = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> panel);
+        delivery.reload(config);
+    }
+
+    private Player player() {
+        var p = mock(Player.class);
+        when(p.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(p.getServer()).thenReturn(server);
+        when(p.getProtocolVersion()).thenReturn(777);
+        when(p.isOnline()).thenReturn(true);
+        return p;
+    }
+
+    private void join(Player p) { delivery.join(new PlayerJoinEvent(p, Component.empty())); }
+    private void load(Player p) { delivery.loaded(new PlayerClientLoadedWorldEvent(p, false)); }
+    private void enter(Player p) { join(p); load(p); }
+    private void quit(Player p) { delivery.quit(new PlayerQuitEvent(p, Component.empty())); }
+    private void use() { delivery.show(player(), notice, ticket); }
+    private void status(Player p, Status status) {
+        delivery.status(new PlayerResourcePackStatusEvent(p, PanelPack.ID, status));
+    }
+
+    private static void noOffer(Player p) {
+        verify(p, never()).addResourcePack(any(), any(), any(), any(), anyBoolean());
+    }
+
+    private enum PackChange {
+        LOAD("plain", "panel"), DISCARD("panel", "plain"),
+        OTHER_PACK("panel", "panel"), UNSUPPORTED("plain", "plain");
+
+        final List<String> frames;
+        PackChange(String first, String next) { frames = List.of(first, next); }
+    }
+
+    private Player startPages(PackChange change) {
+        use();
+        clearInvocations(plain);
+        var viewer = player();
+        if (change == PackChange.UNSUPPORTED) when(viewer.getProtocolVersion()).thenReturn(776);
+        enter(viewer);
+        if (change != PackChange.LOAD && change != PackChange.UNSUPPORTED) status(viewer, Status.SUCCESSFULLY_LOADED);
+        return viewer;
+    }
+
+    private void changePack(Player viewer, PackChange change) {
+        switch (change) {
+            case LOAD -> status(viewer, Status.SUCCESSFULLY_LOADED);
+            case DISCARD -> status(viewer, Status.DISCARDED);
+            case OTHER_PACK -> delivery.status(new PlayerResourcePackStatusEvent(viewer, UUID.randomUUID(), Status.SUCCESSFULLY_LOADED));
+            case UNSUPPORTED -> noOffer(viewer);
+            default -> throw new AssertionError("Unhandled pack change: " + change);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(PackChange.class)
+    void deliveryPreservesPageTicketsAndTransitionGuard(PackChange change) {
+        var viewer = startPages(change);
+        var frames = new ArrayList<String>();
+        var tickets = new ArrayList<DialogTicket>();
+        doAnswer(call -> { frames.add("plain"); tickets.add(call.getArgument(2)); return null; })
+                .when(plain).show(eq(viewer), any(), any());
+        doAnswer(call -> { frames.add("panel"); tickets.add(call.getArgument(2)); return null; })
+                .when(panel).tryShow(eq(viewer), any(), any());
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class), eq(viewer))).thenReturn(Component.text("Next"));
+        var clock = new AtomicLong();
+        var backend = ClockedDialogs.create(messages, delivery, mock(Logger.class), "Harbor", clock::get);
+        var session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(viewer);
+        when(session.isOpen()).thenReturn(true);
+        var callbacks = mock(UiBackend.BackendCallbacks.class);
+        var exit = new AtomicReference<Runnable>();
+        var answers = new ArrayList<String>();
+        backend.page(session, page("first"), exit, answers::add, callbacks);
+        when(session.wasShown()).thenReturn(true);
+        clock.set(1_000_000_000L);
+        changePack(viewer, change);
+        backend.page(session, page("next"), exit, answers::add, callbacks);
+        assertThat(frames).isEqualTo(change.frames);
+        verify(callbacks, times(2)).shown();
+        verify(plain, never()).dismiss(viewer);
+        var pick = new ButtonRole.Pick(0);
+        tickets.getFirst().accept(pick, null, viewer);
+        clock.addAndGet(299_000_000L);
+        tickets.getLast().accept(pick, null, viewer);
+        assertThat(answers).isEmpty();
+        clock.addAndGet(1_000_000L);
+        tickets.getLast().accept(pick, null, viewer);
+        tickets.getLast().accept(pick, null, viewer);
+        assertThat(answers).containsExactly("next");
+    }
+
+    private static Choice<String> page(String value) {
+        return Choice.<String>builder(Text.plain(value)).option(value, Text.plain("Next")).build();
+    }
+
+    @Test
+    void settingsWarningsRepeatOncePerLoad() throws Exception {
+        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.url", "ftp://one");
+        config.set("dialog-panel.colors.primary", "red");
+        start();
+        config.set("dialog-panel.url", "example.org/two");
+        config.set("dialog-panel.colors.primary", "blue");
+        delivery.reload(config);
+        assertThat(warnings).filteredOn(m -> m.contains("primary")).hasSize(2);
+        assertThat(warnings).filteredOn(m -> m.contains("dialog-panel.url")).hasSize(2);
+        assertThat(warnings).hasSize(4);
+    }
+
+    @Test
+    void unquotedColorWarnsByNameEvenWhenBukkitDropsTheValue() throws Exception {
+        var path = dir.resolve("config.yml");
+        Files.writeString(path, "dialog-panel:\n  colors:\n    panel: #203040\n    text: '#ffffff'\n");
+        config.load(path.toFile());
+        config.setDefaults(YamlConfiguration.loadConfiguration(Path.of("src/main/resources/config.yml").toFile()));
+        assertThat(config.isSet("dialog-panel.colors.panel")).isFalse();
+        var themes = new ArrayList<PanelTheme>();
+        delivery = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> {
+            themes.add(theme);
+            return panel;
+        });
+        delivery.reload(config);
+        assertThat(themes.getFirst().colors().get("panel").value()).isEqualTo(0x10141c);
+        assertThat(warnings).singleElement().asString().contains("colors.panel", "quote");
+    }
+
+    @Test
+    void firstFailureIncludesOnlyExceptionTypeAndFrames() {
+        config.set("dialog-panel.mode", "merged");
+        delivery.reload(config);
+        var p = player();
+        var cause = new IllegalArgumentException("https://example.org/private");
+        when(panel.tryShow(p, notice, ticket)).thenThrow(new IllegalStateException("player text", cause));
+        delivery.show(p, notice, ticket);
+        delivery.show(p, notice, ticket);
+        verify(plain, times(2)).show(p, notice, ticket);
+        assertThat(warnings).singleElement().asString().contains("IllegalStateException", "PanelDeliveryTest.java:")
+                .doesNotContain("player text", "example.org");
+    }
+
+    @Test
+    void onlySuccessfulNonFormUseEnablesLaterJoinsIncludingAfterRestart() throws Exception {
+        var first = player();
+        delivery.show(first, form, ticket);
+        doThrow(IllegalStateException.class).when(plain).show(first, notice, ticket);
+        assertThrows(IllegalStateException.class, () -> delivery.show(first, notice, ticket));
+        assertThat(dir.resolve("dialog-used")).doesNotExist();
+        join(first);
+        use();
+        load(first);
+        noOffer(first);
+        assertThat(dir.resolve("dialog-used")).isRegularFile();
+        start();
+        var next = player();
+        join(next);
+        delivery.show(next, form, ticket);
+        noOffer(next);
+        load(next);
+        join(next);
+        load(next);
+        verify(next).addResourcePack(eq(PanelPack.ID),
+                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-1.zip"),
+                eq(HexFormat.of().parseHex(PanelPack.generate().sha1())), isNull(), eq(false));
+        verify(next, never()).removeResourcePacks();
+        verify(next, never()).removeResourcePack(any());
+    }
+
+    @Test
+    void formOnlyJoinsStayPlainAndAFailedMarkerWriteStillEnablesOffersInMemory() throws Exception {
+        var first = player();
+        enter(first);
+        delivery.show(first, form, ticket);
+        quit(first);
+        start();
+        var second = player();
+        enter(second);
+        noOffer(first);
+        noOffer(second);
+        Files.createDirectory(dir.resolve("dialog-used"));
+        delivery.show(second, notice, ticket);
+        verify(plain).show(second, notice, ticket);
+        assertThat(warnings).singleElement().asString().contains("dialog-used");
+        var third = player();
+        enter(third);
+        verify(third).addResourcePack(eq(PanelPack.ID), any(), any(), isNull(), eq(false));
+    }
+
+    @Test
+    void mergedFormUsesNativeControlsWithoutEnablingOffers() {
+        config.set("dialog-panel.mode", "merged");
+        delivery.reload(config);
+        var viewer = player();
+        delivery.show(viewer, form, ticket);
+        verify(panel).tryShow(viewer, form, ticket);
+        verifyNoInteractions(plain);
+        assertThat(dir.resolve("dialog-used")).doesNotExist();
+    }
+
+    @Test
+    void connectionAndPackIdentityControlRendering() {
+        use();
+        var a = player();
+        var b = player();
+        enter(a);
+        enter(b);
+        status(a, Status.DOWNLOADED);
+        status(a, Status.ACCEPTED);
+        delivery.status(new PlayerResourcePackStatusEvent(a, UUID.randomUUID(), Status.SUCCESSFULLY_LOADED));
+        delivery.show(a, notice, ticket);
+        verify(plain).show(a, notice, ticket);
+        status(a, Status.SUCCESSFULLY_LOADED);
+        status(a, Status.ACCEPTED);
+        delivery.status(new PlayerResourcePackStatusEvent(a, UUID.randomUUID(), Status.DISCARDED));
+        delivery.show(a, notice, ticket);
+        verify(panel).tryShow(a, notice, ticket);
+        delivery.show(a, form, ticket);
+        verify(panel).tryShow(a, form, ticket);
+        verify(plain, never()).show(a, form, ticket);
+        delivery.show(b, notice, ticket);
+        verify(plain).show(b, notice, ticket);
+        quit(a);
+        var again = player();
+        UUID id = a.getUniqueId();
+        when(again.getUniqueId()).thenReturn(id);
+        enter(again);
+        status(a, Status.SUCCESSFULLY_LOADED);
+        quit(a);
+        delivery.show(again, notice, ticket);
+        verify(plain).show(again, notice, ticket);
+        status(again, Status.SUCCESSFULLY_LOADED);
+        status(again, Status.DISCARDED);
+        delivery.show(again, notice, ticket);
+        verifyNoMoreInteractions(panel);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Status.class, names = {"FAILED_DOWNLOAD","DECLINED","DISCARDED","FAILED_RELOAD","INVALID_URL"})
+    void failureWinsOverLateSuccess(Status failure) {
+        use();
+        var p = player();
+        enter(p);
+        status(p, failure);
+        status(p, Status.SUCCESSFULLY_LOADED);
+        delivery.show(p, notice, ticket);
+        load(p);
+        verify(p).addResourcePack(any(), any(), any(), isNull(), eq(false));
+        verify(plain).show(p, notice, ticket);
+        verifyNoInteractions(panel);
+    }
+
+    @Test
+    void downloadStopIsStickyEvenWhenAnOutstandingRequestSucceeds() {
+        use();
+        var pending = player();
+        enter(pending);
+        var failed = player();
+        enter(failed);
+        status(failed, Status.FAILED_DOWNLOAD);
+        quit(failed);
+        var reconnect = player();
+        UUID id = failed.getUniqueId();
+        when(reconnect.getUniqueId()).thenReturn(id);
+        enter(reconnect);
+        noOffer(reconnect);
+        for (Status result : List.of(Status.DECLINED, Status.FAILED_DOWNLOAD, Status.SUCCESSFULLY_LOADED,
+                Status.FAILED_DOWNLOAD, Status.FAILED_DOWNLOAD, Status.FAILED_DOWNLOAD)) {
+            var p = player();
+            enter(p);
+            verify(p).addResourcePack(any(), any(), any(), isNull(), eq(false));
+            status(p, result);
+            status(p, result);
+        }
+        status(pending, Status.SUCCESSFULLY_LOADED);
+        delivery.show(pending, notice, ticket);
+        verify(panel).tryShow(pending, notice, ticket);
+        config.set("dialog-panel.colors.text", "#ffccff");
+        delivery.reload(config);
+        var blocked = player();
+        enter(blocked);
+        noOffer(blocked);
+        assertThat(warnings).filteredOn(s -> s.contains("three players")).hasSize(1);
+        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.url", "https://example.com/a.zip");
+        delivery.reload(config);
+        var fresh = player();
+        enter(fresh);
+        verify(fresh).addResourcePack(eq(PanelPack.ID), eq("https://example.com/a.zip"), any(), isNull(), eq(false));
+        load(reconnect);
+        noOffer(reconnect);
+        quit(reconnect);
+        enter(reconnect);
+        verify(reconnect).addResourcePack(eq(PanelPack.ID), eq("https://example.com/a.zip"), any(), isNull(), eq(false));
+    }
+
+    @Test
+    void changingOnlyTheMirrorResumesOffersAndInvalidatesEarlierResponses() {
+        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.url", "https://example.org/one");
+        delivery.reload(config);
+        use();
+        var waiting = player();
+        enter(waiting);
+        for (int i = 0; i < 3; i++) {
+            var bad = player();
+            enter(bad);
+            status(bad, Status.FAILED_DOWNLOAD);
+        }
+        var skipped = player();
+        enter(skipped);
+        noOffer(skipped);
+        config.set("dialog-panel.url", "https://example.org/two");
+        delivery.reload(config);
+        status(waiting, Status.SUCCESSFULLY_LOADED);
+        delivery.show(waiting, notice, ticket);
+        verify(plain).show(waiting, notice, ticket);
+        var fresh = player();
+        enter(fresh);
+        verify(fresh).addResourcePack(eq(PanelPack.ID), eq("https://example.org/two"), any(), isNull(), eq(false));
+    }
+
+    @Test
+    void earlyStatusForOurIdBlocksAnOfferAndLateStatusCannotReviveIt() {
+        use();
+        var p = player();
+        join(p);
+        status(p, Status.ACCEPTED);
+        load(p);
+        noOffer(p);
+        status(p, Status.SUCCESSFULLY_LOADED);
+        delivery.show(p, notice, ticket);
+        verify(plain).show(p, notice, ticket);
+        verifyNoInteractions(panel);
+    }
+
+    @Test
+    void worldLoadTimeoutOffersOnceAndLeavesTheOpenDialogAlone() {
+        use();
+        var slow = player();
+        join(slow);
+        delivery.show(slow, notice, ticket);
+        delivery.loaded(new PlayerClientLoadedWorldEvent(slow, true));
+        verify(slow).addResourcePack(eq(PanelPack.ID), any(), any(), isNull(), eq(false));
+        load(slow);
+        status(slow, Status.DECLINED);
+        verify(slow).addResourcePack(any(), any(), any(), any(), anyBoolean());
+        verify(plain, never()).dismiss(slow);
+        delivery.show(slow, notice, ticket);
+        verify(plain, times(2)).show(slow, notice, ticket);
+        verifyNoInteractions(panel);
+    }
+
+    @Test
+    void requiredServerPackIdConflictAndApiFailureNeverRetry() {
+        use();
+        var p = player();
+        when(server.isResourcePackRequired()).thenReturn(true);
+        enter(p);
+        noOffer(p);
+        var other = mock(ResourcePack.class);
+        when(server.isResourcePackRequired()).thenReturn(false);
+        when(server.getServerResourcePack()).thenReturn(other);
+        when(other.getId()).thenReturn(PanelPack.ID);
+        var conflict = player();
+        enter(conflict);
+        noOffer(conflict);
+        when(other.getId()).thenReturn(UUID.randomUUID());
+        var broken = player();
+        doThrow(IllegalArgumentException.class).when(broken).addResourcePack(any(), any(), any(), any(), anyBoolean());
+        enter(broken);
+        load(broken);
+        status(broken, Status.SUCCESSFULLY_LOADED);
+        verify(broken).addResourcePack(any(), any(), any(), isNull(), eq(false));
+        delivery.show(broken, notice, ticket);
+        verify(plain).show(broken, notice, ticket);
+        verifyNoInteractions(panel);
+    }
+
+    @Test
+    void reloadInvalidatesOldOffersWithoutRemovingPacksOrOpeningScreens() {
+        use();
+        var p = player();
+        enter(p);
+        config.set("dialog-panel.mode", "off");
+        delivery.reload(config);
+        status(p, Status.SUCCESSFULLY_LOADED);
+        delivery.show(p, notice, ticket);
+        verify(plain).show(p, notice, ticket);
+        config.set("dialog-panel.mode", "merged");
+        delivery.reload(config);
+        delivery.show(p, notice, ticket);
+        verify(panel).tryShow(p, notice, ticket);
+        delivery.dismiss(p);
+        verify(plain).dismiss(p);
+        config.set("dialog-panel.mode", "github");
+        delivery.reload(config);
+        load(p);
+        delivery.show(p, notice, ticket);
+        verify(plain, times(2)).show(p, notice, ticket);
+        verify(p).addResourcePack(any(), any(), any(), isNull(), eq(false));
+        verify(p, never()).removeResourcePacks();
+        verify(p, never()).removeResourcePack(any());
+    }
+
+    @Test
+    void unsupportedContentDoesNotTripTheRenderingLimitAndSuccessResetsIt() {
+        config.set("dialog-panel.mode", "merged");
+        delivery.reload(config);
+        var p = player();
+        enter(p);
+        noOffer(p);
+        when(panel.tryShow(p, notice, ticket)).thenReturn("width", "width", "width")
+                .thenThrow(IllegalStateException.class, IllegalStateException.class)
+                .thenReturn(null).thenThrow(IllegalStateException.class);
+        for (int i = 0; i < 10; i++) delivery.show(p, notice, ticket);
+        delivery.reload(config);
+        delivery.show(p, notice, ticket);
+        verify(panel, times(9)).tryShow(p, notice, ticket);
+        verify(plain, times(10)).show(p, notice, ticket);
+        assertThat(warnings).hasSize(3);
+    }
+
+    @Test
+    void unknownProtocolAndBedrockSignalsExcludeBothOffersAndMergedRendering() {
+        use();
+        var old = player();
+        var unknown = player();
+        var floodgate = player();
+        var geyser = player();
+        when(old.getProtocolVersion()).thenReturn(776);
+        when(unknown.getProtocolVersion()).thenReturn(-1);
+        when(floodgate.getUniqueId()).thenReturn(new UUID(0, 10));
+        when(geyser.getClientBrandName()).thenReturn("Geyser");
+        var excluded = List.of(old, unknown, floodgate, geyser);
+        excluded.forEach(this::enter);
+        config.set("dialog-panel.mode", "merged");
+        delivery.reload(config);
+        excluded.forEach(p -> {
+            noOffer(p);
+            delivery.show(p, notice, ticket);
+            verify(plain).show(p, notice, ticket);
+        });
+        verifyNoInteractions(panel);
+        var via = mock(Plugin.class);
+        when(plugins.getPlugin("ViaVersion")).thenReturn(via);
+        when(via.isEnabled()).thenReturn(true);
+        assertThat(PanelClient.supported(player())).isFalse();
+    }
+}
