@@ -37,6 +37,12 @@ import org.jetbrains.annotations.NotNull;
  * {@code UltiToolsAPI.connect(this)} with
  * {@code UltiToolsAPI.getBeanRegistry(this).getBean(PlayerToggles.class)}.
  *
+ * <p><b>The settings page.</b> Players change every registered toggle on one page, which the framework opens with
+ * {@code /settings}. The command does not exist while no toggle is registered, and gives way to another plugin's
+ * command of that name. Administrators can rename it, switch it off or set a toggle for all players who may use it in
+ * {@code player-settings} of the framework's {@code config.yml}. The page cannot know rules of your own: do not
+ * register a toggle that must not be changed at certain times, for example during a fight.
+ *
  * <p><b>Storage.</b> Choices are stored in the configured data store, in one framework table that is created
  * when the first toggle is registered. Only what somebody chose is stored: a player who never chose follows
  * your default, also when it changes later. Choices belong to the module or external plugin by its name, and

@@ -116,7 +116,7 @@ class PlayerJoinListenerTest {
                 return transfer;
             }
         };
-        server.getCommandMap().register("test", new Command("placeholderapi") {
+        server.getCommandMap().register("test", new Command("placeholderapi", "", "", List.of("papi")) {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {
                 commands.add(String.join(" ", args));

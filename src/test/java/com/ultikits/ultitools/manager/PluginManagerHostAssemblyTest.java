@@ -33,6 +33,9 @@ import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
 import com.ultikits.testfixtures.hostassembly.external.AssemblyPlugin;
 import com.ultikits.testfixtures.hostassembly.external.CheckpointConfig;
 import com.ultikits.testfixtures.hostassembly.module.AssemblyModule;
+import com.ultikits.testfixtures.placeholders.misplaced.MainPlaceholderModule;
+import com.ultikits.testfixtures.placeholders.misplaced.MainPlaceholderPlugin;
+import com.ultikits.testfixtures.placeholders.module.ShopModule;
 import com.ultikits.testfixtures.reloadhooks.MainHookModule;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
@@ -784,7 +787,7 @@ class PluginManagerHostAssemblyTest {
         var module = new AssemblyModule(folder);
         var order = new ArrayList<String>();
         var ui = mock(UiManager.class);
-        when(ui.serviceFor(module, module.getPluginName())).thenReturn(mock(UiService.class));
+        when(ui.serviceFor(eq(module), eq(module.getPluginName()), any())).thenReturn(mock(UiService.class));
         setManagerField("uiManager", ui);
         module.activate = () -> events.subscribe(CheckpointEvent.class, event -> order.add("event"));
         module.deactivate = () -> {
@@ -1566,6 +1569,64 @@ class PluginManagerHostAssemblyTest {
         module.reloadSelf();
 
         assertThat(module.calls).containsExactly("bean", "main");
+    }
+
+    @Test
+    void bothHostKindsProvidePlaceholdersUntilTheyAreGone() throws Exception {
+        MockBukkit.createMockPlugin("PlaceholderAPI");
+        try (var papi = new PlaceholderApiStandIn(folder.toFile())) {
+            var module = new ShopModule(folder);
+            var plugin = MockBukkit.loadSimple(com.ultikits.testfixtures.placeholders.external.ShopPlugin.class);
+            assertThat(manager.register(module)).isTrue();
+            UltiToolsAPI.connect(plugin);
+            String text = "%shopmodule_coins% %shopplugin_coins%";
+            assertThat(papi.show(null, text)).isEqualTo("1200 1200");
+
+            var whenTasksStop = new ArrayList<String>();
+            doAnswer(call -> whenTasksStop.add(papi.show(null, text))).when(tasks).cancelAll((Object) any());
+            manager.unregister(module);
+            UltiToolsAPI.disconnect(plugin);
+
+            assertThat(whenTasksStop).containsExactly("%shopmodule_coins% 1200", text);
+            assertThat(papi.registry.getExpansions()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void placeholdersAreWithdrawnWhenALaterStepFails(boolean moduleHost) {
+        MockBukkit.createMockPlugin("PlaceholderAPI");
+        try (var papi = new PlaceholderApiStandIn(folder.toFile())) {
+            PluginHost host = moduleHost
+                    ? new ModuleHost(manager, new ShopModule(folder), ShopModule.class, ShopModule.class.getClassLoader())
+                    : new ExternalHost(manager, new ExternalPluginAdapter(MockBukkit.loadSimple(
+                            com.ultikits.testfixtures.placeholders.external.ShopPlugin.class)), new Class<?>[0]);
+            var registered = new ArrayList<Integer>();
+            var failure = new IllegalStateException("after registration");
+            var assembly = new HostAssembly(host, new SimpleContainer(), step -> {
+                registered.add(papi.registry.getExpansions().size());
+                if (step == HostAssembly.Step.PLACEHOLDERS) {
+                    throw failure;
+                }
+            });
+            assertThat(catchThrowable(assembly::attach)).isSameAs(failure);
+            assertThat(registered.getLast()).isEqualTo(1);
+            assertThat(registered.subList(0, registered.size() - 1)).containsOnly(0);
+            assertThat(papi.registry.getExpansions()).isEmpty();
+        }
+    }
+
+    /** Without PlaceholderAPI, so that the author sees the mistake on any server. */
+    @Test
+    void aPlaceholderOnTheMainClassRefusesBothHostKinds() {
+        var plugin = MockBukkit.loadSimple(MainPlaceholderPlugin.class);
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin)).hasStackTraceContaining(
+                "@Placeholder method 'coins' on " + MainPlaceholderPlugin.class.getName() + " is on the main class");
+        var host = new ModuleHost(manager, new MainPlaceholderModule(folder), MainPlaceholderModule.class,
+                MainPlaceholderModule.class.getClassLoader());
+        assertThatThrownBy(() -> new HostAssembly(host, new SimpleContainer()).assemble())
+                .isInstanceOf(PluginModuleException.class).hasMessageContaining(
+                        "@Placeholder method 'coins' on " + MainPlaceholderModule.class.getName() + " is on the main class");
     }
 
     private static ExternalPluginAdapter externalOwnerOf(JavaPlugin plugin) {

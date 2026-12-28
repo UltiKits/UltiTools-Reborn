@@ -35,7 +35,9 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 
+import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
@@ -149,7 +151,10 @@ public class PluginManager {
     RecipeManager recipeManager;
     final OwedItemManager owedItems = new OwedItemManager();
     final PlayerDataManager playerData = new PlayerDataManager();
+    final PlayerHoldManager playerHolds = new PlayerHoldManager(this);
     final PlayerToggleManager playerToggles = new PlayerToggleManager(playerData);
+    private final PlayerSettingsCommand playerSettings = new PlayerSettingsCommand(playerToggles,
+            new PlayerSettingsPage(playerToggles, () -> uiManager.serviceFor(playerToggles, "UltiTools")));
     @Getter
     PlayerCacheManager playerCacheManager;
 
@@ -572,6 +577,20 @@ public class PluginManager {
         runBulkUnload(() -> moduleLifecycle().close(this));
     }
 
+    /** Prepares the page on which players change the toggles of all modules and external plugins. */
+    @ApiStatus.Internal
+    public void startPlayerSettings(LifecycleEventManager<Plugin> lifecycle, ConfigurationSection config) {
+        playerSettings.start(lifecycle, config);
+    }
+
+    /**
+     * Applies {@code player-settings.fixed} again.
+     *
+     * @return what is wrong with the settings or needs a restart, for the reply of {@code /ul reload}
+     */
+    @ApiStatus.Internal
+    public List<String> reloadPlayerSettings(ConfigurationSection config) { return playerSettings.reload(config); }
+
     /**
      * Waits a bounded time until the choices of players are stored. Called after the last module and external
      * plugin ended, because they can still store some, and before the data stores close.
@@ -585,6 +604,10 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public void finishOwedItems() { owedItems.close(); }
+
+    /** Gives online players back what modules and external plugins had taken. Called after the last of them was unloaded. */
+    @ApiStatus.Internal
+    public void giveBackHolds() { playerHolds.giveBackAll(); }
 
     @ApiStatus.Internal
     public OwedItemManager getOwedItems() { return owedItems; }

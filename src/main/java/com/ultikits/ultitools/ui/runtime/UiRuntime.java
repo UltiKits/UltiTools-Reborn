@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -79,10 +80,13 @@ public final class UiRuntime implements AutoCloseable {
      * Issues a fresh service for one module copy. Call once per copy and retain it for injection and unloading;
      * names are diagnostic only. A closed runtime issues an already-unloaded service.
      */
-    public UiService service(String owner) {
+    public UiService service(String owner) { return service(owner, player -> InventoryHold.NONE); }
+
+    /** The same for an owner that may take players' inventories, with what tells whose game a player is in. */
+    public UiService service(String owner, Function<Player, InventoryHold> holds) {
         Objects.requireNonNull(owner, "owner");
         synchronized (lock) {
-            RuntimeUiService service = new RuntimeUiService(this, new UiOwner(owner), closed);
+            RuntimeUiService service = new RuntimeUiService(this, new UiOwner(owner), closed, holds);
             if (!closed) { owners.add(service); }
             return service;
         }
@@ -206,6 +210,8 @@ public final class UiRuntime implements AutoCloseable {
     /**
      * Inside the quit event, while the player's inventory is still going to be saved: closes the sessions whose
      * containers opted in and settles the returns those containers owe this player. Repeating it is harmless.
+     * All containers of an owner that took this player's inventory count as opted in: what they returned later
+     * would reach the player's own inventory.
      */
     public void returnDuringQuit(Player player) {
         Objects.requireNonNull(player, "player");
@@ -217,12 +223,48 @@ public final class UiRuntime implements AutoCloseable {
             services = List.copyOf(owners);
         }
         for (RuntimeSession<?> session : quitting) {
-            if (session.returnsDuringQuit()) {
+            if (session.returnsDuringQuit() || session.showsContainers() && session.service.holds(player)) {
                 session.choose(new UiResult.Closed<>(CloseReason.DISCONNECTED));
                 session.closeAndComplete();
             }
         }
-        services.forEach(service -> service.settleQuitReturns(id));
+        services.forEach(service -> service.settleQuitReturns(player));
+    }
+
+    /**
+     * Before a player's inventory is exchanged: ends the screens that show containers to them, and runs the returns
+     * queued for them now instead of on the next tick. Server thread only.
+     *
+     * @param keep true to stop before returns that do not fit; false if the inventory is about to be replaced, so that
+     *             what this owner returns is void and what others return goes to their undelivered handlers
+     * @return whether nothing is queued any more
+     */
+    public boolean settleReturns(Player player, boolean keep) {
+        checkThread();
+        List<RuntimeSession<?>> showing;
+        List<RuntimeUiService> services;
+        synchronized (lock) {
+            showing = sessions.stream().filter(session -> session.viewerId.equals(player.getUniqueId())).toList();
+            services = List.copyOf(owners);
+        }
+        for (RuntimeSession<?> session : showing) {
+            if (session.showsContainers()) {
+                session.choose(new UiResult.Closed<>(CloseReason.CLOSED_BY_CODE));
+                session.closeAndComplete();
+            }
+        }
+        for (RuntimeUiService service : services) {
+            if (!service.settleReturns(player, keep)) { return false; }
+        }
+        return true;
+    }
+
+    /** Right before a player's own inventory comes back: what they put into its holder's containers is nobody's then. */
+    public void endGame(Player player) {
+        List<RuntimeUiService> services;
+        synchronized (lock) { services = List.copyOf(owners); }
+        services.stream().filter(service -> service.holds(player))
+                .forEach(service -> containers.endGame(service.ownerIdentity, player.getUniqueId()));
     }
 
     /** A joining object is connected. Paper always joins a new one; a mock server can bring the same one back. */

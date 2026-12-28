@@ -4,6 +4,7 @@ import com.ultikits.ultitools.playerdata.PlayerDataService;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.services.Cooldowns;
 import com.ultikits.ultitools.services.OwedItems;
+import com.ultikits.ultitools.services.PlayerHolds;
 import com.ultikits.ultitools.services.PlayerToggles;
 import com.ultikits.ultitools.services.RecipeService;
 import com.ultikits.ultitools.ui.UiService;
@@ -328,7 +329,8 @@ final class PluginHostWiring {
             context.registerType(PlayerDataService.class, manager.playerData.serviceFor(ownerToken, scheduler));
         }
         if (manager.uiManager != null) {
-            context.registerType(UiService.class, manager.uiManager.serviceFor(ownerToken, name));
+            context.registerType(UiService.class, manager.uiManager.serviceFor(ownerToken, name,
+                    manager.playerHolds.seenBy(PlayerHoldManager.ownerId(ownerToken, name))));
         }
         PlayerCacheManager caches = manager.playerCacheManager;
         if (caches != null) {
@@ -344,6 +346,9 @@ final class PluginHostWiring {
         var toggles = manager.playerToggles.serviceFor(ownerToken instanceof UltiToolsPlugin, name);
         ledger.push("withdraw player toggles", toggles::withdraw);
         context.registerType(PlayerToggles.class, toggles);
+        PlayerHoldManager.Owned holds = manager.playerHolds.serviceFor(ownerToken, name);
+        ledger.push("give back what was taken from players", holds::unload);
+        context.registerType(PlayerHolds.class, holds);
         // Lazy: a server where nobody injects the service gets no table.
         context.registerTypeSupplier(OwedItems.class,
                 () -> manager.owedItems.serviceFor(ownerToken instanceof UltiToolsPlugin, name));

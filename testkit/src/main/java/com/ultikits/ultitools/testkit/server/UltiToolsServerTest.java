@@ -105,11 +105,11 @@ public @interface UltiToolsServerTest {
     /**
      * Maximum time to wait for the Paper readiness line, including resolution of the framework's runtime
      * libraries. Downloading the launcher, waiting for the cache lock and preparing the shared Paperclip
-     * bundle happen first and do not count toward this limit.
+     * bundle happen first and do not count toward this limit. It applies to every {@link RealServer#start()} too.
      */
     int startupTimeoutSeconds() default 180;
 
-    /** Maximum time to wait after sending Paper its {@code stop} command. */
+    /** Maximum time to wait after sending Paper its {@code stop} command; also applies to {@link RealServer#stop()}. */
     int shutdownTimeoutSeconds() default 30;
 
     /**

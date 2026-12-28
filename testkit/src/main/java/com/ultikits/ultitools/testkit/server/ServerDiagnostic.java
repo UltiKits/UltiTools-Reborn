@@ -37,7 +37,8 @@ public enum ServerDiagnostic {
     ADDITIONAL_DOWNLOAD("027", "Check the URL and network access, then retry; a cached copy needs no network. If the SHA-256 differs,"
             + " verify the file's origin before changing the expected value."),
     SEED("028", "Point seed to an existing directory that holds only server data. Leave out .ultikits."
-            + " Install JARs with alsoInstall, not through the seed.");
+            + " Install JARs with alsoInstall, not through the seed."),
+    NOT_RUNNING("029", "Call start() before using the server; call stop(), kill() or restart() only while it runs.");
 
     private final String code;
     private final String fix;

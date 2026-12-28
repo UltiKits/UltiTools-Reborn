@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
-Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712) and [7.13](#713).
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76), [7.7](#77), [7.8](#78), [7.9](#79), [7.10](#710), [7.11](#711), [7.12](#712), [7.13](#713), [7.14](#714) and [7.15](#715).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -43,7 +43,9 @@ As of `7.12.0`, `mvn -B clean verify` compares against `7.11.0` from Maven Centr
 As of `7.12.1`, `mvn -B clean verify` compares against `7.12.0` from Maven Central.
 As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Central.
 As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
-As of `7.13.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
+As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
+As of `7.14.0`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
+As of `7.15.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -905,6 +907,159 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.15
+
+If your module depends on 7.15.0 behavior, declare at least `api-version: 71500`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Storage (7.15)
+
+### User interfaces and messages (7.15)
+
+### Module loading and components (7.15)
+
+## 7.14
+
+If your module depends on 7.14.0 behavior, declare at least `api-version: 71400`
+(see [how levels are numbered](#module-loading-79)).
+External plugin developers using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Paper's `api-version` does not enforce this floor.
+
+### Placeholders (7.14)
+
+As of 7.14.0, a bean method annotated with `@Placeholder` provides a PlaceholderAPI placeholder, such as `%shop_coins%`
+for `@Placeholder("coins")` in a module named `Shop`. Module authors and developers of external plugins connected with
+`UltiToolsAPI.connect(this)` can use it alike, without a dependency on PlaceholderAPI. Nothing changes for code that does
+not use the annotation, and an expansion of your own can stay. Releases before 7.14.0 ignore the annotation.
+
+Operators write these names into the settings of other plugins, so the following rules are part of the contract:
+
+- **Prefix.** The default is the module or plugin name in lower case, reduced to `a-z` and `0-9`. If nothing is left, a
+  placeholder without a `prefix` of its own is refused at startup. A declared `prefix` consists of ASCII letters, digits,
+  `-` and `.`, and its case is ignored. It cannot contain `_`, where PlaceholderAPI ends the prefix. `player`, `server`,
+  `math`, `vault`, `localtime`, `rel` and `ultitools` are refused, whether declared or taken from the name.
+- **Name.** Fixed text consists of ASCII letters, digits, `_`, `-`, `.` and `:`, and its case is ignored. The word in
+  `{parameter}` consists of ASCII letters, digits and `_`. Two parameters need fixed text between them.
+- **Values of parameters.** An earlier parameter takes the shortest text that lets the rest of the name match:
+  `between_{a}:{b}` takes `x` and `y:z` from `between_x:y:z`, and `{name}_{page}` with an `int` page takes `a_b` and `3`
+  from `a_b_3`. An `int` or `long` accepts digits with an optional `-`, but no `+`. Any other text, or a number out of
+  range, is not this placeholder and stays as written.
+- **Several names match.** One without parameters answers first, then the one with more fixed text, then alphabetical
+  order. Two names of one prefix that differ only in the words or types of their parameters are refused at startup.
+- **Text.** `null`, NaN, infinity, a missing player and a method that throws give empty text. A `double` is rounded half
+  up to at most two decimals, with `.` and without grouping or trailing zeros. A `boolean` becomes the word set in
+  PlaceholderAPI.
+- **Refused declarations.** A declaration that the framework cannot serve refuses the whole module or connection at
+  startup, with or without PlaceholderAPI. The message names the class, the method and the problem.
+- **Taken prefix.** The expansion that has the prefix keeps working, and a warning says that the placeholders were not
+  registered. PlaceholderAPI refuses a file in its own `expansions` folder that has the prefix of a registered
+  placeholder, so remove an old expansion file that the annotation replaces.
+- **Lifetime.** The placeholders stay registered after `/papi reload` and are withdrawn when the module or plugin is
+  unloaded, disconnected or disabled.
+- **Threads.** A method runs on the server thread unless it sets `anyThread = true`. Another thread that asks, which chat,
+  scoreboard and tab-list plugins often do, never waits. It gets the text computed when the same placeholder was last
+  asked for with the same player, or empty text the first time, and the server thread computes the text again on the next
+  tick. A chat prefix, which is asked for once per message, is therefore always the text of the message before, however
+  long ago that was. Set `anyThread = true` for titles and chat prefixes, and only read memory in such a method. Each
+  module or plugin keeps at most 10,000 of these texts and drops the least recently used first.
+
+**Known limitation (7.14.0):** after PlaceholderAPI is installed, replaced or re-enabled while the server runs, the
+placeholders are not registered again. Restart the server.
+
+### Players (7.14)
+
+- As of 7.14.0, modules and connected external plugins can register on/off switches that each player sets for
+  themselves, and the framework stores what each player chose. Inject `PlayerToggles` or, in an external plugin, get it
+  from `UltiToolsAPI.getBeanRegistry(this)`. Nothing changes for code that does not use it.
+  - The first registered toggle creates the table `ultitools_player_toggles` in the configured data store. A server
+    without toggles gets no table. Older UltiTools versions ignore the table, and what players chose is still there after
+    returning to 7.14.0.
+  - Servers that share one database share the choices. If a player is online on two of them at once, a choice made on one
+    reaches the other at the latest when the player opens `/settings` or joins there again. Code there gets it at once
+    with `PlayerToggle.storedChoice`.
+  - A toggle answers with its default value while a player's choice is unknown, for example because the database cannot be
+    read. If that could cost the player something, set the safe answer with `whenUnavailable`.
+- As of 7.14.0, `/settings` shows a player the registered toggles of all modules and connected external plugins on one
+  page. The command exists only if a toggle is registered when the server starts, and leaves its name to any other command
+  that uses it. The log then names that command.
+  - **Operators:** `player-settings` in `plugins/UltiTools/config.yml` renames the command (`command`), removes the page
+    (`enabled`) or sets a toggle for all players who may use it (`fixed`). The first two apply after a restart, `fixed`
+    after `/ul reload` too. The log lists the toggle IDs at start-up. Setting a toggle to `on` gives nobody the
+    permission that it needs. An existing `config.yml` is not changed; without these keys the defaults apply.
+  - **Module authors and external plugin developers:** toggles appear on the page without further code. A toggle that an
+    operator has set answers with that value, whatever the player chose, and `PlayerToggle.reason` returns `FIXED`. For
+    a player without the permission of the toggle, it stays off and the reason is `NO_PERMISSION`.
+- As of 7.14.0, modules and connected external plugins can inject `PlayerHolds` to keep a player's inventory and
+  experience for the length of a game. Nothing changes on a server where nobody calls `take`: no table, no command and
+  no stored data are added.
+  - What you do not take stays the player's own, also when they die during the game. In the death event, clear only what
+    belongs to your game: leave the dropped items alone if you took only the experience, and the dropped experience if
+    you took only the inventory.
+  - While one module or plugin holds a player's inventory, deliveries of every other owner count as undelivered, because
+    anything given now would be lost with the inventory of the game. `UiService.canDeliver` returns false, and
+    `UiService.deliver` reports every item in `Delivery.undelivered()`: handle this as for a full inventory. A
+    `SlotContainer` passes the items it returns to its undelivered handler. `OwedItems` keeps items `WAITING` until the
+    player has their own inventory again, and then hands them over; you need not do anything.
+  - **Operators:** end every game before you downgrade below 7.14.0, or let all players leave, and stop the server
+    normally. An older version does not know the record `ultitools:player_hold` in the player's data. A player who is
+    still held then keeps the inventory of the game and does not get their own things back while the older version runs.
+    When 7.14.0 or later runs again and the player joins, their own things replace everything they have by then, so all
+    items, and the experience if it was held, that they gained under the older version are lost.
+
+### Storage (7.14)
+
+#### Data snapshots (7.14)
+
+- As of 7.14.0, on `datasource.type: sqlite` or `json` UltiTools saves a checked copy of the data it manages in
+  `plugins/UltiTools/snapshots`: once a day, and before a changed version of UltiTools, a module or an external plugin
+  opens its data. Before, it kept no copy. A daily snapshot has the data of UltiTools itself, of modules and of external
+  plugins, as far as the framework has opened it since the start; data that is first used after the daily snapshot is in
+  the next one. A `data.db` that a plugin opens itself is not included and not touched.
+- Module authors and external plugin developers have nothing to do. A version change is noticed by the `version` in the
+  descriptor, so two different builds with the same version, for example of a `-SNAPSHOT`, count as the same. A plugin
+  should not open its framework-managed file a second time with its own connection.
+- The first start with 7.14.0 saves a snapshot of all data that it opens, because no earlier version is on record. A
+  module or plugin whose version changed waits for its snapshot before its data is opened. That start takes about 0.1
+  seconds longer for each data file, measured as 4.5 seconds for 40 files, and more on a slow disk. The same happens
+  with every new version of UltiTools.
+- No snapshot is saved before a version change if a module or plugin is replaced while the server runs, or if a module
+  opens its data for the first time while the server stops. The same goes for a return from 7.14.0 to 7.13.1 and back
+  with the same module versions, because 7.13.1 does not record versions. Daily snapshots are saved as usual.
+- Server owners: 3 daily snapshots stay, and 2 from before a version change for each module or plugin. Of three version
+  changes of one module in a row, only the snapshots of the last two stay. All together take 5 times the size of the
+  data, for example about 500 MB for 100 MB, and 6 times while one is saved. Good copies that stay longer because newer
+  ones failed or are empty, and folders you renamed, come on top of that. UltiTools checks the free space of the disk,
+  but it cannot see a limit that a hosting panel sets for one server. No daily snapshot is saved if all data together is
+  over 1 GB, and none before a version change if the data of that module or plugin alone is over 1 GB. A database near
+  1 GB that is written to all the time can pause for up to about a second once a day.
+- After a change of `datasource.type`, the last good copy of the data in the old type stays until you delete it, however
+  many newer snapshots there are.
+- On JSON, a snapshot has one zip file for each module or plugin. Folders with `.json` files that a plugin keeps in its
+  `data` folder beside its tables are copied too; if UltiTools has no right to read one of them, this plugin is missing
+  in the snapshot and a warning names the folder. A call of `flush()` waits while the
+  data of the same module or plugin is copied.
+- MySQL data is not saved. Five minutes after a start with changed versions, the log names them and gives the command
+  to export the data by hand.
+- Each folder has a `RESTORE.txt` with the steps to restore by hand. The data of UltiTools itself, for example the items
+  still owed to players and what players switched on or off, goes back as a whole. Rename a folder to keep it for good.
+- The file pages of the panel cannot open the snapshots folder. Copy a snapshot directly on the server.
+- To turn the feature off, add `snapshots.enabled: false` to `plugins/UltiTools/config.yml` and run `/ul reload`. An
+  existing file does not get the new key. This also turns off the line for MySQL.
+
+### Test kit (7.14)
+
+- As of 7.14.0, `RealServer` (experimental) can end and start its server in a test: `stop()`, `kill()`, `start()` and
+  `restart()`, for module authors and external plugin developers alike. Tests that do not call them behave as before;
+  no action is needed.
+- As of 7.14.0, a test class whose server the test has already stopped or killed ends without a second stop.
+- As of 7.14.0, using a test server that the test has stopped or killed fails at once with
+  `ULTI-TEST-SERVER-029`. A `TestPlayer` that joined before then reports `ULTI-TEST-SERVER-025`, also after the next
+  start: call `join` again. Neither state could occur before.
+- As of 7.14.0, `TestPlayer.disconnect()` does nothing once the server process has ended. Previously it failed with
+  `ULTI-TEST-SERVER-016` if the server had exited on its own. No action is needed.
+
 ## 7.13
 
 If your module depends on 7.13.0 behavior, declare at least `api-version: 71300`
@@ -1034,8 +1189,6 @@ This patch only fixes defects and adds no API for modules or plugins to call.
   code and give it its own settings.
 - As of 7.13.1, with `-DsocksProxyHost` the panel connection goes through that proxy, as the framework's other requests
   already did. Previously it connected directly. Without that option nothing changes.
-
-#### Logging (7.13.1)
 
 ### Commands (7.13)
 
@@ -2980,7 +3133,8 @@ existing changes, and code that already does the same can stay.
   can call it on the server thread without their own dependency on PlaceholderAPI, and an external plugin does not have
   to be connected. Insert the result as a value, never into a MiniMessage template. A hook of your own can stay.
 - As of 7.10.0, modules and connected external plugins can inject `RecipeService`. Recipes registered with it are
-  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. Recipes added with
+  removed when their owner unloads or disconnects, and come back after `/minecraft:reload`. As of 7.13.1, they are
+  not removed when the server stops with players online (see [Recipes (7.13.1)](#recipes-7131)). Recipes added with
   `Bukkit.addRecipe` behave as before.
 
 As of 7.10.0, `TeleportService#teleportNow` and `TeleportService#startWarmup` report whether a teleport
@@ -3204,6 +3358,9 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.12.1 | `71201` |
 | 7.12.2 | `71202` |
 | 7.13.0 | `71300` |
+| 7.13.1 | `71301` |
+| 7.14.0 | `71400` |
+| 7.15.0 | `71500` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module

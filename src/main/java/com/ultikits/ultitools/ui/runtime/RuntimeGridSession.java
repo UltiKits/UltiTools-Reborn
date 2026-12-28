@@ -167,6 +167,10 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         }
     }
 
+    @Override boolean showsContainers() {
+        synchronized (runtime.lock) { return !attached.isEmpty() || !expected.isEmpty(); }
+    }
+
     @Override boolean returnsDuringQuit() {
         Set<SlotContainer> shown;
         Set<SlotContainer> waiting;

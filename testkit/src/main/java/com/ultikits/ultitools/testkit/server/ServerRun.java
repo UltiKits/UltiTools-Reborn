@@ -43,6 +43,7 @@ final class ServerRun implements AutoCloseable {
         long start = System.nanoTime();
         try {
             server = starter.start(project, directory, testClass, startup, probeTimeoutSeconds, paperCacheDirectory);
+            server.shutdownTimeout(shutdown);
         } finally {
             startupMillis = elapsedMillis(start);
         }

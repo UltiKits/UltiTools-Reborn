@@ -22,7 +22,7 @@ final class HostAssembly {
     enum Step {
         CONTAINER, SELF_BINDINGS, HOST_SERVICES, DISCOVER_ENTITIES, RESERVE_ENTITIES, MESSAGES, AOP,
         REGISTRATION_SCOPE, BEFORE_SCAN, SCAN, AFTER_SCAN, REFRESH, VALIDATION, ACTIVATE,
-        TASKS, CACHES, EVENTS, COMMANDS, LISTENERS, PUBLISH
+        TASKS, CACHES, EVENTS, COMMANDS, LISTENERS, PLACEHOLDERS, PUBLISH
     }
 
     private final PluginHost host;
@@ -115,6 +115,7 @@ final class HostAssembly {
             PluginManager.validateCommandExecutorContracts(context);
             host.validateConfig(context);
             BeanReloadHooks.validate(host.ownerToken(), context.getSingletonValues());
+            new HostPlaceholders(host, context.getSingletonValues());
             PlayerCacheManager caches = host.manager().getPlayerCacheManager();
             if (caches != null) {
                 context.getSingletonValues().forEach(caches::validateBean);
@@ -153,6 +154,11 @@ final class HostAssembly {
             if (releaseCompleters != null) {
                 ledger.pushForDetach("unregister tab-completion completers", releaseCompleters);
             }
+            if (context != null) {
+                // Released with the host services, so nobody asks for a value whose player data or tasks are gone.
+                new HostPlaceholders(host, context.getSingletonValues()).register(host, hostServices);
+            }
+            checkpoint.accept(Step.PLACEHOLDERS);
             checkpoint.accept(Step.PUBLISH);
             if (writeMessageReferences != null) {
                 writeMessageReferences.run();

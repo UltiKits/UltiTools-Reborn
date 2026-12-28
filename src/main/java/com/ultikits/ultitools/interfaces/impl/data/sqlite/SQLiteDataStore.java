@@ -2,16 +2,20 @@ package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.sql.DataSource;
+
+import org.jetbrains.annotations.ApiStatus;
 
 import com.google.common.base.Equivalence;
 import com.google.common.collect.MapMaker;
@@ -23,6 +27,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
+import com.ultikits.ultitools.interfaces.impl.data.StoredData;
 import com.ultikits.ultitools.manager.DataScope;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -53,6 +58,11 @@ public class SQLiteDataStore implements DataStore {
     // Keys use object identity. A replacement gets a new scope even for an equal name and folder.
     // Values never reference the scope or its entity classes, so unload can release the key.
     private final Map<DataScope, String> paths = new MapMaker().weakKeys().makeMap();
+    /** Whose data is in which file, by canonical path; the newest scope wins. */
+    private final Map<String, StoredData> files = new ConcurrentHashMap<>();
+    /** The files this store has opened or tried to open. */
+    private final Map<String, Boolean> used = new ConcurrentHashMap<>();
+    private volatile Consumer<StoredData> beforeOpening = data -> { };
 
     private static String configuredSync() {
         UltiTools plugin = UltiTools.getInstance();
@@ -101,9 +111,8 @@ public class SQLiteDataStore implements DataStore {
      * com.ultikits.ultitools.interfaces.DataStore#getOperator(DataScope, Class)}'s default body
      * calls this only after its own {@code scope.owns(...)} check has already passed. Resolves
      * {@code scope} to the exact same {@code .db} path {@link #dbPathFor(DataScope)} already
-     * derives for {@link #transactionManagerFor(DataScope)} -- internal scopes resolve to {@link
-     * #dbPathForPlugin(String)} keyed on the plugin's own name, external scopes to {@link
-     * #dbPathForFolder(File)} -- so an internal scope never collapses onto the framework's shared
+     * derives for {@link #transactionManagerFor(DataScope)} -- internal scopes resolve to a file
+     * named after the plugin, external scopes to one in the plugin's own folder -- so an internal scope never collapses onto the framework's shared
      * core folder (the regression 02-07 guarded against and CR-01 found reopened as a security
      * bypass).
      */
@@ -207,39 +216,27 @@ public class SQLiteDataStore implements DataStore {
     }
 
     /**
-     * Resolves {@code scope}'s backing .db file path: the internal ({@code
-     * dbPathForPlugin}) shape when {@code scope} is an internal plugin's own scope (its {@code
+     * Resolves {@code scope}'s backing .db file path: the internal shape {@code
+     * <core data folder>/sqliteDB/<plugin name>.db} when {@code scope} is an internal plugin's own scope (its {@code
      * dataFolder} is exactly the core framework's own data folder, {@code DataScope.forPlugin}'s
      * construction -- the same disambiguation {@code JsonStore.locationFor(DataScope)} uses, 02-05),
-     * the external ({@code dbPathForFolder}) shape otherwise.
+     * the external shape {@code <plugin's own data folder>/data.db} otherwise.
      */
     private String dbPathFor(DataScope scope) {
         String cached = paths.get(scope);
-        return cached != null ? cached : whileOpen(() -> paths.computeIfAbsent(scope, SQLiteDataStore::resolvePath));
+        return cached != null ? cached : whileOpen(() -> paths.computeIfAbsent(scope, this::resolvePath));
     }
 
-    private static String resolvePath(DataScope scope) {
+    private String resolvePath(DataScope scope) {
         UltiTools ultiTools = UltiTools.getInstance();
         boolean internal = ultiTools != null && ultiTools.getDataFolder() != null
                 && ultiTools.getDataFolder().equals(scope.getDataFolder());
-        return internal ? dbPathForPlugin(scope.getPluginName()) : dbPathForFolder(scope.getDataFolder());
-    }
-
-    /**
-     * The internal-plugin .db path shape: {@code <core data folder>/sqliteDB/<plugin name>.db}.
-     * Used by {@link #dbPathFor(DataScope)}.
-     */
-    private static String dbPathForPlugin(String pluginName) {
-        File dataFolder = new File(UltiTools.getInstance().getDataFolder(), "sqliteDB");
-        return canonicalPath(new File(dataFolder, pluginName + ".db"));
-    }
-
-    /**
-     * The external-plugin .db path shape: {@code <plugin's own data folder>/data.db}. Used by
-     * {@link #dbPathFor(DataScope)}.
-     */
-    private static String dbPathForFolder(File dataFolder) {
-        return canonicalPath(new File(dataFolder, "data.db"));
+        File file = internal ? new File(new File(ultiTools.getDataFolder(), "sqliteDB"), scope.getPluginName() + ".db")
+                : new File(scope.getDataFolder(), "data.db");
+        String path = canonicalPath(file);
+        files.put(path, new StoredData(scope.getPluginName(), scope.getVersion(), internal,
+                file.toPath().toAbsolutePath().normalize()));
+        return path;
     }
 
     /**
@@ -250,6 +247,11 @@ public class SQLiteDataStore implements DataStore {
      * @return the shared pool for that file
      */
     private HikariDataSource poolFor(String dbPath) {
+        // A second caller for the same file waits until the first has saved it.
+        whileOpen(() -> used.computeIfAbsent(dbPath, path -> {
+            beforeOpening.accept(files.get(path));
+            return true;
+        }));
         return whileOpen(() -> dataSourceMap.computeIfAbsent(dbPath, path -> {
             ensureExists(new File(path).getParentFile());
             HikariConfig config = new HikariConfig();
@@ -272,6 +274,21 @@ public class SQLiteDataStore implements DataStore {
             }
             return pool;
         }));
+    }
+
+    /**
+     * The files that this store has opened since the server started, or tried to open: a damaged one can fail. No other
+     * file is this store's own, wherever it is and whatever its name.
+     */
+    @ApiStatus.Internal
+    public List<StoredData> usedFiles() {
+        return used.keySet().stream().map(files::get).toList();
+    }
+
+    /** Sets what runs before this store opens a file for the first time; that use of the file waits for it. */
+    @ApiStatus.Internal
+    public void beforeOpening(Consumer<StoredData> action) {
+        beforeOpening = action;
     }
 
     private static void ensureExists(File dataFolder) {

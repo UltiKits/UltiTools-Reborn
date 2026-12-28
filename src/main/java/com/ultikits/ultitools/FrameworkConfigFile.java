@@ -13,11 +13,22 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.Stream;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.MarkedYAMLException;
+import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.NodeTuple;
+import org.yaml.snakeyaml.nodes.ScalarNode;
 
 /**
  * The framework's own {@code config.yml} as it is on disk now. Every read of that file besides Bukkit's
@@ -48,6 +59,34 @@ public record FrameworkConfigFile(@Nullable YamlConfiguration settings, @Nullabl
                     : Text.of(CONFIG_PROBLEM_NOT_SETTINGS));
         }
     }
+
+    /**
+     * The values of one section as they are written, such as {@code off} for what Bukkit reads as {@code false}. A key
+     * without a value, which Bukkit leaves out, has the text written for that, mostly none.
+     *
+     * @return the single values by key, or nothing if the file cannot be read or has no such section
+     */
+    public static Map<String, String> written(File file, String... section) {
+        Map<String, String> values = new LinkedHashMap<>();
+        try (Reader reader = new InputStreamReader(Files.newInputStream(file.toPath()), StandardCharsets.UTF_8)) {
+            Node node = new Yaml(new SafeConstructor(new LoaderOptions())).compose(reader);
+            for (String key : section) {
+                node = entries(node).filter(entry -> key.equals(textOf(entry.getKeyNode()))).map(NodeTuple::getValueNode)
+                        .findFirst().orElse(null);
+            }
+            entries(node).filter(entry -> textOf(entry.getKeyNode()) != null && textOf(entry.getValueNode()) != null)
+                    .forEach(entry -> values.put(textOf(entry.getKeyNode()), textOf(entry.getValueNode())));
+        } catch (IOException | YAMLException unreadable) {
+            return Map.of(); // Reported by whoever reads the settings.
+        }
+        return values;
+    }
+
+    private static Stream<NodeTuple> entries(@Nullable Node node) {
+        return node instanceof MappingNode mapping ? mapping.getValue().stream() : Stream.empty();
+    }
+
+    private static @Nullable String textOf(Node node) { return node instanceof ScalarNode text ? text.getValue() : null; }
 
     private static FrameworkConfigFile unreadable(@Nullable Text problem) {
         return new FrameworkConfigFile(null, problem);

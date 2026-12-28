@@ -153,6 +153,12 @@ public final class JsonIdentity {
         return tables.computeIfAbsent(tableName, JsonTable::new);
     }
 
+    /** Whether the framework has opened this table since the server started. */
+    boolean isOpen(String tableName) {
+        JsonTable table = tables.get(tableName);
+        return table != null && table.opened;
+    }
+
     /** Lets checkpoints capture the table of {@code operator}. Called once for each table. */
     void register(SimpleJsonDataOperator<?> operator) {
         if (!operators.contains(operator)) {

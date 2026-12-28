@@ -28,8 +28,14 @@ public interface PlayerToggle {
         /** The player lacks the permission of the toggle, so it is off. */
         NO_PERMISSION,
         /**
-         * The player's choice is unknown, because it was not read yet or cannot be read. The answer is the
-         * one given to {@link PlayerToggles.Builder#whenUnavailable}, or else the default value.
+         * The administrator set it in {@code player-settings.fixed}, whatever the player chose. That does not
+         * give anybody the permission: players who lack it get {@link #NO_PERMISSION}, and the toggle is off.
+         */
+        FIXED,
+        /**
+         * The player's choice is unknown, because it was not read yet or cannot be read, or what the
+         * administrator wrote in {@code player-settings.fixed} is neither {@code on} nor {@code off}. The answer
+         * is the one given to {@link PlayerToggles.Builder#whenUnavailable}, or else the default value.
          */
         UNAVAILABLE,
         /** The player chose it. */

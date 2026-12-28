@@ -347,6 +347,8 @@ final class ModuleLifecycle {
         }, plugins.get().getPlugin("UltiTools"));
         plugins.get().registerEvents(manager.playerData, plugins.get().getPlugin("UltiTools"));
         plugins.get().registerEvents(manager.playerToggles, plugins.get().getPlugin("UltiTools"));
+        // Always: the module that took something may be gone. After the UI's own MONITOR quit listener.
+        plugins.get().registerEvents(manager.playerHolds, plugins.get().getPlugin("UltiTools"));
     }
 
     /**

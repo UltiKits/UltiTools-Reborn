@@ -9,6 +9,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
+import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
+
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Table;
@@ -35,6 +38,7 @@ public final class DataScope {
     private final String pluginName;
     private final File dataFolder;
     private final Set<Class<?>> ownedEntities;
+    private final @Nullable String version;
 
     private final DirectoryScan directoryScan;
 
@@ -76,6 +80,12 @@ public final class DataScope {
     }
 
     DataScope(String pluginName, File dataFolder, Set<Class<?>> ownedEntities, DirectoryScan directoryScan) {
+        this(pluginName, dataFolder, ownedEntities, directoryScan, null);
+    }
+
+    DataScope(String pluginName, File dataFolder, Set<Class<?>> ownedEntities, DirectoryScan directoryScan,
+              @Nullable String version) {
+        this.version = version;
         this.directoryScan = directoryScan;
         this.pluginName = pluginName;
         this.dataFolder = dataFolder;
@@ -159,6 +169,12 @@ public final class DataScope {
 
     public String getPluginName() {
         return pluginName;
+    }
+
+    /** The version of the module or plugin, or {@code null} if it is not known. */
+    @ApiStatus.Internal
+    public @Nullable String getVersion() {
+        return version;
     }
 
     public File getDataFolder() {

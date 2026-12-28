@@ -68,6 +68,25 @@ mysql:
   prepStmtCacheSize: 250
   prepStmtCacheSqlLimit: 2048
 
+# The page on which players turn features of modules and plugins on or off for themselves. It exists only
+# while something registers such a toggle. enabled and command take effect after a restart, fixed after /ul reload.
+# 玩家自己开关各模块、插件功能的设置页。有模块或插件登记了开关才会出现。enabled、command 重启后生效，fixed 执行 /ul reload 后生效。
+player-settings:
+  # false removes the page. Toggles then follow what players chose before, and otherwise their defaults.
+  # 设为 false 就不提供这个页面，各开关照玩家以前选过的来，没选过的按默认值。
+  enabled: true
+  # The command that opens the page. If another plugin uses the name, that plugin keeps it.
+  # Put words like on, off, yes and no in quotes.
+  # 打开设置页的命令。名字被别的插件用了，就让给它。on、off、yes、no 这样的词要加引号。
+  command: settings
+  # Sets a toggle for all players who may use it; they cannot change it. If a toggle needs a permission, it stays
+  # off for players without that permission, also when it is set to on here. The server log lists the IDs at
+  # start-up. Write one line for each toggle directly below fixed, like the example.
+  # 替所有有权限用它的玩家固定某一项，玩家改不了。需要权限的项，没有权限的玩家仍然是关，这里写 on 也一样。
+  # 编号在启动日志里。紧接在 fixed 下面，每项写一行，写法照例子。
+  fixed:
+  #   module:MyTree/fell-tree: off
+
 # 邮件服务配置 (Email Service Configuration)
 # 此服务为可选功能，仅在enable为true且配置正确时启用
 # 模块需调用 EmailService.isEnabled() 检查服务是否可用
@@ -108,6 +127,21 @@ logging:
   # 会用 *** 代替命令后面的内容，对控制台和 latest.log 都生效。
   # 设为 false 则按玩家输入的原文记录。执行 /ul reload 后生效。
   redact-sensitive-commands: true
+
+snapshots:
+  # Saves a checked copy of the data that UltiTools manages (SQLite or JSON) in plugins/UltiTools/snapshots: once a day, keeping 3,
+  # and before a changed version of a module or plugin opens its data, keeping 2 for each.
+  # They use 5 times the size of the data, and 6 times while one is saved: about 500 MB for 100 MB of data.
+  # Good copies that stay longer because newer ones failed or are empty, and folders you renamed, come on top. Data over 1 GB is not saved.
+  # MySQL data is not saved; after a version change the log gives the command to export it.
+  # false turns this off after /ul reload, that log line for MySQL included. To keep one for good, rename its folder.
+  # 把 UltiTools 管的数据（SQLite 或 JSON）存一份核对过的副本到 plugins/UltiTools/snapshots：每天一份，保留 3 份；
+  # 模块或插件换了版本、打开数据之前再存一份，每个保留 2 份。
+  # 共占数据大小的 5 倍，正在存时 6 倍：数据 100 MB 时约 500 MB。
+  # 因为后来的没存成或空了而多留的完好副本，以及你改过名的文件夹，不算在内。超过 1 GB 的数据不存。
+  # MySQL 的数据不存，换版本后日志会给出导出命令。
+  # 设为 false 并执行 /ul reload 即可关闭，MySQL 的这条提示也一起关掉。想长期留某一份，把它的文件夹改个名字。
+  enabled: true
 
 # UltiPanel 面板集成配置
 ultipanel:
