@@ -2,17 +2,22 @@ package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.ModuleEventHandler;
+import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import lombok.SneakyThrows;
 import org.bukkit.Bukkit;
+import org.bukkit.event.Listener;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -208,7 +213,18 @@ final class HostAssembly {
     }
 
     private void registerModuleEventHandlers(EventBus events, Object bean) {
-        for (Method method : bean.getClass().getMethods()) {
+        Class<?> type = bean.getClass();
+        if (!(bean instanceof Listener) && MergedAnnotationResolver.isPresent(type, EventListener.class)) {
+            Bukkit.getLogger().warning("[UltiTools-API] Invalid @EventListener: " + type.getName()
+                    + " in " + host.name() + " must implement org.bukkit.event.Listener");
+        }
+        for (Method method : ReflectionUtil.getAllMethods(type)) {
+            if (!Modifier.isPublic(method.getModifiers()) && method.isAnnotationPresent(ModuleEventHandler.class)) {
+                Bukkit.getLogger().warning("[UltiTools-API] Invalid @ModuleEventHandler: " + type.getName()
+                        + "#" + method.getName() + " in " + host.name() + " must be public");
+            }
+        }
+        for (Method method : type.getMethods()) {
             ModuleEventHandler annotation = method.getAnnotation(ModuleEventHandler.class);
             if (annotation == null) {
                 continue;

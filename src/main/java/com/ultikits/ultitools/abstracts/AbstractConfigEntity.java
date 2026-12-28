@@ -1268,9 +1268,9 @@ public abstract class AbstractConfigEntity {
         for (ConfigChangeListener listener : changeListeners) {
             try {
                 listener.onConfigReload(this);
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
                 LOGGER.log(Level.WARNING, 
-                    "Config change listener failed for " + this.getClass().getSimpleName(), e);
+                    "Config change listener " + listener.getClass().getName() + " failed for " + getClass().getName(), e);
             }
         }
     }

@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.bootstrap;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
@@ -39,6 +41,7 @@ final class ModuleBootstraps {
         Map<Path, Throwable> failures = new LinkedHashMap<>();
         Set<String> mains = new HashSet<>();
         int attempted = 0;
+        int ceiling = bundledApiLevel();
         // Filename order makes diagnostics repeatable; it is not an ordering contract for modules.
         for (Map.Entry<Path, ModuleJarAdmission.Entry> module : admission.entries().entrySet()) {
             PluginYmlReader.PluginYmlInfo metadata = module.getValue().getMetadata();
@@ -51,6 +54,7 @@ final class ModuleBootstraps {
             if (main != null && !main.isBlank() && !mains.add(main)) {
                 continue;
             }
+            if (module.getValue().getApiLevel() > ceiling) continue;
             attempted += attempt(new ModuleSource(metadata, module.getKey()), loader, logger, contributions,
                     failures::put, admission);
         }
@@ -67,6 +71,7 @@ final class ModuleBootstraps {
                         + "; expected an integer at or above " + ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL));
                 continue;
             }
+            if (apiLevel > ceiling) continue;
             attempted += attempt(source, loader, logger, contributions, (root, cause) -> {
                 failures.put(root, cause);
                 // Capture the actual source now: different test modules can share a code root.
@@ -75,6 +80,17 @@ final class ModuleBootstraps {
             }, null);
         }
         return new Run(failures, attempted, combineDirectoryFailures(classDirectoryFailures));
+    }
+
+    // Bootstrap precedes the plugin instance. The bundled build always uses the 7.10+ encoding.
+    private static int bundledApiLevel() {
+        try (var input = ModuleBootstraps.class.getResourceAsStream("/env.yml")) {
+            var reader = new InputStreamReader(java.util.Objects.requireNonNull(input, "Missing env.yml"), StandardCharsets.UTF_8);
+            String[] parts = PluginYmlReader.load(reader).getString("version", "").split("[.-]", 4);
+            return Integer.parseInt(parts[0]) * 10_000 + Integer.parseInt(parts[1]) * 100 + Integer.parseInt(parts[2]);
+        } catch (IOException | org.bukkit.configuration.InvalidConfigurationException failure) {
+            throw new IllegalStateException("Cannot read the bundled UltiTools version", failure);
+        }
     }
 
     private static @Nullable IOException combineDirectoryFailures(List<IOException> failures) {
