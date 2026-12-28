@@ -45,7 +45,7 @@ As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Centr
 As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
 As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
 As of `7.14.0`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
-As of `7.14.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
+As of `7.14.1`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -1029,7 +1029,7 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
   Module authors and external plugin developers can keep using framework-written UUIDs, which already use the full form.
 - As of 7.14.1, configuration warnings identify the module or plugin before a relative file path. Validation refusals
   that named only a Java field also give its file key when different, as in `field 'maxHomes' (key 'home.limit')`.
-  Non-numeric text now gets `Expected a number` instead of a precision error. Diagnostics hide values for names
+  Non-numeric text now gets `Expected a number` instead of a precision error. Configuration warnings hide values for names
   containing `passwd` or `pwd` and exact names `pass` or `pin`, ignoring case. Operators should update log filters.
   Module authors and external plugin developers should update tests that compare these messages.
 - As of 7.14.1, a value left where a section is now declared gets the startup notice for its `@RemovedKey`.
@@ -1123,7 +1123,10 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 #### Commands and economy (7.14.1)
 
 - As of 7.14.1, case-insensitive completion uses `Locale.ROOT`. For example, a Turkish JVM previously omitted
-  `IRON_INGOT` for `iron_ing`. Operators, module authors and external plugin developers need no changes.
+  `IRON_INGOT` for `iron_ing`. The same locale-independent conversion applies to log level names,
+  `@ExceptionCatch` default value keywords, the `.jar` suffix check and pre-release labels. Results change only
+  where the JVM's default locale maps letters differently, as Turkish does for the `I` in `INFO`.
+  Operators, module authors and external plugin developers need no changes.
 - As of 7.14.1, when only a VaultUnlocked economy is registered, startup and first-use logs name the registering
   plugin instead of reporting a missing provider. The first-use warning begins `[UltiTools-API] Module '<name>'
   requested the unavailable economy service.` A request before registration still reports the state at that time and
@@ -1137,10 +1140,11 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 #### Messages (7.14.1)
 
 As of 7.14.1, a language file with an unknown hover item, entity or
-component name, an air item, a count outside 1–99, or an invalid web URL
-or command control character shows the affected tag literally instead of
-losing the message. Other formatting and arguments still render. Operators
-and both kinds of developer get one template warning per key and language.
+component name, an air item, a count outside 1–99, an invalid web URL,
+a `<click:open_file:...>` tag or a control character in a command
+shows the affected tag literally instead of losing the message. Other
+formatting and arguments still render. Operators and both kinds of
+developer get one template warning per key and language.
 Item component values are not validated and malformed values can still
 prevent delivery.
 
@@ -1173,6 +1177,11 @@ As of 7.14.1, listener error reports now identify the Paper event
 when available instead of reporting an unknown uncaught error. No action is required from operators or either kind of developer.
 
 #### Test kit (7.14.1)
+
+As of 7.14.1, new startup warnings about entity mappings, configuration values or duplicate listener
+registration can make `log.assertNoWarnings()` fail when testing modules and external plugins in process.
+Fix the reported problem first. If the test covers only a later action, check any expected startup warnings,
+call `log.clear()` just before that action and then call `log.assertNoWarnings()` after it.
 
 As of 7.14.1, a test player disconnect waits for packets already sent before
 closing the connection, avoiding a spurious delivery warning after death.
