@@ -38,7 +38,7 @@ public final class EntityJsonReader<T> {
         this.type = type;
         var entity = TypeToken.of(type);
         for (Field field : ReflectionUtil.getFields(type)) {
-            if ((field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) != 0) {
+            if (excludedByDefault(field)) {
                 continue;
             }
             if (JsonElement.class.isAssignableFrom(field.getType())) {
@@ -53,6 +53,10 @@ public final class EntityJsonReader<T> {
                 enumFields.put(field, names);
             }
         }
+    }
+
+    static boolean excludedByDefault(Field field) {
+        return (field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) != 0;
     }
 
     public static String jsonName(Field field) {
