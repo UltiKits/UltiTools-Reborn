@@ -7,11 +7,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * A form with one or more inputs, submitted at once. Completes with the submitted values.
+ * With rules, submission keeps the window open until validation succeeds. The form adds a
+ * Cancel exit button that also handles Escape. The first error replaces the status on retry, retaining all inputs and restarting
+ * the idle timeout. Rules run in registration order on the viewer thread. Keep them fast and pure.
  * There is no masked (password) input: Paper 26.3's dialog text input has no such option.
  */
 public final class Form implements UiIntent<FormResponse> {
@@ -22,6 +26,21 @@ public final class Form implements UiIntent<FormResponse> {
     private final List<Text> body;
     private final List<FormInput<?>> inputs;
     private final Text submit;
+    private record Rule(@Nullable FormInput<?> input, Predicate<? super FormResponse> valid, Text error) {}
+    private final List<Rule> rules;
+
+    /** @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public boolean hasRules() { return !rules.isEmpty(); }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public @Nullable Text firstError(FormResponse response) {
+        for (Rule rule : rules) {
+            if (!rule.valid.test(response)) { return rule.error; }
+        }
+        return null;
+    }
 
     private Form(Builder builder) {
         icon = builder.icon;
@@ -31,6 +50,7 @@ public final class Form implements UiIntent<FormResponse> {
         body = List.copyOf(builder.body);
         inputs = List.copyOf(builder.inputs);
         submit = builder.submit;
+        rules = List.copyOf(builder.rules);
     }
 
     /** See {@link Builder#build()} for what a form may not contain. */
@@ -90,10 +110,10 @@ public final class Form implements UiIntent<FormResponse> {
                 && body.equals(other.body) && inputs.equals(other.inputs) && submit.equals(other.submit)
                 && Objects.equals(icon, other.icon)
                 && Objects.equals(summary, other.summary)
-                && Objects.equals(status, other.status);
+                && Objects.equals(status, other.status) && rules.equals(other.rules);
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, inputs, submit, icon, summary, status); }
+    @Override public int hashCode() { return Objects.hash(title, body, inputs, submit, icon, summary, status, rules); }
     @Override public String toString() { return "Form[title=" + title + ", body=" + body + ", inputs=" + inputs + ", submit=" + submit
             + ", icon=" + icon
             + ", summary=" + summary
@@ -108,6 +128,42 @@ public final class Form implements UiIntent<FormResponse> {
         private final List<Text> body = new ArrayList<>();
         private final List<FormInput<?>> inputs = new ArrayList<>();
         private Text submit = Text.of(MessageKey.of("ultitools", "ui.submit"));
+
+        private final List<Rule> rules = new ArrayList<>();
+
+        /** Requires non-blank text without trimming the answer.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder required(TextInput input, Text error) {
+            return check(input, value -> !value.isBlank(), error);
+        }
+
+        /** Checks a single input handle belonging to this form.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public <T> Builder check(FormInput<T> input, Predicate<? super T> valid, Text error) {
+            Objects.requireNonNull(valid);
+            rules.add(new Rule(Objects.requireNonNull(input), r -> valid.test(r.get(input)), Objects.requireNonNull(error)));
+            return this;
+        }
+
+        /** Checks a combination of submitted values.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder check(Predicate<? super FormResponse> valid, Text error) {
+            rules.add(new Rule(null, Objects.requireNonNull(valid), Objects.requireNonNull(error)));
+            return this;
+        }
+
+        /** Checks the snapped slider value against an inclusive finite range.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder range(SliderInput input, double min, double max, Text error) {
+            if (!Double.isFinite(min) || !Double.isFinite(max) || min > max) {
+                throw new IllegalArgumentException("Expected finite min <= max");
+            }
+            return check(input, value -> value >= min && value <= max, error);
+        }
 
         private Builder(Text title) { this.title = title; }
 
@@ -153,6 +209,11 @@ public final class Form implements UiIntent<FormResponse> {
             for (FormInput<?> input : inputs) {
                 if (!keys.add(input.key())) {
                     throw new IllegalArgumentException("Duplicate input key: " + input.key());
+                }
+            }
+            for (Rule rule : rules) {
+                if (rule.input != null && inputs.stream().noneMatch(input -> input == rule.input)) {
+                    throw new IllegalArgumentException("Rule refers to another input: " + rule.input.key());
                 }
             }
             checkTextLength();

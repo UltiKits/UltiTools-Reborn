@@ -50,7 +50,9 @@ public final class PaperDialogPresenter implements DialogPresenter {
         viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
     }
 
-    static List<Component> body(DialogModel model) {
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static List<Component> body(DialogModel model) {
         if (model.status() == null && model.summary() == null) {
             return model.body();
         }
@@ -65,7 +67,9 @@ public final class PaperDialogPresenter implements DialogPresenter {
         return lines;
     }
 
-    static Component label(Component label, @Nullable Component detail) {
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static Component label(Component label, @Nullable Component detail) {
         return detail == null ? label : Component.empty().append(label).append(Component.text(" · ")).append(detail);
     }
 

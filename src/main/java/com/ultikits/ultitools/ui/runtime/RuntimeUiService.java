@@ -66,7 +66,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
         return show(viewer, intent, ShowOptions.defaults());
     }
     @Override public <S, A> UiSession<Ack> page(Player viewer, UiPage<S, A> page) {
-        return start(new RuntimePageSession<>(this, Objects.requireNonNull(viewer, "viewer"),
+        return start(RuntimePageSession.flow(this, Objects.requireNonNull(viewer, "viewer"),
                 Objects.requireNonNull(page, "page")), ShowOptions.defaults());
     }
     @Override public GridSession show(Player viewer, Grid grid) { return show(viewer, grid, ShowOptions.defaults()); }
@@ -99,7 +99,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
     @SuppressWarnings("unchecked") // The sealed Grid intent always has Ack as its answer type.
     private <R> RuntimeSession<R> newSession(Player viewer, UiIntent<R> intent) {
         if (intent instanceof Grid grid) { return (RuntimeSession<R>) new RuntimeGridSession(this, viewer, grid); }
-        return new RuntimeSession<>(this, viewer, intent, null);
+        return RuntimePageSession.single(this, viewer, intent, null);
     }
     @Override public SlotContainer container(ContainerSpec spec) {
         Objects.requireNonNull(spec, "spec");

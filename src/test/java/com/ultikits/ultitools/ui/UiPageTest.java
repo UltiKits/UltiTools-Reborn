@@ -183,7 +183,7 @@ class UiPageTest implements DialogPresenter {
         when(session.isOpen()).thenReturn(true);
         var submitted = new AtomicInteger();
         backend.page(session, Confirm.builder(Text.plain("Test")).build(), new AtomicReference<>(),
-                ignored -> submitted.incrementAndGet(), mock(UiBackend.BackendCallbacks.class));
+                ignored -> submitted.incrementAndGet(), mock(UiBackend.BackendCallbacks.class), null);
         raceClicks(false);
         assertThat(submitted.get()).isOne();
         backend.close(session);
@@ -199,10 +199,112 @@ class UiPageTest implements DialogPresenter {
         }
     }
 
+    private void submit(String text) {
+        var response = mock(io.papermc.paper.dialog.DialogResponseView.class);
+        when(response.getText("i0")).thenReturn(text);
+        tickets.getLast().accept(new ButtonRole.Submit(), response, player);
+        tick();
+    }
+
+    @Test void singleWithoutRulesKeepsOriginalExitAndCompletion() {
+        var name = TextInput.builder("name", Text.plain("Name")).build();
+        var form = Form.builder(Text.plain("Title")).input(name).build();
+        var session = ui.show(player, form);
+        tick();
+        var model = models.getFirst();
+        assertThat(model.kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+        assertThat(model.escapeCloses()).isFalse();
+        assertThat(model.buttons().getLast().role()).isInstanceOf(ButtonRole.Cancel.class);
+        submit("");
+        assertThat(session.result().toCompletableFuture().getNow(null).value().get(name)).isEmpty();
+        assertThat(models).hasSize(1);
+        assertThat(dismissals).isZero();
+    }
+
+    @Test void pageRetriesWithoutCallingViewOrActionAndIgnoresOldSubmit() {
+        var name = TextInput.builder("name", Text.plain("Name")).build();
+        var form = Form.builder(Text.plain("Title")).input(name).required(name, Text.plain("Required"))
+                .check(name, s -> s.length() > 2, Text.plain("Short"))
+                .check(r -> r.get(name).startsWith("A"), Text.plain("Start with A")).build();
+        var session = UiPage.of(1).view(n -> { views++; return form; })
+                .on((n, answer) -> { actions++; return UiPage.end(); }).show(ui, player);
+        tick();
+        var old = tickets.getFirst();
+        submit(" ");
+        assertThat(models.getLast().status()).isEqualTo(Component.text("Required"));
+        old.accept(new ButtonRole.Submit(), null, player);
+        submit("A");
+        assertThat(models.getLast().status()).isEqualTo(Component.text("Short"));
+        submit("bob");
+        assertThat(models.getLast().status()).isEqualTo(Component.text("Start with A"));
+        assertThat(actions).isZero();
+        assertThat(views).isOne();
+        assertThat(dismissals).isZero();
+        submit("Ann");
+        assertThat(actions).isOne();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
+
+    @Test void retryRestartsIdleAndThenExpires() {
+        var input = TextInput.builder("name", Text.plain("Name")).build();
+        var form = Form.builder(Text.plain("Title")).input(input).required(input, Text.plain("Required")).build();
+        var session = ui.show(player, form, ShowOptions.builder().timeout(Duration.ofSeconds(1)).build());
+        fixture.advanceTicks(15);
+        submit("");
+        fixture.advanceTicks(10);
+        assertThat(session.isOpen()).isTrue();
+        fixture.advanceTicks(15);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.TIMED_OUT));
+    }
+
+    @Test void validatorFailureReportsOwnerTypeAndSource() {
+        var name = TextInput.builder("name", Text.plain("Name")).build();
+        var form = Form.builder(Text.plain("Title")).input(name).check(name, value -> {
+            contexts.add(RecordingScheduler.inEntityTask(player));
+            throw new IllegalArgumentException(value);
+        }, Text.plain("Invalid")).build();
+        var session = ui.show(player, form);
+        tick();
+        submit("private");
+        assertThat(contexts).containsExactly(true, true);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        var warning = fixture.warnings().getLast();
+        assertThat(warning.getMessage()).contains("PageOwner");
+        assertThat(warning.getThrown()).hasMessage("java.lang.IllegalArgumentException").hasNoCause();
+        assertThat(warning.getThrown().getStackTrace()[0].getFileName()).isEqualTo("UiPageTest.java");
+        verify(messages).send(eq(player), any(Text.class));
+    }
+
+    @Test void rejectsForeignHandlesAndInvalidRanges() {
+        var title = Text.plain("Test");
+        var name = TextInput.builder("name", title).build();
+        var builder = Form.builder(title).input(name);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> builder.required(TextInput.builder("name", title).build(), title).build());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> builder.range(SliderInput.builder("count", title, 1, 10).build(), 3, 2, title));
+    }
+
+    @Test void formPageAcceptsResponse() {
+        var input = ToggleInput.of("key", Text.plain("Toggle"), false);
+        var form = Form.builder(Text.plain("Form")).input(input).build();
+        UiPage.of(1).view(n -> form).on((n, answer) -> {
+            if (answer.get(input)) { actions++; }
+            return UiPage.end();
+        }).show(ui, player);
+        tick();
+        assertThat(tickets).hasSize(1);
+        var response = mock(io.papermc.paper.dialog.DialogResponseView.class);
+        when(response.getBoolean("i0")).thenReturn(true);
+        tickets.getLast().accept(new ButtonRole.Submit(), response, player);
+        tick();
+        assertThat(actions).isOne();
+    }
+
     @Test void unsupportedPageLeavesExistingDialogOpen() {
         var old = ui.show(player, Notice.builder(Text.plain("Existing")).build());
         tick();
-        var form = Form.builder(Text.plain("Form")).input(ToggleInput.of("key", Text.plain("Toggle"), false)).build();
+        var form = Form.builder(Text.plain("Form")).input(SliderInput.builder("key", Text.plain("Range"), 100000000, 100000010).build()).build();
         var result = UiPage.of(1).view(n -> form).on((n, answer) -> UiPage.end()).show(ui, player);
         tick();
         assertThat(result.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.UNSUPPORTED));

@@ -71,7 +71,7 @@ final class RuntimeGridSession extends RuntimeSession<Ack> implements GridSessio
         Objects.requireNonNull(question, "question");
         Objects.requireNonNull(options, "options");
         if (question instanceof Grid) { throw new IllegalArgumentException("A grid cannot be asked; use UiService.show"); }
-        return service.start(new RuntimeSession<>(service, viewer, question, this), options);
+        return service.start(RuntimePageSession.single(service, viewer, question, this), options);
     }
 
     /** Puts the screen away for a question. Bindings stay attached, so their containers stay viewed. */

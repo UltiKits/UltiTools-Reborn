@@ -166,7 +166,9 @@ public class DependenceManagers {
     private void initUi(UltiTools plugin) {
         // Unlike lazy core services, these listeners must exist before any module can open a screen.
         uiManager = UiManager.create(context.getBean(Scheduler.class), context.getBean(Messages.class),
-                context.getBean(ItemRenderer.class), plugin.getLogger(), Thread.currentThread(), new PaperDialogPresenter());
+                context.getBean(ItemRenderer.class), plugin.getLogger(), Thread.currentThread(),
+                plugin.getServer() instanceof com.ultikits.ultitools.ui.dialog.DialogPresenter.TestServer test
+                        ? test.dialogs() : new PaperDialogPresenter());
         uiManager.registerListeners(plugin);
         context.registerSingleton(UiManager.class.getName(), uiManager);
         context.registerType(UiManager.class, uiManager);

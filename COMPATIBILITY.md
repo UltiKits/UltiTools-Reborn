@@ -921,7 +921,7 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 As of 7.15.0, module authors and external plugin developers can use the experimental
 `UiPage.of(state).view(...).on(...).show(ui, player)` or `onAsync` to move between choices,
-confirmations and notices without closing the dialog between steps. Existing single dialogs
+confirmations, forms and notices without closing the dialog between steps. Existing single dialogs
 still close on an answer. Server operators need no configuration changes.
 The returned `UiSession<Ack>` exposes `close()`, `closeCause()` and `result()`. Its `intent()`
 is the waiting notice. A fast second click can reach a button on the next page at the same
@@ -941,6 +941,21 @@ after exit, death, world change, respawn, disconnect, inventory open,
 framework replacement, timeout or owner unload. As with single dialogs, it cannot observe another
 plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
 may dismiss it.
+
+As of 7.15.0, module authors and external plugin developers can opt into server-side
+validation with `Form.Builder.required`, `range` and `check` (one field or the whole response).
+Previously authors had to validate and reopen the form themselves. A standalone form without
+rules still closes on submission. With rules, both `ui.show` and `UiPage` keep the dialog open
+and offer Cancel and Escape. The first failed rule replaces the status above the summary and
+body. All submitted fields stay filled in. Only a valid answer reaches the result or page action.
+Each retry restarts the idle timeout (ten minutes by default). Keep predicates fast and free
+of side effects. Server operators need no configuration changes.
+
+As of 7.15.0, both kinds of developers can inject `TestDialogs` into an `@UltiToolsTest`
+method to inspect a player's dialog with `current`, select a value with `click`, `submit` a map
+by field key or `close` the dialog. Use `TestTime.advanceTicks` between actions and for timeouts,
+and `PlayerMock.setHealth(0)` for death. Read the session's `result()` and `closeCause()`.
+This in-process helper observes server-side content only. Client rendering requires a real client.
 
 As of 7.15.0, module authors and external plugin developers can add an icon, summary and status
 to any dialog, set the confirmation button's tone, and choose one to three columns and a cancel

@@ -1,4 +1,5 @@
 package com.ultikits.ultitools.testkit.internal;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -170,13 +171,14 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     @Override
     public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {
         var type = parameter.getParameter().getType();
-        return (type == ServerMock.class || type == CapturedLog.class || type == StorageFaults.class) && session(context) != null;
+        return (type == TestDialogs.class || type == ServerMock.class || type == CapturedLog.class || type == StorageFaults.class) && session(context) != null;
     }
 
     @Override
     public Object resolveParameter(ParameterContext parameter, ExtensionContext context) {
         var session = session(context);
         var type = parameter.getParameter().getType();
+        if (type == TestDialogs.class) { return ((InProcessServer) session.boot.server()).capture; }
         if (type == CapturedLog.class) {
             return session.log;
         }
