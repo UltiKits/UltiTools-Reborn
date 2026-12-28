@@ -112,6 +112,26 @@ public final class ConfigDocument {
     private final NodeConstructor keyConstructor = new NodeConstructor();
     private MappingNode root;
     private boolean modified;
+    private final Set<List<String>> editedComments = new java.util.HashSet<>();
+
+    boolean commentsWithin(OwnedPaths owned, ConfigDocument original) {
+        for (List<String> path : editedComments) {
+            // Inserting a key also owns its new comment. An existing key needs explicit ownership.
+            if (!original.contains(path)) { continue; }
+            if (!owned.comments().contains(path)) { return false; }
+            Integer run = owned.commentRun(path);
+            if (run != null) {
+                List<String> before = original.blockCommentAsWritten(path);
+                List<String> after = blockCommentAsWritten(path);
+                int kept = before.size() - run;
+                if (kept < 0 || after.size() < kept || !before.subList(0, kept).equals(after.subList(0, kept))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /** Sections left with no value that this document made sections again, with the comment lines indented under them. */
     private final List<Expansion> expansions = new ArrayList<>();
 
@@ -578,6 +598,7 @@ public final class ConfigDocument {
         }
         result.addAll(frameworkLines(lines));
         if (!sameComments(result, key.getBlockComments())) {
+            editedComments.add(List.copyOf(path));
             key.setBlockComments(result.isEmpty() ? null : result);
             modified = true;
         }
@@ -623,6 +644,7 @@ public final class ConfigDocument {
         List<CommentLine> result = new ArrayList<>(current.subList(0, first));
         result.addAll(frameworkLines(lines));
         if (!sameComments(result, key.getBlockComments())) {
+            editedComments.add(List.copyOf(path));
             key.setBlockComments(result.isEmpty() ? null : result);
             modified = true;
         }
@@ -652,6 +674,7 @@ public final class ConfigDocument {
         }
         result.addAll(current.subList(keptFrom, current.size()));
         if (!sameComments(result, key.getBlockComments())) {
+            editedComments.add(List.copyOf(path));
             key.setBlockComments(result.isEmpty() ? null : result);
             modified = true;
         }

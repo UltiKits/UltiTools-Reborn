@@ -37,7 +37,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -52,6 +51,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.utils.WindowsMoveRetry;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
@@ -183,12 +183,6 @@ final class JsonJournal {
     private static final DirectoryForcer DEFAULT_DIRECTORY_FORCER = JsonJournal::forceDirectoryChannel;
 
     private static final Mover DEFAULT_MOVER = Files::move;
-
-    /**
-     * Pauses between the attempts of a retried move, in milliseconds: at most 5 attempts and
-     * 150 ms of waiting in all.
-     */
-    private static final long[] MOVE_RETRY_PAUSES_MILLIS = {10L, 20L, 40L, 80L};
 
     /** Whether a failed move is retried on this platform; decided once from {@code os.name}. */
     private static final boolean DEFAULT_MOVE_RETRY = retriesMovesOn(System.getProperty("os.name"));
@@ -867,43 +861,22 @@ final class JsonJournal {
      * suppressed.
      */
     private void moveWithRetry(Path source, Path target, CopyOption... options) throws IOException {
-        List<IOException> earlier = new ArrayList<>();
-        for (int attempt = 0; ; attempt++) {
+        WindowsMoveRetry retry = new WindowsMoveRetry();
+        while (true) {
             try {
                 mover.move(source, target, options);
                 return;
             } catch (IOException failure) {
-                if (!moveRetry || !isTransientMoveFailure(failure) || attempt >= MOVE_RETRY_PAUSES_MILLIS.length) {
-                    throw withSuppressed(failure, earlier);
-                }
-                if (moveRetryLogged.compareAndSet(false, true)) {
-                    LOGGER.log(Level.FINE, "Moving the JSON journal file to " + target.toAbsolutePath()
-                            + " failed, probably because another program holds it; retrying."
-                            + " Further retries are not logged.", failure);
-                }
-                earlier.add(failure);
-                try {
-                    TimeUnit.MILLISECONDS.sleep(MOVE_RETRY_PAUSES_MILLIS[attempt]);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw withSuppressed(failure, earlier);
-                }
+                if (!moveRetry) { throw failure; }
+                retry.pauseOrThrow(failure, () -> {
+                    if (moveRetryLogged.compareAndSet(false, true)) {
+                        LOGGER.log(Level.FINE, "Moving the JSON journal file to " + target.toAbsolutePath()
+                                + " failed, probably because another program holds it; retrying."
+                                + " Further retries are not logged.", failure);
+                    }
+                });
             }
         }
-    }
-
-    /** An access-denied failure, or exactly a {@link FileSystemException}: what a transient Windows lock gives. */
-    private static boolean isTransientMoveFailure(IOException failure) {
-        return failure instanceof AccessDeniedException || failure.getClass() == FileSystemException.class;
-    }
-
-    private static IOException withSuppressed(IOException last, List<IOException> earlier) {
-        for (IOException each : earlier) {
-            if (each != last) {
-                last.addSuppressed(each);
-            }
-        }
-        return last;
     }
 
     private void logAtomicMoveFallback(AtomicMoveNotSupportedException unsupported) {
@@ -1075,7 +1048,7 @@ final class JsonJournal {
      * @return whether a failed move is retried there
      */
     static boolean retriesMovesOn(String osName) {
-        return osName != null && osName.startsWith("Windows");
+        return WindowsMoveRetry.enabled(osName);
     }
 
     /** A test callback for the named journal steps. */

@@ -184,6 +184,85 @@ final class OperatorWriteVerification {
 
     // ---------------------------------------------------------------------------------------------- checks
 
+    private record Span(int start, int end) { }
+    private record Patch(Span original, Span replacement) { }
+
+    /**
+     * Pair spans by key, never by line number across documents. The emitter can change the number
+     * of lines even for a key we did not touch. Only borrow the edited spans from its output.
+     * Where no patch can be safely extracted, leave the rendering to the normal refusal checks.
+     * The result always goes through verify(), including a fresh parse and independent span check.
+     */
+    static String splice(String text, String rendered, ConfigDocument original, ConfigDocument candidate,
+            Changes changes, OwnedPaths owned) {
+        if (text.isEmpty() || !candidate.commentsWithin(owned, original)) { return rendered; }
+        Node before = compose(text);
+        Node after = compose(rendered);
+        if (verifyDocumentLayout(text, rendered, original, candidate, before, after) != null) { return rendered; }
+        Side left = new Side(original, before, lines(text));
+        Side right = new Side(candidate, after, lines(rendered));
+        ConfigDocument written = owned.hasCommentRanges() ? parseOrNull(rendered) : candidate;
+        if (verifyCommentRanges(changes, owned, candidate, written) != null
+                || markSpans(left, right, changes, owned, written) != null || compareUnowned(left, right) == null) {
+            return rendered;
+        }
+        List<Patch> patches = new ArrayList<>();
+        for (var entry : right.spans.entrySet()) {
+            var key = entry.getKey();
+            Span source = left.spans.remove(key);
+            if (source == null) {
+                int at = left.appendAt(key.path);
+                if (at < 0) { return rendered; }
+                source = new Span(at, at);
+            }
+            patches.add(new Patch(source, entry.getValue()));
+        }
+        for (Span removed : left.spans.values()) {
+            patches.add(new Patch(removed, new Span(0, 0)));
+        }
+        patches.sort(java.util.Comparator.comparingInt((Patch p) -> p.original.start)
+                .thenComparingInt(p -> p.original.end).thenComparingInt(p -> p.replacement.start));
+        List<String> result = new ArrayList<>();
+        int next = 0;
+        for (Patch patch : patches) {
+            if (patch.original.start < next) { return rendered; }
+            result.addAll(left.lines.subList(next, patch.original.start));
+            int old = patch.original.start;
+            for (String line : right.lines.subList(patch.replacement.start, patch.replacement.end)) {
+                if (old < patch.original.end) {
+                    String prior = left.lines.get(old++);
+                    line = line.substring(0, contentEnd(line)) + prior.substring(contentEnd(prior));
+                }
+                result.add(line);
+            }
+            next = patch.original.end;
+        }
+        result.addAll(left.lines.subList(next, left.lines.size()));
+        return join(result, text);
+    }
+
+    private static int contentEnd(String line) {
+        if (!endsWithLineBreak(line)) { return line.length(); }
+        return line.length() - (line.endsWith("\r\n") ? 2 : 1);
+    }
+
+    /** Only an insertion/deletion at EOF may add/remove a separator on the preceding line. */
+    private static String join(List<String> result, String text) {
+        String separator = DocumentStyle.detect(text, null).lineBreak();
+        StringBuilder output = new StringBuilder();
+        for (int i = 0; i < result.size(); i++) {
+            String line = result.get(i);
+            boolean needsBreak = i + 1 < result.size() || endsWithLineBreak(text);
+            if (needsBreak && !endsWithLineBreak(line)) {
+                line += separator;
+            } else if (!needsBreak && endsWithLineBreak(line)) {
+                line = line.substring(0, contentEnd(line));
+            }
+            output.append(line);
+        }
+        return output.toString();
+    }
+
     String verify(String text, String rendered, ConfigDocument original, ConfigDocument candidate,
             Changes changes, OwnedPaths owned, List<List<String>> expanded) {
         String failure = verifyValues(original, candidate, rendered, changes.values, expanded, false);
@@ -371,8 +450,22 @@ final class OperatorWriteVerification {
         return "the file's layout outside the keys this write owns would change (line " + (line + 1) + ")";
     }
 
+    private record SpanKey(List<String> path, int part) { }
+
     /** One side of the comparison: its document, node tree, lines, nodes by line and owned-line marks. */
+
     private static final class Side {
+        private final Map<SpanKey, Span> spans = new LinkedHashMap<>();
+
+        /** Newly declared keys are appended to their containing block, before its next sibling. */
+        int appendAt(List<String> path) {
+            if (path.size() == 1) {
+                return tree == null || tree instanceof MappingNode map && map.getValue().isEmpty() ? lines.size() : lastLine(tree, lines) + 1;
+            }
+            NodeTuple parent = find(tree, path.subList(0, path.size() - 1), positions);
+            return parent == null ? -1 : lastLine(parent, lines) + 1;
+        }
+
 
         private final ConfigDocument document;
         private final Node tree;
@@ -414,6 +507,7 @@ final class OperatorWriteVerification {
                     }
                 }
             }
+            spans.put(new SpanKey(path, 0), new Span(first, last + 1));
             mark(first, last + 1);
             return null;
         }
@@ -429,14 +523,17 @@ final class OperatorWriteVerification {
             if (!commentOrBlank(lines, first, keyLine)) {
                 return COMMENT_NOT_LOCATED;
             }
+            spans.put(new SpanKey(path, 1), new Span(first, keyLine));
             mark(first, keyLine);
             return null;
         }
 
         boolean markCommentRanges(ConfigDocument located, List<String> path, Map<Integer, Integer> ranges) {
-            for (var range : ranges.entrySet()) {
+            int part = 1;
+            for (var range : new java.util.TreeMap<>(ranges).entrySet()) {
                 List<Integer> source = located.commentSourceLines(path, range.getKey(), range.getValue());
-                if (source == null) { return false; }
+                if (source == null || source.isEmpty()) { return false; }
+                spans.put(new SpanKey(path, part++), new Span(source.getFirst(), source.getLast() + 1));
                 for (int line : source) {
                     if (nodes.containsKey(line) || !commentOrBlank(lines, line, line + 1)) { return false; }
                     mark(line, line + 1);
@@ -504,14 +601,13 @@ final class OperatorWriteVerification {
         if (reparsed == null) {
             return "the rendered text would not parse back";
         }
-        if (!PlainData.plainEquals(reparsed.toPlain(), candidate.toPlain())) {
-            return "the rendered text would not hold the intended values";
-        }
+        Map<String, Object> after = candidate.toPlain();
+        String mismatch = PlainData.plainEquals(reparsed.toPlain(), after) ? null
+                : "the rendered text would not hold the intended values";
         if (wholeFile) {
-            return null;
+            return mismatch;
         }
         Map<String, Object> before = original.toPlain();
-        Map<String, Object> after = candidate.toPlain();
         for (List<String> path : changedValues) {
             strip(before, after, path);
         }
@@ -525,7 +621,7 @@ final class OperatorWriteVerification {
                 holder.put(section.get(section.size() - 1), null);
             }
         }
-        return PlainData.plainEquals(before, after) ? null : "the write would change keys it does not own";
+        return PlainData.plainEquals(before, after) ? mismatch : "the write would change keys it does not own";
     }
 
     private static void strip(Map<String, Object> before, Map<String, Object> after, List<String> path) {

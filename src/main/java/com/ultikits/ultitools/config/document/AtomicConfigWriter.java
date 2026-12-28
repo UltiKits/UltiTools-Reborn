@@ -32,6 +32,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
+import com.ultikits.ultitools.utils.WindowsMoveRetry;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -469,25 +470,55 @@ public final class AtomicConfigWriter {
          *                     (a {@link RestoreFailedException} when that fails too, the backup then kept)
          */
         public void commit() throws IOException {
+            if (!commitChecked(null, false)) {
+                throw new IOException("Configuration changed during replacement of " + target);
+            }
+        }
+
+        private byte[] currentBytes() throws IOException {
+            try {
+                return files.read(target);
+            } catch (NoSuchFileException absent) {
+                return null;
+            }
+        }
+
+        private boolean commitChecked(byte[] expected, boolean check) throws IOException {
             synchronized (WRITE_LOAD_LOCK) {
                 try {
+                    boolean retry = files.retryMoves() && data == null;
+                    byte[] before = check || retry ? currentBytes() : null;
+                    if (check && (before == null || !Arrays.equals(before, expected))) { return false; }
                     if (data != null) {
                         replaceInPlace(data, deferredCause);
-                    } else {
-                        try {
-                            files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                        } catch (IOException failure) {
-                            if (!atomicReplacementRefused(failure)) {
-                                throw failure;
-                            }
-                            replaceInPlace(null, failure);
-                        }
+                    } else if (!replace(before, retry)) {
+                        return false;
                     }
                 } finally {
                     deleteQuietly(temporary);
                     release(identity);
                 }
                 syncDirectory(target.getParent());
+                return true;
+            }
+        }
+
+        private boolean replace(byte[] before, boolean retry) throws IOException {
+            WindowsMoveRetry budget = new WindowsMoveRetry();
+            while (true) {
+                try {
+                    files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    return true;
+                } catch (IOException failure) {
+                    if (atomicReplacementRefused(failure)) {
+                        replaceInPlace(null, failure);
+                        return true;
+                    }
+                    if (!retry) { throw failure; }
+                    budget.pauseOrThrow(failure, () -> LOGGER.log(Level.FINE, "Retrying config move to {0}", target));
+                }
+                // A read failure must never be treated as a move failure eligible for in-place fallback.
+                if (!Arrays.equals(before, currentBytes())) { return false; }
             }
         }
 
@@ -502,21 +533,7 @@ public final class AtomicConfigWriter {
          * @throws IOException if reading the target or the replacement fails (see {@link #commit()})
          */
         public boolean commitIfUnchanged(byte[] expected) throws IOException {
-            synchronized (WRITE_LOAD_LOCK) {
-                byte[] now;
-                try {
-                    now = Files.exists(target, LinkOption.NOFOLLOW_LINKS) ? files.read(target) : null;
-                } catch (IOException failure) {
-                    discard();
-                    throw failure;
-                }
-                if (now == null || !Arrays.equals(now, expected)) {
-                    discard();
-                    return false;
-                }
-                commit();
-                return true;
-            }
+            return commitChecked(expected, true);
         }
 
         @SuppressWarnings("PMD.NPathComplexity") // Backup, in-place write and the restore of a failed write, in order.
@@ -630,16 +647,29 @@ public final class AtomicConfigWriter {
                     } catch (FileAlreadyExistsException appeared) {
                         throw appeared;
                     } catch (UnsupportedOperationException | FileSystemException noLinks) {
-                        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-                            throw new FileAlreadyExistsException(target.toString());
-                        }
-                        files.move(temporary, target);
+                        moveAsNewFile();
                     }
                 } finally {
                     deleteQuietly(temporary);
                     release(identity);
                 }
                 syncDirectory(target.getParent());
+            }
+        }
+
+        private void moveAsNewFile() throws IOException {
+            WindowsMoveRetry budget = new WindowsMoveRetry();
+            while (true) {
+                if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new FileAlreadyExistsException(target.toString());
+                }
+                try {
+                    files.move(temporary, target);
+                    return;
+                } catch (IOException failure) {
+                    if (!files.retryMoves()) { throw failure; }
+                    budget.pauseOrThrow(failure, () -> LOGGER.log(Level.FINE, "Retrying config creation at {0}", target));
+                }
             }
         }
 
@@ -720,6 +750,10 @@ public final class AtomicConfigWriter {
      * the real operations.
      */
     interface FileOperations {
+        default boolean retryMoves() {
+            return WindowsMoveRetry.enabled(System.getProperty("os.name"));
+        }
+
 
         default FileAttribute<?>[] temporaryAttributes(Path target) throws IOException {
             PosixFileAttributeView view = Files.getFileAttributeView(target, PosixFileAttributeView.class);

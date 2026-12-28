@@ -166,9 +166,19 @@ class OperatorFileWriterBlockScalarAppendTest {
                 Arguments.of("invalid explicit indentation", "message: |0-\n  first\n\n"),
                 Arguments.of("under-indented content", "message: |2-\n first\n\n"),
                 Arguments.of("over-indented leading empty line", "message: |-\n    \n  first\n\n"),
-                Arguments.of("anchors still refuse", "message: &shared |-\n  first\n\ncopy: *shared\n"),
-                Arguments.of("unrelated operator alignment", "other:  1\nmessage: |-\n  first\n\n"),
-                Arguments.of("mixed line endings", "other: 1\r\nmessage: |-\n  first\n\n"));
+                Arguments.of("anchors still refuse", "message: &shared |-\n  first\n\ncopy: *shared\n"));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"other:  1\n", "other: 1\r\n"})
+    void appendLeavesAlignmentLineEndingsAndBlockSeparatorsIntact(String prefix) throws Exception {
+        String original = prefix + "message: |-\n  first\n\n";
+        Path file = write(original);
+        assertThat(append(file, DEFAULT_KEY).outcome()).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
+        String separator = prefix.endsWith("\r\n") ? "\r\n" : "\n";
+        String inserted = "expiry:\n  # Retention in days\n  retention-days: 0\n".replace("\n", separator);
+        assertThat(Files.readString(file).replace(inserted, "")).isEqualTo(original);
+        assertParsedValues(file, ConfigDocument.parse(original), DEFAULT_KEY);
     }
 
     @ParameterizedTest(name = "{0}")

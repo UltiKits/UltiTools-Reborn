@@ -283,30 +283,22 @@ class ConfigAutomaticWriteGateTest {
                 warning -> assertThat(warning).contains("key 'motd'", "no @ConfigEntry declaration"));
     }
 
-    /**
-     * #600 (inventory P4/A13/A15): on a hand-aligned file whose list carries item comments, neither the insert
-     * nor a comment-only write changes a byte; each refusal is one warning.
-     */
     @Test
-    void handAlignedFileWithListItemCommentsIsTouchedByNeitherInsertNorCommentWrite() throws Exception {
+    void handAlignmentAndListItemCommentsSurviveInsertAndCommentWrite() throws Exception {
         putFixture("hand-aligned.yml");
-        byte[] before = bytes();
-
+        String expected = new String(bytes(), StandardCharsets.UTF_8) + "# Whether the feature is enabled\nenabled: true\n";
         Gate config = new Gate(PATH);
         config.init(plugin);
-        assertThat(bytes()).as("the insert").isEqualTo(before);
+        assertThat(new String(bytes(), StandardCharsets.UTF_8)).isEqualTo(expected);
         assertThat(warningsNamingTheFile()).satisfiesExactly(
                 warning -> assertThat(warning).contains("key 'motto'", "no @ConfigEntry declaration"),
                 warning -> assertThat(warning).contains("key 'times'", "no @ConfigEntry declaration"),
-                warning -> assertThat(warning).contains("key 'extra'", "no @ConfigEntry declaration"),
-                warning -> assertThat(warning).contains("layout", "enabled"));
+                warning -> assertThat(warning).contains("key 'extra'", "no @ConfigEntry declaration"));
 
         language = ZH;
         config.reload();
-        assertThat(bytes()).as("the comment-only write").isEqualTo(before);
-        assertThat(Files.getLastModifiedTime(file())).isEqualTo(OLD);
-        assertThat(warningsNamingTheFile()).hasSize(5);
-        assertThat(warningsNamingTheFile().get(4)).contains("layout").contains("interval (comment)");
+        assertThat(new String(bytes(), StandardCharsets.UTF_8)).isEqualTo(expected.replace(EN, ZH));
+        assertThat(warningsNamingTheFile()).noneMatch(message -> message.contains("was not written"));
         assertThat(config.isModifiedSinceSnapshot()).isFalse();
     }
 
@@ -352,9 +344,9 @@ class ConfigAutomaticWriteGateTest {
         }
     }
 
-    /** A refusal with no concurrent edit records the file as read: nothing changed on disk. */
+    /** After insertion the snapshot matches the published bytes. */
     @Test
-    void refusedInitInsertWithoutAnEditLeavesTheFileUnmodifiedSinceRead() throws Exception {
+    void initInsertLeavesTheFileUnmodifiedSinceRead() throws Exception {
         putFixture("hand-aligned.yml");
 
         Gate config = new Gate(PATH);

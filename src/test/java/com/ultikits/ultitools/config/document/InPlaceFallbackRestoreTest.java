@@ -234,10 +234,8 @@ class InPlaceFallbackRestoreTest {
         writer = Mockito.mockStatic(AtomicConfigWriter.class, Mockito.CALLS_REAL_METHODS);
         writer.when(() -> AtomicConfigWriter.stage(any(Path.class), anyString()))
                 .thenAnswer(call -> AtomicConfigWriter.stage(call.<Path>getArgument(0), call.<String>getArgument(1), faults));
-        writer.when(() -> AtomicConfigWriter.write(any(Path.class), anyString())).thenAnswer(call -> {
-            AtomicConfigWriter.write(call.<Path>getArgument(0), call.<String>getArgument(1), faults);
-            return null;
-        });
+        writer.when(() -> AtomicConfigWriter.stage(any(Path.class), any(byte[].class)))
+                .thenAnswer(call -> AtomicConfigWriter.stage(call.<Path>getArgument(0), call.<byte[]>getArgument(1), faults));
     }
 
     private void stopFaults() {

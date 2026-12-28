@@ -20,7 +20,6 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,8 +28,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -49,10 +46,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * so the write gate's self-check compares two different arrays holding the same bytes; it must compare them by
  * content, or every gated write to such a file is refused. Every test leaves the binary line byte-identical.
  * <p>
- * The rows that expect a write use a quoted or block-literal binary, which the document renders byte for byte. An
- * unquoted {@code !!binary} scalar and a block-form {@code !!set} are re-rendered in another style ({@code !!binary 'YWI='},
- * {@code a:}), so a write next to them is refused by the layout check and the file is left byte-identical: a documented
- * limitation (maintainer decision 2026-10-18), pinned here so it stays a fail-closed refusal.
+ * As of 7.15.0, even spellings the emitter would change stay in the original unowned lines.
  */
 @DisplayName("A retained !!binary value does not block a write of another key")
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
@@ -62,7 +56,6 @@ class ConfigRetainedBinaryWriteTest {
     private static final String ENTITY_TEXT = "# header\n" + "blob: !!binary 'YWI='\n" + "motd: old\ntitle: first\n";
     private static final String BLOB_LINE = "blob: !!binary 'YWI='\n";
     private static final String KIT = "# header\n" + BLOB_LINE + "motd: old\n";
-    private static final String LAYOUT_REFUSAL = "the file's layout outside the keys this write owns would change";
 
     @TempDir
     Path directory;
@@ -143,36 +136,19 @@ class ConfigRetainedBinaryWriteTest {
         assertThat(text()).isEqualTo("# header\n" + blob + "motd: new\n");
     }
 
-    static Stream<Arguments> unrenderableSpellings() {
-        return Stream.of(
-                Arguments.of("unquoted binary", "blob: !!binary YWI=\n", LAYOUT_REFUSAL + " (line 2)"),
-                Arguments.of("nested unquoted binary", "outer:\n  blob: !!binary YWI=\n", LAYOUT_REFUSAL + " (line 3)"),
-                Arguments.of("block-form set", "blob: !!set\n  ? a\nother: x\n", LAYOUT_REFUSAL),
-                // #628: the set's implicit null has no text span; the real refusal is the set entry's layout change.
-                Arguments.of("block-form set right above the written key", "blob: !!set\n  ? a\n",
-                        LAYOUT_REFUSAL + " (line 3)"));
-    }
-
-    /**
-     * Documented limitation (maintainer decision 2026-10-18): the document re-renders an unquoted {@code !!binary}
-     * scalar as {@code !!binary 'YWI='} and a block-form {@code !!set} entry {@code ? a} as {@code a:}, so a neighbour
-     * write is refused by the gate's layout checks - never by the value comparison - and the file keeps every byte.
-     */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("unrenderableSpellings")
-    @DisplayName("an unquoted binary or a block-form set refuses a neighbour write for its layout and keeps the file")
-    void unrenderableSpellingRefusesANeighbourWriteForItsLayout(String spelling, String blob, String reason)
-            throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"blob: !!binary YWI=\n", "outer:\n  blob: !!binary YWI=\n",
+            "blob: !!set\n  ? a\nother: x\n", "blob: !!set\n  ? a\n"})
+    void keepsUnquotedBinaryAndBlockSetLinesWhenWritingAnotherKey(String blob) throws Exception {
         String original = "# header\n" + blob + "motd: old\n";
-        long modified = put(original);
+        put(original);
         OperatorFiles.Snapshot snapshot = OperatorFiles.read(file.toFile());
 
-        OperatorFiles.WriteResult result = OperatorFiles.write(snapshot, values(Collections.singletonList("motd"), "new"));
+        OperatorFiles.WriteResult result = OperatorFiles.write(snapshot, values(List.of("motd"), "new"));
 
-        assertThat(result).isEqualTo(OperatorFiles.WriteResult.REFUSED);
-        assertThat(text()).isEqualTo(original);
-        assertThat(file.toFile().lastModified()).isEqualTo(modified);
-        assertThat(warnings).extracting(LogRecord::getMessage).singleElement().asString().contains(reason);
+        assertThat(result).isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+        assertThat(text()).isEqualTo(original.replace("motd: old", "motd: new"));
+        assertThat(warnings).isEmpty();
     }
 
     @Test
@@ -225,7 +201,7 @@ class ConfigRetainedBinaryWriteTest {
                 Mockito.doAnswer(commit -> {
                     atCommit.add(kit.motd);
                     return commit.callRealMethod();
-                }).when(observed).commit();
+                }).when(observed).commitIfUnchanged(any(byte[].class));
                 return observed;
             });
             assertThatCode(() -> manager.loadFromJson(payload.toString())).doesNotThrowAnyException();

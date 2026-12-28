@@ -917,6 +917,19 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Storage (7.15)
 
+- As of 7.15.0, an edit can succeed even if rendering the whole YAML file would change an unrelated
+  line. For example, operators can keep `007`, `[minecraft:stone, minecraft:dirt]` and hand-aligned
+  comments elsewhere in the file. Earlier versions refused the entire write. The writer copies those
+  lines from the original and checks all values again before saving. If it cannot isolate the edit,
+  it names the setting and leaves the file alone. See [remaining limits](#layouts-the-write-gate-cannot-keep).
+- As of 7.15.0, a Windows file lock during a configuration move can delay a save by up to 150 ms of
+  backoff. Previously the first such failure ended the save. The writer checks the destination before
+  retrying after 10, 20, 40 and 80 ms. If another editor saved changes, reload and reconcile them.
+  If the lock persists, close the program holding the file and try again.
+
+Module authors and external plugin developers using the framework's configuration writer need no
+code changes. Keep handling write refusals and I/O errors. A plugin's own file operations are unaffected.
+
 ### User interfaces and messages (7.15)
 
 ### Module loading and components (7.15)
@@ -1942,8 +1955,8 @@ As of 7.12.0, the panel can list, create, change, delete and start the scheduled
 - **Switches.** Reading the list follows `ultipanel.capabilities.monitoring`. Everything else needs the new switch
   `ultipanel.capabilities.schedule`, which is `false` by default. The first start after the upgrade inserts
   `schedule: false` with its comments under `ultipanel.capabilities` in an existing `config.yml`; the rest of the file
-  stays as it is. If the framework cannot add it without changing other parts of the file, for example because values
-  are aligned by hand, it leaves the file alone and logs a warning. The switch then counts as off; add the line
+  stays as it is. If the framework cannot add it without changing other parts of the file, for example because the file
+  uses YAML anchors, it leaves the file alone and logs a warning. The switch then counts as off; add the line
   yourself. To manage tasks from the panel, set it to `true` and run `/ul reload`. While it is off, the tasks that
   already exist keep running.
 - **What a task may contain.** Saving an enabled task also needs `ultipanel.capabilities.commands` if it runs commands
@@ -5544,8 +5557,8 @@ key the file lacks, rewriting the framework's own token comments at start-up or 
 through one write gate. Each write declares the keys it owns; after rendering, every line outside them must be byte-identical
 to the file as read (line terminators, BOM and final line break included), and the file must still hold the bytes it was read
 from. Otherwise nothing is written, one warning names the file, the keys and the reason (never a value), and the declared
-defaults run in memory. These writes never normalize layout: on a hand-aligned file a missing key stays missing, with a warning
-at each start, until the operator adds it. A file using anchors, aliases or merge keys is never written automatically and is
+defaults run in memory. As of 7.15.0, a missing setting can be inserted alongside hand-aligned lines
+without changing their spacing. A file using anchors, aliases or merge keys is never written automatically and is
 named once per server run. A file the framework creates is created exclusively and never replaces a file that appeared
 meanwhile. The residual window between the gate's last read and the replacement cannot be closed between an editor and the JVM.
 
@@ -5553,89 +5566,38 @@ A module's explicit save, an operator change written through `saveOperatorChange
 go through the same gate, each owning only the settings or map entries it writes (see "Declared types, whole map keys and
 persistence", [#599](https://github.com/UltiKits/UltiTools-Reborn/issues/599),
 [#600](https://github.com/UltiKits/UltiTools-Reborn/issues/600)). No write normalizes layout or expands anchors: a
-panel edit on a file the gate refuses replies with an error naming the reason, and the file keeps its bytes. A block
-comment before a list item prevents a changed write to another key, or one that keeps the list's length (see below).
-A write that owns the list and changes its length can go through, but drops the item comments; this is not a comment
-preservation guarantee. The storage API signatures are unchanged.
+panel edit on a file the gate refuses replies with an error naming the reason, and the file keeps its bytes. The storage API signatures are unchanged.
 
 #### Layouts the write gate cannot keep
 
-The renderer generally writes a document back in one canonical layout; it retains the source spelling of
-unchanged block scalars with trailing empty lines. If a changed write would alter any byte outside the keys
-it owns, the gate refuses it - a first-start insert, a comment rewrite, a save, an operator change or a panel edit.
-A no-op returns unchanged without rendering. Ownership matters: a layout change wholly inside an owned path can pass if
-every other gate check succeeds. Refusing layout changes is deliberate: the rule forbids normalizing an
-operator's layout to make a write pass (orchestrator decision of 2026-10-05 under the maintainer's delegation). The file
-keeps its bytes, the declared or in-memory values run, and the warning names the keys and the reason. When the layout
-comparison identifies a line to fix, it reports `the file's layout outside the keys this write owns would change (line N)`,
-or, for a key sharing its line with another, `a key this write owns shares line N with a key it does not own`.
-If the rendered text cannot be parsed back, the self-check refuses it before comparing layout lines: the reason is
-`the rendered text would not parse back`, without a line number. An insert below a section written as an explicit empty
-value (`{}`, `~`, `null`, `!!null`) is refused as `the section <key> (line N) is written as an explicit empty value, which the
-framework does not change; to have keys added below it, delete that value so the line ends after the colon, or add the keys
-by hand` ([#610](https://github.com/UltiKits/UltiTools-Reborn/issues/610) item 2). A section left with no value at all (`messages:`) is not refused: the keys
-are put back below it ([#620](https://github.com/UltiKits/UltiTools-Reborn/issues/620), "The write contract"). Measured
-layouts that refuse (pinned by `OperatorFileWriterLayoutRefusalListTest` unless noted):
+As of 7.15.0, the writer can copy unchanged lines directly from the original file. It locates the edited
+keys and comments by path, applies their new lines and parses the result again. A save must preserve every
+other line and produce exactly the intended values. A no-op returns unchanged. A refusal leaves the file
+alone and reports the keys and reason, with the line number when available.
 
-- a line holding only spaces, and a file holding only spaces;
-- a trailing space after a value or after a section key (`interval: 300 `);
-- an inline comment aligned with several spaces (`enabled: true    # note`; one space before `#` is kept);
-- more than one space after a colon (`key:  value`), and spaces inside flow brackets (`worlds: [ world ]`);
-- a document start marker `---` or end marker `...`;
-- changing or removing a block scalar value (`|`, `|-` or `>`) when its trailing separator lines would be lost
-  (pinned by `OperatorFileWriterTest#blockScalarSeparatorLinesAreNeverRemoved`).
-  An unchanged block scalar followed by empty lines does not prevent inserting a missing default key
-  ([#883](https://github.com/UltiKits/UltiTools-Reborn/issues/883)); its original spelling and separators are retained.
-  Every other unowned byte must still be preserved, or the existing WARN refuses the write;
-- a block comment before any list item (at the item's column or deeper, before the first or a later item, including
-  after a block scalar or flow item): a changed write to another key, or one that keeps the list's length, is refused.
-  Before a plain or block-mapping item the refusal names the line; before a flow item (`- [1, 2]` or `- {k: v}`) it says
-  `the rendered text would not parse back`, without a line number. A refused write keeps the original bytes and mtime
-  ([#619](https://github.com/UltiKits/UltiTools-Reborn/issues/619), pinned by
-  `OperatorFileWriterLayoutRefusalListTest.aCommentBeforeAListItemRefusesAnotherKeyWithBytesAndMtimeUnchanged`).
-  Move the comment above the containing list key, or remove it, before retrying. A write that owns the list and changes
-  its length can go through, but drops the item comments (also pinned by that test class). This means a YAML comment,
-  not `#` text indented inside a block scalar;
-- in a file without a final line break, a last value written as a block scalar with `|`, `|+` or `>`: at the end of
-  such a file its value has no final line break, so it is written back as `|-` or `>-` (a block scalar anywhere else
-  in such a file, or a last one written `|-` or `>-`, is kept - except that a write which sets the file's last value
-  to text ending in a line break is refused, naming that line; no value is ever changed);
-- a comment that closes a section after a blank line, indented deeper than the key that follows it, and any comment
-  indented deeper than the key below it (including in a comment-only file);
-- two indentation widths in one file (two spaces in one section, four in another);
-- raw non-ASCII text and double-quoted `\u`, `\U` or `\x` escapes mixed in one file: the renderer keeps one
-  Unicode spelling per file, so the other spelling's line is named and the write refused
-  ([#836](https://github.com/UltiKits/UltiTools-Reborn/issues/836)). Use one spelling per file - raw UTF-8
-  (recommended) or escapes throughout;
-- mixed line endings (CRLF on some lines, LF on others);
-- an unquoted number with a leading zero (`007`, `0123`, `08`) as a value, list item or key, or an unquoted
-  text containing a colon inside flow brackets (`[minecraft:stone]`, `[06:00, 12:00]`, `{block: minecraft:stone}`).
-  Quote those entries. Outside brackets, `12:00` and `minecraft:stone` keep their spelling;
-- a plain value continued onto the next line, a tab inside a value, an explicit `? key`, an explicit tag (`!!str`);
-- a file holding only a byte-order mark (an emptied file saved as UTF-8 with BOM; the reason names the mark);
-- an entry holding `null` with an inline comment (`foo: ~  # placeholder`) that a write replaces with a map: the YAML
-  library cannot emit the comment there, so the write is refused naming that key
-  ([#624](https://github.com/UltiKits/UltiTools-Reborn/issues/624), pinned by `WriteGateRuntimeFailureTest`).
+When editing another setting, you can keep spaces used for alignment, blank lines, trailing spaces,
+document markers, long keys, explicit keys and tags, mixed indentation widths, mixed CRLF and LF,
+and both escaped and literal Unicode. Unchanged multiline values keep their spelling and separators,
+including a final block scalar without a final newline. Leading zeroes (`007`, `0123`, `08`) and colons
+inside flow lists or maps (`[06:00, 12:00]`, `{block: minecraft:stone}`) also keep their spelling.
+Quote text that YAML might interpret as a number or date. Preserving the spelling does not change how
+the file is read. The regression cases are in `OperatorFileWriterLayoutRefusalListTest`.
 
-Long ordinary plain string keys (about 123 characters and above with the current SnakeYAML 2.2 options) are another ownership-dependent refusal
-([#610](https://github.com/UltiKits/UltiTools-Reborn/issues/610) item 1): SnakeYAML emits the key in explicit `? key` form.
-A write to another setting is refused at that line because the long key's bytes are outside its owned paths; the original
-file remains unchanged. The effective boundary can be shorter than 128 characters because the emitter also counts tag
-text: with the current SnakeYAML 2.2 options, the regression's plain ASCII string key keeps its layout at 122 characters,
-but changes to explicit form at 123, 128 and 129 characters. If the write owns the long key itself, that rendering can pass
-when every other check succeeds; long keys do **not** imply that all writes are refused. Use shorter keys to keep the simple
-`key: value` layout; the framework does not raise the emitter's simple-key limit. These cases are pinned by
-`OperatorFileWriterLayoutRefusalListTest`.
+The following limits still apply.
 
-Kept byte for byte (a write elsewhere goes through): one space before an inline comment, a block scalar without a blank
-line after it (including a comment line right after it attached to the next key, exactly as after a plain value -
-[#592](https://github.com/UltiKits/UltiTools-Reborn/issues/592)), and an unchanged block scalar with trailing
-empty lines; flow maps and flow lists without inner spaces (except the unquoted forms above), quoted
-values, consistent four-space indentation, list items at the key's column, CRLF or LF throughout, a missing final line
-break (also in a file holding block scalars, apart from the last-value case above), a byte-order mark, `#comment` without
-a space, several blank lines, hexadecimal numbers, `~` and empty values. These kept layouts exclude every list item
-preceded by a block comment, not just flow items (see above). A file using anchors, aliases or merge keys is refused as
-a whole (above), not by line.
+- Expand anchors, aliases and merge keys into independent settings before saving.
+- If an edited key shares a line with an unowned key, put each setting on its own line.
+  For example, expand a flow map before changing a single entry in it.
+- A block comment above a plain list item or a block mapping item can stay when another setting changes.
+  Comments before flow items such as `- [1, 2]` can still make the rendered text impossible to parse.
+  Editing a list without changing its length can also fail when items have block comments.
+  Changing its length can drop those comments. Move them above the list key before editing the list.
+- Edit a block scalar by hand if changing it would lose separator lines or alter its final newline.
+  If the file contains only a byte-order mark, add a setting by hand first.
+- A section left as `messages:` can receive missing children. An explicit empty value such as `{}`,
+  `~`, `null` or `!!null` is preserved when a write only owns a child. Remove the explicit value or
+  add the child by hand. Replacing a null value carrying an inline comment with a map can also fail.
+  Move that comment above the key.
 
 An insert directly after a key left with no value (`c:` with nothing after the colon) also keeps that key's bytes,
 including when the inserted setting has a declared comment. The implicit empty value has no text span: its parser mark
@@ -6368,19 +6330,10 @@ No general alias-preservation guarantee is claimed, and apart from putting back 
 (#622), nothing is restored from an earlier backup. Crash-safe multi-file transactions remain unsupported;
 the single-file opt-in helper for [#545](https://github.com/UltiKits/UltiTools-Reborn/issues/545) does not solve that limit.
 
-Three YAML spellings fail the write gate's check. A framework write changes only the keys it owns and verifies
-that every other line of the file keeps its bytes and its value; these spellings cannot pass that check. None of them blocks
-reading the file, but a write of another key of that file is refused with one WARNING, and the file is left exactly as it
-was:
-
-- an unquoted binary value, such as `blob: !!binary YWI=` (it would be rendered as `blob: !!binary 'YWI='`);
-- a set written in block form, with `? a` entries (it would be rendered as `a:`);
-- a binary value used as a map key, such as `blobs: {!!binary 'YWI=': 1}`.
-
-Workaround: write binary values quoted (`blob: !!binary 'YWI='` or `blob: !!binary "YWI="`) or as a block literal
-(`blob: !!binary |` followed by the indented base64 on the next line), and write sets in flow form
-(`tags: !!set {a: null, b: null}`); values in these spellings never block a write of another key. A binary map key has no
-such spelling: keep binary values out of the keys of a file the framework writes.
+As of 7.15.0, unquoted binary values such as `blob: !!binary YWI=` and block-form sets with
+`? a` entries can stay as written when another key changes. Earlier releases refused the write
+because the renderer changed their spelling. Keep binary values out of map keys, whose identity
+the writer cannot verify reliably.
 
 ## Default keys after YAML block scalars (as of 6.5.0)
 
