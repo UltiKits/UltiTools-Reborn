@@ -933,6 +933,30 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can use the experimental
+`UiPage.of(state).view(...).on(...).show(ui, player)` or `onAsync` to move between choices,
+confirmations and notices without closing the dialog between steps. Existing single dialogs
+still close on an answer. Server operators need no configuration changes.
+The returned `UiSession<Ack>` exposes `close()`, `closeCause()` and `result()`. Its `intent()`
+is the waiting notice. The first page accepts answers immediately. For 300 ms after sending
+each subsequent page, including one that follows a waiting screen, the server ignores answers.
+The page stays open and players can retry. Escape and Leave work immediately.
+
+Each page accepts one answer and has a fresh ten-minute idle timeout. Escape exits even while
+waiting. A choice keeps its cancel label. Confirmations and notices add Leave so exiting cannot
+answer No or acknowledge a notice. An action that throws a `Refusal` or returns a stage that
+fails with one ends the session and sends the supplied text without a page warning.
+Timing starts when the action runs. A pending action shows a waiting screen after about one
+second and closes with a reminder to check later after about ten seconds. Closing leaves the
+operation running. Deduplicate charges by business ID across retries and reopened sessions.
+
+Before the first page appears, world changes, respawns and inventory opens leave the queued
+request intact, as for single dialogs. Once shown, the framework discards late results
+after exit, death, world change, respawn, disconnect, inventory open,
+framework replacement, timeout or owner unload. As with single dialogs, it cannot observe another
+plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
+may dismiss it.
+
 As of 7.15.0, module authors and external plugin developers can add an icon, summary and status
 to any dialog, set the confirmation button's tone, and choose one to three columns and a cancel
 label for a `Choice`. Plain dialogs show status, summary and body in that order and append

@@ -10,8 +10,9 @@ import java.util.List;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.provider.ValueSource;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickCallback;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -34,14 +35,15 @@ class PaperDialogPresenterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3})
-    void showPassesTextAndLayoutToPaper(int columns) {
+    @CsvSource({"1,false,false", "2,false,false", "3,false,false", "1,true,false", "2,true,true", "3,true,true"})
+    void showPassesTextAndLayoutToPaper(int columns, boolean page, boolean guarded) {
         var title = Component.text("Pick");
         var status = Component.text("Done");
         var summary = Component.text("1/3");
         var detail = Component.text("World");
         var pick = new DialogModel.Button(title, null, new ButtonRole.Pick(0), Tone.DEFAULT, null, detail);
-        var model = new DialogModel(title, List.of(), List.of(), List.of(pick), null, DialogModel.Kind.MULTI_ACTION,
+        var exit = new DialogModel.Button(title, null, new ButtonRole.Cancel(), Tone.DEFAULT, null, null);
+        var model = new DialogModel(title, List.of(), List.of(), List.of(pick), exit, DialogModel.Kind.MULTI_ACTION,
                 false, null, summary, status, columns);
         var provider = mock(DialogInstancesProvider.class);
         var base = mock(DialogBase.Builder.class, RETURNS_SELF);
@@ -53,11 +55,19 @@ class PaperDialogPresenterTest {
         // Stop at the registry boundary. Creating a Dialog needs a live server.
         var stop = new IllegalStateException("layout captured");
         when(layout.build()).thenThrow(stop);
+        var ticket = mock(DialogTicket.class);
+        when(ticket.isPage()).thenReturn(page);
+        when(ticket.guardsAnswers()).thenReturn(guarded);
         try (var factory = mockStatic(DialogInstancesProvider.class)) {
             factory.when(DialogInstancesProvider::instance).thenReturn(provider);
-            assertThatThrownBy(() -> new PaperDialogPresenter().show(mock(Player.class), model, mock(DialogTicket.class)))
+            assertThatThrownBy(() -> new PaperDialogPresenter().show(mock(Player.class), model, ticket))
                     .isSameAs(stop);
         }
+        verify(base).afterAction(page ? DialogBase.DialogAfterAction.NONE : DialogBase.DialogAfterAction.CLOSE);
+        var options = ArgumentCaptor.forClass(ClickCallback.Options.class);
+        verify(provider, times(2)).register(any(), options.capture());
+        assertThat(options.getAllValues()).extracting(ClickCallback.Options::uses)
+                .containsExactly(guarded ? ClickCallback.UNLIMITED_USES : 1, 1);
         var order = inOrder(provider);
         order.verify(provider).plainMessageDialogBody(status);
         order.verify(provider).plainMessageDialogBody(summary);
