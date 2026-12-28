@@ -319,15 +319,22 @@ public class ConfigManager {
         return startup.projected.keySet().stream().anyMatch(path -> !path.equals(folder) && path.startsWith(folder));
     }
 
-    private static Set<File> configDirectoryEntries(ConfigOwner owner, File file) {
-        Set<File> entries = new LinkedHashSet<>();
+    // Compare the spelling in the listing even when the old path still opens the renamed file.
+    private static boolean missingEntry(Set<String> names, File file, LinkOption... options) {
+        String name = file.getName();
+        return !names.contains(name) && (Files.notExists(file.toPath(), options)
+                || names.stream().anyMatch(name::equalsIgnoreCase));
+    }
+
+    Set<String> configDirectoryEntries(ConfigOwner owner, File file) {
+        Set<String> entries = new LinkedHashSet<>();
         if (file.isDirectory()) {
             File[] children = file.listFiles();
             if (children == null) {
                 throw new ConfigurationException(ErrorCode.CONFIG_LOAD_FAILED, "Cannot list the configuration directory '"
                         + registeredPath(owner, file) + "'. Check that the server may read it.");
             }
-            Arrays.stream(children).filter(File::isFile).forEach(entries::add);
+            Arrays.stream(children).filter(File::isFile).map(File::getName).forEach(entries::add);
         }
         HostInitialization startup = startupFor(owner.key());
         if (startup != null) {
@@ -335,7 +342,7 @@ public class ConfigManager {
             for (Path path : startup.projected.keySet()) {
                 if (!folder.equals(path.getParent())) { continue; }
                 File projected = new File(file, path.getFileName().toString());
-                if (!projected.exists()) { entries.add(projected); }
+                if (!projected.exists()) { entries.add(projected.getName()); }
             }
         }
         return entries;
@@ -457,19 +464,19 @@ public class ConfigManager {
             // call and roll back to exactly that snapshot on any refusal, so this directory's
             // registration is all-or-nothing rather than a half-populated map.
             Map<String, AbstractConfigEntity> registeredBeforeThisCall = snapshotRegisteredEntities(owner.key());
-            Set<File> entries = configDirectoryEntries(owner, file);
+            Set<String> entries = configDirectoryEntries(owner, file);
             for (String path : registeredBeforeThisCall.keySet()) {
                 File registered = new File(folder, path);
                 // Staged defaults can exist only in entries. An unreadable path is not proof of deletion.
-                if (path.endsWith(".yml") && file.equals(registered.getParentFile()) && !entries.contains(registered)
-                        && Files.notExists(registered.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                if (path.endsWith(".yml") && file.equals(registered.getParentFile())
+                        && missingEntry(entries, registered, LinkOption.NOFOLLOW_LINKS)) {
                     pluginConfigMap.get(owner.key()).remove(path);
                 }
             }
             ConfigDirectory known = registeredDirectories(owner).get(file);
             boolean again = known != null && known.type() == configEntity.getClass();
-            for (File listFile : entries) {
-                if (!listFile.getName().endsWith(".yml")) {
+            for (String name : entries) {
+                if (!name.endsWith(".yml")) {
                     continue;
                 }
                 // Gate-1 review finding (line 62): constructing abstractConfigEntity used to sit
@@ -479,7 +486,7 @@ public class ConfigManager {
                 // every earlier file's entity stayed registered, un-rolled-back. Construction is
                 // now inside the guarded region too.
                 try {
-                    String path = registeredPath(owner, listFile);
+                    String path = registeredPath(owner, new File(file, name));
                     AbstractConfigEntity existing = registeredBeforeThisCall.get(path);
                     if (existing != null && existing.getClass() == configEntity.getClass()) {
                         continue;
@@ -874,18 +881,18 @@ public class ConfigManager {
     /** Drops the entries of one registered directory whose file is gone and loads the files that have no entry. */
     private void readAgain(File folder, ConfigDirectory directory, Set<String> refused) {
         ConfigOwner owner = directory.owner();
-        Set<File> entries = configDirectoryEntries(owner, folder);
+        Set<String> entries = configDirectoryEntries(owner, folder);
         Map<String, AbstractConfigEntity> registered = snapshotRegisteredEntities(owner.key());
         registered.forEach((path, entity) -> {
             File file = new File(owner.configFolder(), path);
             // Follows a link, as the load does. A path that cannot be checked is not proof of deletion.
             if (entity.getClass() == directory.type() && folder.equals(file.getParentFile())
-                    && !entries.contains(file) && Files.notExists(file.toPath())) {
+                    && missingEntry(entries, file)) {
                 pluginConfigMap.get(owner.key()).remove(path);
             }
         });
-        for (File file : entries) {
-            String path = registeredPath(owner, file);
+        for (String name : entries) {
+            String path = registeredPath(owner, new File(folder, name));
             if (path.endsWith(".yml") && !registered.containsKey(path) && !loadNewFile(directory, path)) { refused.add(path); }
         }
     }
@@ -894,11 +901,20 @@ public class ConfigManager {
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // one new file's failure must not stop the others
     private boolean loadNewFile(ConfigDirectory directory, String path) {
         ConfigOwner owner = directory.owner();
+        String detail;
         try {
             AbstractConfigEntity entity = ReflectionUtil.newInstance(directory.type(), path);
             addConfigEntity(owner, entity, ConverterRegistry.forOwner(owner));
             if (!entity.isLastLoadUnparseable() || entity.isProtectedByFailedInitializationWrite()) { return true; }
             pluginConfigMap.get(owner.key()).remove(path); // the load has logged why the file cannot be read
+            return false;
+        } catch (ConfigurationException failure) {
+            detail = Diagnostic.descriptionOf(failure);
+            // A new entity is initialized for the first time, but the operator can retry it on reload.
+            String startupAdvice = " - fix the value(s) and restart.";
+            if (detail != null && detail.endsWith(startupAdvice)) {
+                detail = detail.substring(0, detail.length() - startupAdvice.length()) + ".";
+            }
         } catch (RuntimeException failure) {
             Throwable cause = failure;
             // A module can supply a cycle or a throwing getCause().
@@ -907,18 +923,21 @@ public class ConfigManager {
                 if (next == null) { break; }
                 cause = next;
             }
-            // Only the framework's own messages redact secrets.
-            LOGGER.warning(owner.diagnosticLabel() + " did not load the new configuration file '" + path
-                    + "' and runs without it. Fix the file, then run /ul reload; no restart is needed. Cause: "
-                    + (failure instanceof ConfigurationException ? Diagnostic.descriptionOf(failure) : cause.getClass().getName()));
+            // A third-party exception message can quote file contents.
+            detail = cause.getClass().getName();
         }
+        LOGGER.warning(owner.diagnosticLabel() + " did not load the new configuration file '" + path
+                + "' and runs without it. Fix the file, then run /ul reload; no restart is needed. Cause: " + detail);
         return false;
     }
 
     private void noteDirectories(ConfigOwner owner, MessageKey key, Set<String> paths) {
         if (!paths.isEmpty()) {
-            directoryNotes.computeIfAbsent(owner.key(), unused -> new ArrayList<>())
-                    .add(FrameworkMessages.plain(key, Arg.string("files", listed(paths))));
+            String note = FrameworkMessages.plain(key, Arg.string("files", listed(paths)));
+            directoryNotes.computeIfAbsent(owner.key(), unused -> new ArrayList<>()).add(note);
+            if (RELOAD_FILES_REMOVED.equals(key) && !BeanReloadHooks.isDeferringFor(owner)) {
+                LOGGER.info(owner.diagnosticLabel() + " " + note);
+            }
         }
     }
 

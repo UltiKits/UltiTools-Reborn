@@ -932,6 +932,9 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
     cannot be read or takes longer than 2 seconds, if very many players log in at once, if more than 10 minutes pass
     between login and join, and for players who were online before the first toggle was registered. In all of these cases
     the choice is read after the join, as in 7.14.0.
+- As of 7.14.1, `TeleportService.getLastTeleportLocation` returns a copy. Changing it used to change the stored
+  location. Module authors and external plugin developers should keep their own adjusted destinations. Operators need
+  no changes.
 
 #### Storage (7.14.1)
 
@@ -943,8 +946,8 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
   - **Operators** can add, rename or remove `.yml` files and run `/ul reload`. The partial reload report names
     removed files and new files that could not be loaded. The console lists successful additions. Each list shows
     up to ten paths and a count of any others. A new file that fails to load stays out of use until you fix it
-    and reload. Missing settings are added as at startup. Removing the directory drops its entries without
-    recreating it. Files bundled with a module can return at the next start.
+    and reload. Missing settings are added as at startup. If you remove the directory, reload drops its entries
+    without recreating it. Files bundled with a module can return at the next start.
   - **Module authors and external plugin developers** can use `@OnConfigChange` even when a reload only adds or
     removes files. A removed object keeps its last values and stops receiving reloads and change notifications.
     Restoring the file creates a new object. Injected references and bindings such as `@Scheduled` and `@CmdCD`
@@ -953,12 +956,27 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
     skips new files that fail to load and logs a warning. Refresh lists from `getConfigs` in `onReload` or
     `@OnConfigChange`. To detect additions, compare with a copy from before the reload. For a removed path,
     `getConfig(path, type)` returns `null` and `saveConfig(path, type)` throws `IllegalStateException`.
+  - **External plugin developers** see removed and refused paths in the reload report and successful additions
+    in the console. The public API does not let a connected plugin list directory entries or retrieve newly
+    loaded objects by path.
   - **Known limitation** — A file that cannot be read at startup still produces an entry with the declared defaults.
     Its settings return `false` from `isPresentInFile`.
 
 #### Events and listeners (7.14.1)
 
 #### Commands and economy (7.14.1)
+
+- As of 7.14.1, case-insensitive completion uses `Locale.ROOT`. For example, a Turkish JVM previously omitted
+  `IRON_INGOT` for `iron_ing`. Operators, module authors and external plugin developers need no changes.
+- As of 7.14.1, when only a VaultUnlocked economy is registered, startup and first-use logs name the registering
+  plugin instead of reporting a missing provider. The first-use warning begins `[UltiTools-API] Module '<name>'
+  requested the unavailable economy service.` A request before registration still reports the state at that time and
+  counts as the caller's one warning for the session. Operators should enable legacy Vault support in that plugin if
+  available. Economy access still requires the legacy service. Module authors and external plugin developers need no
+  changes.
+- As of 7.14.1, the Vault adapter returns `coins` for null singular or plural currency names instead of passing null
+  through. Empty names remain empty. Module authors and external plugin developers should use `EconomyUtils.format`
+  for amounts and no longer rely on a null name. Operators need no changes.
 
 #### Messages (7.14.1)
 
@@ -6245,7 +6263,9 @@ Each such change must identify the affected version, explain the risk and tell c
   plugin that is installed but not enabled yet is not refused early, because it may still be
   enabled after UltiTools; that case is refused only if loading fails.
 - The first economy request a module makes while Vault is absent or has no provider logs one
-  WARNING, `Module '<name>' requested the economy service, but …` (#462, #483, #489). It names a loaded
+  WARNING, `Module '<name>' requested the economy service, but …` (#462, #483, #489).
+  As of 7.14.1, a VaultUnlocked-only registration has a [different warning](#commands-and-economy-7141).
+  The warning names a loaded
   module through its declared scan roots and its main class's own package, a connected External Plugin API
   consumer (by plugin name), and a module requesting the economy while it is still being registered (from its
   constructor, a `@PostConstruct` method or `registerSelf()`). A caller none of these covers is reported as

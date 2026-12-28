@@ -33,7 +33,7 @@ import java.util.logging.Logger;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
-import org.java_websocket.server.WebSocketServer;
+import com.ultikits.ultitools.stub.TestWebSocketServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -657,7 +657,7 @@ class CloudConnectionLifecycleTest {
         }
     }
 
-    private static final class Gateway extends WebSocketServer {
+    private static final class Gateway extends TestWebSocketServer {
         private final CountDownLatch started = new CountDownLatch(1);
         private final List<String> headers = new CopyOnWriteArrayList<>();
         private final List<String> paths = new CopyOnWriteArrayList<>();

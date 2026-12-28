@@ -18,10 +18,12 @@ import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.OnConfigChange;
 import com.ultikits.ultitools.annotations.config.Range;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.TestHelper;
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,6 +32,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -46,19 +49,32 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ConfigDirectoryReloadTest {
     @TempDir Path root;
     private Path kits;
-    private final ConfigManager configs = new ConfigManager();
+    private boolean hideLowerCaseName;
+    private final ConfigManager configs = new ConfigManager() {
+        @Override Set<String> configDirectoryEntries(ConfigOwner owner, File folder) {
+            Set<String> files = super.configDirectoryEntries(owner, folder);
+            if (hideLowerCaseName) { files.remove("a.yml"); }
+            return files;
+        }
+    };
     private final SimpleContainer context = new SimpleContainer();
     private final Module module = mock(Module.class);
     private final Logger logger = Logger.getLogger(ConfigManager.class.getName());
     private final List<String> logs = new ArrayList<>();
     private final Handler capture = new Handler() {
         @Override public void publish(LogRecord record) { logs.add(record.getMessage()); }
-        @Override public void flush() { }
-        @Override public void close() { }
+        @Override public void flush() {
+            // Records go directly into the list.
+        }
+        @Override public void close() {
+            // The handler owns no stream.
+        }
     };
 
     abstract static class Module extends UltiToolsPlugin {
-        @Override public void onReload(ReloadReport report) { }
+        @Override public void onReload(ReloadReport report) {
+            // Tests that register the directory again stub this hook.
+        }
     }
 
     @ConfigEntity("kits")
@@ -121,6 +137,39 @@ class ConfigDirectoryReloadTest {
         Files.delete(kits.resolve("b.yml"));
         configs.reloadConfigs(module);
         assertThat(values()).containsOnlyKeys("kits/a.yml");
+        assertThat(logs).filteredOn(line -> line.contains("removed files that are no longer in use"))
+                .singleElement().asString().endsWith("kits/b.yml");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void caseOnlyRenameDropsTheOldNameEvenWhenItStillResolves(boolean registerAgain) throws IOException {
+        populate(false);
+        Path lower = kits.resolve("a.yml");
+        Path upper = Files.move(lower, kits.resolve("A.yml"));
+        // Simulate a case-insensitive lookup on Linux. Only the new spelling appears in the listing.
+        if (Files.notExists(lower)) { Files.createLink(lower, upper); }
+        hideLowerCaseName = true;
+        assertThat(lower).isRegularFile();
+        if (registerAgain) {
+            register();
+        } else {
+            assertThat(module.reloadWithReport().getPartialReasons())
+                    .containsExactly("removed files that are no longer in use: kits/a.yml");
+        }
+        assertThat(values()).containsOnlyKeys("kits/A.yml", "kits/b.yml", "kits/c.yml")
+                .containsEntry("kits/A.yml", "10/1");
+    }
+
+    @Test
+    void bothSpellingsRemainWhenBothAreListed() throws IOException {
+        populate(false);
+        Path upper = kits.resolve("A.yml");
+        assumeTrue(Files.notExists(upper));
+        Files.writeString(upper, "cooldown: 45\nmoney: 9\n");
+        assertThat(module.reloadWithReport().isPartial()).isFalse();
+        register();
+        assertThat(values()).containsEntry("kits/a.yml", "10/1").containsEntry("kits/A.yml", "45/9");
     }
 
     @Test
@@ -156,6 +205,9 @@ class ConfigDirectoryReloadTest {
         }
         assertThat(String.join("\n", logs)).contains("kits/boom.yml", "kits/g.yml", "<redacted>")
                 .doesNotContain("234567", "constructor detail");
+        assertThat(logs).filteredOn(line -> line.contains("did not load the new configuration file 'kits/f.yml'"))
+                .isNotEmpty().allSatisfy(line -> assertThat(line).contains("run /ul reload", "out of range")
+                        .doesNotContain("and restart"));
         Files.writeString(kits.resolve("e.yml"), "cooldown: 50\n");
         assertThat(module.reloadWithReport().getPartialReasons()).singleElement().asString()
                 .endsWith("kits/boom.yml, kits/f.yml, kits/g.yml");

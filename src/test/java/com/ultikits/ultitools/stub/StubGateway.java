@@ -25,7 +25,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.java_websocket.WebSocket;
 import org.java_websocket.exceptions.WebsocketNotConnectedException;
 import org.java_websocket.handshake.ClientHandshake;
-import org.java_websocket.server.WebSocketServer;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -873,7 +872,7 @@ public final class StubGateway {
     }
 
     /** The Java-WebSocket server; every callback is forwarded to the gateway. */
-    private final class Server extends WebSocketServer {
+    private final class Server extends TestWebSocketServer {
         Server() {
             super(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
             setReuseAddr(true);

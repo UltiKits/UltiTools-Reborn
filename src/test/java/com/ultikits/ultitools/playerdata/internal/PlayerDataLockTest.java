@@ -231,13 +231,21 @@ class PlayerDataLockTest {
         assertThat(cash(ALICE)).isEqualTo(1);
     }
 
+    private void closeAtLimit() {
+        // Exercise the final attempt, even if the finisher runs before close can mark the end.
+        synchronized (host.phase) {
+            host.phase.ending = true;
+        }
+        host.close(Duration.ofMillis(1));
+    }
+
     @Test
     void nothingIsRepeatedAfterTheLimitOfTheUnload() throws Exception {
         other("BEGIN IMMEDIATE");
         List<CompletableFuture<ModifyResult>> changes = List.of(addOne(ALICE), addOne(BOB));
         waitUntil(() -> runs.get() == 2);
 
-        host.close(Duration.ofMillis(1));
+        closeAtLimit();
 
         // Neither waits for the other's turn any more, so the last try of both ends soon.
         waitUntil(() -> pool.getHikariPoolMXBean().getActiveConnections() == 2
@@ -255,7 +263,7 @@ class PlayerDataLockTest {
         List<CompletableFuture<ModifyResult>> changes = List.of(addOne(ALICE), addOne(BOB));
         waitUntil(() -> runs.get() == 2);
 
-        host.close(Duration.ofMillis(1));
+        closeAtLimit();
         other("COMMIT");
 
         assertThat(changes).allSatisfy(change -> assertThat(change.get()).isEqualTo(ModifyResult.WRITTEN));
