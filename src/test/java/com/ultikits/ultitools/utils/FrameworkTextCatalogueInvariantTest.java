@@ -78,7 +78,9 @@ class FrameworkTextCatalogueInvariantTest {
             new Exemption("com/ultikits/ultitools/services/impl/InMemeryTeleportService.java", 1,
                     "the resource-folder name returned by getResourceFolderName(), kept at its pre-6.3.0 "
                             + "value so an existing install keeps its folder; an identifier, never shown "
-                            + "(the display name getName() is English)"));
+                            + "(the display name getName() is English)"),
+            new Exemption("com/ultikits/ultitools/ui/dialog/panel/PanelText.java", 1,
+                    "CLOSING lists punctuation that the line wrapper keeps with the preceding glyph"));
 
     /**
      * A named exemption: every CJK literal of {@code file} that is not a translated catalogue key is

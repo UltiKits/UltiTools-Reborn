@@ -933,6 +933,12 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, the optional panel renderer assumes the default client font. A player font pack
+can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
+a dialog is open can leave blank lines until it reopens. Forms and unmeasurable body or button text
+use native controls with a decorated title. Unmeasurable or oversized titles use plain dialogs.
+Server operators, module authors and external plugin developers need no code changes.
+
 As of 7.15.0, module authors and external plugin developers can use the experimental
 `UiPage.of(state).view(...).on(...).show(ui, player)` or `onAsync` to move between choices,
 confirmations and notices without closing the dialog between steps. Existing single dialogs
