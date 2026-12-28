@@ -940,6 +940,12 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Configuration (7.14.1)
 
+- As of 7.14.1, a missing class or incompatible library in a configuration change listener logs a warning
+  and the remaining listeners run. Previously the reload could stop there. If the module's reload itself
+  fails to link after a panel edit, the panel now reports the saved file and the failed reload.
+  Operators can check the named dependency. Module authors and connected external plugin developers
+  need no code changes. Panel edits apply to modules only.
+
 #### Events and listeners (7.14.1)
 
 - As of 7.14.1, the framework skips repeat requests for a listener it has already registered and that is still active. Previously,
@@ -985,6 +991,17 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
   - A bean with two or more `saveBeforeRemove = true` fields is still cleaned at `NORMAL`, field by field, so its later
     callbacks find the earlier fields removed, as before. Mark only one field if a quit listener needs the entries. The final
     cleanup at `MONITOR` also removes entries added after these saves. A removal that fails both times logs twice.
+- As of 7.14.1, an error in a subscriber registered with `EventBus.subscribe` is logged and later
+  subscribers still run. Previously the error could reach the publisher or silently end async delivery.
+  This includes `AssertionError`. In tests, capture the result in the subscriber and assert it after dispatch.
+  Shutdown now warns once per event class name for rejected deliveries or discarded backlog.
+  Publications without subscribers remain silent.
+  Module authors and connected external plugin developers should use synchronous `publish` for teardown
+  while recipients are registered.
+- As of 7.14.1, both kinds of developer get warnings for previously silent mistakes. Make
+  `@ModuleEventHandler` methods public, implement Bukkit's `Listener` for Bukkit event handlers and use
+  `com.ultikits.ultitools.events.Cancellable` for `ignoreCancelled`. Registration and cancellation rules
+  are unchanged. Operators need no configuration changes for either event fix.
 
 #### Commands and economy (7.14.1)
 
@@ -1003,6 +1020,12 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 #### Messages (7.14.1)
 
 #### Module loading and components (7.14.1)
+
+- As of 7.14.1, a module declaring a higher `api-version` still runs its early hook and keeps successful
+  contributions. When the main class resolves, the loader reports `ULTI-6020` before construction.
+  A missing class in the hook also yields `ULTI-6020` at enable. Previously operators could see a
+  construction or bootstrap failure instead. Upgrade the framework or install a compatible module build.
+  Module authors should declare the oldest API they require. External plugins keep Paper's version rules.
 
 #### Error reports and utilities (7.14.1)
 

@@ -98,6 +98,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -1108,6 +1109,62 @@ class PluginManagerHostAssemblyTest {
     public static class StandInListener implements Listener {
         @EventHandler public void onJoin(PlayerJoinEvent event) {
             // Only registration matters to this test.
+        }
+    }
+
+    public static class GenericHandler<T extends ModuleEvent> {
+        @ModuleEventHandler protected void on(T event) { throw new AssertionError(event); }
+    }
+
+    @EventListener
+    public static class ModuleOnlyListener extends GenericHandler<CheckpointEvent> {
+        private boolean received;
+        @Override @ModuleEventHandler public void on(CheckpointEvent event) { received = true; }
+    }
+
+    @EventListener
+    public static class MistakenListener {
+        private int calls;
+        @EventHandler public void onJoin(PlayerJoinEvent event) { calls++; }
+        @SuppressWarnings({"PMD.UnusedPrivateMethod", "PMD.UnusedFormalParameter"}) // Deliberately ignored by registration.
+        @ModuleEventHandler private void hidden(CheckpointEvent event) { calls++; }
+        @ModuleEventHandler public void visible(CheckpointEvent event) { calls += 10; }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void ignoredDeclarationsWarnOnceAndOnlyPublicHandlersRun(boolean moduleOnly) {
+        var module = new AssemblyModule(folder);
+        var bean = new MistakenListener();
+        var valid = new ModuleOnlyListener();
+        module.product = moduleOnly ? valid : bean;
+        List<String> warnings = new ArrayList<>();
+        var capture = new Handler() {
+            @Override public void publish(LogRecord record) {
+                if (Level.WARNING.equals(record.getLevel())) {
+                    warnings.add(record.getMessage());
+                }
+            }
+            @Override public void flush() { /* No buffering. */ }
+            @Override public void close() { /* No resources. */ }
+        };
+        Bukkit.getLogger().addHandler(capture);
+        try {
+            assertThat(manager.register(module)).isTrue();
+            events.publish(new CheckpointEvent());
+            if (moduleOnly) {
+                assertThat(valid.received).isTrue();
+                assertThat(warnings).noneMatch(line -> line.contains("@EventListener") || line.contains("@ModuleEventHandler"));
+                return;
+            }
+            assertThat(bean.calls).isEqualTo(10);
+            assertThat(warnings).filteredOn(line -> line.contains("@ModuleEventHandler"))
+                    .singleElement().asString().contains("MistakenListener#hidden", "public");
+            assertThat(warnings).filteredOn(line -> line.contains("@EventListener"))
+                    .singleElement().asString().contains("MistakenListener", "org.bukkit.event.Listener");
+        } finally {
+            Bukkit.getLogger().removeHandler(capture);
+            manager.unregister(module);
         }
     }
 

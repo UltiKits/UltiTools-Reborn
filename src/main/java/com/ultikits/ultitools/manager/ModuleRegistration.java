@@ -64,7 +64,9 @@ final class ModuleRegistration {
         }
         pluginYml = moduleDescriptor(pluginClass, pluginYml);
         Integer declared = ModuleApiLevels.parse(pluginYml.getApiVersion());
-        if (refusesApiLevel(pluginYml, declared)) {
+        if (refusesApiLevel(pluginYml, declared)
+                || (declared != null && !supportsApiLevel(declared, discovery.get().installedFrameworkApiVersion(),
+                        () -> name != null ? name : pluginClass.getName()))) {
             return false;
         }
         Map.Entry<String, Class<? extends UltiToolsPlugin>> previous = beginRegistration(manager,
@@ -186,9 +188,9 @@ final class ModuleRegistration {
      * ClassNotFoundException}. Bounded by identity-based cycle detection, like {@link
      * ModuleLifecycle#rootCauseMessage(Throwable)}.
      */
-    private static boolean isClassNotFoundKind(Throwable thrown) {
+    static boolean isClassNotFoundKind(Throwable thrown) {
         Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Throwable current = thrown; current != null && visited.add(current); current = current.getCause()) {
+        for (Throwable current = thrown; current != null && visited.add(current); current = Diagnostic.causeOf(current)) {
             if (current instanceof NoClassDefFoundError || current instanceof ClassNotFoundException) {
                 return true;
             }
@@ -470,10 +472,14 @@ final class ModuleRegistration {
         if (declared != null) {
             requiredLevel = Math.max(requiredLevel, declared);
         }
-        int runningLevel = frameworkVersion.getAsInt();
-        if (ModuleDiscovery.requiresNewerFramework(requiredLevel, runningLevel)) {
+        return supportsApiLevel(requiredLevel, frameworkVersion.getAsInt(), plugin::getPluginName);
+    }
+
+    boolean supportsApiLevel(int requiredLevel, Integer runningLevel, Supplier<String> name) {
+        // An unreadable level defers to the original mandatory check on the instance.
+        if (runningLevel != null && ModuleDiscovery.requiresNewerFramework(requiredLevel, runningLevel)) {
             logger.get().log(Level.WARNING, why(new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_HIGH,
-                    "Module '" + plugin.getPluginName() + "' requires api-version " + requiredLevel
+                    "Module '" + name.get() + "' requires api-version " + requiredLevel
                             + " in plugin.yml, but the running UltiTools-API level is " + runningLevel
                             + "; refusing to load.")).render());
             return false;
