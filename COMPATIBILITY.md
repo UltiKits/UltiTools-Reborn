@@ -938,6 +938,14 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Storage (7.14.1)
 
+- As of 7.14.1, SQLite and MySQL read the stored value of a `@Column` field renamed with Gson's
+  `@SerializedName` (#2230). Previously, unless the Java field name was an `alternate`, a read could
+  return the field's default or another field's value. Saving the row could then overwrite the original.
+  Single-column updates now also check that the renamed field can read the value where this check applies.
+  JSON storage and the Java field names passed to entity-level `@JsonAdapter` implementations are unchanged.
+  - **Operators:** no migration is needed. The update cannot recover values already overwritten.
+  - **Module authors and external plugin developers:** keep existing `alternate` names. Check any code
+    that relied on the default, as it now receives the stored value. SQL column names stay the same.
 - As of 7.14.1, opening a table warns about three previously silent problems. These checks change neither the
   schema nor the stored data.
   - SQLite, MySQL and JSON warn once per entity class about fields without `@Column` (#2111)

@@ -974,8 +974,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return fields.values();
     }
 
-    private record ReadColumn(Field field, Class<?> type, String key, boolean scalar, boolean tree, boolean json,
-                              boolean narrow) {
+    private record ReadColumn(Field field, Class<?> type, String key, String member, boolean scalar, boolean tree,
+                              boolean json, boolean narrow) {
         boolean treeSafe() {
             return (tree || BasicTypeUtil.isBasicType(type) || isTypedScalar(type))
                     && !field.isAnnotationPresent(JsonAdapter.class) && !type.isAnnotationPresent(JsonAdapter.class);
@@ -1032,7 +1032,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     && !CharSequence.class.isAssignableFrom(raw) && !raw.isEnum();
             boolean narrow = (Primitives.wrap(raw) == Byte.class || Primitives.wrap(raw) == Short.class)
                     && !field.isAnnotationPresent(JsonAdapter.class) && !type.isAnnotationPresent(JsonAdapter.class);
-            result.put(key, new ReadColumn(field, raw, key, scalar, tree, json, narrow));
+            // Entity adapters own the row format and have always received Java field names.
+            String member = type.isAnnotationPresent(JsonAdapter.class) ? field.getName() : EntityJsonReader.jsonName(field);
+            result.put(key, new ReadColumn(field, raw, key, member, scalar, tree, json, narrow));
         }
         return result;
     }
@@ -1090,7 +1092,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             try {
                 for (Binding binding : values) {
                     field = binding.column.field.getName();
-                    row.add(field, binding.read(result, tableName));
+                    row.add(binding.column.member, binding.read(result, tableName));
                 }
                 field = null;
                 entity = entityReader.read(row, rowReader);
@@ -1103,8 +1105,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             } catch (DataAccessException failure) {
                 throw failure;
             } catch (RuntimeException failure) {
-                throw ConditionValues.unreadable(field == null ? entityReader.failingMember(row, rowReader) : field,
-                        id, tableName, failure);
+                if (field == null) {
+                    String member = entityReader.failingMember(row, rowReader);
+                    field = values.stream().map(Binding::column).filter(column -> column.member.equals(member))
+                            .map(column -> column.field.getName()).findFirst().orElse(null);
+                }
+                throw ConditionValues.unreadable(field, id, tableName, failure);
             }
             var unknown = entityReader.unknownNames(row, entity);
             Map<String, Object> names = Map.of();
@@ -1903,7 +1909,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 return;
             }
             JsonObject row = new JsonObject();
-            row.add(field, column.read(sqlValue));
+            row.add(column.member, column.read(sqlValue));
             if (entityReader.unknownNames(row, rowReader.apply(row)).isEmpty()) {
                 return;
             }

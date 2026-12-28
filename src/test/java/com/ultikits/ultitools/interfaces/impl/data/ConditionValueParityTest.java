@@ -62,6 +62,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.Comparison;
+import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -960,8 +961,64 @@ class ConditionValueParityTest {
         }
     }
 
+    @Table("renamed_fields")
+    static class Account extends BaseDataEntity<String> {
+        @Column("amount") @SerializedName("b") int balance = 7;
+        @Column("memo") @SerializedName(value = "m", alternate = "note") String note;
+        @Column("debit") @SerializedName("credit") int debit;
+        @Column("credit") @SerializedName("debit") int credit;
+    }
+
     abstract class RelationalContract extends Contract {
         HikariDataSource pool;
+
+        @Test
+        void renamedFieldsSurviveSqlReadsAndSaves() throws Exception {
+            RelationalTestEngines.dropTableIfExists(pool, "renamed_fields");
+            try {
+                DataOperator<Account> rows = operator() instanceof SQLiteDataOperator<?>
+                        ? new SQLiteDataOperator<>(pool, Account.class) : new MysqlDataOperator<>(pool, Account.class);
+                Account sample = new Account();
+                sample.setId("a");
+                sample.balance = 99;
+                sample.note = "before";
+                sample.debit = 11;
+                sample.credit = 22;
+                rows.insert(sample);
+
+                Account read = rows.getById("a");
+                assertSoftly(softly -> {
+                    softly.assertThat(read.balance).isEqualTo(99);
+                    softly.assertThat(read.note).isEqualTo("before");
+                    softly.assertThat(read.debit).isEqualTo(11);
+                    softly.assertThat(read.credit).isEqualTo(22);
+                });
+                read.note = "updated";
+                rows.update(read);
+                var all = rows.getAll();
+                assertThat(all).singleElement().satisfies(row -> {
+                    assertThat(row.balance).isEqualTo(99);
+                    assertThat(row.note).isEqualTo("updated");
+                });
+                all.getFirst().note = "batch";
+                rows.updateAll(all);
+                assertThat(rows.getAll(WhereCondition.eq("memo", "batch")))
+                        .extracting(row -> row.balance).containsExactly(99);
+                rows.update("amount", 101, "a");
+                assertThat(rows.getById("a").balance).isEqualTo(101);
+
+                // H2 does not support the MySQL dialect's exact text comparison.
+                if (this instanceof RealSqlite || this instanceof RealMysql) {
+                    assertThat(rows.modify("a", row -> {
+                        row.balance++;
+                        return true;
+                    })).isEqualTo(ModifyResult.WRITTEN);
+                    assertThat(rows.getById("a").balance).isEqualTo(102);
+                }
+            } finally {
+                RelationalTestEngines.dropTableIfExists(pool, "renamed_fields");
+            }
+        }
 
         @Test
         void batchedDeleteUsesOneOrderedSlice() {
