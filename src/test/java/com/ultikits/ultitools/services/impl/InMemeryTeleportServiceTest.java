@@ -976,6 +976,9 @@ class InMemeryTeleportServiceTest {
             assertThat(result.get().getBlockX()).isEqualTo(beforeTeleport.getBlockX());
             assertThat(result.get().getBlockY()).isEqualTo(beforeTeleport.getBlockY());
             assertThat(result.get().getBlockZ()).isEqualTo(beforeTeleport.getBlockZ());
+
+            result.orElseThrow().add(0, 0.5, 0);
+            assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(beforeTeleport);
         }
 
         @Test

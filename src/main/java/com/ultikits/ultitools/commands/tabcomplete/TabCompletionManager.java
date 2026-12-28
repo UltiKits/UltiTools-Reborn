@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands.tabcomplete;
 
+import java.util.Locale;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -489,10 +490,10 @@ public class TabCompletionManager {
             return new ArrayList<>(suggestions);
         }
         
-        String lowerInput = input.toLowerCase();
+        String lowerInput = input.toLowerCase(Locale.ROOT);
         List<String> filtered = new ArrayList<>();
         for (String suggestion : suggestions) {
-            if (suggestion.toLowerCase().startsWith(lowerInput)) {
+            if (suggestion.toLowerCase(Locale.ROOT).startsWith(lowerInput)) {
                 filtered.add(suggestion);
             }
         }

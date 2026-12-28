@@ -47,7 +47,8 @@ import com.ultikits.ultitools.services.impl.VaultEconomyProvider;
  * {@code WARNING} per calling module per server session, naming the module, distinguishing
  * "Vault is not installed" from "Vault is installed but no provider is registered", stating this
  * is the server operator's environment rather than a framework or module defect, and giving the
- * install instruction. This is a server-console line — it is never routed to the panel, since it
+ * install instruction. For a VaultUnlocked-only registration it names the plugin and suggests
+ * enabling legacy Vault support instead. This is a server-console line — it is never routed to the panel, since it
  * names which modules are installed.
  *
  * @author wisdomme
@@ -105,7 +106,9 @@ public final class EconomyUtils {
                 message = "[UltiTools-API] Vault not installed - economy service unavailable.";
                 break;
             case NO_PROVIDER_REGISTERED:
-                message = "[UltiTools-API] Vault detected, but no economy provider is registered - "
+                String advice = vaultUnlockedAdvice();
+                message = advice != null ? "[UltiTools-API] " + advice
+                        : "[UltiTools-API] Vault detected, but no economy provider is registered - "
                         + "economy service unavailable.";
                 break;
             case AVAILABLE:
@@ -373,7 +376,7 @@ public final class EconomyUtils {
     }
 
     /**
-     * Gets the currency name (singular).
+     * Gets the singular currency name. Vault preserves empty names and substitutes {@code coins} for null.
      *
      * @return the currency name
      */
@@ -383,7 +386,7 @@ public final class EconomyUtils {
     }
 
     /**
-     * Gets the currency name (plural).
+     * Gets the plural currency name. Vault preserves empty names and substitutes {@code coins} for null.
      *
      * @return the currency name (plural)
      */
@@ -483,7 +486,28 @@ public final class EconomyUtils {
         return false;
     }
 
+    @Nullable
+    private static String vaultUnlockedAdvice() {
+        if (Bukkit.getServer() == null) return null;
+        var services = Bukkit.getServicesManager();
+        for (Class<?> service : services.getKnownServices()) {
+            if (!"net.milkbowl.vault2.economy.Economy".equals(service.getName())) continue;
+            var registration = services.getRegistration(service);
+            if (registration != null) {
+                return registration.getPlugin().getName() + " registered only a VaultUnlocked economy. "
+                        + "Enable legacy Vault support in that plugin to make economy features available.";
+            }
+        }
+        return null;
+    }
+
     private static String buildWarningMessage(String moduleName, EconomyProvider.State state) {
+        if (state == EconomyProvider.State.NO_PROVIDER_REGISTERED) {
+            String advice = vaultUnlockedAdvice();
+            if (advice != null) {
+                return "[UltiTools-API] Module '" + moduleName + "' requested the unavailable economy service. " + advice;
+            }
+        }
         String cause = state == EconomyProvider.State.VAULT_NOT_INSTALLED
                 ? "Vault is not installed on this server"
                 : "Vault is installed, but no economy provider is registered with it";
