@@ -961,8 +961,25 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
     loaded objects by path.
   - **Known limitation** — A file that cannot be read at startup still produces an entry with the declared defaults.
     Its settings return `false` from `isPresentInFile`.
+- As of 7.14.1, a missing class or incompatible library in a configuration change listener logs a warning
+  and the remaining listeners run. Previously the reload could stop there. If the module's reload itself
+  fails to link after a panel edit, the panel now reports the saved file and the failed reload.
+  Operators can check the named dependency. Module authors and connected external plugin developers
+  need no code changes. Panel edits apply to modules only.
 
 #### Events and listeners (7.14.1)
+
+- As of 7.14.1, an error in a subscriber registered with `EventBus.subscribe` is logged and later
+  subscribers still run. Previously the error could reach the publisher or silently end async delivery.
+  This includes `AssertionError`. In tests, capture the result in the subscriber and assert it after dispatch.
+  Shutdown now warns once per event class name for rejected deliveries or discarded backlog.
+  Publications without subscribers remain silent.
+  Module authors and connected external plugin developers should use synchronous `publish` for teardown
+  while recipients are registered.
+- As of 7.14.1, both kinds of developer get warnings for previously silent mistakes. Make
+  `@ModuleEventHandler` methods public, implement Bukkit's `Listener` for Bukkit event handlers and use
+  `com.ultikits.ultitools.events.Cancellable` for `ignoreCancelled`. Registration and cancellation rules
+  are unchanged. Operators need no configuration changes for either event fix.
 
 #### Commands and economy (7.14.1)
 
@@ -980,11 +997,48 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Messages (7.14.1)
 
+As of 7.14.1, a language file with an unknown hover item, entity or
+component name, an air item, a count outside 1–99, or an invalid web URL
+or command control character shows the affected tag literally instead of
+losing the message. Other formatting and arguments still render. Operators
+and both kinds of developer get one template warning per key and language.
+Item component values are not validated and malformed values can still
+prevent delivery.
+
 #### Module loading and components (7.14.1)
+
+- As of 7.14.1, when Paper loads the framework from an external plugin JAR
+  with plugin.yml, startup names that plugin. If Paper keeps the standalone
+  framework instead, only Paper's `Ambiguous plugin name 'UltiTools'` line
+  lists both paths without identifying the winner. An external plugin calling
+  `connect` against its own unloaded copy gets a packaging diagnostic.
+  Rebuild with provided or compileOnly, replace the plugin JAR and restart.
+  Module authors need no packaging change.
+- As of 7.14.1, a module declaring a higher `api-version` still runs its early hook and keeps successful
+  contributions. When the main class resolves, the loader reports `ULTI-6020` before construction.
+  A missing class in the hook also yields `ULTI-6020` at enable. Previously operators could see a
+  construction or bootstrap failure instead. Upgrade the framework or install a compatible module build.
+  Module authors should declare the oldest API they require. External plugins keep Paper's version rules.
 
 #### Error reports and utilities (7.14.1)
 
+As of 7.14.1, module authors and external plugin developers can rely on
+`FileUtils.deleteDirectory` returning false after a failed deletion or traversal
+instead of reporting success or throwing an unchecked I/O exception. Check the
+result before reusing a directory. Version comparisons, including module
+updates, now order large numeric segments such as timestamps numerically
+instead of treating them as pre-release text. Neither change requires server
+operators to migrate data.
+
+As of 7.14.1, listener error reports now identify the Paper event
+when available instead of reporting an unknown uncaught error. No action is required from operators or either kind of developer.
+
 #### Test kit (7.14.1)
+
+As of 7.14.1, a test player disconnect waits for packets already sent before
+closing the connection, avoiding a spurious delivery warning after death.
+A stalled network loop can now time out during disconnect. Neither kind of
+developer needs a warning exception for this case. Live servers are unaffected.
 
 ### Placeholders (7.14)
 

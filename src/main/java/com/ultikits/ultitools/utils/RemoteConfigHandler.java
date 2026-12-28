@@ -599,7 +599,7 @@ final class RemoteConfigHandler {
             // The hook failures are in the server log. Their text comes from the module and can hold a value.
             return report.isPartial() ? bounded(PARTLY_APPLIED + registered.file.getName()
                     + "); see the server log.") : null;
-        } catch (IOException | RuntimeException failure) {
+        } catch (IOException | RuntimeException | LinkageError failure) {
             // The file holds the accepted values; the module keeps its running ones. Never a value in the log.
             LOGGER.warning("UltiCloud: configuration saved but module " + registered.module.getPluginName()
                     + " did not reload it: " + registered.file.getName() + ": " + failure.getClass().getSimpleName());

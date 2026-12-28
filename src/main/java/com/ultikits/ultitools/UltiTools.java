@@ -12,6 +12,7 @@ import com.ultikits.ultitools.commands.CoreCommandKeys;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import java.time.Duration;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -412,6 +413,11 @@ public class UltiTools extends JavaPlugin {
 
     @Override
     public void onLoad() {
+        String bundledBy = PluginYmlReader.readFromJarFile(getFile()).getName();
+        if (bundledBy != null) {
+            getLogger().severe("Plugin " + bundledBy + " bundles UltiTools-API in its JAR. Rebuild it with "
+                    + "provided (Maven) or compileOnly (Gradle) and install UltiTools separately.");
+        }
         saveDefaultConfig();
         configNotCreated = createMissingConfig();
         // Before the first getConfig(), which gives every setting of an unreadable file its default and logs its content.

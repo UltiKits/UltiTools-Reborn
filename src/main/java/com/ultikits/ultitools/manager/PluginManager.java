@@ -786,6 +786,11 @@ public class PluginManager {
         }
 
         if (admission.getBootstrapFailure() != null) {
+            if (ModuleRegistration.isClassNotFoundKind(admission.getBootstrapFailure())
+                    && !moduleRegistration().supportsApiLevel(admission.getApiLevel(), moduleDiscovery().installedFrameworkApiVersion(),
+                            () -> ymlInfo.getName() != null ? ymlInfo.getName() : pluginJar.getName())) {
+                return null;
+            }
             // The line below points at the earlier report of this failure; the reason itself is in the exception.
             StartProblems.note(() -> Diagnostic.fromFailure(ErrorCode.MODULE_BOOTSTRAP_FAILED, "Module '" + pluginJar.getName()
                     + "' failed in its bootstrap phase", admission.getBootstrapFailure()), admission.getBootstrapFailure());
