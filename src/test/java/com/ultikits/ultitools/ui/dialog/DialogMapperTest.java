@@ -251,7 +251,15 @@ class DialogMapperTest {
     @Test
     void semanticContentSurvivesMappingAndPlainRendering() {
         UiIcon head = UiIcon.head(java.util.UUID.randomUUID());
-        UiIcon item = UiIcon.item(org.bukkit.Material.BOOK);
+        UiIcon item;
+        com.ultikits.ultitools.utils.MockBukkitHelper.ensureCleanState();
+        try {
+            org.mockbukkit.mockbukkit.MockBukkit.mock();
+            item = UiIcon.item(org.bukkit.Material.BOOK);
+            assertThatThrownBy(() -> UiIcon.item(org.bukkit.Material.WATER)).isInstanceOf(IllegalArgumentException.class);
+        } finally {
+            com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();
+        }
         var option = ChoiceOption.builder(1, Text.plain("Open")).icon(head).tone(Tone.INFO)
                 .tooltip(Text.plain("hint")).detail(Text.plain("world")).build();
         var choice = Choice.<Integer>builder(Text.plain("Title")).icon(item).status(Text.plain("done"))

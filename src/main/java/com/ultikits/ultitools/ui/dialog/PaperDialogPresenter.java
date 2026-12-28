@@ -40,7 +40,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
                 .pause(false)
                 .afterAction(DialogBase.DialogAfterAction.CLOSE)
                 .build();
-        List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket)).toList();
+        List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {
             case NOTICE -> DialogType.notice(buttons.getFirst());
             case CONFIRMATION -> DialogType.confirmation(buttons.get(0), buttons.get(1));
@@ -72,16 +72,20 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private static DialogType multiAction(DialogModel model, List<ActionButton> buttons, DialogTicket ticket) {
         MultiActionType.Builder builder = DialogType.multiAction(buttons).columns(model.columns());
         if (model.exit() != null) {
-            builder.exitAction(button(model.exit(), ticket));
+            builder.exitAction(button(model.exit(), ticket, 1));
         }
         return builder.build();
     }
 
-    private static ActionButton button(DialogModel.Button button, DialogTicket ticket) {
+    private static ActionButton button(DialogModel.Button button, DialogTicket ticket, int columns) {
         ButtonRole role = button.role();
         ActionButton.Builder builder = ActionButton.builder(label(button.label(), button.detail()))
                 .action(DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
                         ClickCallback.Options.builder().uses(1).lifetime(Duration.ofHours(12)).build()));
+        // Three 100px buttons and two 2px gaps fit the standard 320px GUI scale threshold.
+        if (columns == 3) {
+            builder.width(100);
+        }
         if (button.tooltip() != null) {
             builder.tooltip(button.tooltip());
         }

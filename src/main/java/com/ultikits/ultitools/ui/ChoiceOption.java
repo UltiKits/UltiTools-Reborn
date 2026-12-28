@@ -64,13 +64,16 @@ public record ChoiceOption<T>(T value, Text label, @Nullable Text tooltip,
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> tooltip(Text value) { tooltip = Objects.requireNonNull(value, "tooltip"); return this; }
-        /** @since 7.15.0 */
+        /** Sets the button tone. Form choice inputs ignore it.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> tone(Tone value) { tone = Objects.requireNonNull(value, "tone"); return this; }
-        /** @since 7.15.0 */
+        /** Sets a decorative icon. Plain dialogs and form choice inputs omit it.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> icon(UiIcon value) { icon = Objects.requireNonNull(value, "icon"); return this; }
-        /** @since 7.15.0 */
+        /** Adds detail to the label, including in form choice inputs.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> detail(Text value) { detail = Objects.requireNonNull(value, "detail"); return this; }
         /** @since 7.15.0 */

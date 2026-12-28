@@ -86,16 +86,20 @@ public final class Confirm implements UiIntent<Boolean> {
 
         private Builder(Text title) { this.title = title; }
 
-        /** @since 7.15.0 */
+        /** Sets a decorative icon. Plain dialogs and form choice inputs omit it.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder icon(UiIcon value) { icon = Objects.requireNonNull(value, "icon"); return this; }
-        /** @since 7.15.0 */
+        /** Adds a title summary. Plain dialogs show it after the status and before the body.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder summary(Text value) { summary = Objects.requireNonNull(value, "summary"); return this; }
-        /** @since 7.15.0 */
+        /** Reports the previous action. Plain dialogs show this line first, before the summary.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder status(Text value) { status = Objects.requireNonNull(value, "status"); return this; }
-        /** @since 7.15.0 */
+        /** Sets the tone of the yes button, which defaults to {@link Tone#PRIMARY}.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder yesTone(Tone value) { yesTone = Objects.requireNonNull(value, "yesTone"); return this; }
 

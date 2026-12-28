@@ -46,7 +46,8 @@ public final class Choice<T> implements UiIntent<T> {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public int columns() { return columns; }
-    /** @since 7.15.0 */
+    /** Returns the custom cancel label, or {@code null} to use the framework default.
+     * @since 7.15.0 */
     @ApiStatus.Experimental
     public @Nullable Text cancel() { return cancel; }
 
@@ -91,13 +92,16 @@ public final class Choice<T> implements UiIntent<T> {
 
         private Builder(Text title) { this.title = title; }
 
-        /** @since 7.15.0 */
+        /** Sets a decorative icon. Plain dialogs and form choice inputs omit it.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> icon(UiIcon value) { icon = Objects.requireNonNull(value, "icon"); return this; }
-        /** @since 7.15.0 */
+        /** Adds a title summary. Plain dialogs show it after the status and before the body.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> summary(Text value) { summary = Objects.requireNonNull(value, "summary"); return this; }
-        /** @since 7.15.0 */
+        /** Reports the previous action. Plain dialogs show this line first, before the summary.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> status(Text value) { status = Objects.requireNonNull(value, "status"); return this; }
         /** Sets the number of columns (1 to 3, default 1).
@@ -110,7 +114,8 @@ public final class Choice<T> implements UiIntent<T> {
             columns = value;
             return this;
         }
-        /** @since 7.15.0 */
+        /** Overrides the default cancel label without changing the close result.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> cancel(Text value) { cancel = Objects.requireNonNull(value, "cancel"); return this; }
 
