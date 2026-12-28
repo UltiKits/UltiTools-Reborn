@@ -68,6 +68,9 @@ Evidence rules:
 Each line: trigger → decision → source. Do not report these again unless the PR changes the
 behaviour described. `COMPATIBILITY.md` links point to the section that documents the case.
 
+- Nesting messages inside other messages → each extra level roughly doubles rendering time but the result remains correct → [#2161](https://github.com/UltiKits/UltiTools-Reborn/issues/2161).
+- Moving the server clock far backwards → an active `@CmdCD` cooldown lasts longer by the same amount and clears on rejoin → [#2117](https://github.com/UltiKits/UltiTools-Reborn/issues/2117).
+- A full disk or crash during first extraction of a module's `res` file → a partial file may remain. Write failures are logged. Delete the partial file and restart to extract it again → [#2104](https://github.com/UltiKits/UltiTools-Reborn/issues/2104).
 - A formal push with two cold cache prefixes leaves a partial cache that masks the test cache during a later outage → documented recovery in [CI recovery and limitations](PROJECT.md#ci-recovery-and-limitations) → [#1766](https://github.com/UltiKits/UltiTools-Reborn/pull/1766).
 - A direct redirect alias starts with a literal `/` and completion parses from cursor zero → documented loss of one slash in the completion label, with the replacement range preserved → [#1654](https://github.com/UltiKits/UltiTools-Reborn/pull/1654).
 - A server crash during an expansion download leaves an incomplete JAR at the final path that UltiTools keeps after restart → known limitation documented in [FEATURES.md](FEATURES.md#boot-sequence-and-listeners), not a defect → [#1565](https://github.com/UltiKits/UltiTools-Reborn/pull/1565).
