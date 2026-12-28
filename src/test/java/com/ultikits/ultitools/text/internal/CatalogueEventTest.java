@@ -40,6 +40,7 @@ class CatalogueEventTest {
         MockBukkitHelper.ensureCleanState();
         MockBukkit.mock();
         try {
+            when(logger.getName()).thenReturn("demo");
             var renderer = renderer("<green>Hi " + (withName ? "<name>" : "Alex") + " " + template);
             Text message = withName ? Text.of(key, Arg.string("name", "Alex")) : Text.of(key);
             for (int i = 0; i < 2; i++) {
@@ -47,7 +48,7 @@ class CatalogueEventTest {
                         .isEqualTo("[Hi Alex " + template.replace("\n", "⏎") + "|green]");
             }
             verify(logger).log(argThat((LogRecord record) -> record.getParameters()[0].equals(key.translationKey())
-                    && record.getParameters()[1].equals("en")));
+                    && record.getParameters()[1].equals("en") && "demo".equals(record.getLoggerName())));
         } finally {
             MockBukkitHelper.safeUnmock();
         }

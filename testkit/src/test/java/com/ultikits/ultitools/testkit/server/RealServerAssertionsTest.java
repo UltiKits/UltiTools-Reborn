@@ -26,6 +26,35 @@ class RealServerAssertionsTest {
     Path temp;
 
     @Test
+    void onlyPaperPoiTracesDuringShutdownAreIgnored() throws java.io.IOException {
+        String stop = "[06:30:23 INFO]: Stopping server\n";
+        String restart = "----- UltiTools test kit: server was stopped; starting it again -----\n";
+        String poi = "Thread failed main thread check: Accessing poi chunk off-main, context=thread=Paper Common Worker #0";
+        String frames = """
+                    at ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(TickThread.java:64) ~[paper-26.3.jar:26.3-258]
+                    at net.minecraft.world.entity.ai.village.poi.PoiManager.exists(PoiManager.java:410) ~[paper-26.3.jar:26.3-258]
+                    at ca.spottedleaf.concurrentutil.executor.thread.Worker.run(Worker.java:5) ~[concurrentutil-0.0.10.jar:?]
+                    at java.base/java.lang.Thread.run(Thread.java:1) [?:?]
+                """;
+        Path log = temp.resolve("shutdown.log");
+        for (String header : List.of("[06:30:24 ERROR]: [ca.spottedleaf.moonrise.common.util.TickThread] " + poi
+                        + "\njava.lang.Throwable\n",
+                "[06:30:24 ERROR]: Error executing task on Server\njava.lang.IllegalStateException: " + poi + "\n")) {
+            Files.writeString(log, stop + header + frames);
+            assertThat(ServerLogErrors.findToEnd(log, List.of())).isEmpty();
+            for (String transcript : List.of(header + frames, stop + restart + header + frames, stop + header,
+                    "[06:30:23 INFO]: [Plugin] Stopping server\n" + header + frames,
+                    stop + header.replace("ERROR]: ", "ERROR]: [Plugin] ") + frames,
+                    stop + header.replace("poi chunk", "other chunk") + frames,
+                    stop + header + frames.repeat(5) + "    at example.Plugin.run(Plugin.java:1)\n",
+                    stop + header + frames + "    at net.minecraft.Plugin.run(Plugin.java:1) ~[plugin.jar:?]\n")) {
+                Files.writeString(log, transcript);
+                assertThat(ServerLogErrors.findToEnd(log, List.of())).as(transcript).hasSize(1);
+            }
+        }
+    }
+
+    @Test
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void checksLiveModuleStateRatherThanStartupText() throws Exception {
         withServer("normal", List.of(), server -> {
