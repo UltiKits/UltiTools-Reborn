@@ -45,6 +45,8 @@ public record UniqueKey(String table, String name, List<String> columns) {
      *         or an unusable or repeated index name
      */
     public static List<UniqueKey> declaredOn(Class<?> type, String table) {
+        // All stores check the entity here, including tables without unique keys.
+        EntityWarnings.fields(type);
         Unique[] declarations = type.getDeclaredAnnotationsByType(Unique.class);
         if (declarations.length == 0) {
             return List.of();

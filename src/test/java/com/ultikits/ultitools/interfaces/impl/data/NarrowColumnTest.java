@@ -126,6 +126,26 @@ class NarrowColumnTest {
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
     class RealMysql {
         @Test
+        void onlyUnmappedRequiredColumnsWarnOnMysql() throws SQLException {
+            try (var pool = RelationalTestEngines.realMysql(); var warnings = new Warnings()) {
+                RelationalTestEngines.dropTableIfExists(pool, TABLE);
+                var sql = new QueryRunner(pool);
+                sql.update("CREATE TABLE " + TABLE + "(id VARCHAR(255) UNIQUE, code VARCHAR(128), "
+                        + "sequence_id INT PRIMARY KEY AUTO_INCREMENT, previous_code INT NOT NULL, "
+                        + "optional INT, filled INT NOT NULL DEFAULT 7, "
+                        + "derived INT GENERATED ALWAYS AS (filled + 1) STORED NOT NULL) CHARSET utf8mb4");
+                new MysqlDataOperator<>(pool, Coupon.class);
+                new MysqlDataOperator<>(pool, Coupon.class);
+                assertThat(warnings.messages).singleElement().asString()
+                        .contains(TABLE, Coupon.class.getName(), "previous_code", "MODIFY COLUMN", "NULL")
+                        .doesNotContain("sequence_id", "optional", "filled", "derived");
+                assertThat(sql.query("SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()"
+                        + " AND TABLE_NAME = ? AND COLUMN_NAME = 'previous_code'", new ScalarHandler<String>(), TABLE))
+                        .isEqualTo("NO");
+            }
+        }
+
+        @Test
         void tablesTheFrameworkCreatesDoNotWarn() throws SQLException {
             try (var pool = RelationalTestEngines.realMysql(); var warnings = new Warnings()) {
                 RelationalTestEngines.dropTableIfExists(pool, TABLE);
