@@ -115,12 +115,12 @@ public interface EconomyProvider {
     String format(double amount);
 
     /**
-     * @return the provider's singular currency name, or a fallback when unavailable
+     * @return the provider's singular currency name, including an empty name; Vault uses {@code coins} for null or unavailable names
      */
     String getCurrencyNameSingular();
 
     /**
-     * @return the provider's plural currency name, or a fallback when unavailable
+     * @return the provider's plural currency name, including an empty name; Vault uses {@code coins} for null or unavailable names
      */
     String getCurrencyNamePlural();
 }

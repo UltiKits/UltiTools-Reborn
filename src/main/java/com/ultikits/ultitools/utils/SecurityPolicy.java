@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import java.util.Locale;
 import java.io.File;
 import java.io.IOException;
 import java.util.jar.JarFile;
@@ -60,7 +61,7 @@ public class SecurityPolicy {
         }
 
         // Check the file extension
-        if (!jarFile.getName().toLowerCase().endsWith(".jar")) {
+        if (!jarFile.getName().toLowerCase(Locale.ROOT).endsWith(".jar")) {
             return false;
         }
 

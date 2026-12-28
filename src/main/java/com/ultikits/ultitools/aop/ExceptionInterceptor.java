@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.aop;
 
+import java.util.Locale;
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -278,7 +279,7 @@ public class ExceptionInterceptor implements MethodInterceptor {
             return getDefaultValue(returnType);
         }
 
-        String expr = expression.trim().toLowerCase();
+        String expr = expression.trim().toLowerCase(Locale.ROOT);
 
         switch (expr) {
             case "null":

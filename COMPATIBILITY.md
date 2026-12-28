@@ -932,6 +932,9 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
     cannot be read or takes longer than 2 seconds, if very many players log in at once, if more than 10 minutes pass
     between login and join, and for players who were online before the first toggle was registered. In all of these cases
     the choice is read after the join, as in 7.14.0.
+- As of 7.14.1, `TeleportService.getLastTeleportLocation` returns a copy. Changing it used to change the stored
+  location. Module authors and external plugin developers should keep their own adjusted destinations. Operators need
+  no changes.
 
 #### Storage (7.14.1)
 
@@ -961,6 +964,18 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 #### Events and listeners (7.14.1)
 
 #### Commands and economy (7.14.1)
+
+- As of 7.14.1, case-insensitive completion uses `Locale.ROOT`. For example, a Turkish JVM previously omitted
+  `IRON_INGOT` for `iron_ing`. Operators, module authors and external plugin developers need no changes.
+- As of 7.14.1, when only a VaultUnlocked economy is registered, startup and first-use logs name the registering
+  plugin instead of reporting a missing provider. The first-use warning begins `[UltiTools-API] Module '<name>'
+  requested the unavailable economy service.` A request before registration still reports the state at that time and
+  counts as the caller's one warning for the session. Operators should enable legacy Vault support in that plugin if
+  available. Economy access still requires the legacy service. Module authors and external plugin developers need no
+  changes.
+- As of 7.14.1, the Vault adapter returns `coins` for null singular or plural currency names instead of passing null
+  through. Empty names remain empty. Module authors and external plugin developers should use `EconomyUtils.format`
+  for amounts and no longer rely on a null name. Operators need no changes.
 
 #### Messages (7.14.1)
 
@@ -6250,7 +6265,9 @@ Each such change must identify the affected version, explain the risk and tell c
   plugin that is installed but not enabled yet is not refused early, because it may still be
   enabled after UltiTools; that case is refused only if loading fails.
 - The first economy request a module makes while Vault is absent or has no provider logs one
-  WARNING, `Module '<name>' requested the economy service, but …` (#462, #483, #489). It names a loaded
+  WARNING, `Module '<name>' requested the economy service, but …` (#462, #483, #489).
+  As of 7.14.1, a VaultUnlocked-only registration has a [different warning](#commands-and-economy-7141).
+  The warning names a loaded
   module through its declared scan roots and its main class's own package, a connected External Plugin API
   consumer (by plugin name), and a module requesting the economy while it is still being registered (from its
   constructor, a `@PostConstruct` method or `registerSelf()`). A caller none of these covers is reported as
