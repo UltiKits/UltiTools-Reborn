@@ -1,0 +1,404 @@
+package com.ultikits.ultitools.ui;
+
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.ui.dialog.DialogBackend;
+import com.ultikits.ultitools.ui.dialog.DialogModel;
+import com.ultikits.ultitools.ui.dialog.DialogPresenter;
+import com.ultikits.ultitools.ui.dialog.DialogTicket;
+import com.ultikits.ultitools.ui.runtime.UiRuntime;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@Timeout(25)
+class UiPageTest implements DialogPresenter {
+    private final List<DialogTicket> tickets = new ArrayList<>();
+    private final List<DialogModel> models = new ArrayList<>();
+    private final List<Boolean> contexts = new ArrayList<>();
+    private final CompletableFuture<Optional<Integer>> pending = new CompletableFuture<>();
+    private final Messages messages = mock(Messages.class);
+    private RuntimeFixture fixture;
+    private UiService ui;
+    private PlayerMock player;
+    private DialogBackend backend;
+    private int dismissals;
+    private int views;
+    private int actions;
+
+    @BeforeEach void setup() {
+        player = MockBukkit.mock().addPlayer("Viewer");
+        fixture = new RuntimeFixture();
+        ui = fixture.service("PageOwner");
+        when(messages.render(any(Text.class), any(Audience.class))).thenAnswer(invocation -> {
+            Text text = invocation.getArgument(0);
+            return text instanceof Text.Literal literal ? literal.component()
+                    : Component.text(((Text.Translated) text).key().translationKey());
+        });
+        backend = new DialogBackend(messages, this, mock(Logger.class), ignored -> ui.owner());
+        fixture.register(backend);
+    }
+
+    @AfterEach void cleanup() {
+        try { fixture.close(); } finally { MockBukkit.unmock(); }
+    }
+
+    @Override public void show(Player viewer, DialogModel model, DialogTicket ticket) {
+        tickets.add(ticket);
+        models.add(model);
+        contexts.add(RecordingScheduler.inEntityTask(viewer));
+    }
+
+    @Override public void dismiss(Player viewer) { dismissals++; }
+
+    private void tick() { fixture.advanceTicks(2); }
+    private void click(ButtonRole role) { tickets.getLast().accept(role, null, player); }
+
+    private CompletableFuture<UiResult<Ack>> start() {
+        var result = UiPage.of(1).view(n -> {
+            views++;
+            contexts.add(RecordingScheduler.inEntityTask(player));
+            return Confirm.builder(Text.plain("Step " + n)).build();
+        }).onAsync((n, yes) -> {
+            actions++;
+            contexts.add(RecordingScheduler.inEntityTask(player));
+            return pending;
+        }).show(ui, player);
+        tick();
+        return result.toCompletableFuture();
+    }
+
+    @Test void synchronousExample() {
+        UiPage.of(1)
+            .view(n -> Choice.<Integer>builder(Text.plain("Page " + n))
+                .option(1, Text.plain("Next")).option(0, Text.plain("Done")).build())
+            .on((n, delta) -> delta == 0 ? UiPage.end() : UiPage.next(n + delta))
+            .show(ui, player);
+        tick();
+        assertThat(models.getFirst().exit().label()).isEqualTo(Component.text("ultitools:ui.cancel"));
+        click(new ButtonRole.Pick(0));
+        tick();
+        assertThat(models.getLast().title()).isEqualTo(Component.text("Page 2"));
+        assertThat(dismissals).isZero();
+        click(new ButtonRole.Pick(1));
+        tick();
+        assertThat(dismissals).isOne();
+    }
+
+    private CompletionStage<String> refresh(UUID id) {
+        assertThat(id).isEqualTo(player.getUniqueId());
+        return CompletableFuture.completedFuture("42");
+    }
+
+    @Test void asynchronousExample() {
+        UUID id = player.getUniqueId();
+        UiPage.of("Refresh?")
+            .view(title -> Confirm.builder(Text.plain(title)).build())
+            .onAsync((title, yes) -> yes
+                ? refresh(id).thenApply(value -> UiPage.next("Balance " + value + ". Refresh?"))
+                : CompletableFuture.completedFuture(UiPage.<String>end()))
+            .show(ui, player);
+        tick();
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(models.getLast().title()).isEqualTo(Component.text("Balance 42. Refresh?"));
+        click(new ButtonRole.No());
+        tick();
+        assertThat(dismissals).isOne();
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void concurrentClicksClaimOnlyOneAnswerPerFrame(boolean same) throws Exception {
+        var result = start();
+        DialogTicket first = tickets.getFirst();
+        first.accept(new ButtonRole.No(), null, MockBukkit.getMock().addPlayer("Other"));
+        raceClicks(same);
+        assertThat(actions).isZero();
+        tick();
+        assertThat(actions).isOne();
+        assertThat(tickets).hasSize(1);
+        CompletableFuture.runAsync(() -> pending.complete(UiPage.next(2))).join();
+        assertThat(views).isOne();
+        tick();
+        assertThat(views).isEqualTo(2);
+        first.accept(new ButtonRole.Yes(), null, player);
+        tick();
+        assertThat(actions).isOne();
+        assertThat(dismissals).isZero();
+        assertThat(result).isNotDone();
+        assertThat(contexts).containsOnly(true);
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(actions).isEqualTo(2);
+    }
+
+    @Test void ticketClaimsBeforeDispatchEvenWithoutTheSessionGuard() throws Exception {
+        UiSession<?> session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(player);
+        when(session.isOpen()).thenReturn(true);
+        var submitted = new AtomicInteger();
+        backend.page(session, Confirm.builder(Text.plain("Test")).build(), new AtomicReference<>(),
+                ignored -> submitted.incrementAndGet(), mock(UiBackend.BackendCallbacks.class));
+        raceClicks(false);
+        assertThat(submitted.get()).isOne();
+        backend.close(session);
+    }
+
+    private void raceClicks(boolean same) throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> { barrier.await(); click(new ButtonRole.Yes()); return true; });
+            var b = pool.submit(() -> { barrier.await(); click(same ? new ButtonRole.Yes() : new ButtonRole.No()); return true; });
+            a.get();
+            b.get();
+        }
+    }
+
+    @Test void unsupportedPageLeavesExistingDialogOpen() {
+        var old = ui.show(player, Notice.builder(Text.plain("Existing")).build());
+        tick();
+        var form = Form.builder(Text.plain("Form")).input(ToggleInput.of("key", Text.plain("Toggle"), false)).build();
+        var result = UiPage.of(1).view(n -> form).on((n, answer) -> UiPage.end()).show(ui, player);
+        tick();
+        assertThat(result.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.UNSUPPORTED));
+        assertThat(old.isOpen()).isTrue();
+        assertThat(tickets).hasSize(1);
+        assertThat(dismissals).isZero();
+    }
+
+    @Test void ownerUnloadingInsideActionCannotReopen() {
+        var result = UiPage.of(1).view(n -> {
+            views++;
+            return Notice.builder(Text.plain("Test")).build();
+        }).on((n, answer) -> {
+            fixture.unload("PageOwner");
+            return UiPage.next(2);
+        }).show(ui, player);
+        tick();
+        click(new ButtonRole.Ack());
+        tick();
+        assertThat(result.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
+        assertThat(views).isOne();
+        assertThat(dismissals).isOne();
+    }
+
+    @Test void exitAfterBackgroundCompletionButBeforeViewerTaskWins() {
+        var result = start();
+        click(new ButtonRole.Yes());
+        tick();
+        pending.completeExceptionally(new IllegalStateException("late"));
+        click(new ButtonRole.Cancel());
+        tick();
+        assertThat(result).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
+        assertThat(fixture.warnings()).isEmpty();
+        verify(messages, never()).send(eq(player), any(Text.class));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"queued", "old", "transition", "waiting", "next"})
+    void exitRemainsLiveAcrossFrames(String when) {
+        var result = start();
+        DialogTicket first = tickets.getFirst();
+        assertThat(models.getFirst().escapeCloses()).isTrue();
+        assertThat(models.getFirst().kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
+        assertThat(models.getFirst().exit().label()).isEqualTo(Component.text("ultitools:ui.leave"));
+        click(new ButtonRole.Yes());
+        if (!when.equals("queued")) { tick(); }
+        if (when.equals("transition") || when.equals("waiting")) {
+            fixture.advanceTicks(22);
+            assertThat(models.getLast().title()).isEqualTo(Component.text("ultitools:ui.processing"));
+            assertThat(models.getLast().buttons().getFirst().role()).isInstanceOf(ButtonRole.Cancel.class);
+        }
+        if (when.equals("next")) { pending.complete(UiPage.next(2)); tick(); }
+        var exit = when.equals("waiting") ? tickets.getLast() : first;
+        int shown = tickets.size();
+        exit.accept(new ButtonRole.Cancel(), null, player);
+        pending.complete(UiPage.next(3));
+        tick();
+        assertThat(result).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
+        assertThat(views).isEqualTo(when.equals("next") ? 2 : 1);
+        assertThat(tickets).hasSize(shown);
+        assertThat(actions).isEqualTo(when.equals("queued") ? 0 : 1);
+        assertThat(dismissals).isOne();
+    }
+
+    @Test void pendingOperationTimesOutWithoutCancellingOrReopening() {
+        var result = start();
+        click(new ButtonRole.No());
+        fixture.advanceTicks(19);
+        assertThat(tickets).hasSize(1);
+        fixture.advanceTicks(5);
+        assertThat(tickets).hasSize(2);
+        assertThat(result).isNotDone();
+        fixture.advanceTicks(180);
+        assertThat(result).isCompletedWithValue(new UiResult.Closed<>(CloseReason.TIMED_OUT));
+        verify(messages).send(player, Text.of(MessageKey.of("ultitools", "ui.pending")));
+        assertThat(pending.complete(UiPage.next(2))).isTrue();
+        tick();
+        assertThat(tickets).hasSize(2);
+        assertThat(views).isOne();
+        assertThat(dismissals).isOne();
+    }
+
+    @Test void everyBusinessPageGetsTenMinutesAndALateOldTimerCannotCloseIt() {
+        var scheduler = mock(Scheduler.class, delegatesTo(fixture.scheduler()));
+        var delegate = fixture.scheduler().global();
+        var global = mock(TaskContext.class, delegatesTo(delegate));
+        doReturn(global).when(scheduler).global();
+        List<Runnable> expiries = new ArrayList<>();
+        Duration idle = Duration.ofMinutes(10);
+        doAnswer(call -> {
+            Runnable task = call.getArgument(1);
+            expiries.add(task);
+            return delegate.runLater(idle, task);
+        }).when(global).runLater(eq(idle), any(Runnable.class));
+        try (var runtime = new UiRuntime(scheduler, new InMemoryContainerRuntime(), mock(Logger.class),
+                Thread.currentThread())) {
+            runtime.register(backend);
+            ui = runtime.service("PageOwner");
+            var result = start();
+            click(new ButtonRole.Yes());
+            fixture.advanceTicks(24);
+            assertThat(expiries).hasSize(1);
+            assertThat(tickets).hasSize(2);
+            pending.complete(UiPage.next(2));
+            tick();
+            assertThat(expiries).hasSize(2);
+            assertThat(models.getLast().title()).isEqualTo(Component.text("Step 2"));
+            expiries.getFirst().run(); // Replay an already queued callback despite cancellation.
+            tick();
+            assertThat(result).isNotDone();
+            assertThat(dismissals).isZero();
+            expiries.getLast().run();
+            tick();
+            assertThat(result).isCompletedWithValue(new UiResult.Closed<>(CloseReason.TIMED_OUT));
+            assertThat(dismissals).isOne();
+            verify(messages, never()).send(eq(player), any(Text.class));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"DEATH", "WORLD_CHANGE", "OTHER_SCREEN", "quit", "unload", "replace"})
+    void interruptionDuringWaitDiscardsLateResults(String event) {
+        var result = start();
+        click(new ButtonRole.Yes());
+        fixture.advanceTicks(24);
+        assertThat(tickets).hasSize(2);
+        CloseReason reason = switch (event) {
+            case "quit" -> { fixture.disconnect(player); yield CloseReason.DISCONNECTED; }
+            case "unload" -> { fixture.unload("PageOwner"); yield CloseReason.OWNER_UNLOADED; }
+            case "replace" -> {
+                ui.show(player, Notice.builder(Text.plain("Replacement")).build());
+                yield CloseReason.REPLACED;
+            }
+            default -> { backend.interrupt(player, CloseCause.valueOf(event)); yield CloseReason.INTERRUPTED; }
+        };
+        tick();
+        assertThat(result).isCompletedWithValue(new UiResult.Closed<>(reason));
+        if (reason == CloseReason.INTERRUPTED) { assertThat(dismissals).isZero(); }
+        if (reason == CloseReason.REPLACED) {
+            assertThat(models.getLast().title()).isEqualTo(Component.text("Replacement"));
+        }
+        int closed = dismissals;
+        tickets.getFirst().accept(new ButtonRole.Cancel(), null, player);
+        assertThat(pending.complete(UiPage.next(2))).isTrue();
+        fixture.advanceTicks(210);
+        assertThat(views).isOne();
+        assertThat(tickets).hasSize(reason == CloseReason.REPLACED ? 3 : 2);
+        assertThat(dismissals).isEqualTo(closed);
+        verify(messages, never()).send(eq(player), any(Text.class));
+    }
+
+    @Test void interruptBeforeInitialDisplaySuppressesView() {
+        try (var runtime = new UiRuntime(fixture.scheduler(), new InMemoryContainerRuntime(), mock(Logger.class),
+                Thread.currentThread())) {
+            runtime.register(backend);
+            var result = UiPage.of(1).view(n -> {
+                views++;
+                return Notice.builder(Text.plain("Test")).build();
+            }).on((n, ack) -> UiPage.end()).show(runtime.service("PageOwner"), player);
+            runtime.interruptOpeningPages(player, CloseCause.WORLD_CHANGE);
+            tick();
+            assertThat(result.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+            assertThat(views).isZero();
+            assertThat(tickets).isEmpty();
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"throw", "failed", "cancel", "nullStage", "nullValue", "view"})
+    void errorsWarnTheOwnerAndCloseWithADistinctMessage(String fault) {
+        var result = UiPage.of(1).view(n -> {
+            if (n == 2) { throw new IllegalStateException("bad view"); }
+            return Notice.builder(Text.plain("Notice")).build();
+        }).onAsync((n, ack) -> switch (fault) {
+            case "throw" -> throw new IllegalStateException("bad action");
+            case "nullStage" -> null;
+            default -> pending;
+        }).show(ui, player);
+        tick();
+        assertThat(models.getFirst().exit().label()).isEqualTo(Component.text("ultitools:ui.leave"));
+        click(new ButtonRole.Ack());
+        tick();
+        switch (fault) {
+            case "view" -> pending.complete(UiPage.next(2));
+            case "failed" -> pending.completeExceptionally(new IllegalStateException("bad stage"));
+            case "cancel" -> pending.cancel(false);
+            case "nullValue" -> pending.complete(null);
+            default -> { /* already thrown */ }
+        }
+        tick();
+        assertThat(result.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        assertThat(fixture.warnings()).singleElement().satisfies(w -> {
+            assertThat(w.getMessage()).contains("PageOwner");
+            assertThat(w.getThrown()).isNotNull();
+        });
+        verify(messages).send(player, Text.of(MessageKey.of("ultitools", "ui.error")));
+        assertThat(dismissals).isOne();
+        assertThat(tickets).hasSize(1);
+    }
+
+    @Test void choicePreservesCustomExitAndNoticeAcknowledgesOnlyOnExplicitClick() {
+        var choice = UiPage.of(1).view(n -> Choice.<Integer>builder(Text.plain("Pick"))
+                .option(1, Text.plain("One")).cancel(Text.plain("Back")).build())
+                .on((n, answer) -> UiPage.end()).show(ui, player);
+        tick();
+        assertThat(models.getFirst().exit().label()).isEqualTo(Component.text("Back"));
+        click(new ButtonRole.Cancel());
+        tick();
+        assertThat(choice.toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
+        var notice = UiPage.of(1).view(n -> Notice.builder(Text.plain("Notice")).build())
+                .on((n, ack) -> { actions++; return UiPage.end(); }).show(ui, player);
+        tick();
+        click(new ButtonRole.Ack());
+        tick();
+        assertThat(actions).isOne();
+        assertThat(notice.toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
+}

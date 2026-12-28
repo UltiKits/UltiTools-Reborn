@@ -919,6 +919,22 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can use the experimental
+`UiPage.of(state).view(...).on(...).show(ui, player)` or `onAsync` to move between choices,
+confirmations and notices without closing the dialog between steps. Existing single dialogs
+still close on an answer. Server operators need no configuration changes.
+
+Each page accepts one answer and has a fresh ten-minute idle timeout. Escape exits even while
+waiting. A choice keeps its cancel label. Confirmations and notices add Leave so exiting cannot
+answer No or acknowledge a notice. A pending action shows a waiting screen after about one
+second and closes with a reminder to check later after about ten seconds. Closing leaves the
+operation running. Deduplicate charges by business ID across retries and reopened sessions.
+
+The framework discards late results after exit, death, world change, disconnect, inventory open,
+framework replacement, timeout or owner unload. As with single dialogs, it cannot observe another
+plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
+may dismiss it.
+
 As of 7.15.0, module authors and external plugin developers can add an icon, summary and status
 to any dialog, set the confirmation button's tone, and choose one to three columns and a cancel
 label for a `Choice`. Plain dialogs show status, summary and body in that order and append

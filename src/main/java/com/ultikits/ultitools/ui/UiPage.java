@@ -1,0 +1,123 @@
+package com.ultikits.ultitools.ui;
+
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import org.bukkit.entity.Player;
+import org.jetbrains.annotations.ApiStatus;
+
+/**
+ * A sequence of dialogs in one session. Supply immutable states. The framework invokes the view and
+ * action on the viewer's entity thread. Never block it. A returned stage may finish on any thread.
+ *
+ * <p>Each new page waits up to ten minutes for one answer. Escape or the exit button leaves the whole
+ * session, even while waiting for the next page. A choice keeps its cancel label. A confirmation or
+ * notice gains a separate Leave button so Escape cannot trigger No or acknowledge the notice.
+ *
+ * <p>After about one second a pending action shows a waiting screen. After about ten seconds the
+ * dialog closes and asks the player to check later. Closing never cancels background work. Opening
+ * another session can submit it again. Deduplicate charges and similar operations by business ID.
+ * An action or view error closes the page, warns the player and logs the owner.
+ *
+ * <p>Death, world changes, another inventory opening, another framework screen, disconnect and owner
+ * unload end the session. Paper cannot report another plugin directly calling {@code Player.showDialog}.
+ * A later result may cover that dialog and a timeout may dismiss it.
+ *
+ * @param <S> state
+ * @param <A> answer shared by the views
+ * @since 7.15.0
+ */
+@ApiStatus.Experimental
+public final class UiPage<S, A> {
+    private final S initial;
+    private final Function<S, UiIntent<? extends A>> view;
+    private final BiFunction<S, A, CompletionStage<Optional<S>>> action;
+
+    private UiPage(Actions<S, A> builder, BiFunction<S, A, CompletionStage<Optional<S>>> action) {
+        initial = builder.initial;
+        view = builder.view;
+        this.action = Objects.requireNonNull(action, "action");
+    }
+
+    /** Starts a page definition.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <S> Initial<S> of(S initial) { return new Initial<>(Objects.requireNonNull(initial, "initial")); }
+
+    /** Displays the given state next.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <S> Optional<S> next(S state) { return Optional.of(state); }
+
+    /** Ends the session successfully.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <S> Optional<S> end() { return Optional.empty(); }
+
+    /** Initial state awaiting a view.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class Initial<S> {
+        private final S initial;
+        private Initial(S initial) { this.initial = initial; }
+
+        /** Returns a choice, confirmation or notice for each state. Other intents end as unsupported.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public <A> Actions<S, A> view(Function<S, UiIntent<? extends A>> view) {
+            return new Actions<>(initial, Objects.requireNonNull(view, "view"));
+        }
+    }
+
+    /** View awaiting an action.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class Actions<S, A> {
+        private final S initial;
+        private final Function<S, UiIntent<? extends A>> view;
+        private Actions(S initial, Function<S, UiIntent<? extends A>> view) {
+            this.initial = initial;
+            this.view = view;
+        }
+
+        /** Handles an answer immediately with {@link UiPage#next} or {@link UiPage#end}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public UiPage<S, A> on(BiFunction<S, A, Optional<S>> action) {
+            Objects.requireNonNull(action, "action");
+            return onAsync((state, answer) -> CompletableFuture.completedFuture(action.apply(state, answer)));
+        }
+
+        /** Starts an action that supplies the next state or ends the session asynchronously.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public UiPage<S, A> onAsync(BiFunction<S, A, CompletionStage<Optional<S>>> action) {
+            return new UiPage<>(this, action);
+        }
+    }
+
+    /** Initial state of each independent session.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public S initial() { return initial; }
+
+    /** Invokes the supplied view directly on the caller's thread.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public UiIntent<? extends A> view(S state) { return Objects.requireNonNull(view.apply(state), "view result"); }
+
+    /** Invokes the supplied action directly on the caller's thread, outside session click protection.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public CompletionStage<Optional<S>> on(S state, A answer) {
+        return Objects.requireNonNull(action.apply(state, answer), "action stage");
+    }
+
+    /** Starts a session. Only {@link #end()} yields {@link Ack#ACK}. Errors interrupt the session.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public CompletionStage<UiResult<Ack>> show(UiService ui, Player viewer) { return ui.page(viewer, this); }
+}

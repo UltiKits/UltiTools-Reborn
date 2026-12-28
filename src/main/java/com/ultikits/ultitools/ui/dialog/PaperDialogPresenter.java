@@ -38,7 +38,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
                 .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
                 .canCloseWithEscape(model.escapeCloses())
                 .pause(false)
-                .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                .afterAction(ticket.isPage() ? DialogBase.DialogAfterAction.NONE : DialogBase.DialogAfterAction.CLOSE)
                 .build();
         List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {

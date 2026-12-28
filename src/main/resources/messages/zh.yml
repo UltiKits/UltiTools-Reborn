@@ -44,6 +44,10 @@ ui:
   "no": "否"
   submit: "提交"
   cancel: "取消"
+  leave: "离开"
+  processing: "处理中…"
+  pending: "还没处理完，请稍后再查看结果"
+  error: "操作出错了，请联系管理员"
 text:
   fallback:
     time_zone: "后备语言：<language>（系统时区 <zone>；可在 config.yml 中设置 fallback-language 覆盖）"

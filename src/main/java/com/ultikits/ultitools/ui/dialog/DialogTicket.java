@@ -25,6 +25,8 @@ public final class DialogTicket {
     private final Logger logger;
     private final AtomicBoolean showing = new AtomicBoolean();
     private final AtomicReference<Callbacks> handler;
+    private final AtomicBoolean claimed = new AtomicBoolean();
+    private final @Nullable AtomicReference<Runnable> exit;
 
     /**
      * Retains the typed callbacks only until the first answer or invalidation.
@@ -32,6 +34,7 @@ public final class DialogTicket {
      */
     <R> DialogTicket(UiSession<R> session, BackendCallbacks<R> callbacks, DialogAnswers answers, Logger logger,
                      String ownerName) {
+        exit = null;
         viewerId = session.viewer().getUniqueId();
         this.logger = logger;
         this.ownerName = ownerName;
@@ -40,6 +43,17 @@ public final class DialogTicket {
                 (role, response) -> report(intent, callbacks, answers, role, response, ownerName),
                 callbacks::interrupted));
     }
+
+    DialogTicket(UUID viewerId, String ownerName, Logger logger, AtomicReference<Runnable> exit,
+                 Consumer<ButtonRole> click, Consumer<CloseCause> interrupt) {
+        this.viewerId = viewerId;
+        this.ownerName = ownerName;
+        this.logger = logger;
+        this.exit = exit;
+        handler = new AtomicReference<>(new Callbacks((role, ignored) -> click.accept(role), interrupt));
+    }
+
+    boolean isPage() { return exit != null; }
 
     /**
      * Forwards only the value type validated against this same intent.
@@ -69,14 +83,20 @@ public final class DialogTicket {
      */
     public void accept(ButtonRole role, @Nullable DialogResponseView response, Audience audience) {
         Callbacks current = handler.get();
-        if (current == null) {
+        if (current == null && exit == null) {
             return;
         }
         if (!(audience instanceof Player player) || !viewerId.equals(player.getUniqueId())) {
             logger.warning("Ignored dialog action from a different audience for owner " + ownerName);
             return;
         }
-        if (handler.compareAndSet(current, null)) {
+        // An Escape already in flight still belongs to this session after the next frame arrives.
+        if (exit != null && role instanceof ButtonRole.Cancel) {
+            Runnable leave = exit.getAndSet(null);
+            if (leave != null) { leave.run(); }
+        } else if (exit != null) {
+            if (current != null && claimed.compareAndSet(false, true)) { current.answer().accept(role, response); }
+        } else if (handler.compareAndSet(current, null)) {
             showing.set(false);
             current.answer().accept(role, response);
         }

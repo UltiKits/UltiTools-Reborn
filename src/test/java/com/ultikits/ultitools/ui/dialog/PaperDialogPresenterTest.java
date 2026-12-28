@@ -10,7 +10,6 @@ import java.util.List;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.provider.ValueSource;
 import net.kyori.adventure.text.Component;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -34,8 +33,8 @@ class PaperDialogPresenterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3})
-    void showPassesTextAndLayoutToPaper(int columns) {
+    @CsvSource({"1,false", "2,false", "3,false", "1,true", "2,true", "3,true"})
+    void showPassesTextAndLayoutToPaper(int columns, boolean page) {
         var title = Component.text("Pick");
         var status = Component.text("Done");
         var summary = Component.text("1/3");
@@ -53,11 +52,14 @@ class PaperDialogPresenterTest {
         // Stop at the registry boundary. Creating a Dialog needs a live server.
         var stop = new IllegalStateException("layout captured");
         when(layout.build()).thenThrow(stop);
+        var ticket = mock(DialogTicket.class);
+        when(ticket.isPage()).thenReturn(page);
         try (var factory = mockStatic(DialogInstancesProvider.class)) {
             factory.when(DialogInstancesProvider::instance).thenReturn(provider);
-            assertThatThrownBy(() -> new PaperDialogPresenter().show(mock(Player.class), model, mock(DialogTicket.class)))
+            assertThatThrownBy(() -> new PaperDialogPresenter().show(mock(Player.class), model, ticket))
                     .isSameAs(stop);
         }
+        verify(base).afterAction(page ? DialogBase.DialogAfterAction.NONE : DialogBase.DialogAfterAction.CLOSE);
         var order = inOrder(provider);
         order.verify(provider).plainMessageDialogBody(status);
         order.verify(provider).plainMessageDialogBody(summary);
