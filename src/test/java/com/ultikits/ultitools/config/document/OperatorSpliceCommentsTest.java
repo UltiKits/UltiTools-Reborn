@@ -38,7 +38,9 @@ class OperatorSpliceCommentsTest extends OperatorFileWriterTestFixture {
     @ParameterizedTest
     @ValueSource(strings = {"", " 7", " true", " 2026-12-27", " [a, b]", " {a: 1}"})
     void replacingWithMultilineTextKeepsTheInlineNote(String scalar) throws Exception {
-        check("motd:" + scalar + " # shown on join, max 2 lines\n" + PORT, "motd", "Hello\nWorld");
+        String note = "# shown on join, max 2 lines";
+        String after = writeAndRead("motd:" + scalar + " " + note + "\n" + PORT, "motd", "Hello\nWorld");
+        assertThat(after).containsOnlyOnce(note);
     }
 
     static Stream<Arguments> shapes() {
@@ -62,7 +64,8 @@ class OperatorSpliceCommentsTest extends OperatorFileWriterTestFixture {
     @ParameterizedTest(name = "{0}")
     @MethodSource("shapes")
     void keepsCommentsOrRefuses(String name, String text, Object value) throws Exception {
-        check(text, "prices", value);
+        String after = writeAndRead(text, "prices", value);
+        assertThat(comments(text)).as(name).isNotEmpty().allSatisfy(note -> assertThat(after).containsOnlyOnce(note));
     }
 
     @Test
@@ -81,19 +84,25 @@ class OperatorSpliceCommentsTest extends OperatorFileWriterTestFixture {
                 text.append(PORT);
             }
             values.put("kiwi", 3);
-            check(text.toString().replace("\n", random.nextBoolean() ? "\r\n" : "\n"), "prices", values);
+            String original = text.toString().replace("\n", random.nextBoolean() ? "\r\n" : "\n");
+            String after = writeAndRead(original, "prices", values);
+            assertThat(comments(original)).as(original).hasSize(size + 1)
+                    .allSatisfy(note -> assertThat(after).containsOnlyOnce(note));
         }
     }
 
-    private void check(String original, String key, Object value) throws Exception {
+    private static List<String> comments(String text) {
+        return text.lines().filter(line -> line.contains("#")).map(line -> line.substring(line.indexOf('#'))).toList();
+    }
+
+    private String writeAndRead(String original, String key, Object value) throws Exception {
         Path file = Files.writeString(tempDir.resolve("test.yml"), original);
-        if (write(file, key, value) == OperatorFiles.WriteResult.WRITTEN) {
-            String after = read(file);
+        var result = write(file, key, value);
+        String after = read(file);
+        if (result == OperatorFiles.WriteResult.WRITTEN) {
             assertThat(ConfigDocument.parse(after).toPlain()).containsEntry(key, value);
-            for (String line : original.lines().filter(s -> s.contains("#")).toList()) {
-                assertThat(after).as(original).containsOnlyOnce(line.substring(line.indexOf('#')));
-            }
         }
+        return after;
     }
 
     private static OperatorFiles.WriteResult write(Path file, String key, Object value) throws Exception {
