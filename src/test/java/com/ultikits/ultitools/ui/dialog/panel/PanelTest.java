@@ -21,13 +21,14 @@ class PanelTest {
         var pack = PanelPack.generate();
         assertArrayEquals(pack.bytes(), PanelPack.generate().bytes());
         assertTrue(pack.bytes().length < 1_000_000);
-        assertEquals(Map.of(1, "29760126efd01a85fc3b77f609271cb60eef6670").get(PanelPack.VERSION), pack.sha1());
+        // Released digests are append-only. Bump VERSION before adding a new one.
+        assertEquals(Map.of(1, "7faf19ec20e1f82d9515ae03cc8d9fac34a2ed6c").get(PanelPack.VERSION), pack.sha1());
         java.nio.file.Files.write(java.nio.file.Path.of("target", PanelPack.FILE_NAME), pack.bytes());
     }
 
     private final PanelTheme theme = PanelTheme.read(Map.of(), message -> fail(message));
     private final PanelLayout layout = new PanelLayout(theme);
-    private final Map<Character, Integer> advances = new HashMap<>();
+    private final Map<Character, Double> advances = new HashMap<>();
     private JsonObject language;
 
     private void loadPack() throws Exception {
@@ -40,16 +41,16 @@ class PanelTest {
             }
         }
         language = JsonParser.parseString(new String(entries.get("assets/ultitools/lang/en_us.json"))).getAsJsonObject();
-        var font = JsonParser.parseString(new String(entries.get("assets/ultitools/font/panel.json"))).getAsJsonObject();
+        var font = JsonParser.parseString(new String(entries.get("assets/ultitools/font/panel" + PanelPack.VERSION + ".json"))).getAsJsonObject();
         for (var element : font.getAsJsonArray("providers")) {
             var p = element.getAsJsonObject();
             if (p.has("advances")) {
-                p.getAsJsonObject("advances").entrySet().forEach(e -> advances.put(e.getKey().charAt(0), e.getValue().getAsInt()));
+                p.getAsJsonObject("advances").entrySet().forEach(e -> advances.put(e.getKey().charAt(0), e.getValue().getAsDouble()));
             } else {
                 var path = p.get("file").getAsString().replace("ultitools:", "assets/ultitools/textures/");
                 var image = javax.imageio.ImageIO.read(new ByteArrayInputStream(entries.get(path)));
                 assertEquals(p.get("height").getAsInt(), image.getHeight());
-                advances.put(p.getAsJsonArray("chars").get(0).getAsString().charAt(0), image.getWidth()+1);
+                advances.put(p.getAsJsonArray("chars").get(0).getAsString().charAt(0), image.getWidth()+1.0);
             }
         }
     }
@@ -63,7 +64,7 @@ class PanelTest {
             } else if (c instanceof TranslatableComponent t) {
                 assertEquals("", t.fallback());
                 assertTrue(language.has(t.key()));
-                assertEquals("ultitools:panel", t.font().asString());
+                assertEquals("ultitools:panel" + PanelPack.VERSION, t.font().asString());
                 assertEquals(TextDecoration.State.FALSE, t.decoration(TextDecoration.BOLD));
                 assertEquals(ShadowColor.none(), t.shadowColor());
             }
@@ -72,28 +73,38 @@ class PanelTest {
     }
 
     private void measure(Component value, int width, boolean body) {
-        int x = 0;
+        double x = 0, peak = 0;
         for (var c : value.iterable(ComponentIteratorType.DEPTH_FIRST)) {
             if (c instanceof TranslatableComponent t) {
                 for (char glyph : language.get(t.key()).getAsString().toCharArray()) {
-                    if (glyph == '\n') assertEquals(0, x);
+                    if (glyph == '\n') {
+                        assertTrue(peak <= x);
+                        assertEquals(width-8, x);
+                        peak = x = 0;
+                    }
                     else x += advances.get(glyph);
-                    if (body) assertTrue(x <= width);
+                    peak = Math.max(peak, x);
+                    if (body) assertTrue(x <= width-8, "peak "+x+" limit "+(width-8));
                 }
             } else if (c instanceof ObjectComponent) {
                 x += 8;
             } else if (c instanceof TextComponent t && !t.content().isEmpty()) {
                 if (t.content().equals("\n")) {
                     assertEquals(width-8, x);
-                    x = 0;
+                    assertTrue(peak <= x);
+                    peak = x = 0;
                 } else {
                     int left = body ? 8 : 8-width/2;
                     assertTrue(x >= left);
                     x += t.content().chars().map(layout.widths()).sum();
+                    if (t.hasDecoration(TextDecoration.BOLD))
+                        x += t.content().chars().mapToDouble(cp -> cp == '中' ? 0.5 : 1).sum();
+                    peak = Math.max(peak, x);
                     assertTrue(x <= (body ? width-16 : width/2-8));
                 }
             }
         }
+        if (body) assertTrue(peak <= x);
         assertEquals(body ? width-8 : 0, x);
     }
 
@@ -129,10 +140,10 @@ class PanelTest {
                 var b = buttons.get(i);
                 assertSame(b.role(), a.role());
                 int count = Math.min(cols, n-i+i%cols);
-                int left = (page.width()+2-count*(a.width()+2))/2 + i%cols*(a.width()+2);
+                int left = (PanelPack.WIDTH+2-count*(a.width()+2))/2 + i%cols*(a.width()+2);
                 assertTrue(left >= 8 && (i%cols == 0 || left >= right+2));
                 right = left+a.width();
-                assertTrue(right <= page.width()-8);
+                assertTrue(right <= PanelPack.WIDTH-8);
                 var band = (TranslatableComponent) a.label().children().getFirst();
                 var codes = language.get(band.key()).getAsString();
                 assertEquals(i%cols == 0 ? -left : -1, advances.get(codes.charAt(0))+a.width()/2);
@@ -148,7 +159,7 @@ class PanelTest {
     @Test void plainFallbackBeforeAnySend() {
         var presenter = new PanelPresenter(theme);
         for (var title : List.<Component>of(Component.translatable("key"), Component.keybind("key.jump"),
-                text("\ue002"), text("😀"), text("X").append(Component.translatable("nested")))) {
+                text("\ue002"), text("§a"), text("😀"), text("X").append(Component.translatable("nested")))) {
             var model = notice(title, new ButtonRole.Ack());
             assertNull(layout.layout(model).page());
             assertNotNull(presenter.tryShow(null, model, null));
@@ -183,6 +194,7 @@ class PanelTest {
         assertEquals(9, widths.applyAsInt('中'));
         assertEquals(8, widths.applyAsInt('한'));
         assertEquals(9, widths.applyAsInt('あ'));
+        assertEquals(19, PanelText.read(text("中文").decorate(TextDecoration.BOLD), widths).width());
         assertEquals(7, PanelText.read(text("A").decorate(TextDecoration.BOLD), widths).width());
         var lines = PanelText.read(text("one two\n中日"), widths).wrap(24);
         assertEquals(List.of(22,16,18), lines.stream().map(PanelText::width).toList());
@@ -197,7 +209,27 @@ class PanelTest {
     @Test void spriteAtlasAndMissingSprite() {
         assertTrue(PanelLayout.sprite("diamond").toString().contains("minecraft:items"));
         assertTrue(PanelLayout.sprite("stone").toString().contains("minecraft:blocks"));
-        assertThrows(IllegalArgumentException.class, () -> PanelLayout.sprite("not_an_item"));
+        assertNull(PanelLayout.sprite("chest"));
+    }
+
+    @Test void fractionalBoldAndOptionalDecorations() throws Exception {
+        loadPack();
+        var bold = text("中〒中中").decorate(TextDecoration.BOLD);
+        assertEquals(71, PanelText.read(bold, layout.widths()).halves());
+        var hint = Component.translatable("block.minecraft.stone");
+        var item = mock(UiIcon.Item.class);
+        when(item.material()).thenReturn(org.bukkit.Material.CHEST);
+        var button = new DialogModel.Button(bold, hint, new ButtonRole.Ack(), Tone.DEFAULT, item, text("é"));
+        var page = layout.layout(new DialogModel(bold, List.of(text("“确定”——‘继续’　Café"), bold),
+                List.of(), List.of(button), null, DialogModel.Kind.NOTICE, false, item, null, null, 1)).page();
+        assertNotNull(page);
+        assertEquals(312, page.width());
+        measure(page.body(), page.width(), true);
+        var action = page.actions().getFirst();
+        assertSame(hint, action.tooltip());
+        assertEquals("中〒中中 · é", visible(action.label()));
+        assertTrue(action.label().children().contains(text(" · ",theme.colors().get("secondary"))));
+        measure(action.label(), action.width(), false);
     }
 
     @Test void paperCallbacksKeepOriginalTicketAndRoles() {

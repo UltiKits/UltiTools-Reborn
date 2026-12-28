@@ -42,14 +42,14 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
                 actions.add(action(model.buttons().get(i), cols, i%cols, Math.min(size-start, cols), start+cols >= size));
             }
             Action exit = model.exit() == null ? null : action(model.exit(), 1, 0, 1, true);
-            return new Result(new Page(body(model), WIDTH, List.copyOf(actions), exit, cols, model.escapeCloses()), null);
+            return new Result(new Page(body(model), WIDTH + 2 + 8, List.copyOf(actions), exit, cols, model.escapeCloses()), null);
         } catch (RuntimeException failure) {
             return new Result(null, Objects.toString(failure.getMessage(), "layout failed"));
         }
     }
 
     private Component decoration(String key, String color) {
-        return Component.translatable(PREFIX + key, "").font(Key.key("ultitools:panel"))
+        return Component.translatable(PREFIX + key, "").font(Key.key("ultitools:" + FONT))
                 .color(theme.colors().get(color)).shadowColor(ShadowColor.none()).decoration(TextDecoration.BOLD, false);
     }
 
@@ -67,9 +67,9 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
         return sprites;
     }
 
-    static ObjectContents sprite(String name) {
+    static @Nullable ObjectContents sprite(String name) {
         String type = SPRITES.getProperty(name);
-        if (type == null) throw new IllegalArgumentException("no static sprite");
+        if (type == null) return null;
         return ObjectContents.sprite(Key.key("minecraft:" + type + "s"), Key.key("minecraft:" + type + "/" + name));
     }
 
@@ -79,10 +79,15 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
             case UiIcon.Head head -> ObjectContents.playerHead(head.playerId());
             case UiIcon.Item item -> sprite(item.material().name().toLowerCase(Locale.ROOT));
         };
-        return Component.object(object).append(Component.space());
+        return object == null ? Component.empty() : Component.object(object).append(Component.space());
     }
 
     private PanelText read(Component component) { return PanelText.read(component, widths); }
+
+    private Component render(PanelText text) {
+        var value = text.render();
+        return text.halves()%2 == 0 ? value : value.append(decoration("half", "panel"));
+    }
 
     private Component body(DialogModel model) {
         var lines = new ArrayList<PanelText>();
@@ -93,28 +98,29 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
             if (lines.size() > 128) throw new IllegalArgumentException("too many lines");
         }
         if (lines.size() > 128) throw new IllegalArgumentException("too many lines");
-        int iconWidth = model.icon() == null ? 0 : 12;
+        var icon = icon(model.icon());
+        int iconWidth = icon.equals(Component.empty()) ? 0 : 12;
         var full = read(model.title());
         var title = full.clip(278-iconWidth, widths);
-        var heading = title.render().colorIfAbsent(theme.colors().get("text"));
+        var heading = render(title).colorIfAbsent(theme.colors().get("text"));
         if (title != full) heading = heading.hoverEvent(HoverEvent.showText(model.title()));
         var result = Component.text().append(decoration("top", "border"), decoration("pad", "panel"),
-                decoration(lines.isEmpty() ? "END" : "BODY", "panel"), icon(model.icon()), heading,
-                space(286-iconWidth-title.width()));
+                decoration(lines.isEmpty() ? "END" : "BODY", "panel"), icon, heading,
+                space(295-iconWidth-title.width()));
         for (int i = 0; i < lines.size(); i++) {
             var line = lines.get(i);
             result.append(Component.newline(), decoration(i+1 == lines.size() ? "END" : "BODY", "panel"),
-                    line.render().colorIfAbsent(theme.colors().get("text")), space(286-line.width()));
+                    render(line).colorIfAbsent(theme.colors().get("text")), space(295-line.width()));
         }
         return result.build();
     }
 
     private Action action(DialogModel.Button button, int cols, int column, int count, boolean last) {
         int w = buttonWidth(cols);
-        int available = w-16-(button.icon() == null ? 0 : 12);
+        var icon = icon(button.icon());
+        int available = w-16-(icon.equals(Component.empty()) ? 0 : 12);
         var full = read(button.label());
         var suffix = read(button.detail() == null ? Component.empty() : button.detail());
-        if (button.tooltip() != null) read(button.tooltip());
         var detail = suffix.clip(available/2, widths);
         int gap = button.detail() == null ? 0 : 10;
         var label = full.clip(available-detail.width()-gap, widths);
@@ -127,11 +133,11 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
         }
         var result = Component.text().append(decoration(bandKey(cols, column, count, last), "panel"),
                 decoration("b"+cols, button.tone().name().toLowerCase(Locale.ROOT)),
-                space(8-w/2), icon(button.icon()), label.render().colorIfAbsent(theme.colors().get("text")));
+                space(8-w/2), icon, render(label).colorIfAbsent(theme.colors().get("text")));
         int remaining = available-label.width()-detail.width();
         if (button.detail() != null) {
-            result.append(Component.text(" \u00b7 "), space(remaining-gap),
-                    detail.render().colorIfAbsent(theme.colors().get("secondary")));
+            result.append(Component.text(" \u00b7 ", theme.colors().get("secondary")), space(remaining-gap),
+                    render(detail).colorIfAbsent(theme.colors().get("secondary")));
             remaining = 0;
         }
         result.append(space(remaining+8-w/2));

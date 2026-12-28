@@ -17,6 +17,7 @@ public record PanelPack(byte[] bytes, String sha1) {
     public static final int VERSION = 1;
     public static final String FILE_NAME = "ultitools-dialog-panel-" + VERSION + ".zip";
     static final String PREFIX = "ultitools.p" + VERSION + ".";
+    static final String FONT = "panel" + VERSION;
     static final int WIDTH = 302;
     private static final String ROOT = "assets/ultitools/";
     private static final Gson JSON = new Gson();
@@ -27,12 +28,14 @@ public record PanelPack(byte[] bytes, String sha1) {
     public static PanelPack generate() throws IOException {
         var files = new TreeMap<String, byte[]>();
         var providers = new ArrayList<Object>();
-        var advances = new TreeMap<String, Integer>();
+        var advances = new TreeMap<String, Number>();
         var lang = new TreeMap<String, String>();
         for (int n = -WIDTH; n <= WIDTH; n++) {
             advances.put(move(n), n);
             lang.put(PREFIX + n, move(n));
         }
+        advances.put(move(WIDTH+1), 0.5);
+        lang.put(PREFIX + "half", move(WIDTH+1));
         providers.add(new TreeMap<>(Map.of("type", "space", "advances", advances)));
         for (Tile tile : Tile.values()) {
             for (int size : List.of(1, 8, 64)) {
@@ -42,12 +45,12 @@ public record PanelPack(byte[] bytes, String sha1) {
                         "height", tile.height, "ascent", tile.ascent, "chars", List.of(tile.glyph(size)))));
             }
         }
-        files.put(ROOT + "font/panel.json", json(Map.of("providers", providers)));
-        // Origin of a body line is four pixels inside the panel. Keep peak advance below WIDTH.
-        lang.put(PREFIX + "top", move(-151) + Tile.LINE.strip(WIDTH) + move(-151) + "\n");
-        lang.put(PREFIX + "pad", move(-151) + Tile.BODY.strip(WIDTH) + move(-151) + "\n");
+        files.put(ROOT + "font/" + FONT + ".json", json(Map.of("providers", providers)));
+        // Each line advances 304, including the peak before the final bitmap backstep.
+        lang.put(PREFIX + "top", move(1) + Tile.LINE.strip(WIDTH) + move(1) + "\n");
+        lang.put(PREFIX + "pad", move(1) + Tile.BODY.strip(WIDTH) + move(1) + "\n");
         for (var tile : List.of(Tile.BODY, Tile.END))
-            lang.put(PREFIX + tile, move(-4) + tile.strip(WIDTH) + move(-290));
+            lang.put(PREFIX + tile, move(1) + tile.strip(WIDTH) + move(-294));
         for (int cols = 1; cols <= 3; cols++) {
             int w = buttonWidth(cols);
             lang.put(PREFIX + "b" + cols, move(1-w/2) + Tile.FACE.strip(w-2) + move(w/2-w+1));
