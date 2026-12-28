@@ -568,7 +568,7 @@ public class SystemLogHandler extends Handler {
      */
     public void addEnabledLevel(String level) {
         if (level != null) {
-            enabledLevels.add(level.toLowerCase());
+            enabledLevels.add(level.toLowerCase(Locale.ROOT));
             syncHandlerLevelWithEnabledLevels();
         }
     }
@@ -578,7 +578,7 @@ public class SystemLogHandler extends Handler {
      */
     public void removeEnabledLevel(String level) {
         if (level != null) {
-            enabledLevels.remove(level.toLowerCase());
+            enabledLevels.remove(level.toLowerCase(Locale.ROOT));
             syncHandlerLevelWithEnabledLevels();
         }
     }

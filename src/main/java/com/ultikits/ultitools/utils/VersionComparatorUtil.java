@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import java.math.BigInteger;
+import java.util.Locale;
 import java.util.Comparator;
 
 /**
@@ -156,7 +157,7 @@ public final class VersionComparatorUtil {
      * alpha &lt; beta &lt; rc &lt; SNAPSHOT &lt; (release)
      */
     private static int getPreReleasePriority(String segment) {
-        String lower = segment.toLowerCase();
+        String lower = segment.toLowerCase(Locale.ROOT);
         if (lower.equals("alpha") || lower.startsWith("alpha")) return 1;
         if (lower.equals("beta") || lower.startsWith("beta")) return 2;
         if (lower.equals("rc") || lower.startsWith("rc")) return 3;

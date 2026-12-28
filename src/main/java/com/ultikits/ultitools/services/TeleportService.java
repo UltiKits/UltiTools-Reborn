@@ -113,7 +113,7 @@ public interface TeleportService extends BaseService {
      * Gets the player's location before their last successful teleport through this service.
      *
      * @param uuid player uuid
-     * @return last teleport location
+     * @return a copy of the last teleport location, or empty if none is recorded
      */
     Optional<Location> getLastTeleportLocation(UUID uuid);
 }

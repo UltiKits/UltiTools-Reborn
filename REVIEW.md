@@ -68,6 +68,9 @@ Evidence rules:
 Each line: trigger → decision → source. Do not report these again unless the PR changes the
 behaviour described. `COMPATIBILITY.md` links point to the section that documents the case.
 
+- Nesting messages inside other messages → rendering work roughly doubles per level for ordinary messages and can quadruple per level for nested `ConfigText` values using `<name>` tags. The result remains correct → [#2161](https://github.com/UltiKits/UltiTools-Reborn/issues/2161).
+- Moving the server clock far backwards → an active `@CmdCD` cooldown lasts longer by the same amount. A rollback past the expiry time can reactivate an expired entry before the next cleanup (every 6,000 ticks). Rejoining clears the cooldown → [#2117](https://github.com/UltiKits/UltiTools-Reborn/issues/2117).
+- A full disk or crash during first extraction of a module's `res` file → a partial file may remain. Write failures are logged. Delete the partial file and restart to extract it again → [#2104](https://github.com/UltiKits/UltiTools-Reborn/issues/2104).
 - A formal push with two cold cache prefixes leaves a partial cache that masks the test cache during a later outage → documented recovery in [CI recovery and limitations](PROJECT.md#ci-recovery-and-limitations) → [#1766](https://github.com/UltiKits/UltiTools-Reborn/pull/1766).
 - A direct redirect alias starts with a literal `/` and completion parses from cursor zero → documented loss of one slash in the completion label, with the replacement range preserved → [#1654](https://github.com/UltiKits/UltiTools-Reborn/pull/1654).
 - A server crash during an expansion download leaves an incomplete JAR at the final path that UltiTools keeps after restart → known limitation documented in [FEATURES.md](FEATURES.md#boot-sequence-and-listeners), not a defect → [#1565](https://github.com/UltiKits/UltiTools-Reborn/pull/1565).
@@ -107,6 +110,7 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - Behaviour on Paper or SnakeYAML versions other than Paper 26.3 build 258 → not promised, not planned → [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
 - Test state isolation under parallel test execution → not planned while each Surefire JVM runs its test classes sequentially (forked JVMs share no static state; they do share the working directory and `target/`) → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
 - Class-shaped status text or a bare tagged label followed directly by manually printed stack frames → `assertNoErrors()` groups transcript text without exception metadata; documented header and allow-list limitations → [Real-server test kit](COMPATIBILITY.md#real-server-test-kit-experimental).
+- An economy request before provider registration uses the caller's one warning for the session → documented in [Commands and economy (7.14.1)](COMPATIBILITY.md#commands-and-economy-7141).
 
 [C2]: COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700
 [C3]: COMPATIBILITY.md#chest-backend-known-limitations-as-of-700

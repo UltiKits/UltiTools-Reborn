@@ -38,7 +38,7 @@ import org.java_websocket.drafts.Draft_6455;
 import org.java_websocket.enums.Role;
 import org.java_websocket.handshake.HandshakeImpl1Server;
 import org.java_websocket.handshake.ClientHandshake;
-import org.java_websocket.server.WebSocketServer;
+import com.ultikits.ultitools.stub.TestWebSocketServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -63,7 +63,7 @@ class AgentConnectionLoopbackTest {
 
     private ScheduledExecutorService scheduler;
     private RawGateway raw;
-    private WebSocketServer ws;
+    private TestWebSocketServer ws;
     private AgentConnection connection;
     private final Recorder recorder = new Recorder();
     private final List<String> logs = new CopyOnWriteArrayList<>();
@@ -469,7 +469,7 @@ class AgentConnectionLoopbackTest {
     }
 
     /** A Java-WebSocket server on 127.0.0.1 whose behaviour is given per connection. */
-    static class LoopbackServer extends WebSocketServer {
+    static class LoopbackServer extends TestWebSocketServer {
         final CountDownLatch started = new CountDownLatch(1);
         final List<String> authorizations = new CopyOnWriteArrayList<>();
         final List<Long> openedAt = new CopyOnWriteArrayList<>();
