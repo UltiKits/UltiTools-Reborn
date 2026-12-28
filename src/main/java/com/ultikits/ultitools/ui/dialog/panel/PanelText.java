@@ -10,10 +10,11 @@ import org.jetbrains.annotations.ApiStatus;
 
 @ApiStatus.Internal
 record PanelText(List<Glyph> glyphs) {
+    private static final String TABLE = loadTable();
+    private static final String CLOSING = "\uff0c\u3002\u3001\uff1b\uff1a\uff1f\uff01\uff09\u300d\u300f\u201d\u2019\u2026";
+
     @ApiStatus.Internal
     record Glyph(char ch, Style style, int halves) {}
-
-    private static final String TABLE = loadTable();
 
     static IntUnaryOperator defaults() {
         return cp -> TABLE.charAt(cp) - (TABLE.charAt(cp) >= '@' ? '@' : '0');
@@ -40,15 +41,19 @@ record PanelText(List<Glyph> glyphs) {
         if (style.font() != null || style.hasDecoration(TextDecoration.OBFUSCATED)
                 || style.hoverEvent() != null || style.clickEvent() != null || style.insertion() != null)
             throw new IllegalArgumentException("custom font or interactive text");
-        for (int i = 0; i < text.content().length(); i++) {
-            char c = text.content().charAt(i);
+        appendText(text.content(), style, widths, out);
+        for (var child : value.children()) collect(child, style, widths, out, depth+1);
+    }
+
+    private static void appendText(String content, Style style, IntUnaryOperator widths, List<Glyph> out) {
+        for (int i = 0; i < content.length(); i++) {
+            char c = content.charAt(i);
             int w = c == '\n' ? 0 : widths.applyAsInt(c);
             if (out.size() >= 8192 || c != '\n' && (w <= 0 || w > 16 || Character.getType(c) == Character.PRIVATE_USE))
                 throw new IllegalArgumentException("unknown width or oversized content");
             int bold = TABLE.charAt(c) >= '@' ? 1 : 2;
             out.add(new Glyph(c, style, 2*w + (style.hasDecoration(TextDecoration.BOLD) ? bold : 0)));
         }
-        for (var child : value.children()) collect(child, style, widths, out, depth+1);
     }
 
     int halves() { return glyphs.stream().mapToInt(Glyph::halves).sum(); }
@@ -81,9 +86,18 @@ record PanelText(List<Glyph> glyphs) {
         return new PanelText(result);
     }
 
+    private int breakBefore(int start, int candidate) {
+        int end = candidate;
+        while (end > start && CLOSING.indexOf(glyphs.get(end).ch) >= 0) end--;
+        // A punctuation run longer than a line still needs a hard break.
+        return end > start ? end : candidate;
+    }
+
     List<PanelText> wrap(int limit) {
         var lines = new ArrayList<PanelText>();
-        int start = 0, split = 0, used = 0;
+        int start = 0;
+        int split = 0;
+        int used = 0;
         for (int i = 0; i < glyphs.size(); i++) {
             var glyph = glyphs.get(i);
             if (glyph.ch == '\n') {
@@ -91,7 +105,9 @@ record PanelText(List<Glyph> glyphs) {
                 start = i+1;
                 used = 0;
             } else if ((used += glyph.halves) > 2*limit) {
-                int end = split > start ? split : i;
+                if (i == start) throw new IllegalArgumentException("glyph exceeds line width");
+                int end = breakBefore(start, split > start ? split : i);
+                split = end;
                 lines.add(new PanelText(glyphs.subList(start, end)));
                 start = end;
                 i = end-1;

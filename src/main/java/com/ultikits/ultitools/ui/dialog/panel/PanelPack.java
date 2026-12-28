@@ -27,9 +27,18 @@ public record PanelPack(byte[] bytes, String sha1) {
 
     public static PanelPack generate() throws IOException {
         var files = new TreeMap<String, byte[]>();
+        var lang = new TreeMap<String, String>();
+        addFont(files, lang);
+        addBands(lang);
+        files.put(ROOT + "lang/en_us.json", json(lang));
+        files.put("pack.mcmeta", json(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
+                "min_format", 90, "max_format", 9999)))));
+        return archive(files);
+    }
+
+    private static void addFont(Map<String, byte[]> files, Map<String, String> lang) throws IOException {
         var providers = new ArrayList<Object>();
         var advances = new TreeMap<String, Number>();
-        var lang = new TreeMap<String, String>();
         for (int n = -WIDTH; n <= WIDTH; n++) {
             advances.put(move(n), n);
             lang.put(PREFIX + n, move(n));
@@ -46,6 +55,9 @@ public record PanelPack(byte[] bytes, String sha1) {
             }
         }
         files.put(ROOT + "font/" + FONT + ".json", json(Map.of("providers", providers)));
+    }
+
+    private static void addBands(Map<String, String> lang) {
         // Each line advances 304, including the peak before the final bitmap backstep.
         lang.put(PREFIX + "top", move(1) + Tile.LINE.strip(WIDTH) + move(1) + "\n");
         lang.put(PREFIX + "pad", move(1) + Tile.BODY.strip(WIDTH) + move(1) + "\n");
@@ -69,9 +81,9 @@ public record PanelPack(byte[] bytes, String sha1) {
                 }
             }
         }
-        files.put(ROOT + "lang/en_us.json", json(lang));
-        files.put("pack.mcmeta", json(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
-                "min_format", 90, "max_format", 9999)))));
+    }
+
+    private static PanelPack archive(Map<String, byte[]> files) throws IOException {
         var out = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(out)) {
             for (var file : files.entrySet()) {
@@ -90,8 +102,9 @@ public record PanelPack(byte[] bytes, String sha1) {
         }
         byte[] bytes = out.toByteArray();
         try {
-            // Minecraft's resource pack identifier, not an authentication mechanism.
-            return new PanelPack(bytes, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(bytes)));
+            // Minecraft requires SHA-1 for the resource pack identifier. It provides no authentication.
+            var digest = MessageDigest.getInstance("SHA-1"); // nosemgrep
+            return new PanelPack(bytes, HexFormat.of().formatHex(digest.digest(bytes)));
         } catch (NoSuchAlgorithmException ex) {
             throw new IOException(ex);
         }
@@ -108,16 +121,18 @@ public record PanelPack(byte[] bytes, String sha1) {
     @ApiStatus.Internal
     private enum Tile {
         LINE(9, 7), BODY(9, 7), END(23, 7), FACE(18, 12), ROW(22, 13), LAST(20, 13), JOIN(2, -7);
-        final int height, ascent;
+        final int height;
+        final int ascent;
         Tile(int height, int ascent) { this.height = height; this.ascent = ascent; }
 
         String glyph(int size) { return Character.toString(0xe400 + ordinal()*80 + size); }
 
         String strip(int width) {
+            int remaining = width;
             var text = new StringBuilder();
             for (int size : List.of(64, 8, 1)) {
-                text.append((glyph(size) + move(-1)).repeat(width / size));
-                width %= size;
+                text.append((glyph(size) + move(-1)).repeat(remaining / size));
+                remaining %= size;
             }
             return text.toString();
         }

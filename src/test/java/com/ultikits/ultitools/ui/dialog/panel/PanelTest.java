@@ -17,6 +17,22 @@ import static net.kyori.adventure.text.Component.text;
 import org.junit.jupiter.api.Test;
 
 class PanelTest {
+    private final PanelTheme theme = PanelTheme.read(Map.of(), message -> fail(message));
+    private final PanelLayout layout = new PanelLayout(theme);
+    private final Map<Character, Double> advances = new HashMap<>();
+    private JsonObject language;
+
+    @Test void wrapKeepsClosingPunctuationWithItsPredecessor() {
+        for (char mark : "，。、；：？！）」』”’…".toCharArray()) {
+            var lines = PanelText.read(text("甲乙丙" + mark), layout.widths()).wrap(27);
+            assertEquals(List.of("甲乙", "丙" + mark), lines.stream().map(line -> visible(line.render())).toList());
+        }
+        var run = "甲乙丙" + "。".repeat(100);
+        var lines = PanelText.read(text(run), layout.widths()).wrap(27);
+        assertTrue(lines.stream().allMatch(line -> line.width() <= 27 && line.width() > 0));
+        assertEquals(run, String.join("", lines.stream().map(line -> visible(line.render())).toList()));
+    }
+
     @Test void reproducible() throws Exception {
         var pack = PanelPack.generate();
         assertArrayEquals(pack.bytes(), PanelPack.generate().bytes());
@@ -25,11 +41,6 @@ class PanelTest {
         assertEquals(Map.of(1, "7faf19ec20e1f82d9515ae03cc8d9fac34a2ed6c").get(PanelPack.VERSION), pack.sha1());
         java.nio.file.Files.write(java.nio.file.Path.of("target", PanelPack.FILE_NAME), pack.bytes());
     }
-
-    private final PanelTheme theme = PanelTheme.read(Map.of(), message -> fail(message));
-    private final PanelLayout layout = new PanelLayout(theme);
-    private final Map<Character, Double> advances = new HashMap<>();
-    private JsonObject language;
 
     private void loadPack() throws Exception {
         var entries = new HashMap<String, byte[]>();
@@ -73,7 +84,8 @@ class PanelTest {
     }
 
     private void measure(Component value, int width, boolean body) {
-        double x = 0, peak = 0;
+        double x = 0;
+        double peak = 0;
         for (var c : value.iterable(ComponentIteratorType.DEPTH_FIRST)) {
             if (c instanceof TranslatableComponent t) {
                 for (char glyph : language.get(t.key()).getAsString().toCharArray()) {
