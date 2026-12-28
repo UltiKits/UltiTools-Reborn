@@ -33,6 +33,84 @@ class EventBusBacklogTest {
     private static class Block extends ModuleEvent {}
     private static class Delivery extends ModuleEvent {}
 
+    private static class BukkitOnly extends ModuleEvent implements org.bukkit.event.Cancellable {
+        private boolean cancelled;
+        @Override public boolean isCancelled() { return cancelled; }
+        @Override public void setCancelled(boolean value) { cancelled = value; }
+    }
+
+    private static class Both extends BukkitOnly implements Cancellable {}
+
+    private static final class Warnings extends Handler implements AutoCloseable {
+        private final Logger logger = Logger.getLogger(EventBus.class.getName());
+        private final List<String> lines = new ArrayList<>();
+        Warnings() { logger.addHandler(this); }
+        @Override public void publish(LogRecord record) {
+            if (Level.WARNING.equals(record.getLevel())) {
+                lines.add(record.getMessage());
+            }
+        }
+        @Override public void flush() { /* No buffering. */ }
+        @Override public void close() { logger.removeHandler(this); }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void linkageErrorIsAttributedWithoutInterruptingDelivery(boolean async) {
+        var calls = new AtomicInteger();
+        bus.subscribe(Delivery.class, EventPriority.LOW, false, "Broken", event -> {
+            throw new NoSuchMethodError("optional library");
+        });
+        bus.subscribe(Delivery.class, event -> calls.incrementAndGet());
+        try (var warnings = new Warnings()) {
+            if (async) {
+                bus.publishAsync(new Delivery());
+                bus.shutdown();
+            } else {
+                bus.publish(new Delivery());
+            }
+            assertThat(calls).hasValue(1);
+            assertThat(warnings.lines).singleElement().asString().contains("Broken");
+        }
+    }
+
+    @Test
+    void latePublicationNamesTheDiscardedEventAndDoesNotRunInline() {
+        var calls = new AtomicInteger();
+        bus.subscribe(Delivery.class, event -> calls.incrementAndGet());
+        bus.shutdown();
+        try (var warnings = new Warnings()) {
+            bus.publishAsync(new Block());
+            assertThat(warnings.lines).isEmpty();
+            bus.publishAsync(new Delivery());
+            bus.publishAsync(new Delivery());
+            assertThat(warnings.lines).singleElement().asString().contains(Delivery.class.getName());
+            assertThat(calls).hasValue(0);
+            bus.publish(new Delivery());
+            assertThat(calls).hasValue(1);
+        }
+    }
+
+    @Test
+    void bukkitOnlyCancellationWarnsOnceWithoutChangingDispatch() {
+        var calls = new AtomicInteger();
+        try (var warnings = new Warnings()) {
+            bus.subscribe(BukkitOnly.class, EventPriority.NORMAL, true, null, event -> calls.incrementAndGet());
+            bus.subscribe(BukkitOnly.class, event -> calls.incrementAndGet());
+            bus.subscribe(Both.class, EventPriority.NORMAL, true, null, event -> calls.incrementAndGet());
+            assertThat(warnings.lines).singleElement().asString()
+                    .contains(BukkitOnly.class.getName(), Cancellable.class.getName());
+            var event = new BukkitOnly();
+            event.setCancelled(true);
+            bus.publish(event);
+            assertThat(calls).hasValue(2);
+            var both = new Both();
+            both.setCancelled(true);
+            bus.publish(both);
+            assertThat(calls).hasValue(3);
+        }
+    }
+
     @AfterEach
     void cleanUp() {
         gate.countDown();
@@ -104,42 +182,24 @@ class EventBusBacklogTest {
         MockBukkitHelper.ensureCleanState();
         MockBukkit.mock();
         occupyWorkers(260);
-        var logger = Logger.getLogger(EventBus.class.getName());
-        List<String> warnings = new ArrayList<>();
-        var capture = new Handler() {
-            @Override public void publish(LogRecord record) {
-                if (Level.WARNING.equals(record.getLevel())) {
-                    warnings.add(record.getMessage());
-                }
-            }
-            @Override public void flush() {
-                // publish() writes directly to the list.
-            }
-            @Override public void close() {
-                // This in-memory handler owns no resources.
-            }
-        };
-        logger.addHandler(capture);
         var thread = new AtomicReference<Thread>();
         var received = new CountDownLatch(3);
         bus.subscribe(Delivery.class, event -> {
             thread.set(Thread.currentThread());
             received.countDown();
         });
-        try {
+        try (var warnings = new Warnings()) {
             bus.publishAsync(new Delivery());
             bus.publishAsync(new Delivery());
             assertThat(thread).hasNullValue();
             assertThat(pool().getQueue()).hasSize(258);
-            assertThat(warnings).singleElement().asString().contains("257");
+            assertThat(warnings.lines).singleElement().asString().contains("257");
             Thread publisher = Thread.startVirtualThread(() -> bus.publishAsync(new Delivery()));
             publisher.join();
             assertThat(thread).hasValue(publisher);
             gate.countDown();
             assertThat(received.await(3, TimeUnit.SECONDS)).isTrue();
             assertThat(thread.get()).isNotSameAs(Thread.currentThread()).isNotSameAs(publisher);
-        } finally {
-            logger.removeHandler(capture);
         }
     }
 
@@ -221,7 +281,10 @@ class EventBusBacklogTest {
         for (int i = 0; i < 10_000; i++) {
             bus.publishAsync(new Delivery());
         }
-        bus.shutdown();
+        try (var warnings = new Warnings()) {
+            bus.shutdown();
+            assertThat(warnings.lines).singleElement().asString().contains(Delivery.class.getName());
+        }
         bus.publishAsync(new Delivery());
         assertThat(pool().getQueue()).isEmpty();
         assertThat(calls).hasValue(0);

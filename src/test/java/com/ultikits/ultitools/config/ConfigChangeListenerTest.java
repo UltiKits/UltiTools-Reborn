@@ -65,6 +65,15 @@ class ConfigChangeListenerTest {
         }
     }
 
+    @Test
+    void missingClassInListenerDoesNotStopNotifications() {
+        var later = new AtomicBoolean();
+        config.addChangeListener(cfg -> { throw new NoClassDefFoundError("OptionalPlugin"); });
+        config.addChangeListener(cfg -> later.set(true));
+        config.triggerNotify();
+        assertTrue(later.get());
+    }
+
     @BeforeEach
     void setUp() {
         config = new TestConfigEntity();
