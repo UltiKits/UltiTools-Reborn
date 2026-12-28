@@ -3,6 +3,8 @@ package com.ultikits.ultitools.interfaces.impl.data.json;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
@@ -10,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.google.common.collect.MapMaker;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 
@@ -22,7 +25,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
  * opens the table ({@link #shared}), {@link #text} also holds the members of the row that its own class does not know:
  * a save replaces the members that the saving class writes and keeps the others. The saved members go last, so a class
  * that reads one field under two names finds the value that was stored last. While only one class uses the table there
- * are no texts, and a row is written as that class writes it.
+ * are no texts. In either case, unknown enum names survive until explicitly replaced.
  * <p>
  * <b>Locks.</b> A thread takes the table lock ({@link JsonLockTable}) and then the checkpoint mutex, or the table lock,
  * then the commit gate, then the visibility lock. It loads no table and waits for no lock inside the store's operator
@@ -59,6 +62,9 @@ final class JsonTable {
 
     private final Map<Object, String> texts = new MapMaker().weakKeys().makeMap();
 
+    final Map<Object, Map<String, JsonElement>> unknownNames = new MapMaker().weakKeys().makeMap();
+    final Set<String> reportedNames = new HashSet<>();
+
     JsonTable(String name) {
         this.name = name;
     }
@@ -71,7 +77,28 @@ final class JsonTable {
     /** The JSON text that a journal record and the row's file hold for {@code row}. */
     String text(Object row) {
         String text = shared ? texts.get(row) : null;
-        return text == null ? SimpleJsonDataOperator.GSON.toJson(row) : text;
+        if (text != null) {
+            return text;
+        }
+        var names = unknownNames.get(row);
+        if (names == null) {
+            return SimpleJsonDataOperator.GSON.toJson(row);
+        }
+        JsonObject tree = SimpleJsonDataOperator.TREES.toJsonTree(row).getAsJsonObject();
+        names.forEach(tree::add);
+        return SimpleJsonDataOperator.GSON.toJson(tree);
+    }
+
+    void keepNames(Object row, Object before, String column) {
+        var names = unknownNames.get(before);
+        if (names != null) {
+            JsonObject own = SimpleJsonDataOperator.TREES.toJsonTree(row).getAsJsonObject();
+            var kept = new LinkedHashMap<>(names);
+            kept.keySet().removeIf(key -> key.equals(column) || (own.has(key) && !own.get(key).isJsonNull()));
+            if (!kept.isEmpty()) {
+                unknownNames.put(row, kept);
+            }
+        }
     }
 
     /**
@@ -113,6 +140,7 @@ final class JsonTable {
      *               write the field under another name, so the members whose value changed are replaced too.
      */
     void keepText(Object row, Object previous, Object before, String column) {
+        keepNames(row, before, column);
         if (!shared) {
             return;
         }
@@ -132,6 +160,7 @@ final class JsonTable {
                 text.add(member, own.get(member));
             }
         }
+        unknownNames.getOrDefault(row, Map.of()).forEach(text::add);
         texts.put(row, SimpleJsonDataOperator.GSON.toJson(text));
     }
 }

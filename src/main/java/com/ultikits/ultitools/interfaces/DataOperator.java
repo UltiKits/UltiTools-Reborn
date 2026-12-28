@@ -316,6 +316,7 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * <p>
      * As of 7.8.0, on text columns mapped to {@code String}, the built-in operators write finite numbers
      * and enums in the same text form used by {@link WhereCondition}. Existing data is unchanged.
+     * As of 7.14.1, they refuse a value that could not be read back into the field.
      *
      * @param column Column name
      * @param value  New value
@@ -359,6 +360,8 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
 
     /**
      * Update data record by object. It will not update the fields that the incoming entity does not have.
+     * As of 7.14.1, the built-in operators keep a stored enum name that the class does not declare while
+     * the field is null. To clear it, use {@link #update(String, Object, Object)} with null and read the entity again.
      *
      * @param obj Data record
      * @throws IllegalAccessException Please refer{@link IllegalAccessException}

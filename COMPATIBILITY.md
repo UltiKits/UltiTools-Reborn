@@ -938,6 +938,54 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Storage (7.14.1)
 
+- As of 7.14.1, saving a row keeps an enum name that the running version does not know (#2095). This can happen after
+  a downgrade or when a module or plugin removes or renames a constant.
+  - The field still reads as `null`. Before, the next save of the whole row replaced the name with `null` without a message.
+    On JSON, `update(column, value, id)` of another column did too. Now `update`, `updateCounted`, `updateIf`, `updateAll`
+    and `modify` write the stored text back while the field is `null`. So does an `insert` of an entity that was read and
+    deleted before. A warning names the table, the row, the field and the text, once per field and text, up to 20 times
+    per table until the store closes. If the field has a name like that of a secret, the warning does not contain the text.
+  - On SQLite and MySQL this holds for the instance that was read, in the database it was read from. A new instance with
+    the same id, including a copy, writes `null` as before.
+  - The stores do not keep names inside a list, map or nested object, or when the field, enum or entity uses `@JsonAdapter`.
+  - On JSON, a `@Unique` that contains such a field does not check the row, as for any `null`. If the older version stores a
+    row that repeats the value, the newer version refuses to open the table until one of the rows is changed.
+  - **Operators:** nothing to do. The names are there again when you return to a version that knows them.
+  - **Module authors and external plugin developers:** saving a row no longer clears such a field. Call
+    `update(column, null, id)` and read the entity again. Also read it again before saving if a write did not take effect
+    (including a rollback or a failed condition), or before deleting and reinserting a cleared JSON row. Reusing the old
+    instance can lose the original name on SQL or restore it on JSON. After renaming a constant, keep the old name with
+    `@SerializedName(value = "NEW_NAME", alternate = "OLD_NAME")`.
+- As of 7.14.1, on `datasource.type: json`, a row with a whole number outside the range of its `byte`, `short`, `int` or `long`
+  field counts as unreadable (#2218). Before, the number could change silently. An `int` field read 2147483653 as
+  -2147483643, and the next save stored that. Now the log names the file and the field, `getById` returns `null`, lists skip
+  the row, `unreadableIds()` has its id, an `insert` with that id throws `DataAccessException`, an update writes nothing, and
+  the file stays as it is. This includes numbers inside lists, maps and objects. Fractions are truncated toward zero
+  before the range check.
+  - **Operators:** if the log names such a file, do not delete it. Stop the server and correct the number, or go back to the
+    version of the module or plugin that stored it. A number that an earlier version already changed cannot be recovered.
+  - **Module authors and external plugin developers:** do not narrow a field, for example from `long` to `int`, while stored
+    rows can hold larger numbers. Check `unreadableIds()` before you create a missing row.
+- As of 7.14.1, a SQLite or MySQL row whose value does not fit its field throws `DataAccessException` (`ULTI-3007`) that names
+  the table, the row and, when identifiable, the field (#2097). The original conversion exception, such as
+  `JsonSyntaxException`, is now the cause. Previously it escaped directly. A read that includes the row fails as a whole.
+  This also covers mapped `byte` and `short` fields that previously wrapped positive numbers such as 200 and 40000
+  to negative values.
+  - **Operators:** correct the value in the database.
+  - **Module authors and external plugin developers:** catch `DataAccessException` instead of Gson's exceptions.
+    `update(column, value, id)` can repair the value, and `del` with a condition on `id` can delete the row, because neither
+    reads it. `deleteById` reads the row and fails.
+- As of 7.14.1, `update(column, value, id)` and its counted form refuse a value that could not be read back into the field, with
+  `DataAccessException` (`ULTI-3007`) and nothing written. Examples are 2147483648 for an `int` field, a name that the enum does
+  not have, or a JSON object for a list. Before, SQLite and MySQL stored it, and later reads of the row failed or,
+  for an enum name, gave `null`. JSON stored another number or `null`, or threw Gson's exception. The message gives the
+  type of the supplied value and omits its contents. On JSON, updating a field renamed by `@SerializedName` now changes
+  the field. Before, the counted form returned 1 and changed nothing unless the Java name was one of the alternates.
+  - **Operators:** nothing to do.
+  - **Module authors and external plugin developers:** pass a value of the field's type. The SQL check skips conversions made
+    by the driver or database. For example, on MySQL it checks strings and numbers for variable-length text and JSON
+    columns. For other columns it checks only whole numbers passed to numeric fields.
+
 #### Configuration (7.14.1)
 
 - As of 7.14.1, a missing class or incompatible library in a configuration change listener logs a warning

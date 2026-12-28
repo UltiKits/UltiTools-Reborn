@@ -78,6 +78,8 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - A module refused after its early bootstrap hook ran keeps that start's enchantment, tag or data-pack contributions; a failed hook is not a class sandbox → documented limitation → [Two-stage Paper startup and known limitations][C2].
 - Code that relies on a server plugin it did not declare in `depend`/`softdepend` → not supported, by design → [Two-stage Paper startup and known limitations][C2].
 - Another plugin un-cancels a framework chest click (`setCancelled(false)` / `setResult(ALLOW)`) and duplicates display copies; number-key or Shift moves ignored during a pending redraw → documented limitation → [Chest backend known limitations][C3].
+- An unknown enum name inside a list, a map or a nested object is lost on save → documented limitation → [Storage (7.14.1)](COMPATIBILITY.md#storage-7141).
+- Reusing an entity after a failed or rolled-back enum write, or reinserting it after clearing the name on JSON → read the row again before reuse → [Storage (7.14.1)](COMPATIBILITY.md#storage-7141).
 - Storage-container writes to cursor, player inventory and offhand are not atomic if a server's setter throws → documented limitation → [Chest UI: storage container gestures][C4].
 - A bean creation callback synchronously waits for another thread that must create an unpublished singleton in the same container → documented limitation (deadlock by misuse) → [Bean creation and lifecycle ownership][C5].
 - Exception advice returns `null` (or `defaultValue = "null"`) for a primitive-returning method → documented, `NullPointerException` on unboxing → [Documentation-only notes (7.4)][C6].

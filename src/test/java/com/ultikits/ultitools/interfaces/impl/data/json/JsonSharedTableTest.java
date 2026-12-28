@@ -173,6 +173,28 @@ class JsonSharedTableTest {
         }
     }
 
+    enum OldLabel { SILVER }
+
+    @Table("wallet")
+    static class Earlier extends BaseDataEntity<String> {
+        @Column("label") OldLabel label;
+        @Column("gold") int gold;
+    }
+
+    @Test
+    void theOlderClassKeepsANameOnlyTheNewerOneHas() throws Exception {
+        wallets.insert(Wallet.of("k", 1, "GOLD"));
+        var earlier = open(Earlier.class);
+        Earlier row = earlier.getById("k");
+        assertThat(row.label).isNull();
+        row.gold = 2;
+        earlier.update(row);
+        assertThat(wallets.getById("k").label).isEqualTo("GOLD");
+        restart();
+        assertThat(wallets.getById("k").label).isEqualTo("GOLD");
+        assertThat(wallets.getById("k").gold).isEqualTo(2);
+    }
+
     @BeforeAll
     static void installServer() {
         Server server = mock(Server.class);
@@ -188,7 +210,7 @@ class JsonSharedTableTest {
     private void openStore(Path plugin) throws Exception {
         store = new JsonStore(folder.resolve("unused").toString());
         scope = JsonCheckpointTest.newDataScope("shared-table", plugin.toFile(), Wallet.class, SameWallet.class, Purse.class,
-                Renamed.class, Balance.class, Watched.class, Sparse.class);
+                Renamed.class, Balance.class, Watched.class, Sparse.class, Earlier.class);
         wallets = open(Wallet.class);
     }
 

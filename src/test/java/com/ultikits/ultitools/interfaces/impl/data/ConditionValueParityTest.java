@@ -56,7 +56,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import com.google.gson.JsonSyntaxException;
 import com.google.gson.annotations.SerializedName;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -1211,18 +1210,12 @@ class ConditionValueParityTest {
         }
 
         @Test
-        void sqliteKeepsByteArrayAsBlob() throws SQLException {
+        void sqliteRefusesABlobInAStringField() {
             String id = insert("before", 1.0, null).getId();
             byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
-            operator().update("label", bytes, id);
-            try (var connection = pool.getConnection();
-                 var statement = connection.createStatement();
-                 var rows = statement.executeQuery("SELECT typeof(label), label FROM " + TABLE)) {
-                assertThat(rows.next()).isTrue();
-                assertThat(rows.getString(1)).isEqualTo("blob");
-                assertThat(rows.getBytes(2)).isEqualTo(bytes);
-            }
-            assertThatThrownBy(() -> operator().getById(id)).isInstanceOf(JsonSyntaxException.class);
+            assertThatThrownBy(() -> operator().update("label", bytes, id))
+                    .isInstanceOf(DataAccessException.class).hasNoCause();
+            assertThat(operator().getById(id).getLabel()).isEqualTo("before");
         }
 
         @BeforeEach
@@ -1299,6 +1292,17 @@ class ConditionValueParityTest {
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
     class RealMysql extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
+
+        @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run in the shared storage contract.
+        void storedValuesThatDoNotFit() throws Exception {
+            RelationalTestEngines.dropTableIfExists(pool, "members");
+            try {
+                StoredValueFitTest.mysqlRoundTrip(pool);
+            } finally {
+                RelationalTestEngines.dropTableIfExists(pool, "members");
+            }
+        }
 
         @Table("json_payload")
         static class JsonRow extends BaseDataEntity<String> {
@@ -1689,7 +1693,7 @@ class ConditionValueParityTest {
             assertLabelUpdate(id, Mode.OPEN, "OPEN");
             for (Object value : List.of("hello".getBytes(StandardCharsets.UTF_8), new ArrayList<>(List.of("a", "b")))) {
                 assertThatThrownBy(() -> operator().update("label", value, id))
-                        .isInstanceOf(JsonSyntaxException.class);
+                        .isInstanceOf(DataAccessException.class).hasNoCause();
                 assertThat(operator().getById(id).getLabel()).isEqualTo("OPEN");
             }
         }
