@@ -939,6 +939,47 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
 
 #### Events and listeners (7.14.1)
 
+- As of 7.14.1, the framework skips a listener object already registered with Bukkit under UltiTools. Previously,
+  calling `register(...)` twice for the same instance or registering a scanned `@EventListener` in `registerSelf()`
+  without `manualRegister = true` made each event run twice. Calling `getListenerManager().registerAll(this)` there
+  affected every scanned listener. Previously silent, duplicate requests now log one warning per object naming
+  the owner and listener class. Two hosts sharing one instance still receive no warning for sharing it.
+  - **Operators:** rewards, charges and counters that such a module doubled return to the single amount. If you see the
+    warning, tell the module author. The listener stays active.
+  - **Module authors:** if you see the warning, remove your own call, or set `@EventListener(manualRegister = true)` and
+    register the listener once. If you halved an amount to make up for the second call, restore it. To turn a listener
+    off and on again, call `getListenerManager().unregister(listener)` before `register`. A listener still
+    registered for one event will skip registration for the others. A prior Bukkit registration under
+    UltiTools also counts. A direct Bukkit call after framework registration can still add duplicate handlers.
+  - **External plugin developers:** `UltiToolsAPI.connect(this)` registers scanned `@EventListener` classes under the
+    UltiTools plugin. The framework does not see a registration under your own plugin. If you also call
+    `registerEvents(listener, this)`, each event is still handled twice. Remove that call or set
+    `manualRegister = true` and register the listener yourself.
+- As of 7.14.1, the entry of a `@PlayerCache` field is removed at priority `MONITOR` of `PlayerQuitEvent`. Before, it was
+  removed at `NORMAL`, ahead of every module's and external plugin's listener of that priority, so listeners at `NORMAL`
+  or later found nothing. `PlayerCacheSaver#savePlayerData` still runs at `NORMAL`, before those listeners. Values in
+  `Cooldowns` and `TeleportService#getLastTeleportLocation` can now be read until `MONITOR` too, and a cooldown that a
+  listener at `NORMAL` through `HIGHEST` starts during the quit now ends with it.
+  - **Operators:** no action is needed. Stored data does not change.
+  - **Module authors and external plugin developers:** a quit listener that needs the entry can use any priority below
+    `MONITOR`. Check your quit listeners at `NORMAL`, `HIGH` and `HIGHEST`:
+    - Code that was skipped because the entry was missing now runs. If it stores or pays out what `savePlayerData`
+      already handles, remove one of the two.
+    - A collection still contains the player who is leaving. Skip `event.getPlayer()` when you count who is left.
+    - What such a listener adds or changes is not saved, and is removed with the entry. Before, an added entry stayed in
+      memory after the quit. Make changes that must be saved at `LOW` or `LOWEST`, and keep what must outlive the quit
+      in a field without `@PlayerCache`.
+    - If a quit listener unloads the host before eviction, a shutdown saver such as `@PreDestroy` can still see
+      and save the same entry again. Avoid unloading during quit or make the shutdown save idempotent.
+    - An entry that your `AsyncPlayerPreLoginEvent` listener adds is removed if it arrives before the previous
+      connection reaches cache eviction at `MONITOR`. The risk now extends through `HIGHEST`. Load the entry in
+      `PlayerJoinEvent` or check there that it exists.
+  - `savePlayerData` of a bean with one `saveBeforeRemove = true` field now also finds the player's entries in other
+    `@PlayerCache` fields. Before, some of them were already removed. Check that it does not store them a second time.
+  - A bean with two or more `saveBeforeRemove = true` fields is still cleaned at `NORMAL`, field by field, so its later
+    callbacks find the earlier fields removed, as before. Mark only one field if a quit listener needs the entries. The final
+    cleanup at `MONITOR` also removes entries added after these saves. A removal that fails both times logs twice.
+
 #### Commands and economy (7.14.1)
 
 #### Messages (7.14.1)
@@ -6839,8 +6880,9 @@ apply where described below. The scheduling, session and diagnostic guidance her
   not once per bean.** A bean with N `@PlayerCache(saveBeforeRemove = true)` fields receives N
   callbacks on one quit, even if a previous callback failed; this per-field count is pinned by the
   regression tests. Each callback precedes its own field's removal, so later calls may see earlier
-  fields already cleaned. These are separate field callbacks, not framework retries of a failed
-  save. Keep a bean-wide saver safe to call repeatedly, and use only one save-marked field if that
+  fields already cleaned. As of 7.14.1, see also [Events and listeners](#events-and-listeners-7141).
+  These are separate field callbacks, not framework retries of a failed save.
+  Keep a bean-wide saver safe to call repeatedly, and use only one save-marked field if that
   callback already persists all of the bean's caches; do not rely on a failed save preserving entries.
   The periodic expiry sweep (`PlayerCacheManager.ExpiringPlayerCache`)
   also contains an `Error` from one bean, so the beans after it are still swept. See

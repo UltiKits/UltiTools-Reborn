@@ -111,6 +111,25 @@ class CooldownsInjectionTest {
     }
 
     @Test
+    void aCooldownStillRunsInAnOrdinaryQuitListener() {
+        var mentions = load().mentions();
+        var alice = server.addPlayer("Alice");
+        assertThat(mentions.mention(alice)).isTrue();
+        var seen = new java.util.ArrayList<Duration>();
+        server.getPluginManager().registerEvents(new org.bukkit.event.Listener() {
+            @org.bukkit.event.EventHandler
+            public void quit(org.bukkit.event.player.PlayerQuitEvent event) {
+                seen.add(mentions.remaining(event.getPlayer()));
+            }
+        }, server.getPluginManager().getPlugin("UltiTools"));
+
+        alice.disconnect();
+
+        assertThat(seen).singleElement().satisfies(duration -> assertThat(duration).isPositive());
+        assertThat(mentions.remaining(alice)).isZero();
+    }
+
+    @Test
     void periodicSweepReachesTheInjectedCooldowns() {
         CooldownModule module = load();
         PlayerMock alice = server.addPlayer("Alice");

@@ -266,7 +266,7 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
     }
 
     /**
-     * {@link PlayerCacheSaver} hook: fired by {@link PlayerCacheManager#onPlayerQuit(UUID)}
+     * {@link PlayerCacheSaver} hook: fired by {@link PlayerCacheManager}
      * for the quitting player.
      * <p>
      * As of 7.10.1 this keeps the lock of every call whose body the framework is running or has
