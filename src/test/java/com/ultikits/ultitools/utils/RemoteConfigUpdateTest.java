@@ -855,23 +855,29 @@ class RemoteConfigUpdateTest {
     }
 
     @Test
-    void aLayoutTheWriteGateCannotKeepNamesTheLineToFix() throws Exception {
-        // A trailing space on a line this write does not own is a layout the 6.3.0 gate refuses rather
-        // than normalises; the operator needs the reason, not a sentence that reads like a permission error.
-        Files.write(file, (CONFIG + "note: x   \n").getBytes(StandardCharsets.UTF_8));
-        byte[] before = Files.readAllBytes(file);
+    void panelRefusesToDropAnInlineNoteWhenWritingMultilineText() throws Exception {
+        String before = CONFIG.replace("prefix: \"[Chat]\"", "prefix: # shown on join");
+        Files.writeString(file, before);
+        dispatchUpdate("01JB2Z8Y3K4M5N6P7Q8R9S0TWS", version(),
+                "[{\"key\":\"prefix\",\"value\":\"Hello\\nWorld\"}]");
+        JsonObject reply = payload("config.update.result");
+        assertThat(reply.get("status").getAsString()).isEqualTo("error");
+        assertThat(reply.get("code").getAsString()).isEqualTo("write_denied");
+        assertThat(reply.get("message").getAsString()).contains("prefix");
+        assertThat(Files.readString(file)).isEqualTo(before);
+        assertThat(entity.prefix).isEqualTo("[Chat]");
+    }
 
+    @Test
+    void panelWritePreservesTrailingSpacesOnAnUnrelatedKey() throws Exception {
+        String before = CONFIG + "note: x   \n";
+        Files.writeString(file, before);
         dispatchUpdate("01JB2Z8Y3K4M5N6P7Q8R9S0TWS", version(),
                 "[{\"key\":\"prefix\",\"value\":\"[C]\"}]");
 
-        JsonObject payload = payload("config.update.result");
-        assertThat(payload.get("status").getAsString()).isEqualTo("error");
-        assertThat(payload.get("code").getAsString()).isEqualTo("write_denied");
-        assertThat(payload.get("message").getAsString())
-                .as("the gate's own value-free reason, naming the line")
-                .contains("layout").contains("(line ").doesNotContain("[C]");
-        assertThat(Files.readAllBytes(file)).isEqualTo(before);
-        assertThat(entity.prefix).isEqualTo("[Chat]");
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(Files.readString(file)).isEqualTo(before.replace("[Chat]", "[C]"));
+        assertThat(entity.prefix).isEqualTo("[C]");
     }
 
     @Test
@@ -886,7 +892,8 @@ class RemoteConfigUpdateTest {
         assertThat(payload.get("status").getAsString()).isEqualTo("error");
         assertThat(payload.get("code").getAsString()).isEqualTo("write_denied");
         assertThat(payload.get("message").getAsString()).isEqualTo(
-                "Nothing was written: the file's layout outside the keys this write owns would change (line 9).");
+                "Nothing was written: the file's layout outside the keys this write owns would change (line 9). Edit items by hand"
+                        + " or put each setting on its own line and move item comments above the list.");
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
     }
 

@@ -217,20 +217,14 @@ class OperatorMapEntryPreconditionTest {
     }
 
     @Test
-    @DisplayName("a refused layout under MUST_BE_PRESENT stays the gate's refusal, not a presence refusal")
-    void refusedLayoutIsTheGatesRefusal() throws Exception {
+    void presentEntryEditPreservesSiblingAlignment() throws Exception {
         AutoReply config = loaded(BASE);
         String aligned = BASE.replace("  enabled: true\n", "  enabled: true    # aligned note\n");
         put(aligned);
         config.rules.get("a").put("keyword", "changed");
 
-        Throwable thrown = catchThrowable(
-                () -> config.saveOperatorMapEntry(EntryPresence.MUST_BE_PRESENT, "autoreply.rules", "a"));
-
-        assertThat(thrown).isInstanceOf(ConfigWriteRefusedException.class)
-                .isNotInstanceOf(ConfigEntryPresenceException.class);
-        assertThat(((ConfigWriteRefusedException) thrown).getReason()).contains("line 2");
-        assertThat(read()).isEqualTo(aligned);
+        config.saveOperatorMapEntry(EntryPresence.MUST_BE_PRESENT, "autoreply.rules", "a");
+        assertThat(read()).isEqualTo(aligned.replace("keyword: hi", "keyword: changed"));
     }
 
     @Test
