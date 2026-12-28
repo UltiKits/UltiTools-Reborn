@@ -6,7 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.google.gson.JsonDeserializationContext;
+import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonSyntaxException;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -20,6 +24,7 @@ import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.zaxxer.hikari.HikariDataSource;
+import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -317,6 +322,74 @@ class StoredValueFitTest {
     static class Aliased extends BaseDataEntity<String> {
         @Column("rank_name") @SerializedName(value = "r", alternate = "previous") Rank rank;
         @Column("note") String note;
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"SQLITE", "MYSQL"})
+    void renamedEnumKeepsUnknownTextAndWarnsOnce(Backend kind) throws Exception {
+        start(kind);
+        var raw = open(Raw.class);
+        raw.insert(raw("a", "GOLD"));
+        try (var warnings = new Warnings()) {
+            var rows = open(Aliased.class);
+            Aliased read = rows.getById("a");
+            assertThat(read.rank).isNull();
+            read.note = "changed";
+            rows.update(read);
+            assertThat(raw.getById("a").rank).isEqualTo("GOLD");
+            assertThat(rows.getById("a").rank).isNull();
+            assertThat(warnings.lines).singleElement().asString()
+                    .contains("Field 'rank' of row 'a' in table 'members' holds 'GOLD'");
+            assertThatThrownBy(() -> rows.update("rank_name", "UNKNOWN", "a"))
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("Field 'rank'");
+            rows.update("rank_name", "SILVER", "a");
+            assertThat(rows.getById("a").rank).isEqualTo(Rank.SILVER);
+        }
+    }
+
+    @Table("members")
+    static class Score extends BaseDataEntity<String> {
+        @Column("rank_name") @SerializedName("points") int score;
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"SQLITE", "MYSQL"})
+    void renamedFieldErrorsUseJavaName(Backend kind) {
+        start(kind);
+        var raw = open(Raw.class);
+        raw.insert(raw("a", "invalid"));
+        var rows = open(Score.class);
+        assertAll(
+                () -> assertThatThrownBy(() -> rows.getById("a")).isInstanceOf(DataAccessException.class)
+                        .hasMessageContaining("Field 'score' of row 'a'"),
+                () -> assertThatThrownBy(() -> rows.update("rank_name", "bad", "a"))
+                        .isInstanceOf(DataAccessException.class).hasMessageContaining("Field 'score' of row 'a'"),
+                () -> assertThat(raw.getById("a").rank).isEqualTo("invalid"));
+    }
+
+    @Table("members")
+    @JsonAdapter(AdaptedReader.class)
+    static class Adapted extends BaseDataEntity<String> {
+        @Column("rank_name") @SerializedName("r") String rank;
+    }
+
+    static class AdaptedReader implements JsonDeserializer<Adapted> {
+        @Override
+        public Adapted deserialize(JsonElement json, Type type, JsonDeserializationContext context) {
+            var row = json.getAsJsonObject();
+            Adapted result = new Adapted();
+            result.setId(row.get("id").getAsString());
+            result.rank = row.get("rank").getAsString();
+            return result;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"SQLITE", "MYSQL"})
+    void entityAdapterStillReceivesJavaNames(Backend kind) {
+        start(kind);
+        open(Raw.class).insert(raw("a", "GOLD"));
+        assertThat(open(Adapted.class).getById("a").rank).isEqualTo("GOLD");
     }
 
     @Test

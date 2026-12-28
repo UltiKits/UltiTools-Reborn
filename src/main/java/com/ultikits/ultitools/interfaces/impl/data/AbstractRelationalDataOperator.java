@@ -3,7 +3,6 @@ package com.ultikits.ultitools.interfaces.impl.data;
 import java.io.IOException;
 import java.io.StringReader;
 import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.math.BigInteger;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -974,8 +973,15 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return fields.values();
     }
 
-    private record ReadColumn(Field field, Class<?> type, String key, boolean scalar, boolean tree, boolean json,
-                              boolean narrow) {
+    private record ReadColumn(Field field, Class<?> type, String key, String member, boolean scalar, boolean tree,
+                              boolean json, boolean narrow) {
+        // Decode every column, but never let an excluded field overwrite a bound member.
+        void addTo(JsonObject row, JsonElement value) {
+            if (member != null) {
+                row.add(member, value);
+            }
+        }
+
         boolean treeSafe() {
             return (tree || BasicTypeUtil.isBasicType(type) || isTypedScalar(type))
                     && !field.isAnnotationPresent(JsonAdapter.class) && !type.isAnnotationPresent(JsonAdapter.class);
@@ -1026,13 +1032,18 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             String key = columnKey(column.columnName);
             Class<?> raw = entityType.resolveType(field.getGenericType()).getRawType();
             boolean scalar = isTypedScalar(raw) && !enumAliases.containsKey(column.columnName);
-            boolean tree = JsonElement.class.isAssignableFrom(raw)
-                    && (field.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0;
+            boolean excluded = EntityJsonReader.excludedByDefault(field);
+            boolean tree = JsonElement.class.isAssignableFrom(raw) && !excluded;
             boolean json = !ID_COLUMN.equals(key) && !BasicTypeUtil.isBasicType(raw)
                     && !CharSequence.class.isAssignableFrom(raw) && !raw.isEnum();
             boolean narrow = (Primitives.wrap(raw) == Byte.class || Primitives.wrap(raw) == Short.class)
                     && !field.isAnnotationPresent(JsonAdapter.class) && !type.isAnnotationPresent(JsonAdapter.class);
-            result.put(key, new ReadColumn(field, raw, key, scalar, tree, json, narrow));
+            // Entity adapters own the row format and have always received Java field names.
+            String member = field.getName();
+            if (!type.isAnnotationPresent(JsonAdapter.class)) {
+                member = excluded ? null : EntityJsonReader.jsonName(field);
+            }
+            result.put(key, new ReadColumn(field, raw, key, member, scalar, tree, json, narrow));
         }
         return result;
     }
@@ -1090,7 +1101,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             try {
                 for (Binding binding : values) {
                     field = binding.column.field.getName();
-                    row.add(field, binding.read(result, tableName));
+                    binding.column.addTo(row, binding.read(result, tableName));
                 }
                 field = null;
                 entity = entityReader.read(row, rowReader);
@@ -1103,8 +1114,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             } catch (DataAccessException failure) {
                 throw failure;
             } catch (RuntimeException failure) {
-                throw ConditionValues.unreadable(field == null ? entityReader.failingMember(row, rowReader) : field,
-                        id, tableName, failure);
+                if (field == null) {
+                    String member = entityReader.failingMember(row, rowReader);
+                    field = values.stream().map(Binding::column).filter(column -> member != null && member.equals(column.member))
+                            .map(column -> column.field.getName()).findFirst().orElse(null);
+                }
+                throw ConditionValues.unreadable(field, id, tableName, failure);
             }
             var unknown = entityReader.unknownNames(row, entity);
             Map<String, Object> names = Map.of();
@@ -1903,7 +1918,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 return;
             }
             JsonObject row = new JsonObject();
-            row.add(field, column.read(sqlValue));
+            column.addTo(row, column.read(sqlValue));
             if (entityReader.unknownNames(row, rowReader.apply(row)).isEmpty()) {
                 return;
             }
