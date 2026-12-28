@@ -22,8 +22,9 @@ final class ServerLogErrors {
     private static final String TICK_THREAD = "ca.spottedleaf.moonrise.common.util.TickThread";
     private static final Pattern STOP = Pattern.compile("\\[\\d\\d:\\d\\d:\\d\\d INFO]: Stopping server");
     private static final Pattern PAPER_FRAME = Pattern.compile(
-            "at (?:net\\.minecraft|ca\\.spottedleaf\\.(?:moonrise|concurrentutil)|io\\.papermc\\.paper)\\."
-            + "[^\\s(]+\\([^)]*\\) ~?\\[paper-[\\d.]+\\.jar:[^]]+]");
+            "at (?:(?:net\\.minecraft|ca\\.spottedleaf\\.(?:moonrise|concurrentutil)|io\\.papermc\\.paper)\\."
+            + "[^\\s(]+|org\\.bukkit\\.craftbukkit\\.util\\.TransformerLevelAccessor\\.setBlock)"
+            + "\\([^)]*\\) ~?\\[paper-[\\d.]+\\.jar:[^]]+]");
     private static final Pattern WORKER_FRAME = Pattern.compile(
             "at ca\\.spottedleaf\\.concurrentutil\\.[^\\s(]+\\([^)]*\\) ~?\\[concurrentutil-[\\d.]+\\.jar:[^]]+]");
     private static final Pattern JDK_FRAME = Pattern.compile(

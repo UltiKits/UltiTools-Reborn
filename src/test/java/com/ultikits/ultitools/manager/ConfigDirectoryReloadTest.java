@@ -514,4 +514,33 @@ class ConfigDirectoryReloadTest {
         configs.reloadConfigs(module);
         assertThat(values()).containsEntry("kits/a.yml", "7/999");
     }
+
+    @ConfigEntity("settings") public static class NoArg extends AbstractConfigEntity {
+        @ConfigEntry public int cooldown = 60;
+        public NoArg() { super("config/config.yml"); }
+    }
+
+    @Test
+    void explicitYmlEntityPathStillGetsItsFile() throws Exception {
+        Files.delete(kits);
+        configs.register(module, new Kit("kits/default.yml"));
+        assertThat(root.resolve("kits/default.yml")).isRegularFile();
+        assertThat(configs.getAllConfigEntities(module)).containsOnlyKeys("kits/default.yml");
+    }
+
+    @Test
+    void noArgEntityPathStillGetsItsFile() throws Exception {
+        configs.register(module, new NoArg());
+        assertThat(root.resolve("config/config.yml")).isRegularFile();
+        assertThat(configs.getAllConfigEntities(module)).containsOnlyKeys("config/config.yml");
+    }
+
+    @Test
+    void existingOperatorFileAtTheEntityPathIsStillLoaded() throws Exception {
+        Files.createDirectories(root.resolve("config"));
+        Files.writeString(root.resolve("config/config.yml"), "cooldown: 7\n");
+        configs.register(module, new NoArg());
+        assertThat(configs.getConfigEntity(module, NoArg.class)).isNotNull();
+        assertThat(configs.getConfigEntity(module, NoArg.class).cooldown).isEqualTo(7);
+    }
 }

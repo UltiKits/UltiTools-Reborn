@@ -33,6 +33,7 @@ class RealServerAssertionsTest {
         String frames = """
                     at ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(TickThread.java:64) ~[paper-26.3.jar:26.3-258]
                     at net.minecraft.world.entity.ai.village.poi.PoiManager.exists(PoiManager.java:410) ~[paper-26.3.jar:26.3-258]
+                    at org.bukkit.craftbukkit.util.TransformerLevelAccessor.setBlock(TransformerLevelAccessor.java:1) ~[paper-26.3.jar:26.3-258]
                     at ca.spottedleaf.concurrentutil.executor.thread.Worker.run(Worker.java:5) ~[concurrentutil-0.0.10.jar:?]
                     at java.base/java.lang.Thread.run(Thread.java:1) [?:?]
                 """;
@@ -46,6 +47,7 @@ class RealServerAssertionsTest {
                     "[06:30:23 INFO]: [Plugin] Stopping server\n" + header + frames,
                     stop + header.replace("ERROR]: ", "ERROR]: [Plugin] ") + frames,
                     stop + header.replace("poi chunk", "other chunk") + frames,
+                    stop + header + frames.replace("TransformerLevelAccessor.java:1) ~[paper-", "TransformerLevelAccessor.java:1) ~[plugin-"),
                     stop + header + frames.repeat(5) + "    at example.Plugin.run(Plugin.java:1)\n",
                     stop + header + frames + "    at net.minecraft.Plugin.run(Plugin.java:1) ~[plugin.jar:?]\n")) {
                 Files.writeString(log, transcript);
