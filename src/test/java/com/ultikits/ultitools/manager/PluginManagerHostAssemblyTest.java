@@ -1112,18 +1112,32 @@ class PluginManagerHostAssemblyTest {
         }
     }
 
-    @com.ultikits.ultitools.annotations.EventListener
+    public static class GenericHandler<T extends ModuleEvent> {
+        @ModuleEventHandler protected void on(T event) { throw new AssertionError(event); }
+    }
+
+    @EventListener
+    public static class ModuleOnlyListener extends GenericHandler<CheckpointEvent> {
+        private boolean received;
+        @Override @ModuleEventHandler public void on(CheckpointEvent event) { received = true; }
+    }
+
+    @EventListener
     public static class MistakenListener {
         private int calls;
+        @EventHandler public void onJoin(PlayerJoinEvent event) { calls++; }
+        @SuppressWarnings({"PMD.UnusedPrivateMethod", "PMD.UnusedFormalParameter"}) // Deliberately ignored by registration.
         @ModuleEventHandler private void hidden(CheckpointEvent event) { calls++; }
         @ModuleEventHandler public void visible(CheckpointEvent event) { calls += 10; }
     }
 
-    @Test
-    void ignoredDeclarationsWarnOnceAndOnlyPublicHandlersRun() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void ignoredDeclarationsWarnOnceAndOnlyPublicHandlersRun(boolean moduleOnly) {
         var module = new AssemblyModule(folder);
         var bean = new MistakenListener();
-        module.product = bean;
+        var valid = new ModuleOnlyListener();
+        module.product = moduleOnly ? valid : bean;
         List<String> warnings = new ArrayList<>();
         var capture = new Handler() {
             @Override public void publish(LogRecord record) {
@@ -1138,6 +1152,11 @@ class PluginManagerHostAssemblyTest {
         try {
             assertThat(manager.register(module)).isTrue();
             events.publish(new CheckpointEvent());
+            if (moduleOnly) {
+                assertThat(valid.received).isTrue();
+                assertThat(warnings).noneMatch(line -> line.contains("@EventListener") || line.contains("@ModuleEventHandler"));
+                return;
+            }
             assertThat(bean.calls).isEqualTo(10);
             assertThat(warnings).filteredOn(line -> line.contains("@ModuleEventHandler"))
                     .singleElement().asString().contains("MistakenListener#hidden", "public");

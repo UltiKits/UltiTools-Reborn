@@ -12,11 +12,13 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import lombok.SneakyThrows;
 import org.bukkit.Bukkit;
+import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -214,17 +216,23 @@ final class HostAssembly {
 
     private void registerModuleEventHandlers(EventBus events, Object bean) {
         Class<?> type = bean.getClass();
-        if (!(bean instanceof Listener) && MergedAnnotationResolver.isPresent(type, EventListener.class)) {
+        var declarations = ReflectionUtil.getAllMethods(type);
+        if (!(bean instanceof Listener) && MergedAnnotationResolver.isPresent(type, EventListener.class)
+                && declarations.stream().anyMatch(method -> method.isAnnotationPresent(EventHandler.class))) {
             Bukkit.getLogger().warning("[UltiTools-API] Invalid @EventListener: " + type.getName()
                     + " in " + host.name() + " must implement org.bukkit.event.Listener");
         }
-        for (Method method : ReflectionUtil.getAllMethods(type)) {
-            if (!Modifier.isPublic(method.getModifiers()) && method.isAnnotationPresent(ModuleEventHandler.class)) {
-                Bukkit.getLogger().warning("[UltiTools-API] Invalid @ModuleEventHandler: " + type.getName()
+        Method[] publicMethods = type.getMethods();
+        for (Method method : declarations) {
+            if (!Modifier.isPublic(method.getModifiers()) && method.isAnnotationPresent(ModuleEventHandler.class)
+                    && Arrays.stream(publicMethods).noneMatch(candidate -> candidate.isBridge()
+                            && candidate.getName().equals(method.getName())
+                            && Arrays.equals(candidate.getParameterTypes(), method.getParameterTypes()))) {
+                Bukkit.getLogger().warning("[UltiTools-API] Invalid @ModuleEventHandler: " + method.getDeclaringClass().getName()
                         + "#" + method.getName() + " in " + host.name() + " must be public");
             }
         }
-        for (Method method : type.getMethods()) {
+        for (Method method : publicMethods) {
             ModuleEventHandler annotation = method.getAnnotation(ModuleEventHandler.class);
             if (annotation == null) {
                 continue;

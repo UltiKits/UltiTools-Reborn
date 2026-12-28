@@ -214,30 +214,16 @@ class ModuleBootstrapsTest {
     }
 
     @Test
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Compare bootstrap with the package-private runtime parser.
-    void newerHooksAreSkippedForJarsAndClassDirectories() throws Exception {
-        var parser = com.ultikits.ultitools.UltiTools.class.getDeclaredMethod("parsePluginVersion", String.class);
-        parser.setAccessible(true);
-        int level;
-        try (var stream = getClass().getResourceAsStream("/paper-plugin.yml")) {
-            var reader = new java.io.InputStreamReader(java.util.Objects.requireNonNull(stream), java.nio.charset.StandardCharsets.UTF_8);
-            var metadata = com.ultikits.ultitools.utils.PluginYmlReader.load(reader);
-            level = (int) parser.invoke(null, metadata.getString("version"));
-        }
+    void newerModuleStillContributesEnchantmentsBeforeEnableRefusal() throws Exception {
         Path newer = jar(temporary.resolve("newer.jar"),
-                descriptor("Newer", "fixture.Newer").replace("700", String.valueOf(level + 1)),
-                Collections.emptyMap());
-        Path current = jar(temporary.resolve("current.jar"),
-                descriptor("Current", "fixture.Current").replace("700", String.valueOf(level)),
-                Collections.singletonMap("fixture.Current", hook("fixture.Current", null)));
-        var admission = admission(newer, current);
-        var source = new ModuleSource(admission.inspect(newer.toFile()).getMetadata(), temporary);
-        try (var loader = loader(newer, current)) {
-            var run = ModuleBootstraps.runAll(admission, loader, logger, new ContributionRegistry(admission, logger),
-                    List.of(source));
-            assertThat(run.attempted).isEqualTo(1);
-            assertThat(run.failures).isEmpty();
-            assertThat(run.classDirectoryFailure).isNull();
+                descriptor("Newer", "fixture.Newer").replace("700", "99999"),
+                Collections.singletonMap("fixture.Newer", BootstrapFixtures.contentHook("fixture.Newer", null)));
+        var admission = admission(newer);
+        var registry = new ContributionRegistry(admission, logger);
+        try (var loader = loader(newer)) {
+            assertThat(ModuleBootstraps.runAll(admission, loader, logger, registry).failures).isEmpty();
+            assertThat(registry.modules()).singleElement().satisfies(module ->
+                    assertThat(module.enchantmentsByKey()).containsOnlyKeys(net.kyori.adventure.key.Key.key("newer:edge")));
         }
     }
 

@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -46,6 +47,7 @@ public class EventBus {
     private final Object namedRegistrationLock = new Object();
 
     private final ThreadPoolExecutor asyncPool;
+    private final Set<String> shutdownWarnings = ConcurrentHashMap.newKeySet();
 
     /**
      * The module instance the framework is loading on this thread, if any (#506): set by
@@ -67,7 +69,7 @@ public class EventBus {
                 },
                 (task, pool) -> {
                     if (pool.isShutdown()) {
-                        warnShutdown(((Delivery) task).type());
+                        warnShutdown(task);
                     } else {
                         task.run();
                     }
@@ -80,8 +82,11 @@ public class EventBus {
         @Override public void run() { dispatch.run(); }
     }
 
-    private static void warnShutdown(Class<?> type) {
-        LOGGER.warning("[EventBus] Dropped async event " + type.getName() + " during shutdown. Use publish() for teardown.");
+    private void warnShutdown(Runnable task) {
+        Class<?> type = ((Delivery) task).type();
+        if (shutdownWarnings.add(type.getName())) {
+            LOGGER.warning("[EventBus] Dropped async event " + type.getName() + " during shutdown. Use publish() for teardown.");
+        }
     }
 
     /** Keep inline dispatch for saturated background producers, never for the server thread. */
@@ -483,7 +488,7 @@ public class EventBus {
      * publication queues and can increase memory use. Other publishers run the handlers inline.
      * A queued event skips handlers removed before dispatch and never targets later registrations.
      * Cancellable events are rejected — cancellation is only meaningful for sync dispatch.
-     * After shutdown starts, async publications are logged and dropped. Use {@link #publish}
+     * Shutdown drops async deliveries and warns once per event type with subscribers. Use {@link #publish}
      * in {@code onUnregister()} and {@code @PreDestroy} while recipients are still registered.
      *
      * @throws RejectedExecutionException if the server thread reaches the queue's physical capacity
@@ -492,10 +497,6 @@ public class EventBus {
         if (event instanceof Cancellable) {
             throw new IllegalArgumentException(
                     "Cannot publish Cancellable event asynchronously: " + event.getClass().getName());
-        }
-        if (asyncPool.isShutdown()) {
-            warnShutdown(event.getClass());
-            return;
         }
         List<HandlerEntry> sorted = collectHandlers(event.getClass());
         if (sorted.isEmpty()) {
@@ -521,10 +522,10 @@ public class EventBus {
         asyncPool.shutdown();
         try {
             if (!asyncPool.awaitTermination(5, TimeUnit.SECONDS)) {
-                asyncPool.shutdownNow();
+                asyncPool.shutdownNow().forEach(this::warnShutdown);
             }
         } catch (InterruptedException e) {
-            asyncPool.shutdownNow();
+            asyncPool.shutdownNow().forEach(this::warnShutdown);
             Thread.currentThread().interrupt();
         }
     }

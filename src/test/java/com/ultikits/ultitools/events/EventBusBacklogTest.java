@@ -80,6 +80,9 @@ class EventBusBacklogTest {
         bus.subscribe(Delivery.class, event -> calls.incrementAndGet());
         bus.shutdown();
         try (var warnings = new Warnings()) {
+            bus.publishAsync(new Block());
+            assertThat(warnings.lines).isEmpty();
+            bus.publishAsync(new Delivery());
             bus.publishAsync(new Delivery());
             assertThat(warnings.lines).singleElement().asString().contains(Delivery.class.getName());
             assertThat(calls).hasValue(0);
@@ -278,7 +281,10 @@ class EventBusBacklogTest {
         for (int i = 0; i < 10_000; i++) {
             bus.publishAsync(new Delivery());
         }
-        bus.shutdown();
+        try (var warnings = new Warnings()) {
+            bus.shutdown();
+            assertThat(warnings.lines).singleElement().asString().contains(Delivery.class.getName());
+        }
         bus.publishAsync(new Delivery());
         assertThat(pool().getQueue()).isEmpty();
         assertThat(calls).hasValue(0);

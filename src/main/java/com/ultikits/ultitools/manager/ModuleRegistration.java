@@ -188,7 +188,7 @@ final class ModuleRegistration {
      * ClassNotFoundException}. Bounded by identity-based cycle detection, like {@link
      * ModuleLifecycle#rootCauseMessage(Throwable)}.
      */
-    private static boolean isClassNotFoundKind(Throwable thrown) {
+    static boolean isClassNotFoundKind(Throwable thrown) {
         Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable current = thrown; current != null && visited.add(current); current = current.getCause()) {
             if (current instanceof NoClassDefFoundError || current instanceof ClassNotFoundException) {
@@ -475,7 +475,7 @@ final class ModuleRegistration {
         return supportsApiLevel(requiredLevel, frameworkVersion.getAsInt(), plugin::getPluginName);
     }
 
-    private boolean supportsApiLevel(int requiredLevel, Integer runningLevel, Supplier<String> name) {
+    boolean supportsApiLevel(int requiredLevel, Integer runningLevel, Supplier<String> name) {
         // An unreadable level defers to the original mandatory check on the instance.
         if (runningLevel != null && ModuleDiscovery.requiresNewerFramework(requiredLevel, runningLevel)) {
             logger.get().log(Level.WARNING, why(new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_HIGH,

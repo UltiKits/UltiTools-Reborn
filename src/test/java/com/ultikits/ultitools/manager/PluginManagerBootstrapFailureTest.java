@@ -30,9 +30,9 @@ class PluginManagerBootstrapFailureTest {
     @TempDir Path modules;
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"en", "zh"})
-    void bootstrapFailedJar_isRefusedAndCountedFailed(String code) throws Exception {
-        Path failed = BootstrapFixtures.jar(modules.resolve("failed.jar"), BootstrapFixtures.descriptor("Failed", null),
+    @org.junit.jupiter.params.provider.CsvSource({"en,700", "zh,700", "en,701"})
+    void bootstrapFailedJar_isRefusedAndCountedFailed(String code, String level) throws Exception {
+        Path failed = BootstrapFixtures.jar(modules.resolve("failed.jar"), BootstrapFixtures.descriptor("Failed", null).replace("700", level),
                 Collections.singletonMap("fixture.FailedMain", BootstrapFixtures.mainClass("fixture.FailedMain")));
         Path good = BootstrapFixtures.jar(modules.resolve("good.jar"), BootstrapFixtures.descriptor("Good", null),
                 Collections.singletonMap("fixture.GoodMain", BootstrapFixtures.mainClass("fixture.GoodMain")));
@@ -63,6 +63,7 @@ class PluginManagerBootstrapFailureTest {
                 MockedStatic<UltiTools> tools = mockStatic(UltiTools.class);
                 MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             tools.when(UltiTools::getInstance).thenReturn(framework);
+            tools.when(UltiTools::getPluginVersion).thenReturn(700);
             tools.when(UltiTools::getJavaPluginClassLoader).thenReturn(loader);
             bukkit.when(Bukkit::getLogger).thenReturn(logger);
             PluginManager manager = spy(new PluginManager(admission));
@@ -71,6 +72,11 @@ class PluginManagerBootstrapFailureTest {
             manager.loadDiscoveredModules();
             assertThat(requested).contains("fixture.GoodMain").doesNotContain("fixture.FailedMain");
             assertThat(logs).anyMatch(record -> record.getMessage().equals("[UltiTools-API] Succeeded loaded 1, Failed 1."));
+            if (level.equals("701")) {
+                assertThat(logs).filteredOn(record -> record.getLevel().intValue() >= Level.WARNING.intValue())
+                        .singleElement().satisfies(record -> assertThat(record.getMessage()).contains("ULTI-6020", "Failed", "701", "700"));
+                return;
+            }
             assertThat(logs.stream().filter(record -> Level.SEVERE.equals(record.getLevel()))).singleElement()
                     .satisfies(record -> assertThat(record.getMessage()).isEqualTo(code.equals("en")
                             ? "[UltiTools-API] Module 'failed.jar' is not loaded because its bootstrap phase failed at this start; see the earlier bootstrap error."
