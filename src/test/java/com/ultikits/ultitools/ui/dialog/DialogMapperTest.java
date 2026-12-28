@@ -201,7 +201,7 @@ class DialogMapperTest {
         var mode = ChoiceInput.of("mode", label, List.of(ChoiceOption.of(1, label), ChoiceOption.of(2, label)));
         var level = SliderInput.builder("level", label, 0, 10).step(0.5).build();
         var form = Form.builder(label).input(text).input(flag).input(mode).input(level).build();
-        var values = FormResponse.of(form, java.util.Map.of(text, "Ada", flag, true, mode, 2, level, 7.5));
+        var values = FormResponse.of(form, Map.of(text, "Ada", flag, true, mode, 2, level, 7.5));
         var inputs = mapper.page(form, viewer, false, new DialogMapper.Retry(values, label)).inputs();
         assertThat(((DialogModel.Text) inputs.get(0)).initial()).isEqualTo("Ada");
         assertThat(((DialogModel.Toggle) inputs.get(1)).initial()).isTrue();
