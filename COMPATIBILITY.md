@@ -45,7 +45,7 @@ As of `7.12.2`, `mvn -B clean verify` compares against `7.12.1` from Maven Centr
 As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Central.
 As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
 As of `7.14.0`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
-As of `7.14.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
+As of `7.14.1`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -1017,7 +1017,7 @@ If your module depends on 7.14.1 behavior, declare at least `api-version: 71401`
   Module authors and external plugin developers can keep using framework-written UUIDs, which already use the full form.
 - As of 7.14.1, configuration warnings identify the module or plugin before a relative file path. Validation refusals
   that named only a Java field also give its file key when different, as in `field 'maxHomes' (key 'home.limit')`.
-  Non-numeric text now gets `Expected a number` instead of a precision error. Diagnostics hide values for names
+  Non-numeric text now gets `Expected a number` instead of a precision error. Configuration warnings hide values for names
   containing `passwd` or `pwd` and exact names `pass` or `pin`, ignoring case. Operators should update log filters.
   Module authors and external plugin developers should update tests that compare these messages.
 - As of 7.14.1, a value left where a section is now declared gets the startup notice for its `@RemovedKey`.
