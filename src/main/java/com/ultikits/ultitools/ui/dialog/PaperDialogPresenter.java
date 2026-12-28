@@ -32,9 +32,10 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private static final int LINE_HEIGHT = 9;
     private static final int BOX_PADDING = 8;
 
-    private static DialogBase.Builder base(Component title, boolean escapeCloses) {
+    private static DialogBase.Builder base(Component title, boolean escapeCloses, DialogTicket ticket) {
         return DialogBase.builder(title).canCloseWithEscape(escapeCloses)
-                .pause(false).afterAction(DialogBase.DialogAfterAction.CLOSE);
+                .pause(false)
+                .afterAction(ticket.isPage() ? DialogBase.DialogAfterAction.NONE : DialogBase.DialogAfterAction.CLOSE);
     }
 
     @Override
@@ -43,7 +44,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     public void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title) {
-        DialogBase base = base(title, model.escapeCloses())
+        DialogBase base = base(title, model.escapeCloses(), ticket)
                 .body(body(model).stream().map(DialogBody::plainMessage).toList())
                 .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
                 .build();
@@ -59,7 +60,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     /** Present an already measured page. Selection and fallback belong to the caller. */
     public void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket) {
-        var base = base(page.title(), page.escapeCloses())
+        var base = base(page.title(), page.escapeCloses(), ticket)
                 .body(page.body() == null ? List.of() : List.of(DialogBody.plainMessage(page.body(), page.width())))
                 .build();
         if (page.notice()) {
@@ -80,8 +81,10 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private static DialogAction click(ButtonRole role, DialogTicket ticket) {
+        // Paper counts even ignored clicks. The ticket claims only the first eligible answer.
+        int uses = ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
         return DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
-                ClickCallback.Options.builder().uses(1).lifetime(Duration.ofHours(12)).build());
+                ClickCallback.Options.builder().uses(uses).lifetime(Duration.ofHours(12)).build());
     }
 
     static List<Component> body(DialogModel model) {

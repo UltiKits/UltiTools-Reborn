@@ -145,7 +145,7 @@ class RuntimeSession<R> implements UiSession<R> {
      * never restores its screen. Backends may select an outcome first (chests use INTERRUPTED for rejected
      * opens); an otherwise unhandled open exception selects UNSUPPORTED.
      */
-    final void openTask(ShowOptions options) {
+    void openTask(ShowOptions options) {
         if (!isOpen()) { return; }
         try {
             if (!openOnBackend()) { return; }
@@ -216,7 +216,7 @@ class RuntimeSession<R> implements UiSession<R> {
         });
     }
 
-    private void cancelTimeout(TaskHandle handle) {
+    final void cancelTimeout(TaskHandle handle) {
         try { handle.cancel(); } catch (Throwable failure) {
             // Cancellation is best-effort; the chosen outcome must still be delivered.
             runtime.warn(service.owner(), "UI timeout cancellation failed", failure);

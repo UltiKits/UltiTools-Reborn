@@ -199,8 +199,7 @@ class ConfigPanelWritePathTest {
         assertThat(gated.name).as("a refused panel edit leaves the entity as it was").isEqualTo("server");
     }
 
-    /** #600: a panel edit on a hand-aligned file is refused with the layout reason instead of normalizing it. */
-    @Test void panelEditOfAHandAlignedFileIsRefusedInsteadOfNormalized() throws Exception {
+    @Test void panelEditPreservesAlignedLimits() throws Exception {
         Path file = directory.resolve("gated.yml");
         String aligned = "limits:\n  a:   1    # aligned\n  b: 2\nname: server\n";
         Files.write(file, aligned.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -208,11 +207,9 @@ class ConfigPanelWritePathTest {
         ConfigManager manager = new ConfigManager(); manager.register(plugin, gated);
 
         JsonObject edit = new JsonObject(); edit.addProperty("name", "panel");
-        assertThatThrownBy(() -> gated.updateProperties(edit))
-                .isInstanceOf(com.ultikits.ultitools.config.ConfigWriteRefusedException.class).hasMessageContaining("layout");
-
-        assertThat(new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(aligned);
-        assertThat(gated.name).isEqualTo("server");
+        gated.updateProperties(edit);
+        assertThat(Files.readString(file)).isEqualTo(aligned.replace("name: server", "name: panel"));
+        assertThat(gated.name).isEqualTo("panel");
     }
 
     @Test void panelAndSaveProduceIdenticalLoadableText() throws Exception {

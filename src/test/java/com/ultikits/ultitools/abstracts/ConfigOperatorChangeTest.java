@@ -409,19 +409,15 @@ class ConfigOperatorChangeTest {
     }
 
     @Test
-    @DisplayName("on a hand-aligned file the call throws ConfigWriteRefusedException naming the layout reason")
-    void handAlignedFileIsRefusedWithTheReason() throws Exception {
+    void locationEditPreservesUnrelatedAlignment() throws Exception {
         String aligned = SPAWN_TEXT.replace("teleport-on-first-join: true", "teleport-on-first-join:   true    # aligned");
         put(SPAWN, aligned);
         Spawn spawn = new Spawn(SPAWN);
         spawn.init(plugin);
 
         moveTo(spawn);
-        assertThatThrownBy(() -> spawn.saveOperatorChange(LOCATION))
-                .isInstanceOf(ConfigWriteRefusedException.class).hasMessageContaining("layout");
-
-        assertThat(read(SPAWN)).isEqualTo(aligned);
-        assertThat(Files.getLastModifiedTime(tempDir.resolve(SPAWN))).isEqualTo(OLD);
+        spawn.saveOperatorChange(LOCATION);
+        assertThat(read(SPAWN)).isEqualTo(moved(aligned));
         assertThat(spawn.world).isEqualTo("lobby");
     }
 

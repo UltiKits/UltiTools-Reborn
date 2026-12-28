@@ -47,6 +47,13 @@ import org.jetbrains.annotations.ApiStatus;
 public interface UiService {
     /** Owning module or external plugin name, for diagnostics. */
     String owner();
+    /** Opens one multi-step dialog and returns its session. Its intent is the framework waiting notice.
+     * @see UiPage
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    default <S, A> UiSession<Ack> page(Player viewer, UiPage<S, A> page) {
+        throw new UnsupportedOperationException("Pages are not supported by this service");
+    }
     /** Shows an intent with intent-dependent defaults. */
     <R> UiSession<R> show(Player viewer, UiIntent<R> intent);
     /** Shows an intent with explicit options. */

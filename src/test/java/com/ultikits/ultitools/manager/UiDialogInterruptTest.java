@@ -18,6 +18,7 @@ import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.RecordingScheduler;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
@@ -42,6 +43,8 @@ import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -93,6 +96,31 @@ class UiDialogInterruptTest {
         module = mock(UltiToolsPlugin.class);
         when(module.getPluginName()).thenReturn("interrupt-test");
         service = manager.serviceFor(module);
+    }
+
+    private UiSession<?> welcome() {
+        return UiPage.of(1).view(n -> Notice.builder(Text.plain("Welcome")).build())
+                .on((n, ack) -> UiPage.end()).show(service, viewer);
+    }
+
+    @Test void pageRequestedInsideWorldChangeOpensAfterTheEvent() {
+        server.getPluginManager().registerEvents(new Listener() {
+            @EventHandler public void changed(PlayerChangedWorldEvent event) { welcome(); }
+        }, MockBukkit.createMockPlugin());
+        server.getPluginManager().callEvent(new PlayerChangedWorldEvent(viewer, viewer.getWorld()));
+        tick();
+        assertThat(tickets).hasSize(1);
+    }
+
+    @Test void queuedPageReplacesGridRequestedInTheSameTick() {
+        var grid = service.show(viewer, Grid.builder(Text.plain("First"), 1).build());
+        var page = welcome();
+        tick();
+        assertThat(tickets).hasSize(1);
+        assertThat(grid.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.REPLACED));
+        fire(viewer, "WORLD");
+        tick();
+        assertThat(page.closeCause()).contains(CloseCause.WORLD_CHANGE);
     }
 
     @AfterEach

@@ -32,7 +32,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>
  * <b>Why it cannot overwrite operator content.</b> Every call declares the paths it owns ({@link OwnedPaths}).
  * The gate reads the file at write time through {@link ConfigDocument#load(Path)}, applies the caller's edit
- * to that fresh document, renders the whole document, and then <em>verifies the result instead of trusting
+ * to that fresh document, splices the changed lines into the original when other lines would drift, and then <em>verifies the result instead of trusting
  * the renderer</em>:
  * <ol>
  *   <li>the rendered text parses back to exactly the edited values, and outside the owned value paths the
@@ -83,7 +83,7 @@ public final class OperatorFileWriter {
     public static final String ABSENT = "absent";
 
     private static final Logger LOGGER = Logger.getLogger(OperatorFileWriter.class.getName());
-    private static final String ANCHORED = "the file uses YAML anchors, aliases or merge keys";
+    private static final String ANCHORED = "the file uses YAML anchors, aliases or merge keys; expand them into separate settings before saving";
     private static final String READING = "reading the file";
     private static final String EDITING = "editing the document";
     private static final String RENDERING = "rendering the document";
@@ -383,7 +383,11 @@ public final class OperatorFileWriter {
             step = RENDERING;
             fault.accept(Step.RENDER);
             rendered = candidate.render();
-            if (rendered.equals(snapshot.text) && !(strict && ABSENT.equals(snapshot.fingerprint))) {
+            if (!owned.isWholeFile()) {
+                rendered = OperatorWriteVerification.splice(snapshot.text, rendered, snapshot.original,
+                        candidate, changes, owned);
+            }
+            if (owned.isWholeFile() && rendered.equals(snapshot.text) && !(strict && ABSENT.equals(snapshot.fingerprint))) {
                 return Staged.settled(new Result(Outcome.UNCHANGED, candidate, snapshot.fingerprint, snapshot.fingerprint, null));
             }
             step = CHECKING;
@@ -394,7 +398,9 @@ public final class OperatorFileWriter {
                     : verification.verify(snapshot.text, rendered, snapshot.original,
                             candidate, changes, owned, sections.expanded);
             if (failure != null) {
-                return Staged.settled(refuse(logger, absolute, owned, keys, failure));
+                String advice = keys.isEmpty() ? "" : ". Edit " + String.join(", ", keys)
+                        + " by hand or put each setting on its own line and move item comments above the list";
+                return Staged.settled(refuse(logger, absolute, owned, keys, failure + advice));
             }
         } catch (RuntimeException failure) {
             // A runtime failure while the file is read, the edit applied, the document rendered or the rendering checked -
@@ -619,8 +625,7 @@ public final class OperatorFileWriter {
                     temporary.commitAsNewFile();
                     published = true;
                 } else if (!creating && now != null && ConfigDocument.sha256(now).equals(read)) {
-                    temporary.commit();
-                    published = true;
+                    published = temporary.commit(now);
                 }
             }
         }
@@ -665,7 +670,7 @@ public final class OperatorFileWriter {
                 if (readText == null) {
                     Files.deleteIfExists(file);
                 } else {
-                    AtomicConfigWriter.write(file, readText);
+                    if (!AtomicConfigWriter.stage(file, readText.getBytes(StandardCharsets.UTF_8)).commitIfUnchanged(now)) { return false; }
                 }
                 published = false;
                 return true;
@@ -689,7 +694,7 @@ public final class OperatorFileWriter {
 
     /** Publication is selected explicitly; AtomicConfigWriter itself keeps its API and fallback algorithm. */
     private interface Publication {
-        void commit() throws IOException;
+        boolean commit(byte[] expected) throws IOException;
         void commitAsNewFile() throws IOException;
         boolean discard();
         default void discard(Throwable primary) {
@@ -709,8 +714,8 @@ public final class OperatorFileWriter {
             this.staged = staged;
         }
         @Override
-        public void commit() throws IOException {
-            staged.commit();
+        public boolean commit(byte[] expected) throws IOException {
+            return staged.commitIfUnchanged(expected);
         }
         @Override
         public void commitAsNewFile() throws IOException {
@@ -728,8 +733,9 @@ public final class OperatorFileWriter {
             this.staged = staged;
         }
         @Override
-        public void commit() throws IOException {
+        public boolean commit(byte[] expected) throws IOException {
             staged.commit();
+            return true;
         }
         @Override
         public void commitAsNewFile() throws IOException {

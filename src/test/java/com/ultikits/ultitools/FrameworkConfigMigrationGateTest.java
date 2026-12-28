@@ -200,8 +200,8 @@ class FrameworkConfigMigrationGateTest {
     }
 
     @Test
-    void anAlignedTrailingCommentIsNotWrittenAndTheBuiltInDefaultsAnswer() throws Exception {
-        assertRefused("language: zh   # my note\ndatasource:\n  type: sqlite\n", "layout");
+    void insertingDefaultsPreservesAnAlignedTrailingComment() throws Exception {
+        assertInsertedOnly("language: zh   # my note\ndatasource:\n  type: sqlite\n".getBytes(StandardCharsets.UTF_8));
     }
 
     @Test

@@ -105,7 +105,8 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
 
     private @Nullable Component body(DialogModel model) {
         var lines = new ArrayList<PanelText>();
-        boolean danger = model.kind() == DialogModel.Kind.CONFIRMATION && model.buttons().getFirst().tone() == Tone.DANGER;
+        var first = model.buttons().getFirst();
+        boolean danger = first.role() instanceof ButtonRole.Yes && first.tone() == Tone.DANGER;
         if (model.status() != null) addLines(lines, model.status(), danger ? "danger-status" : "status");
         if (model.summary() != null) addLines(lines, model.summary(), "secondary");
         if (!lines.isEmpty() && !model.body().isEmpty()) lines.add(read(Component.empty()));

@@ -407,6 +407,8 @@ public final class UiRuntime implements AutoCloseable {
         watching.forEach(grid -> grid.dispatch(grid::redraw));
     }
 
+    long nowNanos() { return nanoTime.getAsLong(); }
+
     boolean isServerThread() { return Thread.currentThread().equals(serverThread); }
     void checkThread() {
         if (!isServerThread()) { throw new IllegalStateException("UI operation requires the server thread"); }

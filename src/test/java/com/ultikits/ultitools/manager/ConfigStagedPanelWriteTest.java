@@ -85,7 +85,7 @@ class ConfigStagedPanelWriteTest {
                     int move = moved.incrementAndGet();
                     if (fault.equals("move" + move)) { throw new IOException("injected " + fault); }
                     return commit.callRealMethod();
-                }).when(observed).commit();
+                }).when(observed).commitIfUnchanged(any(byte[].class));
                 return observed;
             });
             assertThatThrownBy(() -> manager.loadFromJson(payload()))
@@ -115,12 +115,12 @@ class ConfigStagedPanelWriteTest {
             return invocation.callRealMethod();
         });
         java.lang.reflect.Method stage = AtomicConfigWriter.class.getDeclaredMethod("stage", Path.class, String.class, operations);
-        java.lang.reflect.Method write = AtomicConfigWriter.class.getDeclaredMethod("write", Path.class, String.class, operations);
+        java.lang.reflect.Method write = AtomicConfigWriter.class.getDeclaredMethod("stage", Path.class, byte[].class, operations);
         stage.setAccessible(true); write.setAccessible(true);
         try (MockedStatic<AtomicConfigWriter> writer = Mockito.mockStatic(AtomicConfigWriter.class, Mockito.CALLS_REAL_METHODS)) {
             writer.when(() -> AtomicConfigWriter.stage(any(Path.class), anyString()))
                     .thenAnswer(call -> invokeWriter(stage, call.getArgument(0), call.getArgument(1), files));
-            writer.when(() -> AtomicConfigWriter.write(any(Path.class), anyString()))
+            writer.when(() -> AtomicConfigWriter.stage(any(Path.class), any(byte[].class)))
                     .thenAnswer(call -> invokeWriter(write, call.getArgument(0), call.getArgument(1), files));
             assertThatThrownBy(() -> manager.loadFromJson(payload()))
                     .isInstanceOf(IOException.class).hasMessage("one transient target-open failure")
@@ -150,7 +150,7 @@ class ConfigStagedPanelWriteTest {
         assertNoTemporaries();
     }
 
-    private static Object invokeWriter(java.lang.reflect.Method method, Path target, String text, Object files) throws Throwable {
+    private static Object invokeWriter(java.lang.reflect.Method method, Path target, Object text, Object files) throws Throwable {
         try { return method.invoke(null, target, text, files); }
         catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
     }
@@ -174,7 +174,7 @@ class ConfigStagedPanelWriteTest {
                     }
                     moved.incrementAndGet();
                     return commit.callRealMethod();
-                }).when(observed).commit();
+                }).when(observed).commitIfUnchanged(any(byte[].class));
                 return observed;
             });
             manager.loadFromJson(payload());
@@ -313,7 +313,7 @@ class ConfigStagedPanelWriteTest {
                         assertThat(direct.getState()).as("direct writer waits for the complete panel transaction")
                                 .isEqualTo(Thread.State.BLOCKED);
                         return commit.callRealMethod();
-                    }).when(observed).commit();
+                    }).when(observed).commitIfUnchanged(any(byte[].class));
                 }
                 return observed;
             });
@@ -357,7 +357,7 @@ class ConfigStagedPanelWriteTest {
                         Files.write(edited[0], operatorEdit(edited[0]));
                     }
                     return result;
-                }).when(observed).commit();
+                }).when(observed).commitIfUnchanged(any(byte[].class));
                 return observed;
             });
             assertThatThrownBy(() -> manager.loadFromJson(payload()))
@@ -408,7 +408,7 @@ class ConfigStagedPanelWriteTest {
                     // The operator saves this file after the batch replaced it and before the batch fails.
                     Files.write(target, operatorEdit(target));
                     return result;
-                }).when(observed).commit();
+                }).when(observed).commitIfUnchanged(any(byte[].class));
                 return observed;
             });
             assertThatThrownBy(() -> manager.loadFromJson(payload()))
@@ -543,7 +543,7 @@ class ConfigStagedPanelWriteTest {
                     Object result = commit.callRealMethod();
                     committed.add(target);
                     return result;
-                }).when(observed).commit();
+                }).when(observed).commitIfUnchanged(any(byte[].class));
                 return observed;
             });
             assertThatThrownBy(() -> manager.loadFromJson(payload()))
