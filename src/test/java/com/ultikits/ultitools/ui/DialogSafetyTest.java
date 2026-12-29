@@ -117,8 +117,14 @@ class DialogSafetyTest implements DialogPresenter.Capture {
         }).show(service, viewer);
         fixture.advanceTicks(2);
         var pick = new ButtonRole.Pick(0);
-        ticket.accept(pick, null, viewer);
-        fixture.advanceTicks(2);
+        var original = ticket;
+        original.accept(pick, null, viewer);
+        original.accept(pick, null, viewer);
+        for (int i = 0; i < 5; i++) {
+            fixture.advanceTicks(1);
+            original.accept(pick, null, viewer);
+        }
+        assertEquals(List.of("buy"), actions);
         pending.complete(UiPage.next(1));
         fixture.advanceTicks(2);
         assertEquals(2, sent);
@@ -126,6 +132,9 @@ class DialogSafetyTest implements DialogPresenter.Capture {
         fixture.advanceTicks(2);
         assertEquals(List.of("buy"), actions);
         now += 300_000_000L;
+        original.accept(pick, null, viewer);
+        fixture.advanceTicks(1);
+        assertEquals(List.of("buy"), actions);
         ticket.accept(pick, null, viewer);
         fixture.advanceTicks(2);
         assertEquals(List.of("buy", "buy"), actions);

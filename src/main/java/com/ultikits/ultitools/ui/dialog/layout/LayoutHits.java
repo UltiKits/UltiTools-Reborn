@@ -47,18 +47,29 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         var tokens = new HashMap<Integer,String>();
         var positions = new HashMap<String,List<Rect>>();
         var stable = new HashSet<Integer>();
+        // Match by key, never by action index. A new drawing can number its actions differently.
+        var prior = new HashMap<String,String>();
+        if (previous != null && previous.rows == rows && previous.shift == shift) {
+            for (var hit : previous.regions.keySet()) {
+                if (hit.key() != null && previous.positions.containsKey(hit.key()))
+                    prior.put(hit.key(), previous.tokens.get(hit.actionId()));
+            }
+        }
         String prefix = "1." + nonce() + ".";
         for (var hit : regions.keySet()) {
             if (hit.actionId() == null) continue;
             String token = prefix + actions.size();
+            String key = hit.key();
+            if (key != null && !key.isBlank() && counts.get(key) == 1) {
+                var area = regions.get(hit);
+                positions.put(key, area);
+                if (prior.containsKey(key) && area.equals(previous.positions.get(key))) {
+                    token = prior.get(key);
+                    stable.add(hit.actionId());
+                }
+            }
             actions.put(token, hit.actionId());
             tokens.put(hit.actionId(), token);
-            String key = hit.key();
-            if (key == null || key.isBlank() || counts.get(key) != 1) continue;
-            var area = regions.get(hit);
-            positions.put(key, area);
-            if (previous != null && previous.rows == rows && previous.shift == shift
-                    && area.equals(previous.positions.get(key))) stable.add(hit.actionId());
         }
         return new LayoutHits(Map.copyOf(regions), Map.copyOf(actions), Map.copyOf(tokens),
                 Map.copyOf(positions), Set.copyOf(stable), rows, shift);

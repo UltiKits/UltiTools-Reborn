@@ -6,6 +6,7 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.TestNodes;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.FormPage;
@@ -72,11 +73,15 @@ class LayoutClickTest {
 
     private String show(String key, int x, int value) {
         var target = Node.target(title, value, Node.<Integer>space(32,12)).key(key);
-        var page = Layout.<Integer>builder(title).root(Node.row(0,Node.space(x,0),target)).build();
+        return show(session, Node.row(0,Node.space(x,0),target)).hits().tokens().get(0);
+    }
+
+    private DialogBackend.Prepared<Integer> show(UiSession<?> session, Node<Integer> root) {
+        var page = Layout.<Integer>builder(title).root(root).build();
         var frame = backend.prepare(session,page,UiPage.Labels.DEFAULT);
         backend.layout(session,frame,exit,answers::add,callbacks);
         when(session.wasShown()).thenReturn(true);
-        return frame.hits().tokens().get(0);
+        return frame;
     }
 
     private PlayerCustomClickEvent packet(String token) {
@@ -151,7 +156,7 @@ class LayoutClickTest {
         var note = TextInput.builder("note", title).build();
         var form = Form.builder(title).input(note).build();
         var layout = FormPage.of(form, values -> 0)
-                .below("buy", com.ultikits.ultitools.ui.layout.Controls.button(title, 7)).build();
+                .below("buy", Controls.button(title, 7)).build();
         var frame = backend.prepare(session, layout, UiPage.Labels.DEFAULT);
         var buy = new AtomicReference<String>();
         var retained = new ArrayList<String>();
@@ -165,7 +170,14 @@ class LayoutClickTest {
                     retained.add(values.get(note));
                     answers.add(frame.controls().get(button.index()));
                 });
+        for (String invalid : List.of("0", "2", "x", "1".repeat(20))) {
+            var bad = packet(buy.get());
+            when(bad.getDialogResponseView().getText("v")).thenReturn(invalid);
+            backend.click(bad);
+        }
+        assertThat(answers).isEmpty();
         var event = packet(buy.get());
+        when(event.getDialogResponseView().getText("v")).thenReturn("1");
         when(event.getDialogResponseView().getText("i0")).thenReturn("draft");
         backend.click(event);
         backend.pending(session);
@@ -236,6 +248,108 @@ class LayoutClickTest {
         assertThat(answers).containsExactly(41);
     }
 
+    @Test void tenDelayedClicksAdvanceTenFramesUsingTheCurrentAction() {
+        String server = show("add", 0, 1);
+        String client = server;
+        for (int i = 0; i < 10; i++) {
+            // The server can redraw each tick but the client sees an update only every third click.
+            if (i % 3 == 0) client = server;
+            int before = answers.size();
+            backend.click(packet(client));
+            if (answers.size() > before) server = show("add", 0, answers.size() + 1);
+            now += 50_000_000;
+        }
+        assertThat(answers).containsExactly(1,2,3,4,5,6,7,8,9,10);
+    }
+
+    @Test void stepperRepeatsTheCurrentIncrementUntilItIsDisabled() {
+        var first = show(session, Controls.stepper(title, 5, 1, 7, n -> n));
+        String plus = first.hits().tokens().get(first.drawing().actions().indexOf(6));
+        backend.click(packet(plus));
+        show(session, Controls.stepper(title, 6, 1, 7, n -> n));
+        backend.click(packet(plus));
+        assertThat(answers).containsExactly(6, 7);
+        var limit = show(session, Controls.stepper(title, 7, 1, 7, n -> n));
+        now += 300_000_000;
+        backend.click(packet(plus));
+        assertThat(answers).containsExactly(6, 7);
+        backend.click(packet(limit.hits().tokens().get(0)));
+        assertThat(answers).containsExactly(6, 7, 6);
+    }
+
+    @Test void onlyTheOwnerCanSpendARepeatedTokenOnceBeforeTheNextRedraw() {
+        var token = show("add", 0, 1);
+        backend.click(packet(token));
+        show("add", 0, 2);
+        var other = mock(Player.class);
+        doReturn(viewer.getUniqueId()).when(other).getUniqueId();
+        when(connection.getPlayer()).thenReturn(other);
+        backend.click(packet(token));
+        assertThat(answers).containsExactly(1);
+        when(connection.getPlayer()).thenReturn(viewer);
+        backend.click(packet(token));
+        backend.click(packet(token));
+        assertThat(answers).containsExactly(1, 2);
+    }
+
+    @Test void replacedSessionCannotInheritEvenAnIdenticalTarget() {
+        var old = show("add", 0, 1);
+        var next = mock(UiSession.class);
+        when(next.viewer()).thenReturn(viewer);
+        when(next.isOpen()).thenReturn(true);
+        var current = show(next, Node.target(title, 2, Node.<Integer>space(32,12)).key("add"));
+        backend.click(packet(old));
+        assertThat(answers).isEmpty();
+        backend.click(packet(current.hits().tokens().get(0)));
+        assertThat(answers).containsExactly(2);
+    }
+
+    @Test void pendingPurchaseRevokesOldClicksEvenAfterTheGuardExpires() {
+        var old = show("buy", 0, 1);
+        backend.click(packet(old));
+        backend.click(packet(old));
+        backend.pending(session);
+        for (int i = 0; i < 10; i++) backend.click(packet(old));
+        var fresh = show("buy", 0, 2);
+        now = 299_999_999;
+        backend.click(packet(fresh));
+        now++;
+        backend.click(packet(old));
+        assertThat(answers).containsExactly(1);
+        backend.click(packet(fresh));
+        assertThat(answers).containsExactly(1, 2);
+    }
+
+    @Test void delayedNativeControlUsesCurrentActionWithoutRestoringAnOlderDraft() {
+        var note = TextInput.builder("note", title).build();
+        var form = Form.builder(title).input(note).build();
+        var tokens = new ArrayList<String>();
+        var retained = new ArrayList<String>();
+        doAnswer(call -> {
+            DialogTicket ticket = call.getArgument(2);
+            DialogModel model = call.getArgument(1);
+            var role = model.buttons().get(1).role();
+            String token = ticket.token(role);
+            tokens.add(token);
+            assertThat(ticket.payload(role).string()).isEqualTo("{u:\""+token+"\",v:\""+tokens.size()+"\"}");
+            return null;
+        }).when(capture).presentLayout(eq(viewer), any(), any(), any(), any(), any());
+        for (String value : List.of("one", "newer", "stale")) {
+            var layout = FormPage.of(form, r -> 0).below("add", Controls.button(title, tokens.size()+1)).build();
+            var frame = backend.prepare(session, layout, UiPage.Labels.DEFAULT);
+            backend.layout(session, frame, exit, answers::add, callbacks,
+                    values -> fail("Unexpected submit"), values -> retained.add(values.get(note)));
+            when(session.wasShown()).thenReturn(true);
+            int source = value.equals("stale") ? 1 : tokens.size();
+            var click = packet(tokens.get(source - 1));
+            when(click.getDialogResponseView().getText("v")).thenReturn(Integer.toString(source));
+            when(click.getDialogResponseView().getText("i0")).thenReturn(value);
+            backend.click(click);
+        }
+        assertThat(answers).containsExactly(1, 2, 3);
+        assertThat(retained).containsExactly("one", "newer", "newer");
+    }
+
     @Test void transitionDependsOnTheKeyAndVisibleLocationAndNeverResurrectsAnOldToken() {
         var one = show("plus",0,1);
         backend.click(packet(one));
@@ -248,6 +362,8 @@ class LayoutClickTest {
         backend.click(packet(moved));
         assertThat(answers).containsExactly(1,2);
         now++;
+        backend.click(packet(one));
+        assertThat(answers).containsExactly(1,2);
         backend.click(packet(moved));
         var different = show("buy",1,4);
         backend.click(packet(different));

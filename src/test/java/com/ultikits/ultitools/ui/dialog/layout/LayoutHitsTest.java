@@ -31,7 +31,7 @@ class LayoutHitsTest {
         assertThat(hits.regions().values().stream().flatMap(List::stream)).hasSize(8);
         assertThat(hits.actions().keySet()).allMatch(k -> k.matches("1\\.[A-Za-z0-9_-]{22}\\.[0-9]+"));
         var next = LayoutHits.of(drawing,18,hits);
-        assertThat(next.actions().keySet()).doesNotContainAnyElementsOf(hits.actions().keySet());
+        assertThat(next.actions()).isEqualTo(hits.actions());
         assertThat(next.stable()).containsExactlyInAnyOrder(1,2,3,4,5);
     }
 
@@ -51,12 +51,33 @@ class LayoutHitsTest {
     @Test void onlyUniqueKeysAtIdenticalVisiblePositionsAreStable() {
         var first = new Drawing<>(List.of(hit(1,2,12,12,0,"plus")), List.of("a"), 18);
         var prev = LayoutHits.of(first,2,null);
-        for (String key : Arrays.asList(null,"","buy","plus")) {
+        for (String key : Arrays.asList(null,"","  ","buy","plus")) {
             var drawing = new Drawing<>(List.of(hit(1,2,12,12,0,key),hit(0,15,5,2,1,"plus")),List.of(0,1), 18);
-            assertThat(LayoutHits.of(drawing,2,prev).stable()).isEmpty();
+            var changed = LayoutHits.of(drawing,2,prev);
+            assertThat(changed.stable()).isEmpty();
+            assertThat(changed.actions()).doesNotContainKey(prev.tokens().get(0));
+            if (!"buy".equals(key)) {
+                var repeated = LayoutHits.of(drawing,2,changed);
+                assertThat(repeated.actions()).doesNotContainKey(changed.tokens().get(0));
+            }
+            assertThat(LayoutHits.of(first,2,changed).actions().keySet()).doesNotContainAnyElementsOf(changed.actions().keySet());
         }
-        assertThat(LayoutHits.of(first,3,prev).stable()).isEmpty();
+        var taller = LayoutHits.of(first,3,prev);
+        assertThat(taller.stable()).isEmpty();
+        assertThat(taller.actions()).doesNotContainKey(prev.tokens().get(0));
         var clipped = new Drawing<>(List.of(first.commands().getFirst(),hit(1,2,1,1,null,null)),List.of(1), 18);
-        assertThat(LayoutHits.of(clipped,2,prev).stable()).isEmpty();
+        var covered = LayoutHits.of(clipped,2,prev);
+        assertThat(covered.stable()).isEmpty();
+        assertThat(covered.actions()).doesNotContainKey(prev.tokens().get(0));
+    }
+
+    @Test void tokenFollowsTheKeyToItsNewActionIndex() {
+        var first = new Drawing<>(List.of(hit(1,2,12,12,0,"plus")), List.of(6), 18);
+        var prev = LayoutHits.of(first,2,null);
+        var next = new Drawing<>(List.of(hit(16,2,12,12,0,"minus"),hit(1,2,12,12,1,"plus")), List.of(5,7), 18);
+        var changed = LayoutHits.of(next,2,prev);
+        assertThat(changed.actions()).containsEntry(prev.tokens().get(0),1).hasSize(2);
+        assertThat(changed.stable()).containsExactly(1);
+        assertThat(changed.tokens().get(0)).isNotEqualTo(prev.tokens().get(0));
     }
 }
