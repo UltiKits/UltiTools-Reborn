@@ -398,7 +398,7 @@ public final class LayoutRenderer {
             var value = Component.empty().append(CurveInk.offset(dx))
                     .append(image.color(TextColor.color(s.tint()))).append(CurveInk.offset(-dx));
             int left = rect.x()+Math.min(0,rect.width()-8);
-            paintOrder.foreground(new Rect(rect.x(),y,rect.width(),rect.height()),line,() -> {
+            paintOrder.motion(new Rect(rect.x(),y,rect.width(),rect.height()),line,() -> {
                 rows[line].kind = "Sprite";
                 rows[line].put((left-144)*4,value,32,36,-4);
             });

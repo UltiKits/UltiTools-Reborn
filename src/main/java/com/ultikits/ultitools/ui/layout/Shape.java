@@ -74,11 +74,13 @@ public final class Shape<A> implements UiComponent<A> {
 
     /** A square loading indicator, 8 to 162 pixels.
      * Defaults to 8 by 8. Without the overlay, centered 8 by 8 tiles snap to a text row.
+     * A scaled animation that would cover foreground on an earlier row also uses this fallback.
      * @since 7.15.0 */
     @ApiStatus.Experimental public static Builder spinner() { return new Builder(Kind.SPINNER, 8); }
 
     /** An animated strip, 8 to 288 wide and 8 to 162 high.
      * Defaults to 8 by 8. Without the overlay, centered 8 by 8 tiles snap to a text row.
+     * A scaled animation that would cover foreground on an earlier row also uses this fallback.
      * @since 7.15.0 */
     @ApiStatus.Experimental public static Builder shimmer() { return new Builder(Kind.SHIMMER, 8); }
 
