@@ -1,0 +1,98 @@
+package com.ultikits.ultitools.ui.dialog.layout;
+
+import com.google.gson.JsonParser;
+import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
+import java.io.*;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.zip.*;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.*;
+
+class LayoutPackTest {
+    private static String hash(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    @Test void checkAssets() throws Exception {
+        var files = new LinkedHashMap<String,byte[]>();
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(PanelPack.generate().bytes()))) {
+            for (var e=zip.getNextEntry(); e!=null; e=zip.getNextEntry()) {
+                assertNull(files.put(e.getName(),zip.readAllBytes()));
+            }
+        }
+        assertEquals(new ArrayList<>(new TreeSet<>(files.keySet())),new ArrayList<>(files.keySet()));
+        String font = ROOT+"font/"+BASE;
+        assertEquals("084716bcbb80bdad6c0235754309693744d628e71d0350d4306cb68c43b4e38f",hash(files.get(font+"main.ttf")));
+        assertEquals("fd51ab2acdcaa5f61ba45f899a79b879fdbd21f61f0020399d5f22286521ea6b",hash(files.get(font+"extra.ttf")));
+        assertEquals("0a04e6cb5aab374a03d44ce7c1c7a733d0b01f22208329512a829aeea0484eb9",hash(asset("widths.bin")));
+        assertTrue(new String(files.get(ROOT+"OFL.txt")).contains("Adobe"));
+        assertTrue(new String(files.get(ROOT+"UNICODE.txt")).contains("Unicode"));
+        var lang = JsonParser.parseString(new String(files.get(ROOT+"lang/en_us.json"))).getAsJsonObject();
+        int main=0, extra=0, icons=0;
+        for (var e : files.entrySet()) {
+            if (!e.getKey().startsWith(ROOT+"font/") || !e.getKey().endsWith(".json")) continue;
+            var providers = JsonParser.parseString(new String(e.getValue())).getAsJsonObject().getAsJsonArray("providers");
+            for (var element : providers) {
+                var p = element.getAsJsonObject();
+                if (!p.has("file")) continue;
+                String file = p.get("file").getAsString();
+                if ("ttf".equals(p.get("type").getAsString())) {
+                    assertEquals(4,p.get("oversample").getAsInt());
+                    assertTrue(files.containsKey(ROOT+"font/"+file.substring(10)));
+                    if (file.endsWith("main.ttf")) main++;
+                    else { assertEquals(8,p.get("size").getAsInt()); extra++; }
+                    continue;
+                }
+                int height = p.get("height").getAsInt(), ascent = p.get("ascent").getAsInt();
+                assertTrue(ascent <= height);
+                if (file.startsWith("minecraft:")) {
+                    icons++;
+                    assertTrue(providers.size() <= 128);
+                    assertEquals(16,height);
+                    String name = file.substring(file.indexOf('/')+1,file.length()-4);
+                    Tile tile = INSTANCE.item16(name,7-ascent).orElseThrow();
+                    assertEquals(ROOT+"font/"+tile.font().value()+".json",e.getKey());
+                    assertEquals(lang.get(tile.translationKey()).getAsString(),p.getAsJsonArray("chars").get(0).getAsString());
+                    assertTrue(file.matches("minecraft:(item|block)/[a-z0-9_]+[.]png"));
+                } else {
+                    var image = ImageIO.read(new ByteArrayInputStream(files.get(ROOT+"textures/"+file.substring(10))));
+                    var grid = p.getAsJsonArray("chars");
+                    String first = grid.get(0).getAsString();
+                    int cols = first.codePointCount(0,first.length());
+                    assertEquals(0,image.getWidth()%cols,file);
+                    assertEquals(0,image.getHeight()%grid.size(),file);
+                    assertTrue(image.getWidth()/cols <= 256 && image.getHeight()/grid.size() <= 256,file);
+                    if (!file.startsWith("ultitools:"+BASE+"c/") && !file.startsWith("ultitools:"+BASE+"r/")) continue;
+                    assertEquals(file.contains("/c/") ? 1 : 255,image.getRGB(0,0) >>> 24);
+                    double width = (double) image.getWidth()*height/image.getHeight();
+                    assertTrue(width == Math.rint(width) || (file.contains("/c/") && width < 0.5));
+                }
+            }
+        }
+        for (int i=1; i<=18; i++) {
+            Tile tile = INSTANCE.tile("plate/"+i,0);
+            assertEquals(604,tile.advance4());
+            assertEquals(9*i+8,tile.height());
+            var image = ImageIO.read(new ByteArrayInputStream(files.get(ROOT+"textures/"+BASE+"plate/"+i+".png")));
+            assertEquals(150*image.getHeight(),image.getWidth()*tile.height());
+            assertEquals(-1,image.getRGB(0,0));
+        }
+        assertEquals(36,main);
+        assertEquals(5,extra);
+        assertEquals(3*1984,icons);
+        assertThrows(IllegalArgumentException.class, () -> INSTANCE.tile("click/1x128",0));
+    }
+
+    @Test void archiveStoresArbitraryPayloadsInOrder() throws Exception {
+        byte[] archive = PanelPack.archive(Map.of("z.ttf",new byte[]{1},"a",new byte[0])).bytes();
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
+            assertEquals("a",zip.getNextEntry().getName());
+            assertEquals(ZipEntry.STORED,zip.getNextEntry().getMethod());
+            assertArrayEquals(new byte[]{1},zip.readAllBytes());
+            assertNull(zip.getNextEntry());
+        }
+    }
+}
