@@ -39,6 +39,11 @@ command:
     entry: "<yellow><usage>"
     entry_described: "<yellow><usage> <gray>- <description>"
 ui:
+  selected: "已选"
+  unselected: "未选"
+  page: "页"
+  switch_on: "开"
+  switch_off: "关"
   ok: "确定"
   "yes": "是"
   "no": "否"
