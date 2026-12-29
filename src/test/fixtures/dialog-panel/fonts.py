@@ -1,0 +1,138 @@
+"""Offline fixture generator. See FONTS.md for the input manifest."""
+import ctypes
+import hashlib
+import io
+import json
+import operator
+import struct
+import sys
+import unicodedata
+import zlib
+from functools import reduce
+from pathlib import Path
+from zipfile import ZipFile
+
+from fontTools import subset
+from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
+from PIL import Image
+
+source, dest, library = map(Path, sys.argv[1:])
+# Bind the client's native library instead of the wheel's bundled FreeType.
+original = ctypes.CDLL
+try:
+    ctypes.CDLL = lambda path, *a, **kw: original(
+        str(library) if Path(path).name.startswith("libfreetype") else path, *a, **kw)
+    import freetype as ft
+finally:
+    ctypes.CDLL = original
+assert ft.version() == (2, 15, 0)
+dest.mkdir(exist_ok=True, parents=True)
+
+
+def checked(name, digest):
+    data = (source / name).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == digest, name
+    return io.BytesIO(data)
+
+
+def pack(name, data):
+    # RFC 1951 plus a little-endian CRC32 and original length.
+    payload = zlib.compress(data, 9, -15) + struct.pack("<II", zlib.crc32(data), len(data))
+    (dest / (name + ".deflate")).write_bytes(payload)
+    print(name, len(data), len(payload), hashlib.sha256(data).hexdigest())
+
+
+def alphabet():
+    db = ZipFile(checked("Unihan.zip", "b8f000df69de7828d21326a2ffea462b04bc7560022989f7cc704f10521ef3e0"))
+    rows = db.read("Unihan_OtherMappings.txt").decode().splitlines()
+    tgh = {int(l.split(":")[1]): int(l.split()[0][2:], 16) for l in rows if "\tkTGH\t2013:" in l}
+    primary = {tgh[i] for i in range(1, 3501)}
+    primary.update(map(ord, "，。！？：；、（）【】《》“”‘’…—·「」『』〈〉〔〕～￥％＋－／＝＃＆＊＠　Ёё"))
+    primary.update(range(32, 127), range(161, 256), range(0x410, 0x450))
+    primary.remove(173)
+    gb = {ord(c) for a in range(176, 248) for b in range(161, 255)
+          for c in bytes([a, b]).decode("gb2312", "ignore")}
+    kana = {i for i in range(0x3040, 0x3100) if unicodedata.category(chr(i))[0] != "C"}
+    secondary = (gb | kana) - primary
+    assert (len(primary), len(secondary)) == (3794, 3454)
+    return primary, secondary
+
+
+def face(cps, name):
+    font = TTFont(checked("noto.ttf", "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da"),
+                  recalcTimestamp=False)
+    options = subset.Options()
+    options.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]
+    options.layout_features = []
+    options.hinting = False
+    cut = subset.Subsetter(options)
+    cut.populate(unicodes=sorted(cps))
+    cut.subset(font)
+    instantiateVariableFont(font, {"wght": 550}, inplace=True)
+    for table in ["STAT", "GPOS", "GSUB", "BASE", "vhea", "vmtx"]:
+        if table in font:
+            del font[table]
+    for key in [1, 2, 3, 4, 6, 17, 257]:
+        font["name"].removeNames(nameID=key)
+    for key, value in {1: name, 2: "Regular", 3: name+" 550 v1", 4: name, 6: name.replace(" ", "")}.items():
+        font["name"].setName(value, key, 3, 1, 0x409)
+    assert set(font.getBestCmap()) == cps
+    font.recalcTimestamp = False
+    buf = io.BytesIO()
+    font.save(buf)
+    return buf.getvalue()
+
+
+def vanilla(jar):
+    widths = bytearray(0x40000)
+    definition = checked("402ded0eebd448033ef415e861a17513075f80e7",
+                         "8b0624ab98ad3e6d4038b581f3cc83c497587a92e764da7784f7a4dfd528c1be")
+    jp, base = json.load(definition)["providers"]
+    archive = ZipFile(checked("ccd5ac4767ce0a9c71d1dd62f2dc25449789b5dd",
+                              "aea3e9918b0d31de6f94623080f04c31c8c16a5b1a2e8d99ab39f1acdddd30f7"))
+    for line in archive.read(next(x for x in archive.namelist() if x.endswith(".hex"))).splitlines():
+        key, body = line.split(b":")
+        cp, stride = int(key, 16), len(body)//16
+        mask = reduce(operator.or_, (int(body[i:i+stride], 16) for i in range(0, len(body), stride)))
+        if cp >= len(widths) or not mask:
+            continue
+        span = mask.bit_length() - (mask & -mask).bit_length() + 1
+        for interval in base["size_overrides"]:
+            if ord(interval["from"]) <= cp <= ord(interval["to"]):
+                span = interval["right"] - interval["left"] + 1
+        widths[cp] = 256 - (span//2 + 1)
+    providers = json.loads(jar.read("assets/minecraft/font/include/default.json"))["providers"]
+    for p in reversed(providers):
+        image = Image.open(io.BytesIO(jar.read("assets/minecraft/textures/"+p["file"][10:])))
+        alpha = image.convert("RGBA").getchannel("A")
+        h, w = image.height//len(p["chars"]), image.width//len(p["chars"][0])
+        for y, row in enumerate(p["chars"]):
+            for x, c in enumerate(row):
+                if ord(c):
+                    bounds = alpha.crop((w*x, h*y, w*(x+1), h*(y+1))).getbbox()
+                    widths[ord(c)] = int(bounds[2]*p.get("height", 8)/h + 0.5)+1 if bounds else 0
+    # Width depends on the Japanese glyph setting for these code points.
+    for cp in (0xfe45, 0xfe46, 0x26951, 0x2967f, 0x3106c):
+        widths[cp] = 0
+    assert widths[0x25a1]
+    return widths
+
+
+jar = ZipFile(checked("client.jar", "4508d006323f24fa02876310c192d739af56516eb259000ac50f0909a68c9a2d"))
+metrics = vanilla(jar)
+for idx, cps in enumerate(alphabet()):
+    data = face(cps, ["Ulti Dialog SC", "Ulti Dialog Extra"][idx])
+    pack(["main.ttf", "extra.ttf"][idx], data)
+    f = ft.Face(io.BytesIO(data))
+    for size in ([8] if idx else range(7, 11)):
+        table = bytearray(65536)
+        f.set_pixel_sizes(size*4, size*4)
+        for cp in sorted(cps):
+            f.load_char(cp, 4194312)
+            advance, rem = divmod(f.glyph.advance.x, 64)
+            assert rem == 0 and 0 <= advance < 128 and (advance or unicodedata.combining(chr(cp))), (cp, advance)
+            table[cp] = advance
+        metrics.extend(table)
+(dest / "widths.bin").write_bytes(metrics)
+print("metrics", len(metrics), hashlib.sha256(metrics).hexdigest())
