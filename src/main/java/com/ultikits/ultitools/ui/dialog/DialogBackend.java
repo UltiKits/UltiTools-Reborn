@@ -50,7 +50,8 @@ public final class DialogBackend implements UiBackend {
     private final Logger logger;
     private final Function<? super UiSession<?>, String> ownerNames;
     private final Map<UUID, Active> layouts = new ConcurrentHashMap<>();
-    private final Set<String> reported = ConcurrentHashMap.newKeySet();
+    private record Warning(String owner, String site) {}
+    private final Set<Warning> reported = ConcurrentHashMap.newKeySet();
     private final Map<UiSession<?>, DialogTicket> tickets = new ConcurrentHashMap<>();
 
     private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits, Text title) {}
@@ -273,7 +274,7 @@ public final class DialogBackend implements UiBackend {
         } catch (IllegalArgumentException failure) {
             if (root == null) throw failure;
             String reason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
-            report(owner, "form/"+reason, "Form layout unavailable. " + reason);
+            report(owner, failureSite("form", failure), "Form layout unavailable. " + reason);
             return new Prepared<>(layout, scope, null, null, null, null);
         }
         if (root != null) root.checkDrawing(drawing);
@@ -289,11 +290,11 @@ public final class DialogBackend implements UiBackend {
                 if (scope.measure() instanceof TextMeasure.Curves &&
                         ("curve".equals(known.kind()) || "size".equals(known.kind())))
                     return prepare(session,original,labels,retry,false);
-                report(owner, known.kind()+"/"+known.getMessage(), "Using plain layout. " + known.getMessage());
+                report(owner, "renderer/" + known.kind(), "Using plain layout. " + known.getMessage());
             } else {
                 String type = failure.getClass().getName();
                 String detail = type + ": " + failure.getMessage();
-                report(owner, detail, "Using plain layout. " + detail);
+                report(owner, failureSite("compile", failure), "Using plain layout. " + detail);
             }
         }
         return null;
@@ -324,8 +325,22 @@ public final class DialogBackend implements UiBackend {
         return LayoutHits.of(drawing, rows, prior != null && prior.session == session ? prior.hits : null);
     }
 
+    // Only fixed slot names and drawing roots may enter the key. Widths, labels and paths
+    // supplied by components belong in the first diagnostic, never in retained state.
+    private static String failureSite(String stage, Throwable failure) {
+        String message = Objects.toString(failure.getMessage(), "");
+        return stage + "/" + location(message) + "/" + failure.getClass().getName();
+    }
+
+    private static String location(String message) {
+        for (var part : FormPart.values()) if (message.startsWith(part.name() + ":")) return part.name();
+        for (var part : LayoutPart.values()) if (message.startsWith(part.name() + ":")) return part.name();
+        for (var root : List.of("title", "footer", "root")) if (message.startsWith(root + "/")) return root;
+        return "page";
+    }
+
     private void report(String owner, String kind, String message) {
-        if (reported.add(owner + "/" + kind)) logger.warning("Layout for " + owner + ". " + message);
+        if (reported.add(new Warning(owner, kind))) logger.warning("Layout for " + owner + ". " + message);
     }
 
     /** @since 7.15.0 */

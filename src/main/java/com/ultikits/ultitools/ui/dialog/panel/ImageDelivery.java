@@ -97,8 +97,8 @@ final class ImageDelivery {
         var chosen = new ArrayList<Entry>();
         int total = 0;
         for (Entry entry : candidates.values()) {
-            if (conflicts.contains(entry.key)) entry.once("Multiple active registrations. Images paused.");
-            else if (chosen.size() >= 8 || total + entry.bytes > 16_000_000) entry.once("Connection image limit reached.");
+            if (conflicts.contains(entry.key)) entry.once("duplicate-owner", "Multiple active registrations. Images paused.");
+            else if (chosen.size() >= 8 || total + entry.bytes > 16_000_000) entry.once("limit", "Connection image limit reached.");
             else {
                 chosen.add(entry);
                 total += entry.bytes;
@@ -118,7 +118,7 @@ final class ImageDelivery {
             if (entry.namespace == null) return null;
             for (var other : registry.entries.values()) {
                 if (other != entry && other.namespace != null && other.key.equals(entry.key)) {
-                    entry.once("Multiple active registrations. Images paused.");
+                    entry.once("duplicate-owner", "Multiple active registrations. Images paused.");
                     return null;
                 }
             }
@@ -165,7 +165,7 @@ final class ImageDelivery {
                 for (var entry : entries) {
                     if (!eligible(entry)) continue;
                     if (entry.id.equals(PanelPack.ID) || (existing != null && entry.id.equals(existing.getId()))) {
-                        entry.once("Image pack ID already in use. Merge this pack instead.");
+                        entry.once("id-conflict", "Image pack ID already in use. Merge this pack instead.");
                     } else pending.put(entry.id, entry);
                 }
                 if (pending.isEmpty()) return;
@@ -174,7 +174,7 @@ final class ImageDelivery {
                 p.sendResourcePacks(ResourcePackRequest.resourcePackRequest()
                         .packs(packs).replace(false).required(false).build());
             } catch (RuntimeException | LinkageError failure) {
-                entries.forEach(e -> e.once("Cannot send image pack."));
+                entries.forEach(e -> e.once("send", "Cannot send image pack."));
                 pending.clear();
             }
         }
@@ -213,11 +213,11 @@ final class ImageDelivery {
                 case DISCARDED -> discarded.add(entry);
                 default -> {
                     failed = true;
-                    entry.once("Image pack failed. Check the hosted ZIP and SHA-1.");
+                    entry.once("download", "Image pack failed. Check the hosted ZIP and SHA-1.");
                     if (status == Status.FAILED_DOWNLOAD) {
                         var ids = failures.computeIfAbsent(entry, ignored -> new HashSet<>());
                         if (ids.size() < 3 && ids.add(p.getUniqueId()) && ids.size() == 3)
-                            entry.once("Downloads paused after three players failed. Restart or change the source.");
+                            entry.once("paused", "Downloads paused after three players failed. Restart or change the source.");
                     }
                 }
             }

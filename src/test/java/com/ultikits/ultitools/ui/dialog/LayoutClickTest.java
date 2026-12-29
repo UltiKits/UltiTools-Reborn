@@ -7,6 +7,9 @@ import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.FormPage;
+import com.ultikits.ultitools.ui.layout.FormPart;
+import com.ultikits.ultitools.ui.layout.LayoutPart;
 import com.ultikits.ultitools.ui.layout.Spinner;
 import com.ultikits.ultitools.ui.layout.Shape;
 import com.ultikits.ultitools.ui.layout.Skeleton;
@@ -324,7 +327,7 @@ class LayoutClickTest {
         backend.layout(session,frame,exit,answers::add,callbacks);
     }
 
-    @Test void eachCauseIsReportedOnceWithoutLeakingArbitraryText() {
+    private Logger packedLogger() {
         var logger = mock(Logger.class);
         var delivery = mock(PanelDelivery.class);
         when(delivery.ready(viewer)).thenReturn(true);
@@ -333,6 +336,26 @@ class LayoutClickTest {
         var messages = mock(Messages.class);
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
         backend = ClockedDialogs.create(messages,delivery,logger,"Test",() -> now);
+        return logger;
+    }
+
+    @Test void changingDimensionsReportOnlyTheFirstFailureOfEachPart() {
+        var logger = packedLogger();
+        var form = Form.builder(title).input(TextInput.builder("note",title).build()).build();
+        for (int width = 109; width < 209; width++) {
+            var oversized = Node.<Integer>space(width, 10);
+            var submit = FormPage.of(form,r -> 1).render(FormPart.SUBMIT,ctx -> oversized).build();
+            var leave = FormPage.of(form,r -> 1).render(LayoutPart.LEAVE,ctx -> oversized).build();
+            assertThat(backend.prepare(session,submit,UiPage.Labels.DEFAULT).drawing()).isNull();
+            assertThat(backend.prepare(session,leave,UiPage.Labels.DEFAULT).drawing()).isNull();
+        }
+        verify(logger,times(2)).warning(anyString());
+        verify(logger).warning(matches(".*SUBMIT.*109.*108.*"));
+        verify(logger).warning(matches(".*LEAVE.*109.*108.*"));
+    }
+
+    @Test void eachCauseIsReportedOnceWithoutLeakingArbitraryText() {
+        var logger = packedLogger();
         for (int i=0; i<2; i++) for (String id : List.of("plate/1","missing\nname")) {
             var page = Layout.<Integer>builder(title).root(Node.sprite(id,150,17,0)).build();
             assertThat(backend.prepare(session,page,UiPage.Labels.DEFAULT).drawing()).isNull();

@@ -32,7 +32,7 @@ public final class ImageRegistry {
                 if (Thread.currentThread() != server) throw new IllegalStateException("Use the server thread");
                 if (entries.get(owner) != entry) return;
                 if (entry.registrationAttempted) {
-                    entry.once("Ignoring repeated registration. Only the first call to generate or offer takes effect.");
+                    entry.once("duplicate", "Ignoring repeated registration. Only the first call to generate or offer takes effect.");
                     return;
                 }
                 entry.registrationAttempted = true;
@@ -41,9 +41,9 @@ public final class ImageRegistry {
                     pack.write(directory.get().resolve("dialog-images"));
                     entry.load(pack, url, sha1, publish);
                 } catch (ImagePack.Invalid invalid) {
-                    entry.once(invalid.getMessage());
+                    entry.once("invalid", invalid.getMessage());
                 } catch (IOException | RuntimeException | LinkageError failure) {
-                    entry.once("Check PNG files and output permissions (" + failure.getClass().getSimpleName() + ")");
+                    entry.once("generation", "Check PNG files and output permissions (" + failure.getClass().getSimpleName() + ")");
                 }
             }
         };
@@ -73,8 +73,8 @@ public final class ImageRegistry {
             if (warnings.add("image:" + name)) log.accept(Level.WARNING, "Dialog images for " + key + ": " + reason);
         }
 
-        void once(String reason) {
-            if (warnings.add(reason)) log.accept(Level.WARNING, "Dialog images for " + key + ": " + reason);
+        void once(String site, String reason) {
+            if (warnings.add(site)) log.accept(Level.WARNING, "Dialog images for " + key + ": " + reason);
         }
 
         void load(ImagePack pack, String address, String sha1, boolean publish) {
@@ -94,7 +94,7 @@ public final class ImageRegistry {
                 }
             }
             String message = result + " dialog-images/" + pack.file() + " (" + bytes + " B, SHA-1 " + hash + ", " + namespace + ")";
-            if (publish && uri == null) once(message);
+            if (publish && uri == null) once("publish", message);
             else log.accept(Level.INFO, "Dialog images for " + key + ": " + message);
         }
 

@@ -57,13 +57,13 @@ public final class ImageFrame {
         }
         if (status == Status.DISABLED) return null;
         if (status == Status.UNAVAILABLE) {
-            entry.once("Image pack unavailable for " + name + " (" + size.width() + "x" + size.height()
+            entry.once("unavailable:" + name, "Image pack unavailable for " + name + " (" + size.width() + "x" + size.height()
                     + "). Check pack delivery or merged assets.");
             return null;
         }
         if (size.tiles() == 0) return new Tile(Component.empty(), size.width());
         if (size.tiles() > remaining) {
-            entry.once("Page exceeds 128 image tiles.");
+            entry.once("tiles", "Page exceeds 128 image tiles.");
             return null;
         }
         remaining -= size.tiles();
