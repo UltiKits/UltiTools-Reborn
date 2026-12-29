@@ -105,16 +105,16 @@ public final class LayoutFonts implements TextMeasure {
             files.put(path,asset(name+".deflate"));
             compressed.add(path);
         }
-        for (int plane=4; plane<=9; plane++) {
-            int size = switch (plane) { case 8 -> 8; case 9 -> FontSize.TITLE.pixels(); default -> plane+3; };
-            int step = switch (plane) { case 8 -> 2; case 9 -> 3; default -> 1; };
-            for (int d=plane == 9 ? -3 : -4; d<=4; d+=step) {
-                font(files,"t"+plane+"_"+d,List.of(new TreeMap<>(Map.of("type","ttf","size",size,"oversample",4,
-                        "shift",List.of(0,d-3+size*0.38),"file","ultitools:"+BASE+(plane >= 8 ? "extra.ttf" : "main.ttf")))));
-            }
-        }
+        for (int plane=4; plane<=7; plane++) ttf(files,plane,plane+3,-4,-3,-2,-1,0,1,2,3,4);
+        ttf(files,8,FontSize.BODY.pixels(),-4,-2,0,2,4);
+        ttf(files,9,FontSize.TITLE.pixels(),-3,0,3);
         font(files,"t0_0",List.of("space","default","unifont").stream()
                 .map(id -> new TreeMap<>(Map.of("type","reference","id","minecraft:include/"+id))).toList());
         return compressed;
+    }
+    private static void ttf(Map<String,byte[]> files, int plane, int size, int... shifts) {
+        for (int d : shifts)
+            font(files,"t"+plane+"_"+d,List.of(new TreeMap<>(Map.of("type","ttf","size",size,"oversample",4,
+                    "shift",List.of(0,d-3+size*0.38),"file","ultitools:"+BASE+(plane >= 8 ? "extra.ttf" : "main.ttf")))));
     }
 }
