@@ -1030,6 +1030,15 @@ no close cause, just as when it cannot be displayed. An asking grid can resume. 
 a `UiPage` ends the page session with `INTERRUPTED`.
 Server operators need no configuration changes.
 
+As of 7.15.0, module authors and external plugin developers can override any of eight
+texts starting from `UiPage.Labels.DEFAULT.withNext(text)`. Other labels retain their translations. A choice's own cancel label still wins.
+Without the pack, a layout uses its explicit fallback first. Otherwise, components supply
+`buildPlain` (by default `build`). Text and named actions are grouped into pages of eight
+entries, excluding graphics and navigation. Turning a page keeps the original idle deadline.
+The test kit exposes drawn lines and targets through `TestDialogs.layout`. Use
+`clickName` or `clickKey` on a unique visible target in either mode. Plain navigation uses its displayed name. Inspect `TestLayout.plainPages`
+separately. Server owners need no configuration change.
+
 As of 7.15.0, both kinds of developers can inject `TestDialogs` into an `@UltiToolsTest`
 method to inspect a player's dialog with `current`, select a value with `click`, `submit` a map
 by field key or `close` the dialog. After a page change or retry, simulate time to read it

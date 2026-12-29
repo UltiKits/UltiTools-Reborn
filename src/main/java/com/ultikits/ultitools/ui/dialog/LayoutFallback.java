@@ -1,0 +1,145 @@
+package com.ultikits.ultitools.ui.dialog;
+
+import net.kyori.adventure.text.Component;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.UiComponent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import org.jetbrains.annotations.ApiStatus;
+
+/** Plain pages share one idle deadline, exit callback and action consumer.
+ * @since 7.15.0 */
+@ApiStatus.Internal
+public final class LayoutFallback<A> {
+    private static final int PAGE_SIZE = 8;
+    private static final int PREVIOUS = -1;
+    private static final int NEXT = -2;
+    private static final int CLOSE = -3;
+    /** Per-option identity keeps repeated actions distinct and exposes keys to the test kit.
+     * @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public record Selection<A>(int index, String key, A action) {}
+    /** Session failure handling for navigation after the initial render.
+     * @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public interface Navigation { void navigate(Runnable render); }
+
+    private record Entry<A>(Text text, A action, Text hint, String key) {}
+    private final List<Entry<A>> entries = new ArrayList<>();
+    private final List<Choice<Selection<A>>> pages = new ArrayList<>();
+
+    private LayoutFallback(Layout<A> layout, BuildScope scope, UiPage.Labels labels) {
+        visit(layout.root(), scope);
+        if (layout.footer() != null) { visit(layout.footer(), scope); }
+        var current = Choice.<Selection<A>>builder(layout.title());
+        for (int i = 0; i < entries.size(); i++) {
+            if (i > 0 && i % PAGE_SIZE == 0) {
+                pages.add(current.option(new Selection<>(NEXT, null, null), labels.next()).build());
+                current = Choice.<Selection<A>>builder(layout.title())
+                        .option(new Selection<>(PREVIOUS, null, null), labels.previous());
+            }
+            var entry = entries.get(i);
+            if (entry.action == null) { current.addBody(entry.text); }
+            else { current.option(new ChoiceOption<>(new Selection<>(i, entry.key, entry.action), entry.text, entry.hint)); }
+        }
+        if (pages.isEmpty() && entries.stream().noneMatch(e -> e.action != null)) {
+            current.option(new Selection<>(CLOSE, null, null), labels.ok());
+        }
+        pages.add(current.build());
+    }
+
+    private static Text join(BuildScope scope, List<Text> parts) {
+        if (parts.size() == 1) { return parts.getFirst(); }
+        var result = Component.text();
+        for (var part : parts) {
+            if (!result.children().isEmpty()) { result.append(Component.space()); }
+            result.append(scope.resolve().apply(part));
+        }
+        return Text.literal(result.build());
+    }
+
+    private void target(Node.Target<A> target, BuildScope scope) {
+        int start = entries.size();
+        visit(target.child(), scope);
+        var children = entries.subList(start, entries.size());
+        var text = children.stream().filter(e -> e.action == null).map(Entry::text).toList();
+        Text name = target.name();
+        Text hint = target.hint();
+        if (target.action() == null) {
+            if (text.isEmpty()) { entries.add(start, new Entry<>(name, null, null, null)); }
+            entries.add(new Entry<>(hint, null, null, null));
+            return;
+        }
+        children.removeIf(e -> e.action == null);
+        if (!text.isEmpty()) {
+            Text content = join(scope, text);
+            if (scope.plain(content).contains(scope.plain(name))) { name = content; }
+            else { hint = hint == null ? content : join(scope, List.of(hint, content)); }
+        }
+        if (scope.plain(name).matches("(?s).*\\R.*")) { name = scope.singleLine(name); }
+        entries.add(start, new Entry<>(name, target.action(), hint, target.key()));
+    }
+
+    private void visit(Node<A> node, BuildScope scope) {
+        switch (node) {
+            case UiComponent<A> component -> visit(component.buildPlain(scope), scope);
+            case Node.Flow<A> flow -> flow.children().forEach(child -> visit(child, scope));
+            case Node.Box<A> box -> visit(box.child(), scope);
+            case Node.Align<A> align -> visit(align.child(), scope);
+            case Node.Fill<A> fill -> visit(fill.child(), scope);
+            case Node.Stack<A> stack -> stack.layers().forEach(layer -> visit(layer.child(), scope));
+            case Node.Overlay<A> overlay -> {
+                visit(overlay.anchor(), scope);
+                visit(overlay.popup(), scope);
+                entries.add(new Entry<>(overlay.dismissName(), overlay.dismissAction(), null, null));
+            }
+            case Node.Target<A> target -> target(target, scope);
+            case Node.Label<A> line -> entries.add(new Entry<>(line.text(), null, null, null));
+            case Node.NativeControl<A> ignored ->
+                    throw new IllegalArgumentException("NativeControl requires an explicit form fallback");
+            case Node.Space<A> ignored -> { }
+            case Node.Icon<A> ignored -> { }
+            case Node.Sprite<A> ignored -> { }
+            case Node.Image<A> ignored -> { }
+        }
+    }
+
+    /** Preview the same ordinary intents used by the backend.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> List<UiIntent<?>> pages(Layout<A> layout, BuildScope scope) {
+        return layout.fallback() == null ? List.copyOf(new LayoutFallback<>(layout, scope, UiPage.Labels.DEFAULT).pages)
+                : List.of(layout.fallback());
+    }
+
+    /** Called after an explicit alternative has already been handled by the session.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> void show(DialogBackend backend, UiSession<?> session, Layout<A> layout,
+                         AtomicReference<Runnable> exit, Consumer<? super A> answer, BackendCallbacks<?> callbacks,
+                         DialogMapper.Retry retry, BuildScope scope, UiPage.Labels labels) {
+        new LayoutFallback<>(layout, scope, labels).display(0, backend, session, exit, answer, callbacks, labels);
+    }
+
+    private void display(int index, DialogBackend backend, UiSession<?> session, AtomicReference<Runnable> exit,
+                         Consumer<? super A> answer, BackendCallbacks<?> callbacks, UiPage.Labels labels) {
+        backend.page(session, pages.get(index), exit, selected -> {
+            switch (selected.index()) {
+                case PREVIOUS, NEXT -> {
+                    Runnable render = () -> display(index + (selected.index() == NEXT ? 1 : -1),
+                            backend, session, exit, answer, callbacks, labels);
+                    if (session instanceof Navigation navigation) { navigation.navigate(render); }
+                    else { render.run(); }
+                }
+                case CLOSE -> callbacks.closed(CloseReason.PLAYER);
+                default -> answer.accept(selected.action());
+            }
+        }, callbacks, null, labels);
+    }
+}
