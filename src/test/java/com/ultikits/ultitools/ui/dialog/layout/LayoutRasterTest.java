@@ -275,20 +275,25 @@ class LayoutRasterTest {
         rectangle(image,106,top+6,108,20,rim);
         rectangle(image,107,top+7,106,18,INK);
         paintSubmit(image,page.actions().getFirst().label(),top);
-        height += 30;
-        for (int y=0; y<=height; y++) for (int x=0; x<320; x++) {
+        int bottom = height+30;
+        for (int y=0; y<=bottom; y++) for (int x=0; x<320; x++) {
             // Only the title ink is outside the plate and button masks under test.
             if (y>=4 && y<20 && x>=16 && x<304) continue;
-            int side = Math.min(x,319-x)-6;
-            int expected = y==height ? 0 : panelPixel(panel.theme(),side,Math.min(y,height-1-y));
-            if (y>=top && y<top+15 && x>=106 && x<214) {
-                expected = y==top || x==106 || x==213 ? rim : panel.theme().accent();
-                if (y==top+14) expected = 0x000000;
-            }
+            int expected = submitPixel(panel,x,y,top,bottom,rim);
             int actual = image.getRGB(x,y+6)&0xffffff;
             if (expected!=actual) return name+" at "+x+","+y+" expected "+expected+" got "+actual;
         }
         return null;
+    }
+
+    private int submitPixel(Layout<Integer> panel, int x, int y, int top, int bottom, int rim) {
+        int side = Math.min(x,319-x)-6;
+        int expected = y==bottom ? 0 : panelPixel(panel.theme(),side,Math.min(y,bottom-1-y));
+        if (y>=top && y<top+15 && x>=106 && x<214) {
+            expected = y==top || x==106 || x==213 ? rim : panel.theme().accent();
+            if (y==top+14) expected = 0x000000;
+        }
+        return expected;
     }
 
     private void paintSubmit(BufferedImage image, Component label, int top) {
