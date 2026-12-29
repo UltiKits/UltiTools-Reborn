@@ -4,6 +4,7 @@ import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.layout.FormPage;
+import com.ultikits.ultitools.ui.layout.FormPart;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
@@ -183,7 +184,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var original = Form.builder(title).input(note).input(gift).check(note, s -> s.equals("ok"), error).build();
         UiIntent<?> alternative = lostPack ? Form.builder(title).input(TextInput.builder("other", title).build()).build()
                 : Choice.<String>builder(title).option("other", title).build();
-        var layout = FormPage.<Object>of(original, r -> r.get(note) + r.get(gift)).width(note,282).fallback(alternative).build();
+        var layout = FormPage.<Object>of(original, r -> r.get(note) + r.get(gift)).style(note,FormPart.INPUT,(s,_) -> s.width(282)).fallback(alternative).build();
         try (var paper = mockConstruction(PaperDialogPresenter.class, withSettings().defaultAnswer(call -> {
             if (call.getMethod().getName().equals("showFormPage"))
                 show(viewer, call.getArgument(1), call.getArgument(2));
@@ -229,8 +230,8 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         full = true;
         open(true,false);
         assertThat(frames.getFirst().body().getFirst().children())
-                .hasSize(3).contains(Component.newline(), atIndex(1));
-        assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+                .hasSize(5).contains(Component.newline(), atIndex(1));
+        assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
         submit("hello");
         assertThat(mapped).isOne();
         assertThat(actions).containsExactly("hellotrue");

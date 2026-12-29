@@ -94,7 +94,7 @@ class ImageLayerTest {
         for (int base : new int[]{0x195669,0x813966,-1}) {
             var theme = Theme.LIGHT.toBuilder().background(base<0 ? 0x123456 : base).build();
             var local = BuildScope.of(theme,288,scope.locale(),scope.measure(),scope.resolve());
-            var builder = Layout.<String>builder(Text.plain("Bay")).appearance(Layout.Appearance.FULL)
+            var builder = Layout.<String>builder(Text.plain("Bay")).noTitle().appearance(Layout.Appearance.FULL)
                     .theme(theme).contentFill(false);
             if (base<0) builder.backgroundImage("bay");
             var root = Canvas.<String>builder(288,162);
@@ -161,7 +161,7 @@ class ImageLayerTest {
                 }
                 // The first move centers the line. Title and body have separate origins.
                 var start = (TranslatableComponent)line.children().getFirst();
-                float x = 160 - Integer.parseInt(start.key().substring(start.key().lastIndexOf('.')+1))/4f;
+                float x = title ? 160 - (272 + 10 + 20) / 2f : 160 - Integer.parseInt(start.key().substring(start.key().lastIndexOf('.')+1))/4f;
                 for (var run : line.children()) if (run instanceof TranslatableComponent t) {
                     var glyphs = fonts.computeIfAbsent(t.font(), this::readFont);
                     for (int cp : translations.get(t.key()).codePoints().toArray()) {

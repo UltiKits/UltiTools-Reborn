@@ -1,0 +1,136 @@
+package com.ultikits.ultitools.ui.dialog.layout;
+
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.layout.*;
+import java.util.Locale;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class PagePartsTest {
+    private final Text title = Text.plain("Page");
+    private final TextInput note = TextInput.builder("note",title).build();
+    private final Form form = Form.builder(title).input(note).input(ToggleInput.of("toggle",title,false)).build();
+
+    private String render(Layout<String> layout) {
+        var fonts = LayoutFonts.INSTANCE;
+        var scope = BuildScope.of(layout.theme(),288,Locale.ENGLISH,fonts,t -> Component.text("Page"));
+        var drawing = Drawing.layout(layout,scope.locale(),fonts,scope.resolve());
+        int rows = Math.ceilDiv(drawing.height(),9);
+        var page = new LayoutRenderer(fonts,LayoutSprites.INSTANCE).compile(layout,drawing,
+                LayoutHits.of(drawing,rows,null),scope,Component.text("Leave"),m -> fail(m));
+        var json = GsonComponentSerializer.gson();
+        return json.serialize(page.title()) + json.serialize(page.body())
+                + json.serialize(page.actions().getFirst().label())
+                + (page.exit()==null ? "" : json.serialize(page.exit().label()));
+    }
+
+    @Test void panelOutput() throws Exception {
+        for (var layout : java.util.List.of(Layout.<String>builder(title).root(Node.text(title)).build(),
+                FormPage.of(form,r -> "save").build())) {
+            String output = render(layout);
+            String expected = layout.root() instanceof FormPage<?>
+                    ? "7077465a48a64196a9da3068dedbefeb0d6bf51cffd09102483438bbf2e61fbf"
+                    : "c34c7522106633088343aa7773250494df1179954066bb5922d68312b8375943";
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            assertEquals(expected,java.util.HexFormat.of().formatHex(digest.digest(output.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        }
+    }
+
+    @Test void bothAppearancesAllowMultilineAndButtons() {
+        var fields = Form.builder(title).input(TextInput.builder("t",title).maxLines(3).build()).build();
+        for (var mode : Layout.Appearance.values()) {
+            var page = FormPage.of(fields,r -> "save").appearance(mode).below("next",Node.button(title,"next")).build();
+            assertFalse(render(page).isEmpty());
+        }
+    }
+
+    @Test void slotsChangeBothKindsOfPage() {
+        for (var mode : Layout.Appearance.values()) {
+            var ordinary = Layout.<String>builder(title).appearance(mode).root(Node.text(title));
+            var builder = FormPage.of(form,r -> "save").appearance(mode);
+            String before = render(ordinary.build());
+            String formBefore = render(builder.build());
+            for (var part : LayoutPart.values()) {
+                var theme = Theme.LIGHT.toBuilder().style(part,(s,_) -> part == LayoutPart.PLATE
+                        ? s.fill(0x345678).radius(5).border(0x123456).borderWidth(2).shadow(true)
+                        : s.textColor(0x345678)).build();
+                assertNotEquals(before,render(ordinary.theme(theme).build()),part.name());
+                assertNotEquals(formBefore,render(builder.theme(theme).build()),part.name());
+            }
+            assertNotEquals(formBefore,render(builder.theme(Theme.LIGHT)
+                    .style(FormPart.SUBMIT,(s,_) -> s.fill(0x112233)).build()));
+            assertNotEquals(before,render(ordinary.theme(Theme.LIGHT).noTitle().build()));
+        }
+    }
+
+    @Test void aTallStyledFormKeepsItsTwoBodyRows() {
+        var memo = TextInput.builder("memo",title).maxLines(2).build();
+        var post = TextInput.builder("post",title).maxLines(4).build();
+        var fields = Form.builder(title).input(memo).input(post).build();
+        var layout = FormPage.of(fields,r -> "save")
+                .style(LayoutPart.PLATE,(s,_) -> s.radius(5).borderWidth(2).shadow(true)).build();
+        assertFalse(render(layout).isBlank());
+    }
+
+    @Test void invalidNativeStylesFailAtConstruction() {
+        var slider = SliderInput.builder("qty",title,1,10).build();
+        var fields = Form.builder(title).input(slider).build();
+        for (var mode : Layout.Appearance.values()) {
+            var builder = FormPage.of(fields,r -> "save").appearance(mode);
+            assertThrows(IllegalArgumentException.class,() -> builder.style(slider,FormPart.THUMB,(s,_) -> s.fill(3)));
+            assertThrows(IllegalArgumentException.class,() -> builder.render(FormPart.THUMB,c -> c.content()));
+            assertThrows(IllegalArgumentException.class,() -> builder.style(FormPart.TRACK,(s,_) -> s.radius(2)).build());
+            assertThrows(IllegalArgumentException.class,() -> FormPage.of(fields,r -> "save").appearance(mode)
+                    .style(FormPart.THUMB,(s,_) -> s.border(4)).build());
+        }
+    }
+
+    @Test void copyingRetainsPartsAndRecomputesNativeSizes() {
+        var page = FormPage.of(form,r -> "save").style(LayoutPart.TITLE,(s,_) -> s.textAlign(Node.Alignment.CENTER))
+                .render(LayoutPart.LEAVE,c -> c.content()).build();
+        assertEquals(render(page),render(page.toBuilder().build()));
+        var theme = Theme.LIGHT.toBuilder().style(FormPart.INPUT,(s,_) -> s.width(282)).build();
+        var copy = page.toBuilder().theme(theme).build();
+        assertEquals(282,((FormPage<?>)copy.root()).width(0));
+        var drawing = Drawing.layout(copy,Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> Component.text("Page"));
+        var line = (DrawCommand.Line)drawing.commands().getFirst();
+        assertEquals(144,line.x()+LayoutFonts.INSTANCE.width(line.runs(),line.size())/2,1);
+        var ordinary = Layout.<String>builder(title).root(Node.text(title)).appearance(Layout.Appearance.FULL);
+        assertFalse(ordinary.build().veil(18));
+        assertTrue(ordinary.fadeIn(java.time.Duration.ofMillis(200)).build().veil(18));
+    }
+
+    @Test void slotBoundsReachCallbacksAndRejectOversizeContent() {
+        var layout = FormPage.of(form,r -> "save")
+                .render(LayoutPart.LEAVE,c -> {
+                    assertEquals(108,c.scope().width());
+                    assertEquals(20,c.scope().height());
+                    return c.content();
+                }).render(FormPart.SUBMIT,c -> {
+                    assertEquals(15,c.scope().height());
+                    return c.content();
+                }).build();
+        assertFalse(render(layout).isEmpty());
+        for (var part : java.util.List.of(LayoutPart.TITLE,LayoutPart.LEAVE))
+            assertThrows(IllegalArgumentException.class,() -> render(layout.toBuilder()
+                    .style(part,(s,_) -> s.height(21)).build()));
+        assertThrows(IllegalArgumentException.class,() -> render(FormPage.of(form,r -> "save")
+                .style(FormPart.SUBMIT,(s,_) -> s.height(16)).build()));
+    }
+
+    @Test void fixedSlotsRejectInapplicableSettings() {
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1).footer(Node.text(title)).build());
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1).fadeIn(java.time.Duration.ofMillis(1)).build());
+        assertThrows(IllegalArgumentException.class,() -> Layout.builder(title).root(Node.text(title))
+                .fadeIn(java.time.Duration.ofMillis(200)).contentFill(false).build());
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
+                .style(LayoutPart.PLATE,(s,_) -> s.width(100)).build());
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
+                .style(note,FormPart.TRACK,(s,_) -> s.fill(3)));
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
+                .style(note,FormPart.INPUT,(s,_) -> s.padding(3)).build());
+    }
+}

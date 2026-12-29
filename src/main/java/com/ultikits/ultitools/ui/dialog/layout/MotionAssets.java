@@ -24,7 +24,7 @@ final class MotionAssets {
                     "faces":{"south":{"tintindex":0,"texture":"#w","uv":[0,0,16,16]}}}]}
                     """.formatted(name).getBytes(UTF_8));
         }
-        for (int rows = 1; rows <= 17; rows++) {
+        for (int rows = 1; rows <= 18; rows++) {
             sprites.addFile(ROOT + "items/" + BASE + "veil" + rows + ".json", veil(rows));
         }
     }

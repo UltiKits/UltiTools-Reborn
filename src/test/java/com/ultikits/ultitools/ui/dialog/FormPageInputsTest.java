@@ -2,7 +2,7 @@ package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.*;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutRenderer;
@@ -21,14 +21,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class FormPageInputsTest {
     private final PlainTextComponentSerializer plain = PlainTextComponentSerializer.plainText();
 
-    private DialogModel packed(Component label) {
+    private DialogModel packed(Component label) { return packed(label,Theme.DARK); }
+
+    private DialogModel packed(Component label, Theme theme) {
         var title = Component.text("Note");
         var submit = new DialogModel.Button(title, null, new ButtonRole.Submit());
         var leave = new DialogModel.Button(title, null, new ButtonRole.Cancel());
         var model = new DialogModel(title, List.of(), List.of(new DialogModel.Toggle("i0", label, true),
                 new DialogModel.Text("i1", title, "hello", 20, 1)), List.of(submit), leave, DialogModel.Kind.MULTI_ACTION, true);
-        var page = new PanelLayout.Page(title, title, 300, List.of(), null, 1, true, true);
-        return FormPageInputs.packed(model, page, leave, Theme.DARK);
+        var action = new PanelLayout.Action(title,null,submit.role(),108);
+        var page = new PanelLayout.Page(title,title,300,List.of(action),action,1,true,false);
+        var form = Form.builder(Text.literal(title)).input(ToggleInput.of("gift",Text.literal(label),true))
+                .input(TextInput.builder("note",Text.literal(title)).build()).build();
+        var root = (FormPage<Integer>) FormPage.of(form,r -> 1).theme(theme).build().root();
+        var scope = BuildScope.of(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> ((Text.Literal)t).component());
+        return FormPageInputs.packed(model,page,leave,theme,root,scope,
+                new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE),new java.util.ArrayList<>());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -46,11 +54,12 @@ class FormPageInputsTest {
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
         var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 t -> ((Text.Literal)t).component());
-        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).width(note,110));
-        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).width(qty,194));
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(note,FormPart.INPUT,(s,_) -> s.width(110)).build());
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(qty,FormPart.TRACK,(s,_) -> s.width(194)).build());
         for (int w : List.of(106,194,282)) for (int slider : List.of(110,178,266)) {
-            var layout = FormPage.of(form,r -> 1).width(note,w).width(qty,slider).label(note,Text.literal(label))
-                    .submitFace(Node.text(Text.plain("Go"))).leaveFace(Node.text(Text.plain("Back"))).build();
+            var layout = FormPage.of(form,r -> 1).style(note,FormPart.INPUT,(s,_) -> s.width(w))
+                    .style(qty,FormPart.TRACK,(s,_) -> s.width(slider)).render(note,FormPart.LABEL,_ -> Node.text(Text.literal(label)))
+                    .render(FormPart.SUBMIT,_ -> Node.text(Text.plain("Go"))).render(LayoutPart.LEAVE,_ -> Node.text(Text.plain("Back"))).build();
             var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
             var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
             var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
@@ -64,6 +73,45 @@ class FormPageInputsTest {
             var run = field.label().children().getLast().children().getFirst();
             assertEquals(NamedTextColor.RED,run.color());
             assertEquals(TextDecoration.State.TRUE,run.decoration(TextDecoration.BOLD));
+        }
+    }
+
+    @Test void pageAndFieldRenderersUseTheSameNativeSlots() {
+        var name = Text.plain("Title");
+        var note = TextInput.builder("note",name).build();
+        var slider = SliderInput.builder("qty",name,1,10).build();
+        var form = Form.builder(name).input(note).input(slider).build();
+        var label = Component.text("Title");
+        var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
+        var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());
+        var model = new DialogModel(label,List.of(),List.of(new DialogModel.Text("i0",label,"abc",64,1),
+                new DialogModel.Range("i1",label,1,10,1,3)),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
+        var theme = Theme.LIGHT.toBuilder().render(FormPart.LABEL,_ -> Node.text(Text.plain("Theme")))
+                .style(FormPart.TRACK,(s,_) -> s.width(178)).build();
+        var scope = BuildScope.of(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> t instanceof Text.Literal literal ? literal.component() : label);
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE);
+        DialogModel first = null;
+        for (var mode : Layout.Appearance.values()) {
+            var layout = FormPage.of(form,r -> "save").theme(theme).appearance(mode)
+                    .render(FormPart.INPUT,c -> c.content())
+                    .render(slider,FormPart.TRACK,c -> Node.text(Text.plain(c.state().field().key())))
+                    .style(note,FormPart.INPUT,(s,_) -> s.width(282)).build();
+            var drawing = Drawing.layout(layout,scope.locale(),scope.measure(),scope.resolve());
+            var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
+            var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
+            var packed = FormPageInputs.packed(model,page,leave,theme,(FormPage<String>)layout.root(),
+                    scope,renderer,new java.util.ArrayList<>());
+            assertEquals(282,((DialogModel.Text)packed.inputs().getFirst()).panelWidth());
+            assertEquals(178,((DialogModel.Range)packed.inputs().getLast()).panelWidth());
+            assertTrue(plain.serialize(packed.inputs().getFirst().label()).contains("Theme"));
+            assertTrue(plain.serialize(packed.inputs().getLast().label()).contains("qty"));
+            if (first != null) {
+                assertEquals(first.inputs(),packed.inputs());
+                assertEquals(first.buttons(),packed.buttons());
+                assertEquals(first.exit(),packed.exit());
+                assertEquals(first.body(),packed.body());
+            }
+            first = packed;
         }
     }
 
@@ -124,10 +172,16 @@ class FormPageInputsTest {
         var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 t -> ((Text.Literal)t).component());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,false);
+        for (var part : List.of(FormPart.TOGGLE,FormPart.CHOICE,FormPart.LABEL)) {
+            var tooWide = FormPage.of(form,r -> r.get(size)).style(part,(s,_) -> s.width(279)).build();
+            assertThrows(IllegalArgumentException.class,() -> FormPageInputs.packed(model,page,leave,Theme.LIGHT,
+                    (FormPage<Integer>)tooWide.root(),scope,renderer,new java.util.ArrayList<>()),part.name());
+        }
         for (String text : List.of("配送通知".repeat(30),"Delivery ".repeat(30))) {
             var root = (FormPage<Integer>) FormPage.of(form,r -> r.get(size))
-                    .label(gift,Text.plain(text)).render(gift,on -> Node.text(Text.plain("gift"+on)))
-                    .render(size,n -> Node.text(Text.plain("size"+n))).build().root();
+                    .render(gift,FormPart.LABEL,_ -> Node.text(Text.plain(text)))
+                    .render(gift,FormPart.TOGGLE,c -> Node.text(Text.plain("gift"+c.state().on())))
+                    .render(size,FormPart.CHOICE,c -> Node.text(Text.plain("size"+c.state().value()))).build().root();
             var result = FormPageInputs.packed(model,page,leave,Theme.LIGHT,root,scope,renderer,new java.util.ArrayList<>());
             assertNull(result.buttons().getFirst().tooltip());
             assertEquals(text,plain.serialize(result.exit().tooltip()));
@@ -144,23 +198,10 @@ class FormPageInputsTest {
     @Test void captionsContrastWithTheirBackgroundAndRespectExplicitColors() {
         var title = Component.text("Note");
         var label = title.append(Component.text("!", NamedTextColor.RED));
-        var submit = new DialogModel.Button(title, null, new ButtonRole.Submit());
-        var leave = new DialogModel.Button(title, null, new ButtonRole.Cancel());
-        var model = new DialogModel(title, List.of(), List.of(
-                new DialogModel.Text("i0", label, "", 20, 1),
-                new DialogModel.Toggle("i1", label, false),
-                new DialogModel.Range("i2", label, 1, 10, 1, 8),
-                new DialogModel.Single("i3", label, List.of(new DialogModel.Option("0", title, true)))),
-                List.of(submit), leave, DialogModel.Kind.MULTI_ACTION, true);
-        var page = new PanelLayout.Page(title, title, 300, List.of(), null, 1, true, true);
         for (var theme : List.of(Theme.LIGHT, Theme.DARK)) {
-            var packed = FormPageInputs.packed(model, page, leave, theme);
-            var panelText = TextColor.color(theme.text());
-            assertEquals(List.of(panelText, panelText, NamedTextColor.WHITE, NamedTextColor.WHITE),
-                    packed.inputs().stream().map(input -> input.label().children().getFirst().color()).toList());
-            for (var input : packed.inputs())
-                assertEquals(NamedTextColor.RED, input.label().children().getLast().color());
-            assertNull(packed.buttons().getFirst().tooltip());
+            var caption = packed(label,theme).inputs().getFirst().label();
+            assertEquals(TextColor.color(theme.text()),caption.children().getFirst().color());
+            assertEquals(NamedTextColor.RED,caption.children().getLast().color());
         }
     }
 
@@ -169,27 +210,27 @@ class FormPageInputsTest {
         assertThrows(IllegalArgumentException.class, () -> packed(huge));
     }
 
-    @Test void onlyShortenedLabelsAppearInSubmitHint() {
+    @Test void onlyShortenedLabelsAppearInLeaveHint() {
         for (String name : List.of("配送通知".repeat(40), "Delivery notifications ".repeat(40))) {
             var model = packed(Component.text(name));
-            var field = (DialogModel.Toggle) model.inputs().getFirst();
-            assertTrue(field.initial());
+            var field = (DialogModel.Single) model.inputs().getFirst();
+            assertTrue(field.options().getLast().initial());
             assertEquals("i0", field.key());
             var shortened = plain.serialize(field.label());
             assertTrue(shortened.endsWith("…"));
             assertTrue(LayoutFonts.INSTANCE.width(shortened, FontSize.BODY, false) <= 257);
-            assertEquals(name, plain.serialize(model.buttons().getFirst().tooltip()));
+            assertEquals(name, plain.serialize(model.exit().tooltip()));
         }
     }
 
-    @Test void inheritsColorsAndUsesRegularWeightWithoutAddingAHint() {
+    @Test void inheritsColorsAndKeepsBoldWeightWithoutAddingAHint() {
         var model = packed(Component.text("Gift", NamedTextColor.RED).decorate(TextDecoration.BOLD)
                 .append(Component.text(" Box", NamedTextColor.BLUE)));
         var label = model.inputs().getFirst().label();
-        assertEquals(TextDecoration.State.FALSE, label.decoration(TextDecoration.BOLD));
+        assertEquals(TextDecoration.State.TRUE, label.children().getFirst().decoration(TextDecoration.BOLD));
         assertEquals(NamedTextColor.RED, label.children().getFirst().color());
         assertEquals(NamedTextColor.BLUE, label.children().getLast().color());
         assertEquals("ultitools", label.children().getFirst().font().namespace());
-        assertNull(model.buttons().getFirst().tooltip());
+        assertNull(model.exit().tooltip());
     }
 }

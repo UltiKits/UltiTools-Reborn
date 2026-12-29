@@ -58,6 +58,8 @@ ui:
   "yes": "是"
   "no": "否"
   submit: "提交"
+  toggle_on: "开启"
+  toggle_off: "关闭"
   max_lines: "<label>：最多 <n> 行"
   cancel: "取消"
   # 也用于直接打开的组件页上的离开按钮。
