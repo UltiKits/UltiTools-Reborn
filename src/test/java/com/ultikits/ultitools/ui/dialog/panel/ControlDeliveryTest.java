@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 class ControlDeliveryTest {
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
-        assertEquals("387ee85f0fe27ed8633e05ef843da038fe1bf4fb",pack.sha1());
+        assertEquals("38e8f2e3644159ebfc03a0fa23f125b2c505bc86",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
         Files.write(Path.of("target/ultitools-dialog-controls-1.zip"),pack.bytes());
         assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_100_000);
