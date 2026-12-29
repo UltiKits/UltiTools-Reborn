@@ -40,6 +40,29 @@ class LayoutSessionTest implements DialogPresenter {
     @Override public void show(Player player, DialogModel model, DialogTicket ticket) { tickets.add(ticket); }
     @Override public void dismiss(Player player) { /* No client window in this fixture. */ }
 
+    @Test void sellingTheLastItemKeepsThePageUsable() {
+        var label = Text.plain("Stock");
+        var session = UiPage.of(1).view(count -> {
+            var stock = java.util.Collections.nCopies(count, label);
+            return Layout.<Integer>builder(label).root(Node.column(1,
+                    Controls.tabs(stock, 0, i -> i), Controls.radio(stock, -1, i -> i),
+                    StepBar.of(stock, 0), ProgressBar.of((double) count / count),
+                    BarChart.of(java.util.Collections.nCopies(count, BarChart.Bar.of(label, count))),
+                    PopupMenu.builder(label, java.util.Collections.nCopies(count, SelectCard.of(label, 1)))
+                            .dismiss(label, 2).build()))
+                    .fallback(Choice.<Integer>builder(label).option(42, label).build()).build();
+        }).on((count, action) -> count == 1 ? UiPage.next(0) : UiPage.end()).show(service, viewer);
+        fixture.advanceTicks(3);
+        tickets.getFirst().accept(new ButtonRole.Pick(0), null, viewer);
+        fixture.advanceTicks(3);
+        assertThat(session.isOpen()).isTrue();
+        assertThat(tickets).hasSize(2);
+        now += java.time.Duration.ofSeconds(1).toNanos();
+        tickets.getLast().accept(new ButtonRole.Pick(0), null, viewer);
+        fixture.advanceTicks(3);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
+
     @Test void fallbackEntersTheOrdinaryFrameAndStillAcceptsOnlyOneAnswer() {
         var label = Text.plain("Choose");
         var layout = Layout.<Integer>builder(label).root(Node.text(label))

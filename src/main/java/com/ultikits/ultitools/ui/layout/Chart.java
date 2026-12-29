@@ -4,7 +4,6 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -33,7 +32,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     private final int lineWidth;
     private final Integer innerDiameter;
 
-    /** A finite value with a label and a 24-bit RGB marker or slice color.
+    /** A labeled value with a 24-bit RGB color. Non-finite values become zero.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static final class Entry {
@@ -49,14 +48,11 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
 
         private Entry(Text label, double value, int color) {
             Objects.requireNonNull(label, "label");
-            if (!Double.isFinite(value)) {
-                throw new IllegalArgumentException("Expected finite value for " + label + ", got " + value);
-            }
             if ((color >>> 24) != 0) {
                 throw new IllegalArgumentException("Expected 24-bit RGB for " + label + ", got 0x" + Integer.toHexString(color));
             }
             this.label = label;
-            this.value = value;
+            this.value = Double.isFinite(value) ? value : 0;
             this.color = color;
         }
 
@@ -93,26 +89,18 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
         this.lineWidth = lineWidth;
         this.innerDiameter = innerDiameter;
         this.kind = kind;
-        data = List.copyOf(entries);
-        int limit = kind == Kind.LINE ? 30 : 16;
-        if (data.size() > limit) {
-            throw new IllegalArgumentException(kind + " accepts at most " + limit + " entries, got " + data.size());
-        }
-        for (int i = 0; kind != Kind.LINE && i < data.size(); i++) {
-            if (data.get(i).value < 0) {
-                throw new IllegalArgumentException("Negative slice at entry " + (i+1) + ": " + data.get(i).value);
-            }
-        }
+        data = kind == Kind.LINE ? List.copyOf(entries) : entries.stream()
+                .map(e -> e.value < 0 ? new Entry(e.label, 0, e.color) : e).toList();
         total = data.stream().map(Entry::number).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    /** 0 to 30 equally spaced points. The theme accent connects the markers.
+    /** Up to 30 equally spaced points, then a list of values. The theme accent connects the markers.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> Chart<A> line(List<Entry> data) { return new Chart<>(Kind.LINE, data); }
 
     /** Up to 16 nonnegative slices, clockwise from the top. A zero total displays just the values.
-     * Combine smaller slices into an "Other" entry if necessary.
+     * Negative slices count as zero. Longer series display a list of values.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> Chart<A> pie(List<Entry> data) { return new Chart<>(Kind.PIE, data); }
@@ -151,7 +139,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     }
 
     private Text detail(BuildScope scope, Entry entry) {
-        Component label = scope.resolve().apply(scope.singleLine(entry.label));
+        Component label = scope.resolve().apply(scope.singleLine(DataLabels.name(scope, entry.label)));
         return Text.literal(Component.text().append(label).append(Component.text(" " + figures(entry))).build().compact());
     }
 
@@ -178,17 +166,8 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     }
 
     private Text shorten(BuildScope scope, Text full, String numbers, int width) {
-        String text = scope.plain(full);
-        var chars = BreakIterator.getCharacterInstance(scope.locale());
-        chars.setText(text.substring(0, text.length() - numbers.length() - 1));
-        Text best = Text.plain(numbers);
-        for (int end = chars.first(); end != BreakIterator.DONE; end = chars.next()) {
-            var candidate = Text.literal(Component.text().append(scope.resolve().apply(scope.prefix(full, end)))
-                    .append(Component.text("\u2026 " + numbers)).build());
-            if (scope.width(candidate, FontSize.SMALL, false) > width) break;
-            best = candidate;
-        }
-        return best;
+        int end = scope.plain(full).length() - numbers.length() - 1;
+        return DataLabels.shorten(scope, full, end, FontSize.SMALL, false, width, "… " + numbers, Text.plain(numbers));
     }
 
     private ItemState<Entry> state(int index) {
@@ -229,7 +208,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     @ApiStatus.Experimental
     @Override
     protected PartComponent<A, ChartPart, ItemState<Chart.Entry>> defaults() {
-        return PartComponent.<A, ChartPart, ItemState<Chart.Entry>>builder("Chart").repeated()
+        return PartComponent.<A, ChartPart, ItemState<Chart.Entry>>builder("Chart").arrangeable().repeated()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 
@@ -238,6 +217,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
             return emptyPlot(scope, parts);
         }
         boolean line = kind == Kind.LINE;
+        if (data.size() > (line ? 30 : 16)) return compact(scope, parts);
         if (!line && total.signum() == 0) return compact(scope, parts);
         var defaults = line ? Style.builder().width(170).height(74).textColor(scope.theme().accent())
                 : Style.builder().width(64).height(64).fontSize(FontSize.SMALL).marginRight(6);

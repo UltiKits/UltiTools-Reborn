@@ -9,9 +9,9 @@ import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Horizontal bars scaled to the largest count. All zeroes leave empty tracks.
- * Negative counts are rejected. Counts up to Long.MAX_VALUE retain exact labels,
+ * Negative counts become zero. Counts up to Long.MAX_VALUE retain exact labels,
  * with ratios computed before pixel scaling to avoid integer overflow.
- * Long names use ellipsis. The number must fit alongside the name.
+ * Long names use ellipsis. Narrow views list values as text.
  * Example: {@code BarChart.<String>of(List.of(BarChart.Bar.of(Text.plain("Oak"), 42)))}.
  * @since 7.15.0
  */
@@ -36,7 +36,6 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
 
     private BarChart(List<Bar> bars) {
         this.bars = List.copyOf(bars);
-        if (this.bars.isEmpty()) throw new IllegalArgumentException("BarChart requires data");
     }
 
     /** @since 7.15.0 */
@@ -56,9 +55,8 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
 
         private Bar(Text label, long value) {
             Objects.requireNonNull(label);
-            if (value < 0) throw new IllegalArgumentException("BarChart requires nonnegative counts");
             this.label = label;
-            this.value = value;
+            this.value = Math.max(0, value);
         }
 
         /** @since 7.15.0 */
@@ -71,7 +69,7 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> defaults() {
-        return PartComponent.<A, BarChartPart, ItemState<BarChart.Bar>>builder("BarChart").repeated()
+        return PartComponent.<A, BarChartPart, ItemState<BarChart.Bar>>builder("BarChart").arrangeable().repeated()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 
@@ -86,6 +84,8 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> parts) {
+        if (bars.isEmpty()) return DataLabels.empty(scope, parts, BarChartPart.EMPTY,
+                ItemState.builder(Bar.of(DataLabels.EMPTY, 0)).build());
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.BODY, false));
         long max = Math.max(1, bars.stream().mapToLong(Bar::value).max().orElseThrow());
         int natural = scope.defaultWidth() == 0 ? naturalWidth(scope, minimum) : scope.defaultWidth();
@@ -93,7 +93,7 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
         for (Bar bar : bars) {
             Text number = Text.plain(Long.toString(bar.value));
             int reserved = scope.width(number, FontSize.BODY, false) + 4;
-            if (!parts.rearranges() && scope.width() - reserved < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
+            if (!parts.rearranges() && scope.width() - reserved < minimum) return buildPlain(scope);
             var state = ItemState.builder(bar).row(rows.size()).build();
             rows.add((UiComponent<A>) local -> {
                 int width = local.defaultWidth() == 0 ? Math.min(local.width(), natural) : local.defaultWidth();
@@ -102,7 +102,7 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
                 var style = parts.resolve(local, BarChartPart.LABEL, state,
                         Style.builder().width(Math.max(minimum, available)).marginRight(4).build());
                 var label = parts.resolvedPart(BarChartPart.LABEL, state, true, style.toBuilder().textColor(null).build(),
-                        Node.<A>text(local.singleLine(bar.label)).color(style.textColor()).overflow(Node.Overflow.ELLIPSIS));
+                        Node.<A>text(local.singleLine(DataLabels.name(local, bar.label))).color(style.textColor()).overflow(Node.Overflow.ELLIPSIS));
                 var value = parts.part(BarChartPart.VALUE, state, true, Style.builder().build(), Node.text(number));
                 nodes.put(BarChartPart.LABEL, label);
                 nodes.put(BarChartPart.VALUE, value);
@@ -133,8 +133,9 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected Node<A> defaultPlain(BuildScope scope) {
+        if (bars.isEmpty()) return Node.text(DataLabels.EMPTY);
         return Node.column(1, bars.stream().map(bar ->
-                Node.<A>text(Text.literal(Component.empty().append(DataLabels.resolve(scope, bar.label))
+                Node.<A>text(Text.literal(Component.empty().append(DataLabels.resolve(scope, DataLabels.name(scope, bar.label)))
                         .append(Component.text(": " + bar.value))))).toList());
     }
 }

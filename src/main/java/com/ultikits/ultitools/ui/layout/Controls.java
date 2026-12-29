@@ -69,15 +69,15 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action, Tone tone) {
         Objects.requireNonNull(tone, "tone");
-        return PartComponent.<A, ButtonPart, ControlState>builder("button").targets()
+        return PartComponent.<A, ButtonPart, ControlState>builder("button").arrangeable().targets()
                 .plain((scope, p) -> {
                     Text title = title(scope, name);
-                    return p.target(title, action, cell(scope, true, action != null, false, name, true), "", false);
+                    return p.target(title, action, cell(scope, true, action != null, false, DataLabels.name(scope, name), true), "", null);
                 }).packed((scope, p) -> {
                     Text title = title(scope, name);
                     var st = ControlState.builder(title).enabled(action != null).clickable(action != null).tone(tone).build();
                     return p.target(title, action, face(scope, p, st, ButtonPart.BODY, ButtonPart.LABEL,
-                            null, null, tone != Tone.DEFAULT && st.enabled(), st.enabled()), "", false);
+                            null, null, tone != Tone.DEFAULT && st.enabled(), st.enabled()), "", null);
                 }).build();
     }
 
@@ -139,19 +139,19 @@ public final class Controls {
     }
 
     /** Horizontal tabs with a zero-based selected index.
-     * @throws IllegalArgumentException if the index does not identify a tab
+     * Tabs wrap when crowded. An invalid index, including -1, leaves every tab unselected.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, TabPart, ControlState> tabs(List<Text> names, int selected, @Nullable IntFunction<A> action) {
-        return choices(List.copyOf(names), selected, action, TabPart.BODY, TabPart.LABEL, null);
+        return choices(List.copyOf(names), selected, action, TabPart.BODY, TabPart.LABEL, null, TabPart.EMPTY);
     }
 
     /** Vertical single-choice list with a zero-based selected index or -1 for no selection.
-     * @throws IllegalArgumentException if the index is neither -1 nor a valid choice
+     * Any out-of-range index leaves all choices unselected.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, RadioPart, ControlState> radio(List<Text> names, int selected, @Nullable IntFunction<A> action) {
-        return choices(List.copyOf(names), selected, action, RadioPart.BODY, RadioPart.LABEL, RadioPart.MARK);
+        return choices(List.copyOf(names), selected, action, RadioPart.BODY, RadioPart.LABEL, RadioPart.MARK, RadioPart.EMPTY);
     }
 
     /** Previous and next page, numbered from one. Totals below one count as one page.
@@ -194,14 +194,14 @@ public final class Controls {
         return Math.max(scope.width(left, FontSize.BODY, false), scope.width(right, FontSize.BODY, false));
     }
 
-    /** Decrease or increase by one within inclusive bounds.
-     * @throws IllegalArgumentException if value is outside [min, max] or min exceeds max
+    /** Decrease or increase by one within inclusive bounds after clamping the value.
+     * @throws IllegalArgumentException if min exceeds max
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> PartComponent<A, StepperPart, ControlState> stepper(Text name, int value, int min, int max,
+    public static <A> PartComponent<A, StepperPart, ControlState> stepper(Text name, int requested, int min, int max,
                                              @Nullable IntFunction<A> action) {
         boolean enabled = action != null;
-        check("stepper", value, min, max);
+        int value = Math.clamp(requested, min, max);
         return control("stepper", false, (scope, plain, p) -> {
             Text title = title(scope, name);
             String number = Integer.toString(value);
@@ -225,17 +225,20 @@ public final class Controls {
         });
     }
 
-    /** One numbered segment per integer, including both endpoints. Use a stepper for large ranges.
-     * @throws IllegalArgumentException if value is outside [min, max] or min exceeds max
+    /** One numbered segment per integer, including both endpoints. Large ranges fall back to a stepper. Values clamp to the range.
+     * @throws IllegalArgumentException if min exceeds max
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> PartComponent<A, QuantityPart, ControlState> quantityBar(Text name, int value, int min, int max,
+    public static <A> PartComponent<A, QuantityPart, ControlState> quantityBar(Text name, int requested, int min, int max,
                                                  @Nullable IntFunction<A> action) {
-        check("quantityBar", value, min, max);
+        int value = Math.clamp(requested, min, max);
         boolean enabled = action != null;
         return control("quantityBar", true, (scope, plain, p) -> {
             long count = (long) max - min + 1;
-            checkQuantityWidth(scope, plain, p, count, min, max);
+            if (!quantityFits(scope, plain, p, count, min, max)) {
+                var compact = stepper(name, value, min, max, action);
+                return plain ? compact.buildPlain(scope) : compact.build(scope);
+            }
             Text title = title(scope, name);
             List<Node<A>> cells = new ArrayList<>();
             List<Node<A>> numbers = new ArrayList<>();
@@ -259,11 +262,11 @@ public final class Controls {
                             Node.<A>text(Text.plain(caption)).overflow(Node.Overflow.ELLIPSIS));
                     var button = p.resolvedPart(QuantityPart.CELL, st, active, frame, number);
                     UiComponent<A> mark = quantityMark(p, st, active, theme, enabled && n <= value, selected);
-                    numbers.add(DataLabels.share(scope, p.repeatTarget(target, click, number, Integer.toString(n), scope.plain(title))));
-                    tracks.add(DataLabels.share(scope, p.repeatTarget(target, click, mark, Integer.toString(n), scope.plain(title))));
+                    numbers.add(DataLabels.share(scope, p.target(target, click, number, Integer.toString(n), scope.plain(title))));
+                    tracks.add(DataLabels.share(scope, p.target(target, click, mark, Integer.toString(n), scope.plain(title))));
                     cell = Node.column(1, button, mark);
                 }
-                cells.add(p.repeatTarget(target, click, cell, Integer.toString(n), scope.plain(title)));
+                cells.add(p.target(target, click, cell, Integer.toString(n), scope.plain(title)));
             }
             if (plain) return Node.column(2, label(title, theme.text()), itemRow(scope, 2, cells));
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
@@ -275,17 +278,13 @@ public final class Controls {
         });
     }
 
-    private static <A> void checkQuantityWidth(BuildScope scope, boolean plain,
+    private static <A> boolean quantityFits(BuildScope scope, boolean plain,
                                                PartComponent<A, QuantityPart, ControlState> p, long count, int min, int max) {
         int digits = Math.max(width(scope, min), width(scope, max));
         boolean custom = !plain && p.rearranges();
-        if (custom && count > (long) contentWidth() * contentHeight()) {
-            throw new IllegalArgumentException("quantityBar.CELL exceeds the number of pixels on a page");
-        }
-        if (!custom) {
-            int spacing = plain ? scope.width(Text.plain("[]"), FontSize.BODY, false) + 2 : 8;
-            requireWidth(scope, count * (digits + spacing) - 2, "quantityBar");
-        }
+        if (custom) return count <= (long) contentWidth() * contentHeight();
+        int spacing = plain ? scope.width(Text.plain("[]"), FontSize.BODY, false) + 2 : 8;
+        return count * (digits + spacing) - 2 <= scope.width();
     }
 
     private static <A> UiComponent<A> quantityMark(PartComponent<A, QuantityPart, ControlState> p,
@@ -303,7 +302,7 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> PartComponent<A, TogglePart, ToggleState> toggle(
             Text name, boolean on, @Nullable Function<Boolean, A> action) {
-        return PartComponent.<A, TogglePart, ToggleState>builder("toggle").targets()
+        return PartComponent.<A, TogglePart, ToggleState>builder("toggle").arrangeable().targets()
                 .plain((scope, p) -> binary(scope, p, name, on, action, true, true))
                 .packed((scope, parts) -> {
                     Theme theme = scope.theme();
@@ -333,7 +332,7 @@ public final class Controls {
                         return Node.row(4, slider, DataLabels.share(scope, caption));
                     });
                     Text target = prefix(scope, binaryState(scope, true, on, false) + " ", title);
-                    return parts.target(target, enabled ? action.apply(!on) : null, body, "", false);
+                    return parts.target(target, enabled ? action.apply(!on) : null, body, "", null);
                 }).build();
     }
 
@@ -351,7 +350,7 @@ public final class Controls {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, CheckboxPart, ControlState> checkbox(Text name, boolean checked, @Nullable Function<Boolean, A> action) {
-        return PartComponent.<A, CheckboxPart, ControlState>builder("checkbox").targets()
+        return PartComponent.<A, CheckboxPart, ControlState>builder("checkbox").arrangeable().targets()
                 .plain((scope, p) -> binary(scope, p, name, checked, action, false, true))
                 .packed((scope, p) -> {
                     if (!p.rearranges()) requireWidth(scope, 36, "checkbox");
@@ -359,7 +358,7 @@ public final class Controls {
                     String mark = checked ? "[x] " : "[ ] ";
                     var st = ControlState.builder(title).selected(checked).enabled(action != null).clickable(action != null).build();
                     Node<A> row = face(scope, p, st, null, CheckboxPart.LABEL, CheckboxPart.MARK, mark, false, st.enabled());
-                    return p.target(prefix(scope, mark, title), action == null ? null : action.apply(!checked), row, "", false);
+                    return p.target(prefix(scope, mark, title), action == null ? null : action.apply(!checked), row, "", null);
                 }).build();
     }
 
@@ -369,18 +368,21 @@ public final class Controls {
 
     private static <A, P extends Enum<P> & Part<ControlState>> PartComponent<A, P, ControlState> control(
             String name, boolean repeated, Layout<A, P> view) {
-        var builder = PartComponent.<A, P, ControlState>builder(name).targets();
+        var builder = PartComponent.<A, P, ControlState>builder(name).arrangeable().targets();
         return (repeated ? builder.repeated() : builder).plain((scope, p) -> view.draw(scope, true, p))
                 .packed((scope, parts) -> view.draw(scope, false, parts)).build();
     }
 
     private static <A, P extends Enum<P> & Part<ControlState>> PartComponent<A, P, ControlState> choices(
-            List<Text> names, int selected, @Nullable IntFunction<A> action, P body, P label, P mark) {
+            List<Text> names, int selected, @Nullable IntFunction<A> action, P body, P label, P mark, P empty) {
         boolean radio = mark != null;
         boolean enabled = action != null;
-        checkChoice(names.size(), selected, radio);
         return control(radio ? "radio" : "tabs", true, (scope, plain, p) -> {
-            checkChoiceWidth(scope, plain, p, body, radio, names.size());
+            if (names.isEmpty()) {
+                if (plain) return Node.text(DataLabels.EMPTY);
+                return DataLabels.empty(scope, p, empty, ControlState.builder(DataLabels.EMPTY).build());
+            }
+            if (plain || !p.rearranges()) requireWidth(scope, radio ? 32 : 20, radio ? "radio" : "tabs");
             List<Node<A>> items = new ArrayList<>();
             for (int i = 0; i < names.size(); i++) {
                 boolean current = i == selected;
@@ -392,11 +394,11 @@ public final class Controls {
                         ? cell(scope, plain, enabled, current, caption, !radio)
                         : face(scope, p, st, body, label, mark, choicePrefix(scope, radio, current, false), current, enabled);
                 A click = active ? action.apply(i) : null;
-                Node<A> choice = p.target(caption, click, item, Integer.toString(i), false);
+                Node<A> choice = p.target(caption, click, item, Integer.toString(i), null);
                 items.add(choice);
             }
             Supplier<Node<A>> defaults = () -> radio ? Node.column(2, items)
-                    : itemRow(scope, 4, items);
+                    : tabRows(scope, items);
             return plain ? defaults.get() : p.arrangeItems(scope, enabled, items, defaults);
         });
     }
@@ -406,17 +408,10 @@ public final class Controls {
                 : Node.row(gap, items.stream().map(Node::fill).toList());
     }
 
-    private static <A, P extends Enum<P> & Part<ControlState>> void checkChoiceWidth(
-            BuildScope scope, boolean plain, PartComponent<A, P, ControlState> p, P body, boolean radio, int count) {
-        boolean custom = !plain && p.rearranges();
-        if (custom) return;
-        long needed = radio ? 32 : count * 24L - 4;
-        if (scope.width() < needed) throw new IllegalArgumentException((radio ? "radio" : "tabs")
-                + " needs width " + needed + ". Use items(...) to arrange smaller choices or split the list");
-    }
-
-    private static void checkChoice(int count, int selected, boolean radio) {
-        check(radio ? "radio" : "tabs", selected, radio && count > 0 ? -1 : 0, count - 1);
+    private static <A> Node<A> tabRows(BuildScope scope, List<Node<A>> items) {
+        int columns = Math.max(1, (scope.width() + 4) / 24);
+        if (items.size() > columns) return Node.grid(columns, 4, items);
+        return itemRow(scope, 4, items);
     }
 
     private static String choicePrefix(BuildScope scope, boolean radio, boolean current, boolean plain) {
@@ -435,7 +430,7 @@ public final class Controls {
         Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)
                 : p.part(key, st, active, style, stretch ? centered(text) : text);
         Text name = active ? numbered(scope, title, destination) : title;
-        return p.repeatTarget(name, active ? action.apply(destination) : null, button, key.name(), scope.plain(title));
+        return p.target(name, active ? action.apply(destination) : null, button, key.name(), scope.plain(title));
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {
@@ -449,7 +444,7 @@ public final class Controls {
         requireWidth(scope, 36, toggle ? "toggle" : "checkbox");
         Text caption = prefix(scope, binaryState(scope, toggle, value, plain) + " ", title(scope, name));
         Node<A> content = label(caption, action != null ? scope.theme().text() : scope.theme().muted());
-        return parts.target(caption, action == null ? null : action.apply(!value), content, "", false);
+        return parts.target(caption, action == null ? null : action.apply(!value), content, "", null);
     }
 
     private static <A> Node<A> cell(BuildScope scope, boolean plain, boolean enabled, boolean selected, Text text, boolean stretch) {
@@ -494,9 +489,7 @@ public final class Controls {
     }
 
     private static Text title(BuildScope scope, Text text) {
-        Text title = scope.singleLine(text);
-        if (scope.plain(title).isBlank()) { throw new IllegalArgumentException("Empty control label"); }
-        return title;
+        return DataLabels.name(scope, scope.singleLine(text));
     }
 
     private static int width(BuildScope scope, int value) {
@@ -505,11 +498,5 @@ public final class Controls {
 
     private static void requireWidth(BuildScope scope, long needed, String control) {
         if (scope.width() < needed) { throw new IllegalArgumentException(control + " needs width " + needed); }
-    }
-
-    private static void check(String control, int value, int min, int max) {
-        if (value < min || value > max) {
-            throw new IllegalArgumentException(control + " value " + value + " outside [" + min + ", " + max + "]");
-        }
     }
 }

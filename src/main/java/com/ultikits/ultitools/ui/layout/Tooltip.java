@@ -57,7 +57,7 @@ public final class Tooltip<A> extends DataComponent<A, TooltipPart, Text, Toolti
     @Override
     @ApiStatus.Experimental
     protected PartComponent<A, TooltipPart, ItemState<Text>> defaults() {
-        return PartComponent.<A, TooltipPart, ItemState<Text>>builder("Tooltip")
+        return PartComponent.<A, TooltipPart, ItemState<Text>>builder("Tooltip").arrangeable()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 
@@ -65,11 +65,11 @@ public final class Tooltip<A> extends DataComponent<A, TooltipPart, Text, Toolti
         var state = ItemState.builder(hint).build();
         var content = parts.part(TooltipPart.CONTENT, state, true, Style.builder().build(), child);
         var body = parts.arrange(scope, state, true, java.util.Map.of(TooltipPart.CONTENT, content), () -> content);
-        return Node.hover(name, hint, body);
+        return Node.hover(DataLabels.name(scope, name), hint, body);
     }
 
     @Override @ApiStatus.Experimental
     protected Node<A> defaultPlain(BuildScope scope) {
-        return Node.hover(name, hint, child);
+        return Node.hover(DataLabels.name(scope, name), hint, child);
     }
 }

@@ -5,6 +5,7 @@ import org.jetbrains.annotations.ApiStatus;
 /** Common state of a part. For example, use {@code state.selected()} in a theme callback.
  * @since 7.15.0 */
 @ApiStatus.Experimental
+@ApiStatus.NonExtendable
 public interface PartState {
     /** @since 7.15.0 */
     @ApiStatus.Experimental boolean selected();

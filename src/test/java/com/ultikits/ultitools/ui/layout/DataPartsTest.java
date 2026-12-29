@@ -144,12 +144,16 @@ class DataPartsTest {
 
     @Test void otherParts() {
         check(CARD, SelectCardPart.values());
-        check(MENU, PopupMenuPart.values());
-        check(STEP, StepBarPart.values());
-        check(PROGRESS, ProgressBarPart.values());
+        check(MENU, PopupMenuPart.TRIGGER, PopupMenuPart.LABEL, PopupMenuPart.MARKER, PopupMenuPart.PANEL, PopupMenuPart.OPTION);
+        check(PopupMenu.<String>builder(X,List.of()).dismiss(X,"exit").build(), PopupMenuPart.EMPTY);
+        check(STEP, StepBarPart.TRACK, StepBarPart.LABEL, StepBarPart.STEP);
+        check(StepBar.<String>of(List.of(),0), StepBarPart.EMPTY);
+        check(PROGRESS, ProgressBarPart.TRACK, ProgressBarPart.FILL);
+        check(ProgressBar.<String>of(Double.NaN), ProgressBarPart.EMPTY);
         check(TIP, TooltipPart.values());
         check(TREE, TreeListPart.values());
-        check(BAR, BarChartPart.values());
+        check(BAR, BarChartPart.LABEL, BarChartPart.VALUE, BarChartPart.TRACK, BarChartPart.BAR);
+        check(BarChart.<String>of(List.of()), BarChartPart.EMPTY);
     }
 
     @Test void chartParts() {
@@ -371,6 +375,73 @@ class DataPartsTest {
             assertNotEquals(base.commands(), result.commands(), p.name());
             assertEquals(base.actions(), result.actions(), p.name());
             assertEquals(Drawing.record(c.buildPlain(S),S,180), Drawing.record(changed.buildPlain(S),S,180));
+        }
+    }
+
+    @Test void subtypeActionsCanBeKeyedBeforeWidening() {
+        var rows = List.of(Table.Row.of(X,List.of(X),"pick").key("id"));
+        Table<CharSequence> table = Table.of(TABLE.columns(),rows,X);
+        PartComponent<CharSequence,SelectCardPart,ItemState<Text>> cards = SelectCard.list(List.of(CARD));
+        assertEquals(List.of("go"), Drawing.record(cards,S,180).actions());
+        PopupMenu.Builder<CharSequence> menu = PopupMenu.builder(X,List.of(CARD));
+        assertNotNull(menu.dismiss(X,"close").build());
+        assertEquals("pick", table.rows().getFirst().action());
+        TreeList<CharSequence> tree = TreeList.of(List.of(TreeList.Entry.of("a",X,"pick").key("id")),1);
+        assertEquals(List.of("pick"), Drawing.record(tree,S,180).actions());
+    }
+
+    @Test void rowColorReplacesDefaultFill() {
+        var table = TABLE.style(TablePart.ROW, (b,state) -> b.fill(123 + state.row()));
+        assertEquals(List.of(S.theme().border(),123,124), fills(table));
+    }
+
+    @Test void optionColorReplacesDefaultFill() {
+        var menu = MENU.style(PopupMenuPart.OPTION, (b,state) -> b.fill(123));
+        var colors = fills(menu);
+        assertEquals(123, colors.getLast());
+        var gradient = MENU.style(PopupMenuPart.OPTION, (b,state) -> b.horizontalGradient(123,456));
+        assertTrue(Drawing.record(gradient,S,180).commands().stream().anyMatch(c ->
+                c instanceof DrawCommand.Box b && b.horizontalGradient() && Objects.equals(b.gradientEnd(),456)));
+    }
+
+    private List<Integer> fills(Node<String> view) {
+        return Drawing.record(view,S,180).commands().stream().filter(DrawCommand.Box.class::isInstance)
+                .map(c -> ((DrawCommand.Box)c).fill()).filter(Objects::nonNull).toList();
+    }
+
+    @Test void unusedLayoutIsRejected() {
+        var component = PartComponent.<String, ButtonPart, ControlState>builder("sample")
+                .packed((s,p) -> Node.text(X)).plain(s -> Node.text(X)).build();
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> Drawing.record(component.layout(c -> Node.text(X)),S,180));
+        assertTrue(error.getMessage().contains("sample.layout"));
+        assertTrue(error.getMessage().contains("builder.arrangeable()"));
+    }
+
+    @Test void lambdaErrorsIdentifyTheirOwner() {
+        UiComponent<String> large = scope -> Node.space(400,1);
+        var error = assertThrows(IllegalArgumentException.class, () -> Drawing.record(large,S,180));
+        assertTrue(error.getMessage().contains("DataPartsTest"), error::getMessage);
+        assertFalse(error.getMessage().contains("$$Lambda"), error::getMessage);
+    }
+
+    @Test void everyBuiltInLayoutInvokesItsCallback() {
+        var entries = List.of(Chart.Entry.of(X,1,123));
+        for (var view : List.<PartComponent<String,?,?>>of(
+                TABLE.parts(), DATE.parts(), CARD.parts(), SelectCard.list(List.of(CARD)), MENU.parts(),
+                TREE.parts(), BAR.parts(), STEP.parts(), TIP.parts(), PROGRESS.parts(),
+                Spinner.<String>of(X).parts(), Skeleton.<String>of(X).parts(),
+                Chart.<String>line(entries).parts(), Chart.<String>pie(entries).parts(), Chart.<String>ring(entries).parts(),
+                Controls.button(X,"b"), Controls.tabs(List.of(X),0,i -> "t"), Controls.radio(List.of(X),0,i -> "r"),
+                Controls.pages(1,2,Integer::toString), Controls.stepper(X,1,0,2,Integer::toString),
+                Controls.quantityBar(X,1,0,2,Integer::toString), Controls.toggle(X,true,v -> "t"),
+                Controls.checkbox(X,true,v -> "c"))) {
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            Drawing.record(view.layout(ctx -> {
+                calls.incrementAndGet();
+                return Node.space(8,8);
+            }), S,180);
+            assertTrue(calls.get() > 0, view.name());
         }
     }
 }

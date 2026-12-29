@@ -242,8 +242,10 @@ final class LayoutEngine<A> {
         if (inner instanceof PartComponent<?, ?, ?> component) return component.name();
         if (inner instanceof PartComponent.Slot<?> slot) return slot.path();
         if (node instanceof Node.Flow<?> flow) { return flow.direction().name().toLowerCase(Locale.ROOT); }
-        String simple = node.getClass().getSimpleName();
-        return simple.isEmpty() ? node.getClass().getName() : simple;
+        Class<?> type = node.getClass();
+        if (type.isHidden()) type = type.getNestHost();
+        String simple = type.getSimpleName();
+        return simple.isEmpty() ? type.getName() : simple;
     }
 
     private Tile leaf(int w, int h, Function<Rect, DrawCommand> draw) {

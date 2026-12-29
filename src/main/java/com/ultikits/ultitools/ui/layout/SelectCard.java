@@ -36,6 +36,12 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     private final Node<A> leading;
     private final Node<A> trailing;
 
+    // As with Node.column, the immutable children only contribute actions to the result.
+    @SuppressWarnings("unchecked")
+    static <A> List<SelectCard<A>> snapshot(List<? extends SelectCard<? extends A>> cards) {
+        return (List<SelectCard<A>>) (List<?>) List.copyOf(cards);
+    }
+
     private SelectCard(SelectCard<A> source, Edits<A, SelectCardPart, Text> edits) {
         super(edits);
         configured = source.configured;
@@ -118,9 +124,9 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     /** Stacks cards in display order. List styles apply only where optional content exists.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> PartComponent<A, SelectCardPart, ItemState<Text>> list(List<SelectCard<A>> cards) {
-        var items = List.copyOf(cards);
-        return PartComponent.<A, SelectCardPart, ItemState<Text>>builder("SelectCard").repeated()
+    public static <A> PartComponent<A, SelectCardPart, ItemState<Text>> list(List<? extends SelectCard<? extends A>> cards) {
+        var items = SelectCard.<A>snapshot(cards);
+        return PartComponent.<A, SelectCardPart, ItemState<Text>>builder("SelectCard").arrangeable().repeated()
                 .plain(scope -> Node.column(2, items)).packed((scope, parts) -> {
                     var rows = new ArrayList<Node<A>>();
                     for (var item : items) {
@@ -134,7 +140,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     @Override
     @ApiStatus.Experimental
     protected PartComponent<A, SelectCardPart, ItemState<Text>> defaults() {
-        return PartComponent.<A, SelectCardPart, ItemState<Text>>builder("SelectCard")
+        return PartComponent.<A, SelectCardPart, ItemState<Text>>builder("SelectCard").arrangeable()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 
@@ -154,12 +160,12 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     Node<A> targetContent(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts, int index, boolean wrap, Style parent) {
         var state = state(index);
         Theme theme = scope.theme();
-        var style = cardStyle(scope, parts, state, theme, parent);
+        var style = cardStyle(scope, parts, state, theme, parent, wrap);
         int ink = action == null ? theme.muted() : selected ? theme.accent() : theme.text();
         var nodes = new java.util.EnumMap<SelectCardPart, Node<A>>(SelectCardPart.class);
         var label = parts.part(SelectCardPart.LABEL, state, state.enabled(), PartComponent.inherit(Style.builder().textColor(ink)
                 .fontSize(FontSize.BODY).bold(selected), style).build(),
-                Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
+                Node.<A>text(DataLabels.name(scope, name)).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(SelectCardPart.LABEL, label);
         Node<A> text = label;
         if (detail != null) {
@@ -176,7 +182,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
         var body = parts.arrange(scope, state, state.clickable(), nodes,
                 inner -> parts.resolvedPart(SelectCardPart.CARD, state, state.clickable(), style.toBuilder().margin(0).build(), inner),
                 () -> card);
-        var result = wrap ? target(body) : body;
+        var result = wrap ? target(scope, body) : body;
         return Node.box(Style.builder().fontSize(FontSize.BODY).marginBottom(style.marginBottom())
                 .marginLeft(style.marginLeft()).marginRight(style.marginRight()).marginTop(style.marginTop()).build(), result);
     }
@@ -189,10 +195,19 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
                 Style.builder().fontSize(FontSize.BODY).marginLeft(4).build(), trailing == null ? Node.space(0,0) : trailing));
     }
 
+    private static Style optionBackground(Style.Builder card, Style option) {
+        if (option.gradientEnd() == null) return card.fill(option.fill()).build();
+        return option.horizontalGradient()
+                ? card.horizontalGradient(option.fill(), option.gradientEnd()).build()
+                : card.verticalGradient(option.fill(), option.gradientEnd()).build();
+    }
+
     private Style cardStyle(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts,
-                            ItemState<Text> state, Theme theme, Style parent) {
+                            ItemState<Text> state, Theme theme, Style parent, boolean standalone) {
         var style = parts.resolve(scope, SelectCardPart.CARD, state, PartComponent.inherit(Style.builder().width(scope.defaultWidth()).padding(4)
-                .radius(3).fill(theme.surface()).border(selected ? theme.accent() : theme.border()), parent).build());
+                .radius(3).fill(standalone ? theme.surface() : null).border(selected ? theme.accent() : theme.border()), parent).build());
+        // Paint the option background with the card border in one rounded box.
+        if (!standalone && style.fill() == null) style = optionBackground(style.toBuilder(), parent);
         if (!parts.rearranges() && scope.width() <= style.paddingLeft() + style.paddingRight()) {
             throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
                     + " or more including padding");
@@ -232,14 +247,14 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     @Override
     @ApiStatus.Experimental
     protected Node<A> defaultPlain(BuildScope scope) {
-        Node<A> content = Node.text(name);
+        Node<A> content = Node.text(DataLabels.name(scope, name));
         if (selected) {
             content = Node.row(2, Node.text(Text.plain("[x]")), content);
         }
         if (detail != null) {
             content = Node.column(1, content, Node.text(detail));
         }
-        Node<A> card = target(content);
+        Node<A> card = target(scope, content);
         if (leading == null && trailing == null) { return card; }
         var parts = new ArrayList<Node<A>>(3);
         if (leading != null && !(leading instanceof Node.Icon<?>)) { parts.add(leading); }
@@ -248,8 +263,8 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
         return parts.size() == 1 ? card : Node.column(0, parts);
     }
 
-    Node<A> target(Node<A> content) {
+    Node<A> target(BuildScope scope, Node<A> content) {
         return action == null && hint == null ? content :
-                action == null ? Node.hover(name, hint, content).key(key) : Node.target(name, action, content).hint(hint).key(key);
+                action == null ? Node.hover(DataLabels.name(scope, name), hint, content).key(key) : Node.target(DataLabels.name(scope, name), action, content).hint(hint).key(key);
     }
 }

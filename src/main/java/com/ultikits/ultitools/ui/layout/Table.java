@@ -32,8 +32,10 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> Table<A> of(List<Column> columns, List<Row<A>> rows, Text empty) {
-        return new Table<>(columns, rows, empty);
+    public static <A> Table<A> of(List<? extends Column> columns, List<? extends Row<? extends A>> rows, Text empty) {
+        // Rows are immutable and only produce actions.
+        @SuppressWarnings("unchecked") var snapshot = (List<Row<A>>) (List<?>) List.copyOf(rows);
+        return new Table<>(List.copyOf(columns), snapshot, empty);
     }
 
     private Table(Table<A> source, Edits<A, TablePart, Text> edits) {
@@ -164,9 +166,9 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
         /** @since 7.15.0 */
         @ApiStatus.Experimental public boolean selected() { return selected; }
 
-        private Node<A> wrap(Node<A> child) {
+        private Node<A> wrap(BuildScope scope, Node<A> child) {
             return action == null && hint == null ? child :
-                    action == null ? Node.hover(name, hint, child).key(key) : Node.target(name, action, child).hint(hint).key(key);
+                    action == null ? Node.hover(DataLabels.name(scope, name), hint, child).key(key) : Node.target(DataLabels.name(scope, name), action, child).hint(hint).key(key);
         }
     }
 
@@ -193,7 +195,7 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected PartComponent<A, TablePart, ItemState<Text>> defaults() {
-        return PartComponent.<A, TablePart, ItemState<Text>>builder("Table").repeated().group(TablePart.CELL)
+        return PartComponent.<A, TablePart, ItemState<Text>>builder("Table").arrangeable().repeated().group(TablePart.CELL)
                 .plain(this::defaultPlain).packed((scope, parts) -> packed(scope, parts, parts.group(TablePart.CELL), parts.group(TablePart.CELL) == null)).build();
     }
 
@@ -206,11 +208,14 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
             var row = rows.get(i);
             var state = ItemState.builder(row.name).row(i).clickable(true).enabled(row.action != null).selected(row.selected).build();
             body.add((UiComponent<A>) local -> {
-                var style = parts.resolve(local, TablePart.ROW, state, Style.builder().build());
-                var content = parts.resolvedPart(TablePart.ROW, state, state.enabled(), style.toBuilder().margin(0).build(),
+                var style = parts.resolve(local, TablePart.ROW, state,
+                        Style.builder().fill(rowFill(local.theme(), state.enabled(), state.selected())).build());
+                var outer = style.toBuilder().margin(0);
+                if (paintPerCell(style, change != null)) outer.fill(null);
+                var content = parts.resolvedPart(TablePart.ROW, state, state.enabled(), outer.build(),
                         line(local, parts, widths(local.width(), false), state.row(), change, style));
                 return Node.box(Style.builder().fontSize(FontSize.BODY).marginTop(style.marginTop()).marginBottom(style.marginBottom())
-                        .marginLeft(style.marginLeft()).marginRight(style.marginRight()).build(), row.wrap(content));
+                        .marginLeft(style.marginLeft()).marginRight(style.marginRight()).build(), row.wrap(scope, content));
             });
         }
         Node<A> data = rows.isEmpty()
@@ -230,22 +235,19 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
 
     private Node<A> line(BuildScope scope, PartComponent<A, TablePart, ItemState<Text>> parts, int[] widths, int index,
                          BiFunction<BuildScope, List<Node<A>>, Node<A>> change, Style frame) {
-        Theme t = scope.theme();
         boolean header = index < 0;
         Row<A> row = header ? null : rows.get(index);
         boolean enabled = header || row.action != null;
         boolean selected = !header && row.selected;
-        int fill = rowFill(t, header, enabled, selected);
-        int ink = rowInk(t, enabled, selected);
+        boolean perCell = paintPerCell(frame, change != null);
         List<Node<A>> nodes = new ArrayList<>();
         for (int i = 0; i < widths.length; i++) {
-            Text text = header ? columns.get(i).header : row.cells.get(i);
+            Text text = header ? DataLabels.name(scope, columns.get(i).header) : row.cells.get(i);
             var state = ItemState.builder(text).index(i).row(index).column(i).clickable(!header).enabled(enabled).selected(selected).build();
-            var style = Style.builder().width(widths[i]).padding(2).fill(fill).fontSize(FontSize.BODY)
-                    .bold(header || selected).textColor(ink).marginBottom(header ? 1 : 0);
-            if (!enabled && selected) style.border(t.accent());
+            var style = cellStyle(scope.theme(), widths[i], header, enabled, selected);
             var piece = header ? TablePart.HEADER : TablePart.CELL;
             var resolved = parts.resolve(scope, piece, state, PartComponent.inherit(style, frame).build());
+            resolved = cellBackground(resolved, frame, perCell);
             var cell = parts.resolvedPart(piece, state, enabled, resolved,
                     Node.<A>text(scope.singleLine(text)).overflow(Node.Overflow.ELLIPSIS));
             nodes.add(Node.box(Style.builder().fontSize(FontSize.BODY)
@@ -254,8 +256,26 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
         return change == null ? Node.row(0, nodes) : change.apply(scope, List.copyOf(nodes));
     }
 
-    private static int rowFill(Theme t, boolean header, boolean enabled, boolean selected) {
-        return header ? t.border() : enabled && selected ? t.accent() : t.surface();
+    private static Style cellBackground(Style cell, Style frame, boolean perCell) {
+        if (!perCell || frame.fill() == null || cell.fill() != null) return cell;
+        return cell.toBuilder().fill(frame.fill()).build();
+    }
+
+    // Keep the original cell rectangles and combine each border with its share of a solid row.
+    private static boolean paintPerCell(Style frame, boolean rearranged) {
+        return !rearranged && frame.equals(Style.builder().fill(frame.fill()).build());
+    }
+
+    private static Style.Builder cellStyle(Theme theme, int width, boolean header, boolean enabled, boolean selected) {
+        var style = Style.builder().width(width).padding(2).fill(header ? theme.border() : null)
+                .fontSize(FontSize.BODY).bold(header || selected).textColor(rowInk(theme, enabled, selected))
+                .marginBottom(header ? 1 : 0);
+        if (!enabled && selected) style.border(theme.accent());
+        return style;
+    }
+
+    private static int rowFill(Theme t, boolean enabled, boolean selected) {
+        return enabled && selected ? t.accent() : t.surface();
     }
 
     private static int rowInk(Theme t, boolean enabled, boolean selected) {
@@ -265,8 +285,8 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
     @Override @ApiStatus.Experimental
     protected Node<A> defaultPlain(BuildScope scope) {
         List<Node<A>> body = new ArrayList<>();
-        body.add(plain(scope, columns.stream().map(Column::header).toList(), false));
-        for (Row<A> row : rows) body.add(row.wrap(plain(scope, row.cells, row.selected)));
+        body.add(plain(scope, columns.stream().map(c -> DataLabels.name(scope, c.header)).toList(), false));
+        for (Row<A> row : rows) body.add(row.wrap(scope, plain(scope, row.cells, row.selected)));
         if (rows.isEmpty()) body.add(Node.text(scope.singleLine(empty)));
         return Node.column(1, body);
     }

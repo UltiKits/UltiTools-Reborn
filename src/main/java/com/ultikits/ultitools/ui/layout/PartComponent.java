@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** Immutable component with typed parts. Each registration returns a copy. The last registration
  * of each kind for a part wins. Callbacks must be pure as layout can repeat them.
@@ -30,6 +31,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     private final boolean formSlot;
     private final boolean customPlain;
     private final boolean repeated;
+    private final boolean arrangeable;
     private final BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
     private final String name;
     private final BiFunction<BuildScope, PartComponent<A, P, S>, Node<A>> packed;
@@ -48,6 +50,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         formSlot = b.formSlot;
         customPlain = b.customPlain;
         repeated = b.repeated;
+        arrangeable = b.arrangeable;
         items = b.items;
         layout = b.layout;
         packed = Objects.requireNonNull(b.packed, "packed");
@@ -75,6 +78,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         private boolean formSlot;
         private boolean customPlain;
         private boolean repeated;
+        private boolean arrangeable;
         private BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
         private BiFunction<BuildScope, PartComponent<A, P, S>, Node<A>> packed;
         private BiFunction<BuildScope, PartComponent<A,P,S>, Node<A>> plain;
@@ -86,6 +90,10 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         /** Enables key and hint for builders that bind actions through target.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder<A,P,S> targets() { targets = true; return this; }
+
+        /** Enables layout for components that call arrange, including deferred item layouts.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A,P,S> arrangeable() { arrangeable = true; return this; }
 
         /** Enables items for components calling arrangeItems from their packed builder.
          * @since 7.15.0 */
@@ -133,6 +141,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         b.formSlot = formSlot;
         b.customPlain = customPlain;
         b.repeated = repeated;
+        b.arrangeable = arrangeable;
         b.items = items;
         b.styles.putAll(styles);
         b.replacements.putAll(replacements);
@@ -302,6 +311,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public PartComponent<A, P, S> layout(Function<LayoutContext<A, P, S>, Node<A>> change) {
+        if (!arrangeable) throw new IllegalArgumentException(name + ".layout requires builder.arrangeable() and a call to arrange");
         var b = copy();
         b.layout = Objects.requireNonNull(change);
         return b.build();
@@ -382,21 +392,12 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         return b.build();
     }
 
-    /** Binds a control target. A suffix distinguishes repeated actions within the same control.
+    /** Binds an action with an optional key suffix. Pass a repeat label for a default
+     * component.label prefix, or null for no automatic key. An explicit key replaces the prefix.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public Node<A> target(Text title, A action, Node<A> child, String suffix, boolean repeat) {
-        return bind(title, action, child, suffix, repeat ? name : null);
-    }
-
-    /** Includes the control name in the default repeat key. Explicit keys replace the entire prefix.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public Node<A> repeatTarget(Text title, A action, Node<A> child, String suffix, String label) {
-        return bind(title, action, child, suffix, name + "." + label);
-    }
-
-    private Node<A> bind(Text title, A action, Node<A> child, String suffix, String fallback) {
+    public Node<A> target(Text title, A action, Node<A> child, String suffix, @Nullable String repeatLabel) {
+        String fallback = repeatLabel == null ? null : name + "." + repeatLabel;
         String prefix = key == null ? fallback : key;
         String id = prefix == null || suffix.isEmpty() ? prefix : prefix + "." + suffix;
         return action == null && hint == null ? child :

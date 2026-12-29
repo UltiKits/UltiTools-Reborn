@@ -13,7 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
  * cell, only visible runs are drawn. Every opaque two-color image fits the 513-box limit.
  * Supply the encoded information as the plain alternative.
  * <pre>{@code
- * var art = new PixelArt<String>(new int[][]{{0, PixelArt.TRANSPARENT}, {PixelArt.TRANSPARENT, 0}},
+ * var art = PixelArt.<String>of(new int[][]{{0, PixelArt.TRANSPARENT}, {PixelArt.TRANSPARENT, 0}},
  *     4, Text.plain("Black diagonal"));
  * }</pre>
  * @since 7.15.0 */
@@ -29,6 +29,13 @@ public final class PixelArt<A> implements UiComponent<A> {
     private static final int LIMIT = 513;
     private final Node<A> image;
     private final Text alternative;
+
+    /** Creates an image with the same dimensions and plain alternative as the constructor.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> PixelArt<A> of(int[][] rows, int side, Text alternative) {
+        return new PixelArt<>(rows, side, alternative);
+    }
 
     /** Rows run top to bottom. Each cell is a 24-bit RGB value or {@link #TRANSPARENT}
      * and occupies a square of the given side length in pixels. Rejects images requiring more than 513 boxes.
@@ -118,5 +125,5 @@ public final class PixelArt<A> implements UiComponent<A> {
     /** @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) { return Node.text(alternative); }
+    public Node<A> buildPlain(BuildScope scope) { return Node.text(DataLabels.name(scope, alternative)); }
 }

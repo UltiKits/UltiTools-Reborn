@@ -59,7 +59,7 @@ public final class Skeleton<A> extends DataComponent<A, SkeletonPart, Text, Skel
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected PartComponent<A, SkeletonPart, ItemState<Text>> defaults() {
-        return PartComponent.<A, SkeletonPart, ItemState<Text>>builder("Skeleton").plain(this::defaultPlain)
+        return PartComponent.<A, SkeletonPart, ItemState<Text>>builder("Skeleton").arrangeable().plain(this::defaultPlain)
                 .packed((scope, parts) -> {
                     var state = ItemState.builder(label).build();
                     var style = parts.graphic(scope, SkeletonPart.SHIMMER, state, Style.builder()
@@ -80,6 +80,6 @@ public final class Skeleton<A> extends DataComponent<A, SkeletonPart, Text, Skel
 
     @Override
     protected Node<A> defaultPlain(BuildScope scope) {
-        return Node.text(label);
+        return Node.text(DataLabels.name(scope, label));
     }
 }

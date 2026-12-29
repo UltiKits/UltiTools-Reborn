@@ -39,7 +39,7 @@ public final class Spinner<A> extends DataComponent<A, SpinnerPart, Text, Spinne
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected PartComponent<A, SpinnerPart, ItemState<Text>> defaults() {
-        return PartComponent.<A, SpinnerPart, ItemState<Text>>builder("Spinner").plain(this::defaultPlain)
+        return PartComponent.<A, SpinnerPart, ItemState<Text>>builder("Spinner").arrangeable().plain(this::defaultPlain)
                 .packed((scope, parts) -> {
                     var state = ItemState.builder(label).build();
                     var style = parts.graphic(scope, SpinnerPart.INDICATOR, state, Style.builder()
@@ -58,6 +58,6 @@ public final class Spinner<A> extends DataComponent<A, SpinnerPart, Text, Spinne
 
     @Override
     protected Node<A> defaultPlain(BuildScope scope) {
-        return Node.text(label);
+        return Node.text(DataLabels.name(scope, label));
     }
 }

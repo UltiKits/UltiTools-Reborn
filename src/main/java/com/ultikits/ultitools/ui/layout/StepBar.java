@@ -6,7 +6,7 @@ import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 
-/** Read-only steps with a zero-based current index. Each needs at least eight pixels.
+/** Read-only steps with a clamped zero-based current index, or -1 for an empty list.
  * Example: {@code StepBar.<String>of(List.of(Text.plain("Pick"), Text.plain("Pay")), 1)}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
@@ -37,8 +37,7 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
 
     private StepBar(List<Text> steps, int current) {
         this.steps = List.copyOf(steps);
-        if (current < 0 || current >= this.steps.size()) throw new IllegalArgumentException("Invalid StepBar index");
-        this.current = current;
+        this.current = this.steps.isEmpty() ? -1 : Math.clamp(current, 0, this.steps.size() - 1);
     }
 
     /** @since 7.15.0 */
@@ -50,13 +49,14 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected PartComponent<A, StepBarPart, ItemState<Text>> defaults() {
-        return PartComponent.<A, StepBarPart, ItemState<Text>>builder("StepBar").repeated()
+        return PartComponent.<A, StepBarPart, ItemState<Text>>builder("StepBar").arrangeable().repeated()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, StepBarPart, ItemState<Text>> parts) {
+        if (steps.isEmpty()) return DataLabels.empty(scope, parts, StepBarPart.EMPTY, ItemState.builder(DataLabels.EMPTY).build());
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.SMALL, true));
-        if (!parts.rearranges() && scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
+        if (!parts.rearranges() && scope.width() / steps.size() < minimum) return buildPlain(scope);
         List<Node<A>> items = new ArrayList<>();
         List<Node<A>> defaults = new ArrayList<>();
         int remaining = scope.defaultWidth();
@@ -88,7 +88,7 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
         var frame = parts.resolve(scope, StepBarPart.STEP, state, Style.builder().width(width).build());
         var label = parts.part(StepBarPart.LABEL, state, true, PartComponent.inherit(Style.builder().fontSize(FontSize.SMALL)
                 .textColor(color).bold(i == current), frame).build(),
-                Node.<A>text(scope.singleLine(steps.get(i))).overflow(Node.Overflow.ELLIPSIS));
+                Node.<A>text(scope.singleLine(DataLabels.name(scope, steps.get(i)))).overflow(Node.Overflow.ELLIPSIS));
         var step = parts.resolvedPart(StepBarPart.STEP, state, true, frame, Node.column(0, track, label));
         return parts.arrange(scope, state, true, java.util.Map.of(StepBarPart.TRACK, track, StepBarPart.LABEL, label,
                 StepBarPart.STEP, step), () -> step);
@@ -97,10 +97,11 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected Node<A> defaultPlain(BuildScope scope) {
+        if (steps.isEmpty()) return Node.text(DataLabels.EMPTY);
         List<Node<A>> items = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) {
             String mark = i < current ? "[x] " : i == current ? "> " : "[ ] ";
-            items.add(Node.text(Text.literal(Component.text(mark).append(DataLabels.resolve(scope, steps.get(i))))));
+            items.add(Node.text(Text.literal(Component.text(mark).append(DataLabels.resolve(scope, DataLabels.name(scope, steps.get(i)))))));
         }
         return Node.column(1, items);
     }

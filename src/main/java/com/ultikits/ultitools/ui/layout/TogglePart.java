@@ -4,6 +4,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 /** Parts of {@link Controls#toggle}. Leave a default branch in switches for future additions.
  * Example: {@code Controls.toggle(name, true, b -> b).style(TogglePart.TRACK, (s, st) -> s.radius(0))}.
+ * Include a {@code default} branch in switches to handle future parts.
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public enum TogglePart implements Part<ToggleState> {
