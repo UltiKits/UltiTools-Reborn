@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.google.gson.Gson;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -14,7 +15,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public record PanelPack(byte[] bytes, String sha1) {
     public static final UUID ID = UUID.fromString("34a5b37c-78cd-4705-bb56-9050bda39764");
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
     public static final String FILE_NAME = "ultitools-dialog-panel-" + VERSION + ".zip";
     static final String PREFIX = "ultitools.p" + VERSION + ".";
     static final String FONT = "panel" + VERSION;
@@ -29,6 +30,7 @@ public record PanelPack(byte[] bytes, String sha1) {
         var files = new TreeMap<String, byte[]>();
         var lang = new TreeMap<String, String>();
         addFont(files, lang);
+        LayoutSprites.INSTANCE.write(files, lang);
         files.put(ROOT + "lang/en_us.json", json(lang));
         files.put("pack.mcmeta", json(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
                 "min_format", 90, "max_format", 9999)))));
@@ -92,6 +94,10 @@ public record PanelPack(byte[] bytes, String sha1) {
         } catch (NoSuchAlgorithmException ex) {
             throw new IOException(ex);
         }
+    }
+
+    public static byte[] white(int width, int height, int rows) throws IOException {
+        return Tiles.png(width, height, rows, 255);
     }
 
     static int buttonWidth(int cols) { return (286 - 2*(cols-1))/cols; }
