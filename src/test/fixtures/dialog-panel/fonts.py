@@ -159,7 +159,7 @@ for idx, cps in enumerate(alphabet()):
     data = face(cps, ["Ulti Dialog SC", "Ulti Dialog Extra"][idx])
     pack(["main.ttf", "extra.ttf"][idx], data)
     f = ft.Face(io.BytesIO(data))
-    for size in ([8] if idx else range(7, 11)):
+    for size in ([8, 10] if idx else range(7, 11)):
         table = bytearray(65536)
         f.set_pixel_sizes(size*4, size*4)
         for cp in sorted(cps):
@@ -167,7 +167,11 @@ for idx, cps in enumerate(alphabet()):
             advance, rem = divmod(f.glyph.advance.x, 64)
             assert rem == 0 and 0 <= advance < 128 and (advance or unicodedata.combining(chr(cp))), (cp, advance)
             table[cp] = advance
-        metrics.extend(table)
+        if idx:
+            assert all(table[cp] == (0 if cp in (0x3099, 0x309a) else size*4) for cp in cps)
+            print("extra", size, "px", table.count(size*4), "full-em advances")
+        if not idx or size == 8:  # The title face reuses the body coverage map.
+            metrics.extend(table)
 (dest / "widths.bin").write_bytes(metrics)
 print("metrics", len(metrics), hashlib.sha256(metrics).hexdigest())
 

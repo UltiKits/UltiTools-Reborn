@@ -16,8 +16,7 @@ public final class LayoutFonts implements TextMeasure {
     static final int BOLD_OFFSET4 = 1;
     private final byte[] widths = asset("widths.bin");
 
-    @ApiStatus.Internal
-    public record Run(String text, Key font, int advance4, int residualY) {}
+    @ApiStatus.Internal public record Run(String text, Key font, int advance4, int residualY) {}
 
     private LayoutFonts() {}
     @ApiStatus.Internal
@@ -55,7 +54,7 @@ public final class LayoutFonts implements TextMeasure {
             if (skip(cp)) continue;
             int plane = plane(cp, size.pixels()-3);
             cp = displayCodePoint(cp, plane);
-            int width = plane == 0 ? 4*Math.abs(widths[cp]) : widths[plane*65536+cp];
+            int width = switch (plane) { case 0 -> 4*Math.abs(widths[cp]); case 9 -> 4*size.pixels(); default -> widths[plane*65536+cp]; };
             if (plane != current && !text.isEmpty()) {
                 result.add(run(text, current, advance, dy));
                 text.setLength(0);
@@ -82,7 +81,8 @@ public final class LayoutFonts implements TextMeasure {
     private int plane(int cp, int main) {
         if (cp >= 65536) return 0;
         if (widths[main*65536+cp] != 0) return main;
-        return widths[8*65536+cp] != 0 ? 8 : 0;
+        if (widths[8*65536+cp] == 0) return 0;
+        return main == 7 ? 9 : 8;
     }
 
     private int displayCodePoint(int cp, int plane) {
@@ -91,7 +91,7 @@ public final class LayoutFonts implements TextMeasure {
     }
 
     private static Run run(StringBuilder text, int plane, int advance, int dy) {
-        int shift = switch (plane) { case 0 -> 0; case 8 -> dy/2*2; default -> dy; };
+        int shift = switch (plane) { case 0 -> 0; case 8 -> dy/2*2; case 9 -> Math.round(dy/3f)*3; default -> dy; };
         return new Run(text.toString(),Key.key("ultitools",BASE+"t"+plane+"_"+shift),advance,dy-shift);
     }
 
@@ -105,11 +105,12 @@ public final class LayoutFonts implements TextMeasure {
             files.put(path,asset(name+".deflate"));
             compressed.add(path);
         }
-        for (int plane=4; plane<=8; plane++) {
-            int size = plane == 8 ? 8 : plane+3;
-            for (int d=-4; d<=4; d += plane == 8 ? 2 : 1) {
+        for (int plane=4; plane<=9; plane++) {
+            int size = switch (plane) { case 8 -> 8; case 9 -> FontSize.TITLE.pixels(); default -> plane+3; };
+            int step = switch (plane) { case 8 -> 2; case 9 -> 3; default -> 1; };
+            for (int d=plane == 9 ? -3 : -4; d<=4; d+=step) {
                 font(files,"t"+plane+"_"+d,List.of(new TreeMap<>(Map.of("type","ttf","size",size,"oversample",4,
-                        "shift",List.of(0,d-3+size*0.38),"file","ultitools:"+BASE+(plane == 8 ? "extra.ttf" : "main.ttf")))));
+                        "shift",List.of(0,d-3+size*0.38),"file","ultitools:"+BASE+(plane >= 8 ? "extra.ttf" : "main.ttf")))));
             }
         }
         font(files,"t0_0",List.of("space","default","unifont").stream()

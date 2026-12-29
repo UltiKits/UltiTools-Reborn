@@ -50,13 +50,19 @@ released digests when bumping the content version.
   Positive bytes represent bitmap widths, negative bytes encode Unihex widths by
   magnitude, and zero means unavailable. Five more planes hold quarter-pixel
   advances from FreeType at 4x resolution for the main face at 7 through 10 pixels
-  and the extra face at 8 pixels. Round once after adding all runs.
+  and the extra face at 8 pixels. The generator checks that all 3,452 standalone
+  extra glyphs advance by one em at both 8 and 10 pixels. Titles reuse the same
+  coverage map and advance by 40 quarter pixels. Round once after adding all runs.
 - The main face has 3,831 code points across nine shifts. It covers 46 common UI
   symbols, including both U+2026 and U+22EF on the same ellipsis outline. The
   generator adds original full-em outlines for U+2714, U+2715 and U+2716, which
   the source font lacks. These additions share the subset's OFL license.
-  The extra face adds
-  3,454 GB2312 ideographs and kana across five shifts. Other measured glyphs use
+  The extra face adds 3,454 GB2312 ideographs and kana, including two combining
+  marks (U+3099 and U+309A) that still require fallback. Titles use 10 pixels at
+  shifts -3, 0 and 3. Other sizes keep the five 8-pixel shifts -4, -2, 0, 2 and 4.
+  Both sets cover offsets -4 through 4 within one pixel. The three additional
+  providers cost an estimated 10 MB of client memory, pending measurement on a
+  live client. Other measured glyphs use
   vanilla at the nearest line. Unknown or private-use characters become U+25A1.
   Right-to-left and combining sequences signal that the renderer needs a fallback.
 - `items.txt` lists the 1,984 nonempty static 16 by 16 textures selected from
