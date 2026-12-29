@@ -92,6 +92,20 @@ public final class Controls {
                 .fill(highlighted ? theme.accent() : theme.surface());
     }
 
+    private static void styleButton(Style.Builder base, BuildScope scope, boolean highlighted, Tone tone) {
+        base.width(scope.width());
+        if (!highlighted) return;
+        Theme theme = scope.theme();
+        int color = switch (tone) {
+            case SUCCESS -> theme.success();
+            case DANGER -> theme.danger();
+            case WARNING -> theme.warning();
+            case INFO -> theme.info();
+            default -> theme.accent();
+        };
+        base.fill(color).border(color);
+    }
+
     private static <A, P extends Enum<P> & Part<ControlState>> Node<A> face(BuildScope scope,
             PartComponent<A, P, ControlState> p, ControlState st, P body, P label, P mark, String prefix,
             boolean selected, boolean enabled) {
@@ -100,19 +114,7 @@ public final class Controls {
         int ink = cellInk(theme, enabled, highlighted);
         Map<P, Node<A>> nodes = new java.util.HashMap<>();
         var base = surface(theme, selected, highlighted);
-        if (body == ButtonPart.BODY) {
-            base.width(scope.width());
-            if (highlighted) {
-                int color = switch (st.tone()) {
-                    case SUCCESS -> theme.success();
-                    case DANGER -> theme.danger();
-                    case WARNING -> theme.warning();
-                    case INFO -> theme.info();
-                    default -> theme.accent();
-                };
-                base.fill(color).border(color);
-            }
-        }
+        if (body == ButtonPart.BODY) styleButton(base, scope, highlighted, st.tone());
         Style frame = body == null ? Style.builder().build() : p.resolve(scope, body, st, base.build());
         var type = PartComponent.inherit(Style.builder().textColor(ink), frame).build();
         var text = p.part(label, st, st.clickable(), type,

@@ -26,6 +26,13 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Experimental
 public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Chart<A>> {
+    private final Kind kind;
+    private final List<Entry> data;
+    private final BigDecimal total;
+
+    private final int lineWidth;
+    private final Integer innerDiameter;
+
     /** A finite value with a label and a 24-bit RGB marker or slice color.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -65,13 +72,6 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     }
 
     private enum Kind { LINE, PIE, RING }
-    private final Kind kind;
-    private final List<Entry> data;
-    private final BigDecimal total;
-
-    private final int lineWidth;
-    private final Integer innerDiameter;
-
     private Chart(Chart<A> source, Edits<A, ChartPart, Chart.Entry> edits) {
         super(edits);
         kind = source.kind;

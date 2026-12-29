@@ -74,10 +74,7 @@ public final class Style {
     private Style(Builder b) {
         textAlign = b.textAlign;
         maxLines = b.maxLines;
-        if (maxLines != null) LayoutChecks.positive(maxLines, "maxLines");
-        if (textAlign == Node.Alignment.STRETCH) {
-            throw new IllegalArgumentException("textAlign cannot stretch glyphs. Use START, CENTER or END.");
-        }
+        validateTextLayout();
         textColor = b.textColor;
         fontSize = b.fontSize;
         bold = b.bold;
@@ -117,6 +114,13 @@ public final class Style {
         if (maxHeight != 0) range("maxHeight", maxHeight, minHeight, Integer.MAX_VALUE);
         if (width != 0) range("width", width, minWidth, maxWidth == 0 ? Integer.MAX_VALUE : maxWidth);
         if (height != 0) range("height", height, minHeight, maxHeight == 0 ? Integer.MAX_VALUE : maxHeight);
+    }
+
+    private void validateTextLayout() {
+        if (maxLines != null) LayoutChecks.positive(maxLines, "maxLines");
+        if (textAlign == Node.Alignment.STRETCH) {
+            throw new IllegalArgumentException("textAlign cannot stretch glyphs. Use START, CENTER or END.");
+        }
     }
 
     private static int range(String field, int value, int min, int max) {

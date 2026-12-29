@@ -55,6 +55,10 @@ public final class ImageFrame {
                     + size.width() + "x" + size.height() + " dimensions.");
             return null;
         }
+        return tile(name, size, dy);
+    }
+
+    private Tile tile(String name, ImagePack.Size size, int dy) {
         if (status == Status.DISABLED) return null;
         if (status == Status.UNAVAILABLE) {
             entry.once("unavailable:" + name, "Image pack unavailable for " + name + " (" + size.width() + "x" + size.height()
