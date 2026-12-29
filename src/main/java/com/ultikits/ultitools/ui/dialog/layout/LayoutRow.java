@@ -53,7 +53,7 @@ final class LayoutRow {
         peak = Math.max(cursor, peak);
         replay += dx / 4f;
         if (replay*4 != cursor || !header && cursor > 292*4)
-            throw new IllegalStateException("Layout prefix overflow at " + cursor);
+            throw new LayoutRenderer.Failure("prefix","Layout prefix overflow at " + cursor);
     }
 
     private void move(int dx) {
@@ -62,7 +62,7 @@ final class LayoutRow {
             append(glyph(tile));
             step(tile.advance4());
         }
-        if (cursor != expected) throw new IllegalStateException("Layout move drift");
+        if (cursor != expected) throw new LayoutRenderer.Failure("drift","Layout move drift");
     }
 
     void paint(int offset, Tile tile, TextColor color) {
@@ -78,7 +78,7 @@ final class LayoutRow {
         if (steps.length == 0) step(advance);
         else for (int dx : steps) step(dx);
         move(-offset-advance);
-        if (cursor != origin) throw new IllegalStateException("Unbalanced layout run");
+        if (cursor != origin) throw new LayoutRenderer.Failure("run","Unbalanced layout run");
     }
 
     static void verify(LayoutRow... rows) {
@@ -88,13 +88,13 @@ final class LayoutRow {
             measured = Math.max(measured, r.cursor);
             peak = Math.max(peak, r.peak);
         }
-        if (peak > measured || measured > 292*4) throw new IllegalStateException("Layout reflow");
+        if (peak > measured || measured > 292*4) throw new LayoutRenderer.Failure("reflow","Layout reflow");
     }
 
     Component finish() {
         kind = "spacing";
         move(width-cursor);
-        if (cursor != width) throw new IllegalStateException("Unbalanced layout row");
+        if (cursor != width) throw new LayoutRenderer.Failure("row","Unbalanced layout row");
         return row.build();
     }
 }

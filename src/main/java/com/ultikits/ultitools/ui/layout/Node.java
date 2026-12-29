@@ -180,7 +180,12 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Node<A> text(Text text) { return new Label<>(text, FontSize.BODY, null, false, Overflow.WRAP); }
-    /** Reserves a square of 8 or 16 pixels. A head in a 16-pixel slot is drawn at 8 pixels, centered.
+    /**
+     * Reserves a square of 8 or 16 pixels. The renderer chooses the nearest of three vertical
+     * offsets for 16-pixel item sprites, keeping them within 1 pixel at any row spacing.
+     * A head or an item without a 16-pixel sprite uses a centered 8-pixel icon in a 16-pixel slot.
+     * For player heads and 8-pixel icons, space the centers vertically in multiples of 9 pixels
+     * and leave room below the content for the renderer to shift it down by up to 8 pixels.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     record Icon<A>(UiIcon icon, int size) implements Node<A> {
@@ -195,7 +200,9 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     }
 
     /** Wrap any content in a named click target. A null action is reserved for a hover-only hint.
-     * Passes both constraints through and covers exactly the child's bounds.
+     * Passes both constraints through and uses the child's bounds. On a tall dialog the renderer
+     * may extend a short target at the top to eight pixels into free space. Leave eight pixels
+     * for the target to avoid a plain dialog when another region blocks this extension.
      * Nested targets take precedence, including a hover-only child which blocks clicks on its parent.
      * Truncated lines appear in order before the supplied hint, each on its own line.
      * A stable, nonempty key identifies the same target across redraws for rapid clicks.
@@ -242,6 +249,8 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
      * The dialog client draws text rows from top to bottom. If two indivisible graphics overlap,
      * a later graphic starting on a higher row can appear behind the earlier one.
      * Keep the foreground graphic on the same row or start it lower.
+     * Decorations, including opaque boxes, allow clicks through to targets beneath them.
+     * Use {@link Overlay} for a popup that blocks the underlying targets.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     record Stack<A>(int width, int height, List<At<A>> layers) implements Node<A> {
@@ -253,7 +262,9 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
         }
     }
     /** Tinted graphic with a fixed rectangle that must fit the parent.
-     * Use a built-in sprite ID such as {@code plate/1} and a 0xRRGGBB tint.
+     * Use a 0xRRGGBB tint. Built-in rectangles use {@code solid/WxH}, for example
+     * {@code solid/16x16}. At any vertical position, W can be 1, 2, 4, 8, 16, 32, 64 or 128
+     * and H can be 8, 16, 32, 64 or 128. Match the declared size to the ID.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     record Sprite<A>(String id, int width, int height, int tint) implements Node<A> {

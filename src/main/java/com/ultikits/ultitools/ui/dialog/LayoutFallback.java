@@ -34,9 +34,15 @@ public final class LayoutFallback<A> {
     private final List<Entry<A>> entries = new ArrayList<>();
     private final List<Choice<Selection<A>>> pages = new ArrayList<>();
 
+    private final List<String> path = new ArrayList<>();
+
     private LayoutFallback(Layout<A> layout, BuildScope scope, UiPage.Labels labels) {
+        path.add("root");
         visit(layout.root(), scope);
-        if (layout.footer() != null) { visit(layout.footer(), scope); }
+        if (layout.footer() != null) {
+            path.set(0,"footer");
+            visit(layout.footer(), scope);
+        }
         var current = Choice.<Selection<A>>builder(layout.title());
         for (int i = 0; i < entries.size(); i++) {
             if (i > 0 && i % PAGE_SIZE == 0) {
@@ -87,6 +93,12 @@ public final class LayoutFallback<A> {
     }
 
     private void visit(Node<A> node, BuildScope scope) {
+        if (node == null) throw new IllegalArgumentException(String.join("/",path) + " returned null from build");
+        String name = node instanceof Node.Flow<?> flow ? flow.direction().name().toLowerCase(java.util.Locale.ROOT)
+                : node.getClass().getSimpleName();
+        path.add(name.isEmpty() ? node.getClass().getName() : name);
+        if (path.size()-1 > 64)
+            throw new IllegalArgumentException(String.join("/",path) + " exceeds nesting depth 64 (recursive component?)");
         switch (node) {
             case UiComponent<A> component -> visit(component.buildPlain(scope), scope);
             case Node.Flow<A> flow -> flow.children().forEach(child -> visit(child, scope));
@@ -108,6 +120,7 @@ public final class LayoutFallback<A> {
             case Node.Sprite<A> ignored -> { }
             case Node.Image<A> ignored -> { }
         }
+        path.removeLast();
     }
 
     /** Preview the same ordinary intents used by the backend.

@@ -236,8 +236,12 @@ public final class DialogBackend implements UiBackend {
                             page, model.buttons().getFirst(), layout.theme());
                     return new Prepared<>(layout, scope, drawing, hits, model, page);
                 } catch (RuntimeException | LinkageError failure) {
-                    String reason = failure instanceof LayoutRenderer.Failure ? failure.getMessage() : failure.getClass().getName();
-                    report(owner, failure.getClass().getName(), "Using plain layout. " + reason);
+                    if (failure instanceof LayoutRenderer.Failure known) {
+                        report(owner, known.kind(), "Using plain layout. " + known.getMessage());
+                    } else {
+                        String type = failure.getClass().getName();
+                        report(owner, type, "Using plain layout. " + type);
+                    }
                 }
             } catch (LayoutFonts.Unmeasurable unsupported) {
                 report(owner, "text", "Using plain layout for unmeasurable text.");

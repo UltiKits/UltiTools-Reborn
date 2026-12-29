@@ -131,4 +131,17 @@ class LayoutFallbackTest {
         assertEquals(text, page.options().getFirst().label());
         assertNull(page.options().getFirst().tooltip());
     }
+
+    @Test void plainTraversalSharesTheDepthLimitAndReportsTheOffendingPath() {
+        record Loop() implements UiComponent<String> {
+            public Node<String> build(BuildScope scope) { return this; }
+        }
+        var recursive = Layout.<String>builder(title).root(Node.text(title)).footer(new Loop()).build();
+        var failure = assertThrows(IllegalArgumentException.class, () -> LayoutFallback.pages(recursive,scope));
+        assertTrue(failure.getMessage().startsWith("footer/Loop/Loop"));
+        assertTrue(failure.getMessage().contains("depth 64"));
+        Node<String> node = Node.text(title);
+        for (int i=1; i<64; i++) node = Node.column(0,node);
+        assertEquals(1,LayoutFallback.pages(Layout.<String>builder(title).root(node).build(),scope).size());
+    }
 }

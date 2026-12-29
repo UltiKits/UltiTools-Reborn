@@ -13,6 +13,7 @@ final class LayoutPaint {
     private final LayoutSprites sprites;
     private final int shift;
     private final int[][] ceiling = new int[CONTENT_HEIGHT+1][CONTENT_WIDTH+1];
+    private final BitSet opaque = new BitSet((CONTENT_WIDTH+1)*(CONTENT_HEIGHT+1));
     private final List<Ink> ink = new ArrayList<>();
     private final List<Runnable> layers = new ArrayList<>();
     private final List<Runnable> output = new ArrayList<>();
@@ -70,6 +71,16 @@ final class LayoutPaint {
         int w = rect.width();
         int h = rect.height();
         int radius = Math.min(box.radius(),Math.min(w,h)/2);
+        // Bridge steps wider than one pixel on the first and last scan lines of a band.
+        if (outline) for (int edge=1; edge<radius; edge++) {
+            int inset = pad(radius,edge);
+            int gap = pad(radius,edge-1)-inset-1;
+            if (gap<=0) continue;
+            for (int top : new int[]{y+edge,y+h-1-edge}) {
+                band(x+inset+1,top,gap,1,tint);
+                band(x+w-inset-gap-1,top,gap,1,tint);
+            }
+        }
         for (int i=0; i<h;) {
             int inset = pad(radius,Math.min(i,h-1-i));
             boolean sides = outline && i>0 && i<h-1;
@@ -78,17 +89,21 @@ final class LayoutPaint {
             if (sides) {
                 band(x+inset,y+i,1,end-i,tint);
                 band(x+w-1-inset,y+i,1,end-i,tint);
-            } else band(x+inset,y+i,w-2*inset,end-i,tint);
+            } else band(x+inset,y+i,w-2*inset,end-i,tint,delta==0);
             i=end;
         }
     }
 
     // Opaque equal-color tiles can overlap at the right and bottom edges.
     private void band(int x,int y,int width,int height,int tint) {
+        band(x,y,width,height,tint,true);
+    }
+
+    private void band(int x,int y,int width,int height,int tint,boolean covers) {
         // Only shadows extend into the margin. Keep that strip independent of row zero.
         if (height>1 && y+height>CONTENT_HEIGHT) {
-            band(x,y,width,height-1,tint);
-            band(x,y+height-1,width,1,tint);
+            band(x,y,width,height-1,tint,covers);
+            band(x,y+height-1,width,1,tint,covers);
             return;
         }
         int w = Math.min(128,Integer.highestOneBit(width));
@@ -96,7 +111,13 @@ final class LayoutPaint {
         for (int top=y; top<y+height; top+=h) {
             for (int left=x; left<x+width; left+=w) {
                 var r = new Rect(Math.min(left,x+width-w),Math.min(top,y+height-h),w,h);
-                layers.add(() -> place(r,tint));
+                layers.add(() -> {
+                    place(r,tint);
+                    if (covers) for (int i=r.y(); i<r.y()+h; i++) {
+                        int start = i*(CONTENT_WIDTH+1)+r.x();
+                        opaque.set(start,start+w);
+                    }
+                });
             }
         }
     }
@@ -120,7 +141,17 @@ final class LayoutPaint {
                 && a.y()<b.y()+b.height() && b.y()<a.y()+a.height();
     }
 
+    // Only exact fill and stroke spans contribute. Shadows and foreground masks can have holes.
+    private boolean hidden(Rect r) {
+        for (int y=r.y(); y<r.y()+r.height(); y++) {
+            int start = y*(CONTENT_WIDTH+1)+r.x();
+            if (opaque.nextClearBit(start)<start+r.width()) return false;
+        }
+        return true;
+    }
+
     private void place(Rect r,int tint) {
+        if (hidden(r)) return;
         int first = 0;
         for (var earlier : ink) if (intersects(earlier.bounds,r)) first = Math.max(first,earlier.row);
         int last = Math.min(rows.length-1,latest(r));
