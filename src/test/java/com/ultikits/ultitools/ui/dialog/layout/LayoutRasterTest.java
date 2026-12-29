@@ -207,7 +207,7 @@ class LayoutRasterTest {
             // Include the tallest possible plate to exercise the last available font band.
             int height = 162-cut;
             var drawing = new Drawing<Integer>(commands,List.of(),height);
-            checkFormPanel(panel,drawing,height+8,"cut="+cut);
+            assertNull(firstFormPanelMismatch(panel,drawing,height+8,"cut="+cut));
         }
     }
 
@@ -232,11 +232,11 @@ class LayoutRasterTest {
             var panel = FormPage.of(form.build(),r -> 1).build();
             var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
             assertEquals(viewport,drawing.height()+8);
-            checkFormPanel(panel,drawing,viewport,fields);
+            assertNull(firstFormPanelMismatch(panel,drawing,viewport,fields));
         }
     }
 
-    private void checkFormPanel(Layout<Integer> panel, Drawing<Integer> drawing, int height, String name) {
+    private String firstFormPanelMismatch(Layout<Integer> panel, Drawing<Integer> drawing, int height, String name) {
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
         var hits = LayoutHits.of(drawing,2,null);
         var rounded = new Drawing<>(drawing.commands(),drawing.actions(),hits.rows()*9);
@@ -257,8 +257,9 @@ class LayoutRasterTest {
             int expected = y<26 ? reference.getRGB(x,y+6)&0xffffff :
                     y==height ? 0 : panelPixel(panel.theme(),side,height-1-y);
             int actual = image.getRGB(x,y+6)&0xffffff;
-            if (expected!=actual) fail(name+" at "+x+","+y+" expected "+expected+" got "+actual);
+            if (expected!=actual) return name+" at "+x+","+y+" expected "+expected+" got "+actual;
         }
+        return null;
     }
 
     @Test void fullKeepsTheSquareFocusCover() {
