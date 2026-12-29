@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.dialog.layout;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
+import com.ultikits.ultitools.ui.layout.FontSize;
 import java.io.*;
 import java.security.MessageDigest;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -14,6 +15,18 @@ import static org.junit.jupiter.api.Assertions.*;
 import static com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.*;
 
 class LayoutPackTest {
+    @Test void interfaceSymbolsFollowEveryMainFontShift() {
+        String symbols = "…⋯▲▼◀▶△▽✓✔✕✖×●○■□◆◇★☆♥♡→←↑↓•·—–※№℃￥€©®♪☀+−÷≤≥∞";
+        for (var size : FontSize.values()) for (int dy = -4; dy <= 4; dy++) {
+            var runs = LayoutFonts.INSTANCE.runs("A" + symbols + "中", size, false, dy);
+            assertEquals(1, runs.size(), () -> runs.toString());
+            var run = runs.getFirst();
+            assertEquals("A" + symbols + "中", run.text());
+            assertEquals(0, run.residualY());
+            assertEquals(BASE + "t" + (size.pixels() - 3) + "_" + dy, run.font().value());
+        }
+    }
+
     private static String hash(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
@@ -27,9 +40,9 @@ class LayoutPackTest {
         }
         assertEquals(new ArrayList<>(new TreeSet<>(files.keySet())),new ArrayList<>(files.keySet()));
         String font = ROOT+"font/"+BASE;
-        assertEquals("084716bcbb80bdad6c0235754309693744d628e71d0350d4306cb68c43b4e38f",hash(files.get(font+"main.ttf")));
+        assertEquals("7bcba86d02d4c391e6f30154b79642bba62836b4821fc4ef9fa01027ce434850",hash(files.get(font+"main.ttf")));
         assertEquals("fd51ab2acdcaa5f61ba45f899a79b879fdbd21f61f0020399d5f22286521ea6b",hash(files.get(font+"extra.ttf")));
-        assertEquals("eb38cdb792aacffb1570f58e5b74f99415133b6dc82904d10dfd1be1e6d26137",hash(asset("widths.bin")));
+        assertEquals("071213d97910aaa9c28d06a535c44d660da348a9bc18132a7b6130612f5c7e77",hash(asset("widths.bin")));
         assertTrue(new String(files.get(ROOT+"OFL.txt"),UTF_8).contains("Adobe"));
         assertTrue(new String(files.get(ROOT+"UNICODE.txt"),UTF_8).contains("Unicode"));
         var lang = JsonParser.parseString(new String(files.get(ROOT+"lang/en_us.json"),UTF_8)).getAsJsonObject();

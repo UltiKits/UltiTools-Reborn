@@ -16,6 +16,7 @@ public final class LayoutSprites {
     static final String ROOT = "assets/ultitools/";
     static final String BASE = "l" + PanelPack.VERSION + "/";
     private static final String PREFIX = "ultitools.l" + PanelPack.VERSION + ".";
+    static final List<String> ITEM_SHIFTS = List.of(new String(asset("item-shifts.txt"), StandardCharsets.UTF_8).trim().split(" "));
     public static final LayoutSprites INSTANCE = new LayoutSprites(LayoutAssets::register);
 
     private final Map<String,Item> items = new TreeMap<>();
@@ -179,7 +180,7 @@ public final class LayoutSprites {
         String id = "item16/"+name;
         Item item = items.get(id);
         if (item == null) return Optional.empty();
-        return Optional.of(new Tile(Key.key("ultitools",BASE+"i"+item.index/128+"_"+(dy/3*3+1)),
+        return Optional.of(new Tile(Key.key("ultitools",BASE+"i"+item.index/128+"_"+ITEM_SHIFTS.get(dy*ITEM_SHIFTS.size()/9)),
                 itemKey(item.index),4*item.width,16,16));
     }
 
