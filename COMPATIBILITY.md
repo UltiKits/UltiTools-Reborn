@@ -933,6 +933,16 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can return a `Layout`
+from a `UiPage` view. Earlier versions only offered ordinary dialog pages.
+With the pack loaded, a panel covers the native focus outline and retains Escape
+and a separate Leave button. Each page accepts one answer. For rapid repeats,
+keep a unique target key and the same visible position across consecutive pages.
+Change the key when the operation changes so the 300 ms guard applies.
+Server owners need no new setting. Above 64 KiB of component JSON the server warns
+once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
+session uses the plain page. An oversized component is still a layout error.
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and record its commands and typed actions with `Drawing`.
 Earlier versions had no pixel layout API. The content area is 288 by 162 pixels. A panel
@@ -941,6 +951,15 @@ Recording an oversized component reports its path and the required and available
 Keep a default branch in switches over `UiIntent` to handle new subtypes such as `Layout`.
 Existing inventory interfaces and dialogs need no migration. Server owners need no
 configuration change to record layouts.
+
+As of 7.15.0, the optional dialog pack includes the layout fonts, sprites and license
+notices in the same download. Version 7.14.1 had no dialog pack. Operators who tested an
+earlier preview with a custom mirror must serve the exact `ultitools-dialog-panel-2.zip`
+from the matching build. For merged packs, replace the complete `assets/ultitools` tree,
+including the notices. The GitHub and off modes need no configuration changes. Module
+authors and external plugin developers need no code changes. Other resource packs can
+alter the widths of item textures. Only items with eligible static textures have a
+16-pixel variant. Player heads use the native 8-pixel sprite.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
@@ -1004,8 +1023,10 @@ may dismiss it.
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
 `FormPage` for one column of single-line text, toggles, sliders and single choices. The header and
-validation message share space with the inputs. A page that cannot fit reports the field
-at construction or layout time. Only submission sends field values. Header navigation
+validation message share space with the inputs. A page holds up to three labeled text
+fields. Construction reports the first field that exceeds the height limit. Without a
+compatible pack or when rendering exceeds the layout limits, the original form opens
+unless a fallback was supplied. Hover Submit for the full text of shortened labels. Only submission sends field values. Header navigation
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original
 `Form` for instructions needed without the pack. Existing forms and server settings need no changes.
 
@@ -1022,6 +1043,15 @@ dialog, notifies the player and logs the owner. A standalone form ends with `UNS
 no close cause, just as when it cannot be displayed. An asking grid can resume. A form inside
 a `UiPage` ends the page session with `INTERRUPTED`.
 Server operators need no configuration changes.
+
+As of 7.15.0, module authors and external plugin developers can override the five
+`UiPage.Labels` texts or keep the existing translations. A choice's own cancel label still wins.
+Without the pack, a layout uses its explicit fallback first. Otherwise, components supply
+`buildPlain` (by default `build`). Text and named actions are grouped into pages of eight
+entries, excluding graphics and navigation. Turning a page keeps the original idle deadline.
+The test kit exposes drawn lines and targets through `TestDialogs.layout`. Use
+`clickName` or `clickKey` on a unique visible target, or inspect `TestLayout.plainPages`
+separately. Server owners need no configuration change.
 
 As of 7.15.0, both kinds of developers can inject `TestDialogs` into an `@UltiToolsTest`
 method to inspect a player's dialog with `current`, select a value with `click`, `submit` a map

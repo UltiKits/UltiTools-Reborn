@@ -22,6 +22,10 @@ import org.jetbrains.annotations.Nullable;
  * A page root with a drawn header and one column of native inputs. Only submission carries
  * field values. Navigation replaces the controls and discards unsaved edits.
  * Use the original form's body for instructions needed without the resource pack.
+ * With no header or rules, both appearances fit three labeled text fields (33 pixels each),
+ * or five toggles. Both appearances fit four sliders or choices.
+ * Native labels retain colors but use regular weight because they cannot overprint bold text.
+ * Hover Submit for the full text of shortened labels.
  * <pre>{@code
  * var note = TextInput.builder("note", Text.plain("Note")).build();
  * var form = Form.builder(Text.plain("Order")).input(note)
@@ -39,7 +43,7 @@ public final class FormPage<A> implements UiComponent<A> {
     private static final int HEIGHT = 20;
     // Vanilla Checkbox uses a 17px square and four pixels of spacing even with an empty label.
     private static final int CHECKBOX = 17;
-    private static final int TOGGLE_WIDTH = CHECKBOX + 4;
+
     private final int top;
     private final Form form;
     private final Function<? super FormResponse, ? extends A> mapper;
@@ -149,11 +153,15 @@ public final class FormPage<A> implements UiComponent<A> {
         }
     }
 
-    private static int height(FormInput<?> input) { return input instanceof ToggleInput ? CHECKBOX : HEIGHT; }
+    private static int height(FormInput<?> input) {
+        if (input instanceof TextInput) return LINE + 4 + HEIGHT;
+        return input instanceof ToggleInput ? CHECKBOX : HEIGHT;
+    }
 
     // A whole number of body lines, followed by the native gap. Reserve a line for validation.
     private int firstRow() {
-        return Math.max(1, Math.ceilDiv(top + headerHeight, LINE) + (form.hasRules() ? 1 : 0)) * LINE + GAP - top;
+        // The plate advances 151 pixels. A second, wider line prevents client reflow.
+        return Math.max(2, Math.ceilDiv(top + headerHeight, LINE) + (form.hasRules() ? 1 : 0)) * LINE + GAP - top;
     }
 
     /** @since 7.15.0 */
@@ -168,28 +176,13 @@ public final class FormPage<A> implements UiComponent<A> {
         }
         int y = firstRow();
         if (error != null) {
-            layers.add(new Node.At<>(0, y - GAP - LINE, new Node.Label<>(error, FontSize.BODY,
-                    scope.theme().danger(), false, Node.Overflow.WRAP)));
+            layers.add(new Node.At<>(0, y - GAP - LINE, Node.box(Style.builder().width(width).height(LINE).build(),
+                    new Node.Label<>(error, FontSize.BODY,
+                    scope.theme().danger(), false, Node.Overflow.WRAP))));
         }
         for (var input : form.inputs()) {
             int height = height(input);
-            int controlWidth = switch (input) {
-                case ToggleInput _ -> TOGGLE_WIDTH;
-                case TextInput _ -> width - 2 * Math.min(72, width / 4);
-                default -> width - 10;
-            };
-            int inset = (width - controlWidth) / 2;
-            if (input instanceof TextInput || input instanceof ToggleInput) {
-                var label = new Node.Label<A>(input.label(), FontSize.BODY, null, false, Node.Overflow.ELLIPSIS);
-                int available = inset - 8;
-                var style = Style.builder().width(available).height(label.size().pixels()).build();
-                Node<A> caption = Node.box(style, label);
-                if (scope.width(label.text(), label.size(), label.bold()) > available) {
-                    caption = new Node.Target<>(label.text(), null, label.text(), null, caption);
-                }
-                layers.add(new Node.At<>(4, y + (height - label.size().pixels()) / 2, caption));
-            }
-            layers.add(new Node.At<>(inset, y, new Node.NativeControl<>(input, controlWidth, height)));
+            layers.add(new Node.At<>(5, y, new Node.NativeControl<>(input, width - 10, height)));
             y += height + GAP;
         }
         return new Node.Stack<>(width, y - GAP, layers);

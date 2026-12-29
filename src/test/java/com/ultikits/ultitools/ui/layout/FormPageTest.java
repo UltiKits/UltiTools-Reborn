@@ -43,20 +43,14 @@ class FormPageTest {
         assertTrue(assertThrows(IllegalArgumentException.class,
                 () -> FormPage.of(bad, r -> r).build()).getMessage().contains(multi.key()));
         var fields = Form.builder(title);
-        for (int i = 1; i <= 4; i++) fields.input(TextInput.builder("f" + i, title).build());
-        var panel = draw(FormPage.of(fields.build(), r -> r).build());
-        assertEquals(138, panel.height());
-        assertEquals(4, controls(panel).size());
-        fields.input(TextInput.builder("f5", title).build());
-        var five = FormPage.of(fields.build(), r -> r);
-        assertThrows(IllegalArgumentException.class, five::build);
-        var full = draw(five.appearance(Layout.Appearance.FULL).build());
-        assertEquals(159, full.height());
-        assertEquals(5, controls(full).size());
-        assertThrows(IllegalArgumentException.class, () -> five.header(Node.text(title), 28).build());
-        var six = fields.input(note).build();
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> FormPage.of(six, r -> r).appearance(Layout.Appearance.FULL).build())
-                .getMessage().contains("note"));
+        for (int i = 1; i <= 3; i++) fields.input(TextInput.builder("f" + i, title).build());
+        assertEquals(147, draw(FormPage.of(fields.build(), r -> r).build()).height());
+        assertEquals(147, draw(FormPage.of(fields.build(), r -> r).appearance(Layout.Appearance.FULL).build()).height());
+        fields.input(TextInput.builder("f4", title).build());
+        for (var appearance : Layout.Appearance.values()) {
+            var four = FormPage.of(fields.build(), r -> r).appearance(appearance);
+            assertTrue(assertThrows(IllegalArgumentException.class, four::build).getMessage().contains("f4 (row 4) needs 33"));
+        }
     }
 
     @Test void alignedRowsAndRetry() {
@@ -65,9 +59,9 @@ class FormPageTest {
         var page = FormPage.of(mixed, r -> 1).appearance(Layout.Appearance.FULL)
                 .header(Node.text(title), 11).build();
         var rows = controls(draw(page));
-        assertEquals(List.of(28, 58, 88), rows.stream().map(c -> c.rect().y()).toList());
+        assertEquals(List.of(28, 71, 101), rows.stream().map(c -> c.rect().y()).toList());
         for (var row : rows) {
-            assertEquals(20, row.rect().height());
+            assertEquals(row.input() == note ? 33 : 20, row.rect().height());
             assertEquals(288, row.rect().x() * 2 + row.rect().width());
         }
         var root = (FormPage<String>) FormPage.of(form, r -> "save").build().root();
@@ -126,25 +120,10 @@ class FormPageTest {
         var longName = TextInput.builder("long_name", Text.plain("Name".repeat(100))).build();
         var page = FormPage.of(Form.builder(title).input(longName).input(note).build(),
                 r -> r.get(longName)).build();
-        assertCaptionHint(draw(page), longName);
+        assertTrue(draw(page).commands().stream().noneMatch(DrawCommand.Hit.class::isInstance));
         var root = (FormPage<String>) page.root();
         assertThrows(IllegalArgumentException.class, () -> root.build(new BuildScope(
                 Theme.LIGHT, 80, Locale.ENGLISH, scope.measure(), scope.resolve())));
-    }
-
-    private static void assertCaptionHint(Drawing<?> drawing, FormInput<?> field) {
-        var hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
-                .map(DrawCommand.Hit.class::cast).toList();
-        assertEquals(1, hits.size(), "Only the truncated caption needs a hint");
-        var hit = hits.getFirst();
-        assertSame(field.label(), hit.hint());
-        assertNull(hit.actionId());
-        assertTrue(drawing.actions().isEmpty());
-        var control = controls(drawing).getFirst().rect();
-        assertTrue(hit.rect().x() + hit.rect().width() <= control.x());
-        assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Line line
-                && line.text().endsWith("…") && line.x() == hit.rect().x() && line.y() == hit.rect().y()
-                && line.size().pixels() == hit.rect().height()));
     }
 
     @Test void toggleKeepsThePlainLabelAndMovesFollowingRowsByTwentySevenPixels() {
@@ -155,17 +134,12 @@ class FormPageTest {
             var page = FormPage.of(mixed, r -> r.get(toggle)).appearance(Layout.Appearance.FULL).build();
             var root = (FormPage<Boolean>) page.root();
             var drawing = draw(page);
-            assertCaptionHint(drawing, toggle);
-            var text = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
-                    .map(DrawCommand.Line.class::cast).findFirst().orElseThrow();
-            assertTrue(text.text().endsWith("…"));
-            assertTrue(text.text().startsWith(name.substring(0, 3)));
+            assertTrue(drawing.commands().stream().noneMatch(DrawCommand.Hit.class::isInstance));
             var rows = controls(drawing);
             assertSame(toggle, rows.getFirst().input());
-            assertEquals(new Rect(133, 19, 21, 17), rows.getFirst().rect());
-            assertTrue(text.x() + text.text().length() * 6 < 133);
-            assertEquals(46, rows.getLast().rect().y());
-            assertEquals(66, drawing.height());
+            assertEquals(new Rect(5, 28, 278, 17), rows.getFirst().rect());
+            assertEquals(55, rows.getLast().rect().y());
+            assertEquals(88, drawing.height());
             assertSame(label, root.form().inputs().getFirst().label());
             assertEquals(!toggle.initial(), root.submit(FormResponse.of(mixed, Map.of(toggle, !toggle.initial(), note, "x"))));
         }

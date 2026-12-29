@@ -1,0 +1,131 @@
+package com.ultikits.ultitools.ui;
+
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.layout.FormPage;
+import io.papermc.paper.dialog.DialogResponseView;
+import java.util.*;
+import java.util.logging.Logger;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+
+class FormPageSessionTest implements DialogPresenter.Capture {
+    private final List<DialogModel> frames = new ArrayList<>();
+    private final List<String> actions = new ArrayList<>();
+    private final Text title = Text.plain("Note");
+    private final TextInput note = TextInput.builder("note", title).build();
+    private final ToggleInput gift = ToggleInput.of("gift", title, false);
+    private Player viewer;
+    private RuntimeFixture fixture;
+    private DialogTicket ticket;
+    private long now;
+    private int mapped;
+    private boolean full;
+
+    @BeforeEach void setup() {
+        viewer = MockBukkit.mock().addPlayer("Reader");
+        fixture = new RuntimeFixture();
+    }
+
+    private UiSession<Ack> open(boolean packed, boolean oversized) {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Note"));
+        DialogPresenter plain = new DialogPresenter() {
+            public void show(Player p, DialogModel m, DialogTicket t) { FormPageSessionTest.this.show(p,m,t); }
+            public void dismiss(Player p) {}
+        };
+        fixture.register(ClockedDialogs.create(messages, packed ? this : plain, mock(Logger.class), service.owner(), () -> now));
+        var form = Form.builder(title).input(note).input(gift).check(note, s -> s.length() > 1, title).build();
+        var builder = FormPage.of(form, r -> {
+            mapped++;
+            return r.get(note) + r.get(gift);
+        });
+        if (full) builder.appearance(Layout.Appearance.FULL);
+        if (oversized) builder.header(new com.ultikits.ultitools.ui.layout.Node.Space<>(300, 8), 8);
+        var session = UiPage.of(0).view(i -> builder.build()).on((i, a) -> {
+            actions.add(a);
+            return UiPage.end();
+        }).show(service,viewer);
+        fixture.advanceTicks(2);
+        return session;
+    }
+
+    @AfterEach void cleanup() {
+        try { fixture.close(); } finally { MockBukkit.unmock(); }
+    }
+
+    @Override public void present(Player p, DialogModel m, DialogTicket t, UiIntent<?> intent) { show(p,m,t); }
+    @Override public void show(Player p, DialogModel model, DialogTicket current) { frames.add(model); ticket = current; }
+    @Override public void dismiss(Player p) {}
+
+    private void submit(String value) {
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn(value);
+        when(response.getBoolean("i1")).thenReturn(true);
+        now += 400_000_000L;
+        for (int i=0; i<2; i++) ticket.accept(frames.getLast().buttons().getFirst().role(),response,viewer);
+        fixture.advanceTicks(3);
+    }
+
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void invalidSubmissionRetainsBothValuesAndMapsOnlyTheCorrection(boolean packed) {
+        var session = open(packed,false);
+        assertThat(frames).hasSize(1);
+        var first = frames.getFirst();
+        assertThat(first.kind()).isEqualTo(packed ? DialogModel.Kind.CONFIRMATION : DialogModel.Kind.MULTI_ACTION);
+        assertThat(first.buttons().getFirst().role()).isInstanceOf(ButtonRole.Submit.class);
+        submit("x");
+        assertThat(mapped).isZero();
+        assertThat(frames).hasSize(2);
+        var retry = frames.getLast();
+        assertThat(retry.kind()).isEqualTo(first.kind());
+        assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo("x");
+        assertThat(((DialogModel.Toggle) retry.inputs().getLast()).initial()).isTrue();
+        assertThat(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(retry.inputs().getLast().label())).isEqualTo("Note");
+        submit("ok");
+        assertThat(mapped).isOne();
+        assertThat(actions).containsExactly("oktrue");
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
+
+    @Test void firstValidSubmitIsClaimedOnce() {
+        full = true;
+        open(true,false);
+        assertThat(frames.getFirst().body().getFirst().children())
+                .hasSize(3).contains(Component.newline(), org.assertj.core.api.Assertions.atIndex(1));
+        assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+        submit("hello");
+        assertThat(mapped).isOne();
+        assertThat(actions).containsExactly("hellotrue");
+    }
+
+    @Test void oversizedPageUsesOriginalForm() {
+        open(true,true);
+        assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
+        submit("ok");
+        assertThat(actions).containsExactly("oktrue");
+    }
+
+    @Test void confirmationNoIsAlsoTheVanillaEscapeAction() {
+        var session = open(true,false);
+        var model = frames.getFirst();
+        assertThat(model.kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+        assertThat(model.escapeCloses()).isTrue();
+        assertThat(model.buttons().get(1).role()).isInstanceOf(ButtonRole.Cancel.class);
+        ticket.accept(model.buttons().get(1).role(),null,viewer);
+        fixture.advanceTicks(2);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
+        assertThat(mapped).isZero();
+        assertThat(actions).isEmpty();
+    }
+}

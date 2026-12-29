@@ -44,9 +44,17 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     public void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title) {
+        showNative(viewer, model, ticket, title, false);
+    }
+
+    void showFormPage(Player viewer, DialogModel model, DialogTicket ticket) {
+        showNative(viewer, model, ticket, model.title(), true);
+    }
+
+    private void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title, boolean packed) {
         DialogBase base = base(title, model.escapeCloses(), ticket)
-                .body(body(model).stream().map(DialogBody::plainMessage).toList())
-                .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
+                .body(body(model).stream().map(line -> packed ? DialogBody.plainMessage(line, 300) : DialogBody.plainMessage(line)).toList())
+                .inputs(model.inputs().stream().map(field -> input(field, packed)).toList())
                 .build();
         List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {
@@ -132,22 +140,31 @@ public final class PaperDialogPresenter implements DialogPresenter {
         return builder.build();
     }
 
-    private static DialogInput input(DialogModel.Input input) {
+    private static DialogInput input(DialogModel.Input input, boolean packed) {
         return switch (input) {
-            case DialogModel.Text text -> text(text);
+            case DialogModel.Text text -> text(text, packed);
             case DialogModel.Toggle toggle -> DialogInput.bool(toggle.key(), toggle.label()).initial(toggle.initial()).build();
-            case DialogModel.Single single -> DialogInput.singleOption(single.key(), single.label(), single.options().stream()
+            case DialogModel.Single single -> {
+                var builder = DialogInput.singleOption(single.key(), single.label(), single.options().stream()
                     .map(option -> SingleOptionDialogInput.OptionEntry.create(option.id(),
-                            label(option.display(), option.detail()), option.initial())).toList()).build();
-            case DialogModel.Range range -> DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
-                    .step(range.step()).initial(range.initial()).build();
+                            label(option.display(), option.detail()), option.initial())).toList());
+                if (packed) builder.width(FormPageInputs.WIDTH);
+                yield builder.build();
+            }
+            case DialogModel.Range range -> {
+                var builder = DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
+                    .step(range.step()).initial(range.initial());
+                if (packed) builder.width(FormPageInputs.WIDTH);
+                yield builder.build();
+            }
             default -> throw new IllegalArgumentException("Unsupported dialog input");
         };
     }
 
-    private static TextDialogInput text(DialogModel.Text text) {
+    private static TextDialogInput text(DialogModel.Text text, boolean packed) {
         TextDialogInput.Builder builder = DialogInput.text(text.key(), text.label())
                 .initial(text.initial()).maxLength(text.maxLength());
+        if (packed) builder.width(FormPageInputs.WIDTH).labelVisible(true);
         if (text.maxLines() > 1) {
             builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), boxHeight(text)));
         }

@@ -1,0 +1,42 @@
+package com.ultikits.ultitools.ui.dialog.layout;
+
+import com.ultikits.ultitools.ui.layout.FontSize;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class LayoutFontsTest {
+    @Test void roundsOnlyOnce() {
+        var fonts = LayoutFonts.INSTANCE;
+        assertEquals(29, fonts.width("A中i W0", FontSize.BODY, false));
+        assertEquals(66, fonts.width("…".repeat(8), FontSize.BODY, false));
+        assertEquals(115, fonts.runs("A中i W0", FontSize.BODY, false, 0).getFirst().advance4());
+    }
+
+    @Test void fontsAndResiduals() {
+        var fonts = LayoutFonts.INSTANCE;
+        for (FontSize size : FontSize.values()) for (int d=-4; d<=4; d++) {
+            var runs = fonts.runs("中éЖ汐あ龘😀W",size,true,d);
+            assertEquals(4,runs.size());
+            assertEquals(0,runs.get(0).residualY());
+            assertEquals("汐あ",runs.get(1).text());
+            assertEquals(72,runs.get(1).advance4());
+            assertEquals(d%2,runs.get(1).residualY());
+            assertEquals(d,runs.get(2).residualY());
+            assertEquals(72,runs.get(2).advance4());
+            assertEquals(runs.getFirst().font(),runs.getLast().font());
+            assertEquals(fonts.width("中éЖ汐あ龘😀W",size,true),
+                    Math.ceilDiv(runs.stream().mapToInt(LayoutFonts.Run::advance4).sum(),4));
+        }
+    }
+
+    @Test void unknownAndComplex() {
+        var fonts = LayoutFonts.INSTANCE;
+        var runs = fonts.runs("𠮷\ue012\ud800\n\t\u0001",FontSize.SMALL,false,-4);
+        assertEquals("□□□",runs.getFirst().text());
+        assertEquals(72,runs.getFirst().advance4());
+        assertTrue(fonts.runs("",FontSize.TITLE,false,0).isEmpty());
+        for (String s : java.util.List.of("عربي", "עברית", "e\u0301", "👨‍👨‍👦"))
+            assertThrows(LayoutFonts.Unmeasurable.class, () -> fonts.width(s,FontSize.BODY,false));
+        assertThrows(IllegalArgumentException.class, () -> fonts.runs("A",FontSize.BODY,false,5));
+    }
+}

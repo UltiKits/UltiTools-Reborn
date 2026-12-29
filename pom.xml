@@ -678,6 +678,11 @@
         </plugins>
         <resources>
             <resource>
+                <directory>src/main/dialog-assets</directory>
+                <targetPath>dialog-assets</targetPath>
+                <filtering>false</filtering>
+            </resource>
+            <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
             </resource>
@@ -846,6 +851,13 @@
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
             <version>7.1.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Paper supplies Adventure's JSON encoder for the layout byte budget. -->
+        <dependency>
+            <groupId>net.kyori</groupId>
+            <artifactId>adventure-text-serializer-gson</artifactId>
+            <version>5.2.0</version>
             <scope>provided</scope>
         </dependency>
         <!-- The bootstrap JUL bridge calls Paper's ComponentLogger directly. -->

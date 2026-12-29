@@ -171,7 +171,11 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
         boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
         if (!tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
-        if (!form && !used) {
+        if (!form) markUsed();
+    }
+
+    public void markUsed() {
+        if (!used) {
             used = true;
             try {
                 Files.createFile(marker);
@@ -181,10 +185,13 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         }
     }
 
+    public boolean ready(Player viewer) {
+        return panel != null && drawFailures < LIMIT && (settings.mode().equals("merged")
+                || connections.get(viewer) == State.LOADED) && PanelClient.supported(viewer);
+    }
+
     private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket) {
-        if (panel == null || drawFailures >= LIMIT) return false;
-        if (!settings.mode().equals("merged") && connections.get(viewer) != State.LOADED) return false;
-        if (!PanelClient.supported(viewer)) return false;
+        if (!ready(viewer)) return false;
         try {
             // A later replacement can be silent. Versioned decorations disappear on a missing pack.
             if (panel.tryShow(viewer, model, ticket) != null) {

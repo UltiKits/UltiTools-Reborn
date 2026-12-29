@@ -2,6 +2,7 @@ package com.ultikits.ultitools.listeners;
 
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
+import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import java.util.Objects;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -20,6 +21,9 @@ public final class UiDialogInterruptListener implements Listener {
     public UiDialogInterruptListener(DialogBackend dialogs) {
         this.dialogs = Objects.requireNonNull(dialogs, "dialogs");
     }
+
+    @EventHandler
+    public void onLayoutClick(PlayerCustomClickEvent event) { dialogs.click(event); }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDeath(PlayerDeathEvent event) { dialogs.interrupt(event.getEntity(), CloseCause.DEATH); }
