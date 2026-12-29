@@ -1,0 +1,124 @@
+package com.ultikits.ultitools.testkit.ui;
+
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.dialog.LayoutFallback;
+import com.ultikits.ultitools.ui.layout.*;
+import java.util.*;
+import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Snapshot of a drawing. For example, {@code TestLayout.record(page, scope).clickKey("save")}
+ * returns the action for an assertion without running page code. Use TestDialogs for live sessions.
+ * @since 7.15.0
+ */
+@ApiStatus.Experimental
+public final class TestLayout<A> {
+    /** A region in paint order, including hover-only and completely covered regions.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public record Target(String name, @Nullable String key, @Nullable String hint, boolean clickable,
+                         List<String> blockedBy) {
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Target { blockedBy = List.copyOf(blockedBy); }
+    }
+
+    private final Drawing<A> drawing;
+    private final List<DrawCommand.Hit> hits;
+    private final List<Target> targets;
+
+    TestLayout(Drawing<A> drawing, BuildScope scope) {
+        this.drawing = drawing;
+        hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(DrawCommand.Hit.class::cast).toList();
+        var result = new ArrayList<Target>();
+        var owner = new String[Layout.CONTENT_HEIGHT][Layout.CONTENT_WIDTH];
+        for (var hit : hits.reversed()) {
+            String name = scope.resolve().apply(hit.name());
+            var blockers = new LinkedHashSet<String>();
+            Rect r = hit.rect();
+            boolean visible = false;
+            for (int y = r.y(); y < r.y() + r.height(); y++) {
+                for (int x = r.x(); x < r.x() + r.width(); x++) {
+                    if (owner[y][x] == null) {
+                        visible = true;
+                        owner[y][x] = name;
+                    } else { blockers.add(owner[y][x]); }
+                }
+            }
+            result.add(new Target(name, hit.key(), hit.hint() == null ? null : scope.resolve().apply(hit.hint()),
+                    visible && hit.actionId() != null, visible ? List.of() : List.copyOf(blockers)));
+        }
+        targets = List.copyOf(result.reversed());
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> TestLayout<A> from(Drawing<A> drawing, BuildScope scope) {
+        return new TestLayout<>(drawing, scope);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Set<Integer> clickableActionIds() {
+        Set<Integer> ids = new HashSet<>();
+        for (int i = 0; i < targets.size(); i++) {
+            if (targets.get(i).clickable()) { ids.add(hits.get(i).actionId()); }
+        }
+        return Set.copyOf(ids);
+    }
+
+    /** Uses the supplied text measure and locale. Layout errors propagate to the test.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> TestLayout<A> record(Layout<A> layout, BuildScope scope) {
+        return new TestLayout<>(Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve()), scope);
+    }
+
+    /** Inspect ordinary dialog intents without changing the session.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static List<UiIntent<?>> plainPages(Layout<?> layout, BuildScope scope) {
+        return LayoutFallback.pages(layout, scope);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public List<String> lines() {
+        return drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .map(command -> ((DrawCommand.Line) command).text()).toList();
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public List<Target> targets() { return targets; }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public A clickName(String name) { return drawing.actions().get(actionId(name, false)); }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public A clickKey(String key) { return drawing.actions().get(actionId(key, true)); }
+
+    int actionId(String value, boolean byKey) {
+        Objects.requireNonNull(value);
+        int found = -1;
+        for (int i = 0; i < targets.size(); i++) {
+            var target = targets.get(i);
+            if (value.equals(byKey ? target.key() : target.name())) {
+                if (found >= 0) { throw new IllegalArgumentException("Ambiguous layout target: " + value); }
+                found = i;
+            }
+        }
+        if (found < 0) { throw new IllegalArgumentException("Unknown layout target: " + value); }
+        var target = targets.get(found);
+        if (!target.clickable()) {
+            throw new IllegalStateException(value + (target.blockedBy().isEmpty()
+                    ? " is hover-only" : " is covered by " + target.blockedBy()));
+        }
+        return hits.get(found).actionId();
+    }
+}
