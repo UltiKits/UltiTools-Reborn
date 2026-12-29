@@ -174,15 +174,20 @@ public final class FormPage<A> implements UiComponent<A> {
         for (var input : form.inputs()) {
             int height = height(input);
             int controlWidth = switch (input) {
-                case ToggleInput ignored -> TOGGLE_WIDTH;
-                case TextInput ignored -> width - 2 * Math.min(72, width / 4);
+                case ToggleInput _ -> TOGGLE_WIDTH;
+                case TextInput _ -> width - 2 * Math.min(72, width / 4);
                 default -> width - 10;
             };
             int inset = (width - controlWidth) / 2;
             if (input instanceof TextInput || input instanceof ToggleInput) {
                 var label = new Node.Label<A>(input.label(), FontSize.BODY, null, false, Node.Overflow.ELLIPSIS);
-                var style = Style.builder().width(inset - 8).height(FontSize.BODY.pixels()).build();
-                layers.add(new Node.At<>(4, y + (height - FontSize.BODY.pixels()) / 2, Node.box(style, label)));
+                int available = inset - 8;
+                var style = Style.builder().width(available).height(label.size().pixels()).build();
+                Node<A> caption = Node.box(style, label);
+                if (scope.width(label.text(), label.size(), label.bold()) > available) {
+                    caption = new Node.Target<>(label.text(), null, label.text(), null, caption);
+                }
+                layers.add(new Node.At<>(4, y + (height - label.size().pixels()) / 2, caption));
             }
             layers.add(new Node.At<>(inset, y, new Node.NativeControl<>(input, controlWidth, height)));
             y += height + GAP;

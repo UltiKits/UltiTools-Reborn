@@ -90,6 +90,7 @@ class FormPageTest {
             Rect r = switch (command) {
                 case DrawCommand.NativeControl c -> c.rect();
                 case DrawCommand.Box b -> b.rect();
+                case DrawCommand.Hit hit -> hit.rect();
                 case DrawCommand.Line l -> new Rect(l.x(), l.y(), scope.measure().width(l.text(), l.size(), l.bold()),
                         l.size().pixels());
                 default -> throw new AssertionError(command);
@@ -123,13 +124,27 @@ class FormPageTest {
 
     @Test void narrowCanvasAndLongLabel() {
         var longName = TextInput.builder("long_name", Text.plain("Name".repeat(100))).build();
-        var root = (FormPage<String>) FormPage.of(Form.builder(title).input(longName).build(),
-                r -> r.get(longName)).build().root();
-        var stack = (Node.Stack<String>) root.build(scope);
-        var box = (Node.Box<?>) stack.layers().getFirst().child();
-        assertEquals(Node.Overflow.ELLIPSIS, ((Node.Label<?>) box.child()).overflow());
+        var page = FormPage.of(Form.builder(title).input(longName).input(note).build(),
+                r -> r.get(longName)).build();
+        assertCaptionHint(draw(page), longName);
+        var root = (FormPage<String>) page.root();
         assertThrows(IllegalArgumentException.class, () -> root.build(new BuildScope(
                 Theme.LIGHT, 80, Locale.ENGLISH, scope.measure(), scope.resolve())));
+    }
+
+    private static void assertCaptionHint(Drawing<?> drawing, FormInput<?> field) {
+        var hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(DrawCommand.Hit.class::cast).toList();
+        assertEquals(1, hits.size(), "Only the truncated caption needs a hint");
+        var hit = hits.getFirst();
+        assertSame(field.label(), hit.hint());
+        assertNull(hit.actionId());
+        assertTrue(drawing.actions().isEmpty());
+        var control = controls(drawing).getFirst().rect();
+        assertTrue(hit.rect().x() + hit.rect().width() <= control.x());
+        assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Line line
+                && line.text().endsWith("…") && line.x() == hit.rect().x() && line.y() == hit.rect().y()
+                && line.size().pixels() == hit.rect().height()));
     }
 
     @Test void toggleKeepsThePlainLabelAndMovesFollowingRowsByTwentySevenPixels() {
@@ -140,6 +155,7 @@ class FormPageTest {
             var page = FormPage.of(mixed, r -> r.get(toggle)).appearance(Layout.Appearance.FULL).build();
             var root = (FormPage<Boolean>) page.root();
             var drawing = draw(page);
+            assertCaptionHint(drawing, toggle);
             var text = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
                     .map(DrawCommand.Line.class::cast).findFirst().orElseThrow();
             assertTrue(text.text().endsWith("…"));
