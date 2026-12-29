@@ -224,14 +224,15 @@ class DataComponentsTest {
 
     @Test void allZeroAndExtremeScales() {
         var chart = new BarChart<>(List.of(new BarChart.Bar(NAME, 0), new BarChart.Bar(COUNT, 0)));
-        var rows = (Node.Flow<?>) chart.build(scope(101));
-        for (var row : rows.children()) {
-            assertEquals(0, ((ProgressBar<?>) ((Node.Flow<?>) row).children().getLast()).fraction());
-        }
+        assertEquals(0, filledWidths(chart, 101).size());
         var huge = new BarChart<>(List.of(new BarChart.Bar(NAME, 1), new BarChart.Bar(COUNT, Long.MAX_VALUE)));
-        var data = (Node.Flow<?>) huge.build(scope(201));
-        assertEquals(List.of(1, 201), data.children().stream().map(row ->
-                ProgressBar.pixels(((ProgressBar<?>) ((Node.Flow<?>) row).children().getLast()).fraction(), 201)).toList());
+        assertEquals(List.of(1, 201), filledWidths(huge, 201));
+    }
+
+    private List<Integer> filledWidths(BarChart<?> chart, int width) {
+        return Drawing.record(chart, scope(width), 100).commands().stream()
+                .filter(c -> c instanceof DrawCommand.Box b && Integer.valueOf(scope(width).theme().accent()).equals(b.fill()))
+                .map(c -> ((DrawCommand.Box) c).rect().width()).toList();
     }
 
     // Quarter-pixel advances from dialog-assets/widths.bin (ff0ff3db0), planes 4 and 5.

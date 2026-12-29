@@ -22,7 +22,12 @@ import org.jetbrains.annotations.Nullable;
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public final class TreeList<A> implements UiComponent<A> {
+public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeList.Entry<?>> {
+    /** Layout runs per visible row. Column reports depth. Example: {@code TreeList.Piece.ROW}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<TreeList.Entry<?>>> { ROW, SELECTION, EXPANDER, LABEL }
+
     /** IDs must be unique throughout the tree. A null action disables this row.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -84,17 +89,22 @@ public final class TreeList<A> implements UiComponent<A> {
      * @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
+    public PartComponent<A, Piece, ItemState<TreeList.Entry<?>>> parts() {
+        return PartComponent.<A, Piece, ItemState<TreeList.Entry<?>>>builder("TreeList")
+                .plain(this::buildPlain).packed(this::packed).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<TreeList.Entry<?>>> parts) {
         if (scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
-        return render(scope, false);
+        return render(scope, false, parts);
     }
 
     /** @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) { return render(scope, true); }
+    public Node<A> buildPlain(BuildScope scope) { return render(scope, true, parts()); }
 
-    private Node<A> render(BuildScope scope, boolean plain) {
+    private Node<A> render(BuildScope scope, boolean plain, PartComponent<A, Piece, ItemState<Entry<?>>> parts) {
         var nodes = new ArrayList<Node<A>>();
         for (var row : rows) {
             var entry = row.entry();
@@ -107,10 +117,35 @@ public final class TreeList<A> implements UiComponent<A> {
             String prefix = (plain ? "[" + row.depth() + "] " : "") + (chosen ? "* " : "") + marker;
             Text name = prefix.isEmpty() ? label
                     : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
-            Node<A> child = plain ? Node.text(name) : styled(scope, row, chosen, name);
+            Node<A> child = plain ? Node.text(name) : parts.customized(scope, Piece.class)
+                    ? custom(scope, parts, row, nodes.size(), chosen, marker, label) : styled(scope, row, chosen, name);
             nodes.add(entry.action() == null ? child : new Node.Target<>(name, entry.action(), null, entry.id(), child));
         }
         return Node.column(0, nodes);
+    }
+
+    private Node<A> custom(BuildScope scope, PartComponent<A, Piece, ItemState<Entry<?>>> parts,
+                           Row<A> row, int index, boolean chosen, String marker, Text label) {
+        var state = ItemState.<Entry<?>>builder(row.entry).row(index).column(row.depth).selected(chosen)
+                .expanded(expanded.contains(row.entry.id())).enabled(row.entry.action() != null).build();
+        int indent = Math.min(6 * Math.min(row.depth, 6), scope.width() - 24);
+        var theme = scope.theme();
+        int color = !state.enabled() ? theme.muted() : chosen ? theme.accent() : theme.text();
+        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
+        if (chosen) nodes.put(Piece.SELECTION, parts.part(Piece.SELECTION, state, state.enabled(),
+                Style.builder().build(), Node.text(Text.plain("* "))));
+        if (!marker.isEmpty()) nodes.put(Piece.EXPANDER, parts.part(Piece.EXPANDER, state, state.enabled(),
+                Style.builder().build(), Node.text(Text.plain(marker))));
+        var line = new ArrayList<>(nodes.values());
+        var text = parts.part(Piece.LABEL, state, state.enabled(), Style.builder().build(),
+                new Node.Label<>(label, null, null, null, Node.Overflow.ELLIPSIS));
+        nodes.put(Piece.LABEL, text);
+        line.add(Node.fill(text));
+        var body = parts.part(Piece.ROW, state, state.enabled(), Style.builder().width(scope.width()).height(14)
+                .paddingLeft(indent).paddingTop(3).textColor(color).fontSize(FontSize.BODY).bold(chosen).build(),
+                Node.row(0, line));
+        nodes.put(Piece.ROW, body);
+        return parts.arrange(scope, state.enabled(), nodes, () -> body);
     }
 
     private Node<A> styled(BuildScope scope, Row<A> row, boolean chosen, Text name) {

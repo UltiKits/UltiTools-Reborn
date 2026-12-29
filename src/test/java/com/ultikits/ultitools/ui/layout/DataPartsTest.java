@@ -51,6 +51,16 @@ class DataPartsTest {
         assertEquals(List.of(), Drawing.record(DATE.layout((s,p) -> p.get(DatePicker.Piece.TITLE)), S,180).actions());
     }
 
+    @Test void otherParts() {
+        check(CARD, SelectCard.Piece.values());
+        check(MENU, PopupMenu.Piece.values());
+        check(STEP, StepBar.Piece.values());
+        check(PROGRESS, ProgressBar.Piece.values());
+        check(TIP, Tooltip.Piece.values());
+        check(TREE, TreeList.Piece.values());
+        check(BAR, BarChart.Piece.values());
+    }
+
     @SafeVarargs
     private static <P extends Enum<P> & Part<ItemState<T>>, T> void check(DataComponent<String,P,T> c, P... parts) {
         var base = Drawing.record(c,S,180);
@@ -58,7 +68,8 @@ class DataPartsTest {
             var styled = c.style(p, (s,x) -> s.fill(0x123456));
             assertTrue(Drawing.record(styled,S,180).commands().stream()
                     .anyMatch(cmd -> cmd instanceof DrawCommand.Box b && Objects.equals(b.fill(),0x123456)), p.name());
-            var changed = c.render(p, ctx -> new Node.Space<>(2,2));
+            var changed = c.render(p, ctx -> p.equals(PopupMenu.Piece.PANEL)
+                    ? Node.box(Style.builder().fill(123).build(), ctx.content()) : new Node.Space<>(2,2));
             var result = Drawing.record(changed,S,180);
             assertNotEquals(base.commands(), result.commands(), p.name());
             assertEquals(base.actions(), result.actions(), p.name());

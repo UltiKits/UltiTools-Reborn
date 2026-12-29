@@ -10,7 +10,12 @@ import org.jetbrains.annotations.ApiStatus;
  * Example: {@code new StepBar<String>(List.of(Text.plain("Pick"), Text.plain("Pay")), 1)}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record StepBar<A>(List<Text> steps, int current) implements UiComponent<A> {
+public record StepBar<A>(List<Text> steps, int current) implements DataComponent<A, StepBar.Piece, Text> {
+    /** Layout runs for each step. Column is its index. Example: {@code StepBar.Piece.TRACK}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<Text>> { TRACK, LABEL, STEP }
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public StepBar {
@@ -20,7 +25,12 @@ public record StepBar<A>(List<Text> steps, int current) implements UiComponent<A
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
+    public PartComponent<A, Piece, ItemState<Text>> parts() {
+        return PartComponent.<A, Piece, ItemState<Text>>builder("StepBar")
+                .plain(this::buildPlain).packed(this::packed).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.SMALL, true));
         if (scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
         List<Node<A>> items = new ArrayList<>();
@@ -30,9 +40,15 @@ public record StepBar<A>(List<Text> steps, int current) implements UiComponent<A
             int width = remaining / (steps.size() - i);
             remaining -= width;
             int color = i < current ? t.success() : i == current ? t.accent() : t.muted();
-            Node<A> track = Node.box(Style.builder().fill(color).radius(1).build(), new Node.Space<>(width - 2, 3));
-            Node<A> label = new Node.Label<>(scope.singleLine(steps.get(i)), FontSize.SMALL, color, i == current, Node.Overflow.ELLIPSIS);
-            items.add(Node.box(Style.builder().width(width).build(), Node.column(2, track, label)));
+            var state = ItemState.builder(steps.get(i)).column(i).current(i == current).selected(i < current).build();
+            var track = parts.part(Piece.TRACK, state, true, Style.builder().fill(color).radius(1)
+                    .width(width - 2).height(3).marginBottom(2).build(), new Node.Space<>(0, 0));
+            var label = parts.part(Piece.LABEL, state, true, Style.builder().fontSize(FontSize.SMALL)
+                    .textColor(color).bold(i == current).build(),
+                    new Node.Label<>(scope.singleLine(steps.get(i)), null, null, null, Node.Overflow.ELLIPSIS));
+            var step = parts.part(Piece.STEP, state, true, Style.builder().width(width).build(), Node.column(0, track, label));
+            items.add(parts.arrange(scope, true, java.util.Map.of(Piece.TRACK, track, Piece.LABEL, label,
+                    Piece.STEP, step), () -> step));
         }
         return Node.row(0, items);
     }

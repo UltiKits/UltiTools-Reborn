@@ -16,7 +16,12 @@ import org.jetbrains.annotations.ApiStatus;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public record BarChart<A>(List<Bar> bars) implements UiComponent<A> {
+public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChart.Piece, BarChart.Bar> {
+    /** Layout runs for each bar. A zero value has no filled bar. Example: {@code BarChart.Piece.LABEL}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<BarChart.Bar>> { LABEL, VALUE, TRACK, BAR }
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public BarChart {
@@ -37,7 +42,12 @@ public record BarChart<A>(List<Bar> bars) implements UiComponent<A> {
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
+    public PartComponent<A, Piece, ItemState<BarChart.Bar>> parts() {
+        return PartComponent.<A, Piece, ItemState<BarChart.Bar>>builder("BarChart")
+                .plain(this::buildPlain).packed(this::packed).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<BarChart.Bar>> parts) {
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.BODY, false));
         long max = Math.max(1, bars.stream().mapToLong(Bar::value).max().orElseThrow());
         List<Node<A>> rows = new ArrayList<>();
@@ -45,11 +55,31 @@ public record BarChart<A>(List<Bar> bars) implements UiComponent<A> {
             Text number = Text.plain(Long.toString(bar.value));
             int available = scope.width() - scope.width(number, FontSize.BODY, false) - 4;
             if (available < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
-            Node<A> label = Node.box(Style.builder().width(available).build(),
-                    new Node.Label<>(scope.singleLine(bar.label), FontSize.BODY, null, false, Node.Overflow.ELLIPSIS));
-            rows.add(Node.column(2, Node.row(4, label, Node.text(number)), new ProgressBar<>((double) bar.value / max)));
+            var state = ItemState.builder(bar).row(rows.size()).build();
+            var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
+            var label = parts.part(Piece.LABEL, state, true, Style.builder().width(available).marginRight(4).build(),
+                    new Node.Label<>(scope.singleLine(bar.label), null, null, null, Node.Overflow.ELLIPSIS));
+            var value = parts.part(Piece.VALUE, state, true, Style.builder().build(), Node.text(number));
+            nodes.put(Piece.LABEL, label);
+            nodes.put(Piece.VALUE, value);
+            var track = parts.resolve(scope, Piece.TRACK, state, Style.builder().width(scope.width()).height(6)
+                    .radius(2).fill(scope.theme().border()).marginTop(2).marginBottom(rows.size()+1 < bars.size() ? 4 : 0).build());
+            int pixels = ProgressBar.pixels((double) bar.value / max, track.width());
+            var layers = new ArrayList<Node.At<A>>();
+            var base = parts.resolvedPart(Piece.TRACK, state, true, track, new Node.Space<>(0, 0));
+            nodes.put(Piece.TRACK, base);
+            layers.add(new Node.At<>(0, 0, base));
+            if (pixels > 0) {
+                var fill = parts.part(Piece.BAR, state, true, Style.builder().width(pixels).height(track.height())
+                        .radius(Math.min(2, pixels / 2)).fill(scope.theme().accent()).build(), new Node.Space<>(0, 0));
+                nodes.put(Piece.BAR, fill);
+                layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), fill));
+            }
+            rows.add(parts.arrange(scope, true, nodes, () -> Node.column(0, Node.row(0, label, value),
+                    new Node.Stack<>(track.width() + track.marginLeft() + track.marginRight(),
+                            track.height() + track.marginTop() + track.marginBottom(), layers))));
         }
-        return Node.column(4, rows);
+        return Node.column(0, rows);
     }
 
     /** @since 7.15.0 */

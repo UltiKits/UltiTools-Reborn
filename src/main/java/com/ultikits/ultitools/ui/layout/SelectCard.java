@@ -23,7 +23,12 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public final class SelectCard<A> implements UiComponent<A> {
+public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, Text> {
+    /** Layout runs once per card, including when in a list. Example: {@code SelectCard.Piece.CARD}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<Text>> { CARD, LEADING, LABEL, DETAIL, TRAILING }
+
     private final Text name;
     private final A action;
     private final boolean selected;
@@ -91,35 +96,71 @@ public final class SelectCard<A> implements UiComponent<A> {
     /** Stacks cards in display order.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> Node<A> list(List<SelectCard<A>> cards) {
-        return Node.column(2, cards);
+    public static <A> PartComponent<A, Piece, ItemState<Text>> list(List<SelectCard<A>> cards) {
+        var items = List.copyOf(cards);
+        return PartComponent.<A, Piece, ItemState<Text>>builder("SelectCard")
+                .plain(scope -> Node.column(2, items)).packed((scope, parts) -> {
+                    var rows = new ArrayList<Node<A>>();
+                    for (var item : items) rows.add(item.targetContent(scope, parts, rows.size(), items.size(), true));
+                    return Node.column(0, rows);
+                }).build();
     }
 
-    /** @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
-        Theme theme = scope.theme();
-        if (scope.width() <= 8) {
-            throw new IllegalArgumentException("SelectCard needs width 9 or more including padding");
-        }
-        int ink = action == null ? theme.muted() : selected ? theme.accent() : theme.text();
-        Node<A> content = new Node.Label<>(name, FontSize.BODY, ink, selected, Node.Overflow.ELLIPSIS);
-        if (detail != null) {
-            content = Node.column(2, content, new Node.Label<>(detail, FontSize.SMALL,
-                    theme.muted(), false, Node.Overflow.ELLIPSIS));
-        }
-        if (leading != null || trailing != null) {
-            content = withSides(content, scope);
-        }
-        Style style = Style.builder().width(scope.width()).padding(4).radius(3).fill(theme.surface())
-                .border(selected ? theme.accent() : theme.border()).build();
-        return target(Node.box(style, content));
+    public PartComponent<A, Piece, ItemState<Text>> parts() {
+        return PartComponent.<A, Piece, ItemState<Text>>builder("SelectCard")
+                .plain(this::buildPlain).packed(this::packed).build();
     }
 
-    private Node<A> withSides(Node<A> text, BuildScope scope) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
+        return targetContent(scope, parts, 0, 1, true);
+    }
+
+    ItemState<Text> state(int row) {
+        return ItemState.builder(name).selected(selected).enabled(action != null).row(row).build();
+    }
+
+    Node<A> targetContent(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int index, int count, boolean wrap) {
+        var state = state(index);
+        Theme theme = scope.theme();
+        var style = parts.resolve(scope, Piece.CARD, state, Style.builder().width(scope.width()).padding(4)
+                .radius(3).fill(theme.surface()).border(selected ? theme.accent() : theme.border())
+                .marginBottom(index + 1 < count ? 2 : 0).build());
+        if (scope.width() <= style.paddingLeft() + style.paddingRight()) {
+            throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
+                    + " or more including padding");
+        }
+        int ink = action == null ? theme.muted() : selected ? theme.accent() : theme.text();
+        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
+        var label = parts.part(Piece.LABEL, state, state.enabled(), Style.builder().textColor(ink)
+                .fontSize(FontSize.BODY).bold(selected).build(),
+                new Node.Label<>(name, null, null, null, Node.Overflow.ELLIPSIS));
+        nodes.put(Piece.LABEL, label);
+        Node<A> text = label;
+        if (detail != null) {
+            var info = parts.part(Piece.DETAIL, state, state.enabled(), Style.builder().marginTop(2)
+                    .fontSize(FontSize.SMALL).textColor(theme.muted()).bold(false).build(),
+                    new Node.Label<>(detail, null, null, null, Node.Overflow.ELLIPSIS));
+            nodes.put(Piece.DETAIL, info);
+            text = Node.column(0, label, info);
+        }
+        if (leading != null) nodes.put(Piece.LEADING, parts.part(Piece.LEADING, state, state.enabled(),
+                Style.builder().fontSize(FontSize.BODY).marginRight(4).build(), leading));
+        if (trailing != null) nodes.put(Piece.TRAILING, parts.part(Piece.TRAILING, state, state.enabled(),
+                Style.builder().fontSize(FontSize.BODY).marginLeft(4).build(), trailing));
+        if (leading != null || trailing != null) text = withSides(text, scope, nodes);
+        var card = parts.resolvedPart(Piece.CARD, state, state.enabled(), style.toBuilder().margin(0).build(), text);
+        nodes.put(Piece.CARD, card);
+        var body = parts.arrange(scope, state.enabled(), nodes, () -> card);
+        var result = wrap ? target(body) : body;
+        return Node.box(Style.builder().fontSize(FontSize.BODY).marginBottom(style.marginBottom())
+                .marginLeft(style.marginLeft()).marginRight(style.marginRight()).marginTop(style.marginTop()).build(), result);
+    }
+
+    private Node<A> withSides(Node<A> text, BuildScope scope, java.util.Map<Piece, Node<A>> nodes) {
         var row = new ArrayList<Node<A>>(3);
-        if (leading != null) { row.add(leading); }
+        if (leading != null) { row.add(nodes.get(Piece.LEADING)); }
         UiComponent<A> center = remaining -> {
             Text marker = Text.plain("\u2026");
             int minimum = remaining.width(marker, FontSize.BODY, selected);
@@ -133,8 +174,8 @@ public final class SelectCard<A> implements UiComponent<A> {
             return text;
         };
         row.add(Node.fill(center));
-        if (trailing != null) { row.add(trailing); }
-        return Node.row(4, row);
+        if (trailing != null) { row.add(nodes.get(Piece.TRAILING)); }
+        return Node.row(0, row);
     }
 
     /** Keeps side actions and status text outside the card action in plain dialogs.
@@ -158,7 +199,7 @@ public final class SelectCard<A> implements UiComponent<A> {
         return parts.size() == 1 ? card : Node.column(0, parts);
     }
 
-    private Node<A> target(Node<A> content) {
+    Node<A> target(Node<A> content) {
         return action == null && hint == null ? content : new Node.Target<>(name, action, hint, key, content);
     }
 }
