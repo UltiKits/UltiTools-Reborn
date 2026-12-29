@@ -25,6 +25,8 @@ public final class LayoutSprites {
     private record Cell(int w, int h, int advance, int start, int count) {}
     @ApiStatus.Internal
     private record Sheet(String file, int height, int ascent, int count, int cols, List<String> ids) {}
+    private final Map<String,ObjectTile> objects = new TreeMap<>();
+    private final Map<String,byte[]> contributions = new TreeMap<>();
     private final Map<String, Cell> cells = new TreeMap<>();
     private final Map<String, Sheet> sheets = new TreeMap<>();
     private final Map<String, List<String>> runs = new TreeMap<>();
@@ -54,6 +56,7 @@ public final class LayoutSprites {
             }
             add(id, new Cell(first.w, first.h, 0, first.start, 9));
         });
+        if (!Collections.disjoint(objects.keySet(),cells.keySet())) throw new IllegalArgumentException("Duplicate sprite");
         cells.keySet().forEach(id -> keys.put(id, PREFIX + Integer.toString(keys.size(),36)));
     }
 
@@ -68,6 +71,23 @@ public final class LayoutSprites {
         int start = Math.max(0,ascent-height);
         add(id, new Cell(w,h,Math.round(pw*(float)height/ph)+1,start,count));
         sheets.put(id,new Sheet(file,height,ascent-start,count,1,List.of(id)));
+    }
+
+    void registerObject(String id, ObjectTile tile) {
+        if (!keys.isEmpty() || id.isBlank() || objects.putIfAbsent(id,Objects.requireNonNull(tile)) != null)
+            throw new IllegalArgumentException(id);
+    }
+
+    /** Full ZIP path, e.g. assets/ultitools/textures/item/spinner.png. */
+    void addFile(String path, byte[] bytes) {
+        if (!keys.isEmpty() || !path.matches("assets/[a-z0-9_.-]+/([a-z0-9_.-]+/)*[a-z0-9_.-]+")
+                || path.contains("..") || contributions.putIfAbsent(path,bytes.clone()) != null)
+            throw new IllegalArgumentException(path);
+    }
+
+    public Paint paint(String id, int dy) {
+        ObjectTile object = objects.get(id);
+        return object != null ? object : tile(id,dy);
     }
 
     /** Stack equal-sized atlas cells, returning the cursor to the origin. */
@@ -175,5 +195,8 @@ public final class LayoutSprites {
             }
             font(files,"g"+n,providers);
         }
+        contributions.forEach((path,bytes) -> {
+            if (files.putIfAbsent(path,bytes.clone()) != null) throw new IllegalArgumentException(path);
+        });
     }
 }
