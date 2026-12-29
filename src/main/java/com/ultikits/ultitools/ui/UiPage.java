@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Text;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -36,15 +38,55 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Experimental
 public final class UiPage<S, A> {
+    /** Viewer-localized page text. A choice's own cancel label takes precedence.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public record Labels(Text cancel, Text leave, Text processing, Text pending, Text error) {
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Labels {
+            Objects.requireNonNull(cancel);
+            Objects.requireNonNull(leave);
+            Objects.requireNonNull(processing);
+            Objects.requireNonNull(pending);
+            Objects.requireNonNull(error);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public static final Labels DEFAULT = new Labels(label("cancel"), label("leave"), label("processing"),
+                label("pending"), label("error"));
+
+        private static Text label(String key) { return Text.of(MessageKey.of("ultitools", "ui." + key)); }
+    }
+
+    private final Labels labels;
     private final S initial;
     private final Function<S, UiIntent<? extends A>> view;
     private final BiFunction<S, A, CompletionStage<Optional<S>>> action;
 
     private UiPage(Actions<S, A> builder, BiFunction<S, A, CompletionStage<Optional<S>>> action) {
+        labels = Labels.DEFAULT;
         initial = builder.initial;
         view = builder.view;
         this.action = Objects.requireNonNull(action, "action");
     }
+
+    private UiPage(UiPage<S, A> source, Labels labels) {
+        initial = source.initial;
+        view = source.view;
+        action = source.action;
+        this.labels = Objects.requireNonNull(labels);
+    }
+
+    /** Returns a copy with different labels, e.g. {@code page.labels(new UiPage.Labels(cancel, leave, busy, pending, error))}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public UiPage<S, A> labels(Labels value) { return new UiPage<>(this, value); }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Labels labels() { return labels; }
 
     /** Starts a page definition.
      * @since 7.15.0 */
