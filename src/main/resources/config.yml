@@ -239,7 +239,7 @@ ultipanel:
 
 # Dialog panels add backgrounds and borders. Offer this optional pack on joins after the first non-form dialog.
 # 对话框面板给对话框加上底色和边框。首次打开非表单对话框后，玩家下次进服时可选择下载对话框面板资源包。
-# ZIP: https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-1.zip
+# ZIP: https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-2.zip
 dialog-panel:
   # github: GitHub release ZIP (skipped on snapshots). custom: mirror the identical ZIP at url.
   # merged: include assets/ultitools in your pack. "off": plain dialogs. Use merged for required packs.

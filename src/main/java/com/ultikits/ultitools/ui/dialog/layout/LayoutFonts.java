@@ -1,0 +1,120 @@
+package com.ultikits.ultitools.ui.dialog.layout;
+
+import com.ultikits.ultitools.ui.layout.DrawCommand;
+import com.ultikits.ultitools.ui.layout.FontSize;
+import com.ultikits.ultitools.ui.layout.TextMeasure;
+import static com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.*;
+import java.util.*;
+import net.kyori.adventure.key.Key;
+import org.jetbrains.annotations.ApiStatus;
+
+@ApiStatus.Internal
+public final class LayoutFonts implements TextMeasure {
+    public static final LayoutFonts INSTANCE = new LayoutFonts();
+
+    // Overprint the whole bold span a quarter pixel to the right, regardless of color or font changes.
+    static final int BOLD_OFFSET4 = 1;
+    private final byte[] widths = asset("widths.bin");
+
+    @ApiStatus.Internal public record Run(String text, Key font, int advance4, int residualY) {}
+
+    private LayoutFonts() {}
+    @ApiStatus.Internal
+    public static final class Unmeasurable extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    @Override public int width(List<DrawCommand.Run> line, FontSize size) {
+        int advance = 0;
+        boolean bold = false;
+        for (var part : line) {
+            var glyphs = runs(part.text(),size,false,0);
+            if (glyphs.isEmpty()) continue;
+            if (part.bold() && !bold) advance = Math.addExact(advance,BOLD_OFFSET4);
+            bold = part.bold();
+            for (var run : glyphs) advance = Math.addExact(advance,run.advance4());
+        }
+        return Math.ceilDiv(advance,4);
+    }
+
+    public int width(String line, FontSize size, boolean bold) {
+        return Math.ceilDiv(runs(line,size,bold,0).stream().mapToInt(Run::advance4).sum(),4);
+    }
+
+    /** dy is the signed distance from the nearest line center (-4..4). */
+    public List<Run> runs(String line, FontSize size, boolean bold, int dy) {
+        if (dy < -4 || dy > 4) throw new IllegalArgumentException("dy");
+        var result = new ArrayList<Run>();
+        var text = new StringBuilder();
+        int current = -1;
+        int advance = 0;
+        for (int i=0; i<line.length();) {
+            int cp = line.codePointAt(i);
+            i += Character.charCount(cp);
+            if (skip(cp)) continue;
+            int plane = plane(cp, size.pixels()-3);
+            cp = displayCodePoint(cp, plane);
+            int width = switch (plane) { case 0 -> 4*Math.abs(widths[cp]); case 9 -> 4*size.pixels(); default -> widths[plane*65536+cp]; };
+            if (plane != current && !text.isEmpty()) {
+                result.add(run(text, current, advance, dy));
+                text.setLength(0);
+                advance = 0;
+            }
+            current = plane;
+            text.appendCodePoint(cp);
+            advance = Math.addExact(advance,width);
+        }
+        if (!text.isEmpty()) result.add(run(text,current,advance + (bold ? BOLD_OFFSET4 : 0),dy));
+        return result;
+    }
+
+    private static boolean skip(int cp) {
+        if (Character.isISOControl(cp) || cp == 0xa7) return true;
+        int type = Character.getType(cp);
+        int dir = Character.getDirectionality(cp);
+        if (dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+                || type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                || type == Character.COMBINING_SPACING_MARK || cp == 0x200d || cp == 0x200c) throw new Unmeasurable();
+        return type == Character.FORMAT || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+    }
+
+    private int plane(int cp, int main) {
+        if (cp >= 65536) return 0;
+        if (widths[main*65536+cp] != 0) return main;
+        if (widths[8*65536+cp] == 0) return 0;
+        return main == 7 ? 9 : 8;
+    }
+
+    private int displayCodePoint(int cp, int plane) {
+        if (plane != 0) return cp;
+        return Character.getType(cp) == Character.PRIVATE_USE || cp >= 0x40000 || widths[cp] == 0 ? 0x25a1 : cp;
+    }
+
+    private static Run run(StringBuilder text, int plane, int advance, int dy) {
+        int shift = switch (plane) { case 0 -> 0; case 8 -> dy/2*2; case 9 -> Math.round(dy/3f)*3; default -> dy; };
+        return new Run(text.toString(),Key.key("ultitools",BASE+"t"+plane+"_"+shift),advance,dy-shift);
+    }
+
+    public static Set<String> write(Map<String,byte[]> files) {
+        for (String name : List.of("OFL.txt","UNICODE.txt")) files.put(ROOT+name,asset(name));
+        var compressed = new TreeSet<String>();
+        var names = new ArrayList<>(List.of("main.ttf","extra.ttf"));
+        for (int i=0; i<batches(); i++) for (String dy : ITEM_SHIFTS) names.add("i"+i+"_"+dy+".json");
+        for (String name : names) {
+            String path = ROOT+"font/"+BASE+name;
+            files.put(path,asset(name+".deflate"));
+            compressed.add(path);
+        }
+        for (int plane=4; plane<=7; plane++) ttf(files,plane,plane+3,-4,-3,-2,-1,0,1,2,3,4);
+        ttf(files,8,FontSize.BODY.pixels(),-4,-2,0,2,4);
+        ttf(files,9,FontSize.TITLE.pixels(),-3,0,3);
+        font(files,"t0_0",List.of("space","default","unifont").stream()
+                .map(id -> new TreeMap<>(Map.of("type","reference","id","minecraft:include/"+id))).toList());
+        return compressed;
+    }
+    private static void ttf(Map<String,byte[]> files, int plane, int size, int... shifts) {
+        for (int d : shifts)
+            font(files,"t"+plane+"_"+d,List.of(new TreeMap<>(Map.of("type","ttf","size",size,"oversample",4,
+                    "shift",List.of(0,d-3+size*0.38),"file","ultitools:"+BASE+(plane >= 8 ? "extra.ttf" : "main.ttf")))));
+    }
+}
