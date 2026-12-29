@@ -28,6 +28,7 @@ final class LayoutEngine<A> {
     private static final Style EMPTY = Style.builder().build();
     private final java.util.Set<PartComponent<A, ?, ?>> disabled =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private boolean intrinsic;
     private boolean fallback;
     private PartComponent.Replacement<A> replacement;
     private boolean nativeControl;
@@ -123,6 +124,17 @@ final class LayoutEngine<A> {
         }
     }
 
+    // Keep the width policy through transparent wrappers. A fixed slot starts a new context.
+    private Tile measureIn(Node<A> node, int w, int h, String parent, int minHeight, boolean useContentWidth) {
+        boolean previous = intrinsic;
+        intrinsic = useContentWidth;
+        try {
+            return measure(node, w, h, parent, minHeight);
+        } finally {
+            intrinsic = previous;
+        }
+    }
+
     private Tile measure(Node<A> node, int w, int h, String parent) {
         return measure(node, w, h, parent, 0);
     }
@@ -142,7 +154,7 @@ final class LayoutEngine<A> {
                 var owner = slot.owner();
                 boolean changed = slot.enabled() ? disabled.remove(owner) : disabled.add(owner);
                 try {
-                    var local = scope.withSize(w, h);
+                    var local = scope.withSize(w, h, intrinsic);
                     yield measure(slot.build(local), w, h, path, minHeight);
                 } finally {
                     if (changed && slot.enabled()) disabled.add(owner);
@@ -155,7 +167,7 @@ final class LayoutEngine<A> {
                         r,c.style(),c.hole(),c.start(),c.sweep(),c.thickness(),c.points()));
             }
             case UiComponent<A> component -> {
-                var local = scope.withSize(w, h);
+                var local = scope.withSize(w, h, intrinsic);
                 yield measure(component.build(local), w, h, path, minHeight);
             }
             case Node.Grid<A> grid -> grid(grid, w, h, path);
@@ -164,7 +176,7 @@ final class LayoutEngine<A> {
             case Node.Space<A> space -> new Tile(space.width(), space.height(), (x, y) -> {});
             case Node.Align<A> align -> {
                 Tile child = measure(align.child(), w, h, path);
-                yield aligned(align, child, w, Math.max(minHeight, child.h));
+                yield aligned(align, child, intrinsic ? child.w : w, Math.max(minHeight, child.h));
             }
             case Node.Box<A> box -> box(box, w, h, path);
             case Node.Label<A> label -> label(label, w, h, path);
@@ -249,7 +261,7 @@ final class LayoutEngine<A> {
         if (overlay) { throw new IllegalArgumentException(path + " allows only one Overlay per drawing"); }
         overlay = true;
         Tile anchor = measure(layer.anchor(), w, h, path + ".anchor", minHeight);
-        Tile menu = measure(layer.popup(), width, height, path + ".popup");
+        Tile menu = measureIn(layer.popup(), width, height, path + ".popup", 0, false);
         return anchored(layer, anchor, menu, path);
     }
 
@@ -286,7 +298,7 @@ final class LayoutEngine<A> {
             fit(child, "y", at.y(), sh);
             int availableHeight = sh - at.y();
             int availableWidth = sw - at.x();
-            Tile layer = measure(at.child(), availableWidth, availableHeight, child, availableHeight);
+            Tile layer = measureIn(at.child(), availableWidth, availableHeight, child, availableHeight, false);
             layers.add(layer.inSlot(availableWidth, availableHeight, false, false).offset(at.x(), at.y()));
         }
         return group(sw, sh, layers);
@@ -353,7 +365,7 @@ final class LayoutEngine<A> {
         if (s.textColor() != null) textColor = s.textColor();
         if (s.bold() != null) bold = s.bold();
         int minContentHeight = Math.max(0, Math.max(s.height(), s.minHeight()) - py);
-        Tile child = measure(box.child(), w, h, path, minContentHeight);
+        Tile child = measureIn(box.child(), w, h, path, minContentHeight, intrinsic && s.width() == 0);
         textAlign = priorAlign;
         maxLines = priorLines;
         fontSize = priorSize;
@@ -403,7 +415,7 @@ final class LayoutEngine<A> {
                 weights += weight;
             } else {
                 String child = path + "[" + i + "]";
-                parts[i] = measure(nodes.get(i), w, h, child);
+                parts[i] = measureIn(nodes.get(i), w, h, child, 0, row || intrinsic);
                 main = fit(child + "/" + name(nodes.get(i)), axis, (long) main + (row ? parts[i].w : parts[i].h), limit);
             }
         }
@@ -436,7 +448,7 @@ final class LayoutEngine<A> {
     }
 
     private Tile measureFill(Node.Fill<A> fill, boolean row, int share, int w, int h, String path) {
-        Tile child = measure(fill.child(), row ? share : w, row ? h : share, path, row ? 0 : share);
+        Tile child = measureIn(fill.child(), row ? share : w, row ? h : share, path, row ? 0 : share, !row && intrinsic);
         return filled(child, row ? share : child.w, row ? child.h : share);
     }
 
@@ -464,8 +476,8 @@ final class LayoutEngine<A> {
             if (nodes.get(i) instanceof Node.Fill<A> fill) {
                 parts[i] = measureFill(fill, row, share, w, h, path + "[" + i + "]/Fill");
             } else if (nodes.get(i) instanceof Node.Flexible<A> flexible) {
-                parts[i] = measure(flexible.child(), row ? share : w, row ? h : share,
-                        path + "[" + i + "]/Flexible");
+                parts[i] = measureIn(flexible.child(), row ? share : w, row ? h : share,
+                        path + "[" + i + "]/Flexible", 0, row || intrinsic);
             }
             used += row ? parts[i].w : parts[i].h;
         }
@@ -484,7 +496,7 @@ final class LayoutEngine<A> {
             Tile[] cells = new Tile[count];
             for (int i = 0; i < count; i++) {
                 int cell = room / columns + (i < room % columns ? 1 : 0);
-                cells[i] = measure(grid.children().get(start), cell, h - y, path + "[" + start + "]");
+                cells[i] = measureIn(grid.children().get(start), cell, h - y, path + "[" + start + "]", 0, false);
                 rowHeight = Math.max(rowHeight, cells[i].h);
                 start++;
             }

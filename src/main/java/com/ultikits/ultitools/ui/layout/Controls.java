@@ -20,8 +20,8 @@ import static com.ultikits.ultitools.ui.Layout.contentWidth;
 /**
  * Stateless controls for module and connected plugin pages. Pass the current value on each
  * build. Action factories must be pure: layout can call them repeatedly before any click.
- * Pass a null action factory to disable the entire control. For two controls side by side,
- * wrap each in {@code Node.fill} so each receives its share of the row width.
+ * Pass a null action factory to disable the entire control. Controls in a row use their content width.
+ * Wrap each in {@code Node.fill} to share the remaining row width instead.
  * Disabled controls and already selected choices have no action. Labels use one line with
  * ellipsis, keeping the full name on each target. Allow room for all numeric positions.
  * <pre>{@code
@@ -57,14 +57,14 @@ public final class Controls {
 
     private Controls() {}
 
-    /** Full-width button with a centered name. A null action disables it.
+    /** A button that fills its column and fits its name in a row. A null action disables it.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action) {
         return button(name, action, Tone.DEFAULT);
     }
 
-    /** Themed button with a centered name. Set ButtonPart.BODY width to zero for a natural width. A null action disables it.
+    /** Themed button with a centered name. Set ButtonPart.BODY width to zero to fit the name even in columns. A null action disables it.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action, Tone tone) {
@@ -93,7 +93,7 @@ public final class Controls {
     }
 
     private static void styleButton(Style.Builder base, BuildScope scope, boolean highlighted, Tone tone) {
-        base.width(scope.width());
+        base.width(scope.defaultWidth());
         if (!highlighted) return;
         Theme theme = scope.theme();
         int color = switch (tone) {
@@ -179,15 +179,15 @@ public final class Controls {
             int ink = action == null ? scope.theme().muted() : scope.theme().text();
             var st = ControlState.builder(title).enabled(action != null).value(current).build();
             Node<A> center = plain ? label(counter, ink) : caption(p, PagePart.COUNTER, st, counter, ink);
-            Node<A> row = pageRow(side, arrows, prev, center, next);
+            Node<A> row = pageRow(scope, side, arrows, prev, center, next);
             return plain ? row : p.arrange(scope, st, st.enabled(), Map.of(PagePart.PREVIOUS, prev,
                     PagePart.NEXT, next, PagePart.COUNTER, center), () -> row);
         });
     }
 
-    private static <A> Node<A> pageRow(int side, int arrows, Node<A> prev, Node<A> center, Node<A> next) {
+    private static <A> Node<A> pageRow(BuildScope scope, int side, int arrows, Node<A> prev, Node<A> center, Node<A> next) {
         return side < arrows ? Node.column(2, prev, centered(center), next)
-                : Node.row(4, Node.fill(prev), center, Node.fill(next));
+                : Node.row(4, DataLabels.share(scope, prev), center, DataLabels.share(scope, next));
     }
 
     private static int widest(BuildScope scope, Text left, Text right) {
@@ -259,16 +259,16 @@ public final class Controls {
                             Node.<A>text(Text.plain(caption)).overflow(Node.Overflow.ELLIPSIS));
                     var button = p.resolvedPart(QuantityPart.CELL, st, active, frame, number);
                     UiComponent<A> mark = quantityMark(p, st, active, theme, enabled && n <= value, selected);
-                    numbers.add(Node.fill(p.repeatTarget(target, click, number, Integer.toString(n), scope.plain(title))));
-                    tracks.add(Node.fill(p.repeatTarget(target, click, mark, Integer.toString(n), scope.plain(title))));
+                    numbers.add(DataLabels.share(scope, p.repeatTarget(target, click, number, Integer.toString(n), scope.plain(title))));
+                    tracks.add(DataLabels.share(scope, p.repeatTarget(target, click, mark, Integer.toString(n), scope.plain(title))));
                     cell = Node.column(1, button, mark);
                 }
                 cells.add(p.repeatTarget(target, click, cell, Integer.toString(n), scope.plain(title)));
             }
-            if (plain) return Node.column(2, label(title, theme.text()), Node.row(2, cells.stream().map(Node::fill).toList()));
+            if (plain) return Node.column(2, label(title, theme.text()), itemRow(scope, 2, cells));
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
             var heading = caption(p, QuantityPart.LABEL, st, title, theme.text());
-            var row = p.arrangeItems(scope, enabled, cells, () -> Node.row(2, cells.stream().map(Node::fill).toList()));
+            var row = p.arrangeItems(scope, enabled, cells, () -> itemRow(scope, 2, cells));
             return p.arrange(scope, st, enabled, Map.of(QuantityPart.LABEL, heading, QuantityPart.CELL, row,
                     QuantityPart.NUMBER, Node.row(2, numbers), QuantityPart.TRACK, Node.row(2, tracks)),
                     () -> Node.column(2, heading, row));
@@ -294,7 +294,8 @@ public final class Controls {
         var markStyle = Style.builder().height(selected ? 4 : 2).radius(selected ? 2 : 1)
                 .marginTop(selected ? 0 : 1).marginBottom(selected ? 0 : 1).fill(color).build();
         return local -> p.resolvedPart(QuantityPart.TRACK, st, active,
-                p.graphic(local, QuantityPart.TRACK, st, markStyle.toBuilder().width(local.width()).build()), Node.space(0, 0));
+                p.graphic(local, QuantityPart.TRACK, st, markStyle.toBuilder()
+                        .width(local.defaultWidth() == 0 ? width(local, st.value()) + 6 : local.width()).build()), Node.space(0, 0));
     }
 
     /** Two-position switch. The action receives the opposite value.
@@ -329,7 +330,7 @@ public final class Controls {
                         if (dx < 0 || dy < 0) throw new IllegalArgumentException("toggle.THUMB exceeds toggle.TRACK");
                         Node<A> slider = Node.stack(w, h, List.of(Node.at(0, 0, track),
                                 Node.at(rail.marginLeft() + (on ? dx : 0), rail.marginTop() + dy / 2, thumb)));
-                        return Node.row(4, slider, Node.fill(caption));
+                        return Node.row(4, slider, DataLabels.share(scope, caption));
                     });
                     Text target = prefix(scope, binaryState(scope, true, on, false) + " ", title);
                     return parts.target(target, enabled ? action.apply(!on) : null, body, "", false);
@@ -395,9 +396,14 @@ public final class Controls {
                 items.add(choice);
             }
             Supplier<Node<A>> defaults = () -> radio ? Node.column(2, items)
-                    : Node.row(4, items.stream().map(Node::fill).toList());
+                    : itemRow(scope, 4, items);
             return plain ? defaults.get() : p.arrangeItems(scope, enabled, items, defaults);
         });
+    }
+
+    private static <A> Node<A> itemRow(BuildScope scope, int gap, List<Node<A>> items) {
+        return scope.defaultWidth() == 0 ? Node.row(gap, items)
+                : Node.row(gap, items.stream().map(Node::fill).toList());
     }
 
     private static <A, P extends Enum<P> & Part<ControlState>> void checkChoiceWidth(

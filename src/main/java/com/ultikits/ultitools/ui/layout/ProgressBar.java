@@ -55,7 +55,11 @@ public final class ProgressBar<A> extends DataComponent<A, ProgressBarPart, Doub
 
     private Node<A> packed(BuildScope scope, PartComponent<A, ProgressBarPart, ItemState<Double>> parts) {
         var state = ItemState.builder(fraction).build();
-        var track = parts.graphic(scope, ProgressBarPart.TRACK, state, strip(scope.width(), 6, scope.theme().border()));
+        // Use a stable full-scale label width so changes in progress do not move siblings.
+        int width = scope.defaultWidth() == 0
+                ? Math.min(scope.width(), Math.max(2, scope.width(Text.plain("100%"), FontSize.BODY, false)))
+                : scope.defaultWidth();
+        var track = parts.graphic(scope, ProgressBarPart.TRACK, state, strip(width, 6, scope.theme().border()));
         int filled = pixels(fraction, track.width());
         var nodes = new java.util.EnumMap<ProgressBarPart, Node<A>>(ProgressBarPart.class);
         nodes.put(ProgressBarPart.TRACK, parts.resolvedPart(ProgressBarPart.TRACK, state, true, track, Node.space(0, 0)));

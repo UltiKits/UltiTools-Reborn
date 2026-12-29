@@ -39,7 +39,9 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
 
     /**
      * A row or column offers each ordinary child the parent's maximum dimensions.
-     * It sums their main dimensions and gaps, then distributes any remainder to fills.
+     * Controls use their content width in a row. A nested column or automatic box
+     * preserves this rule until a fill, fixed box or grid cell assigns a width.
+     * The flow sums main dimensions and gaps, then distributes any remainder to fills.
      * A row inside a column therefore uses its natural width unless it has a fill or
      * a child that takes all the width. The largest child sets the cross dimension.
      * Rows center children vertically by default. Columns align them to the left.
@@ -236,7 +238,8 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     static <A> Space<A> space(int width, int height) {
         return new Space<>(width, height);
     }
-    /** Takes all available width. Height follows the child, growing to at least the enclosing
+    /** Takes the assigned width, or the child's width in an unallocated row slot.
+     * Height follows the child, growing to at least the enclosing
      * box's minimum content height. A fixed-height box, vertical fill, stack layer or recorded
      * subtree root supplies the full slot height. Centering rounds toward the top left.
      * @since 7.15.0 */

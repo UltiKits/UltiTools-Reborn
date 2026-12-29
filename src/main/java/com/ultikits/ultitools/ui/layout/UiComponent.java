@@ -8,7 +8,8 @@ import org.jetbrains.annotations.ApiStatus;
  * <pre>{@code
  * record Card<A>(int padding, Node<A> content) implements UiComponent<A> {
  *     public Node<A> build(BuildScope scope) {
- *         return Node.box(Style.builder().padding(padding).fill(scope.theme().surface()).build(), content);
+ *         return Node.box(Style.builder().width(scope.defaultWidth()).padding(padding)
+ *                 .fill(scope.theme().surface()).build(), content);
  *     }
  * }
  * var nested = new Card<>(4, new Card<>(2, Controls.button(Text.plain("Open"), "open")));

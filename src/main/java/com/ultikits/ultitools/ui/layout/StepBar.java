@@ -59,12 +59,20 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
         if (!parts.rearranges() && scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
         List<Node<A>> items = new ArrayList<>();
         List<Node<A>> defaults = new ArrayList<>();
-        int remaining = scope.width();
+        int remaining = scope.defaultWidth();
+        if (remaining == 0) {
+            int widest = minimum;
+            for (int i = 0; i < steps.size(); i++) {
+                widest = Math.max(widest, scope.width(scope.singleLine(steps.get(i)), FontSize.SMALL, i == current));
+            }
+            remaining = (int) Math.min(scope.width(), (long) widest * steps.size());
+        }
         for (int i = 0; i < steps.size(); i++) {
             int width = Math.max(minimum, remaining / (steps.size() - i));
             remaining -= width;
             int index = i;
-            items.add((UiComponent<A>) local -> step(local, parts, index, local.width()));
+            items.add((UiComponent<A>) local -> step(local, parts, index,
+                    local.defaultWidth() == 0 ? width : local.defaultWidth()));
             defaults.add((UiComponent<A>) local -> step(local, parts, index, width));
         }
         return parts.arrangeItems(scope, true, items, () -> Node.row(0, defaults));

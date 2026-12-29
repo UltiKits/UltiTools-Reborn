@@ -8,7 +8,8 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * A full-width choice with an optional second line. A null action disables the card.
+ * A choice with an optional second line. It fills a column and fits its content in a row.
+ * A null action disables the card.
  * Side actions, including replacements for LEADING and TRAILING, work even when the card is disabled.
  * Side nodes take their natural width before the center receives the remaining space.
  * Nested targets take priority within their bounds. A hover-only target blocks card clicks there.
@@ -169,7 +170,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
             text = Node.column(0, label, info);
         }
         addSides(parts, state, nodes);
-        if (nodes.containsKey(SelectCardPart.LEADING) || nodes.containsKey(SelectCardPart.TRAILING)) text = withSides(text, scope, nodes);
+        if (nodes.containsKey(SelectCardPart.LEADING) || nodes.containsKey(SelectCardPart.TRAILING)) text = withSides(text, scope, nodes, style.width());
         var card = parts.resolvedPart(SelectCardPart.CARD, state, state.enabled(), style.toBuilder().margin(0).build(), text);
         nodes.put(SelectCardPart.CARD, card);
         var body = parts.arrange(scope, state, state.clickable(), nodes,
@@ -190,7 +191,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
 
     private Style cardStyle(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts,
                             ItemState<Text> state, Theme theme, Style parent) {
-        var style = parts.resolve(scope, SelectCardPart.CARD, state, PartComponent.inherit(Style.builder().width(scope.width()).padding(4)
+        var style = parts.resolve(scope, SelectCardPart.CARD, state, PartComponent.inherit(Style.builder().width(scope.defaultWidth()).padding(4)
                 .radius(3).fill(theme.surface()).border(selected ? theme.accent() : theme.border()), parent).build());
         if (!parts.rearranges() && scope.width() <= style.paddingLeft() + style.paddingRight()) {
             throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
@@ -206,7 +207,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
         return style;
     }
 
-    private Node<A> withSides(Node<A> text, BuildScope scope, java.util.Map<SelectCardPart, Node<A>> nodes) {
+    private Node<A> withSides(Node<A> text, BuildScope scope, java.util.Map<SelectCardPart, Node<A>> nodes, int width) {
         var row = new ArrayList<Node<A>>(3);
         if (nodes.containsKey(SelectCardPart.LEADING)) { row.add(nodes.get(SelectCardPart.LEADING)); }
         UiComponent<A> center = remaining -> {
@@ -221,7 +222,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
             }
             return text;
         };
-        row.add(Node.fill(center));
+        row.add(DataLabels.share(scope, width, center));
         if (nodes.containsKey(SelectCardPart.TRAILING)) { row.add(nodes.get(SelectCardPart.TRAILING)); }
         return Node.row(0, row);
     }

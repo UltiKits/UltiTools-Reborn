@@ -13,7 +13,8 @@ import org.jetbrains.annotations.Nullable;
  * The page handles the open, dismiss and option actions and supplies the next open state.
  * Each option is an independent card. Its side buttons remain active even without a card action.
  * Only one menu may be open per page, and an open menu excludes native inputs.
- * A dropdown takes the available width. Wrap it in {@code Node.fill(menu)} in a row.
+ * A dropdown fills its column and fits its label and marker in a row.
+ * Wrap it in {@code Node.fill(menu)} to claim the remaining row width.
  * Test the open state. The entire popup must fit above or below the trigger.
  * Allow 4 pixels of padding in total, 16 per option, 9 extra per detail and 2 per gap.
  * Taller side content increases the option height. Use a separate page for longer lists.
@@ -142,7 +143,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         boolean more = trigger == Trigger.MORE;
         Text marker = triggerMarker();
         int markerWidth = scope.width(marker, FontSize.BODY, false);
-        int width = more ? markerWidth + 8 : scope.width();
+        int width = more ? markerWidth + 8 : scope.defaultWidth();
         if (!parts.rearranges() && scope.width() < markerWidth + (more ? 8 : 16)) {
             throw new IllegalArgumentException("PopupMenu trigger is too narrow");
         }
@@ -162,7 +163,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
                     .fontSize(FontSize.BODY).bold(false), frame).build(),
                     Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
             nodes.put(PopupMenuPart.LABEL, value);
-            content = Node.row(0, Node.fill(value), symbol);
+            content = Node.row(0, DataLabels.share(scope, frame.width(), value), symbol);
         }
         var triggerNode = parts.resolvedPart(PopupMenuPart.TRIGGER, state, enabled, frame, content);
         nodes.put(PopupMenuPart.TRIGGER, triggerNode);

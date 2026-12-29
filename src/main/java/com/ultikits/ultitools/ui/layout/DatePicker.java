@@ -200,7 +200,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
 
     private Node<A> packed(BuildScope scope, PartComponent<A, DatePickerPart, ItemState<LocalDate>> parts,
                            BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
-        int pitch = Math.max(16, scope.width() / 7);
+        int pitch = Math.max(16, scope.defaultWidth() / 7);
         if (change == null && !parts.rearranges() && scope.width() < 112) throw new IllegalArgumentException("DatePicker needs at least 112 pixels");
         var theme = scope.theme();
         LocalDate first = cursor.withDayOfMonth(1);
@@ -260,7 +260,8 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
 
     private Node<A> grid(BuildScope scope, List<Cell<A>> cells, int offset, int pitch) {
         var layers = new ArrayList<Node.At<A>>();
-        int left = Math.max(0, (scope.width() - 7 * pitch) / 2);
+        int width = scope.defaultWidth() == 0 ? 7 * pitch : scope.defaultWidth();
+        int left = Math.max(0, (width - 7 * pitch) / 2);
         int x = left + offset * pitch;
         int y = 0;
         int bottom = 0;
@@ -275,7 +276,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
             x += s.marginLeft() + s.width() + s.marginRight();
             bottom = Math.max(bottom, y + s.marginTop() + s.height() + s.marginBottom());
         }
-        return Node.stack(scope.width(), bottom, layers);
+        return Node.stack(width, bottom, layers);
     }
 
     private Cell<A> cell(BuildScope scope, PartComponent<A, DatePickerPart, ItemState<LocalDate>> parts, DatePickerPart piece,
