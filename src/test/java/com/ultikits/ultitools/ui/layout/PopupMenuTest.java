@@ -113,7 +113,7 @@ class PopupMenuTest {
         var reset = card.leading(Node.text(NAME)).trailing(Node.text(CLOSE)).leading(null).trailing(null);
         var expected = new Node.Target<>(NAME, "card", null, null, Node.<String>text(NAME));
         assertEquals(expected, reset.buildPlain(SCOPE));
-        assertEquals(card.build(SCOPE), reset.build(SCOPE));
+        assertEquals(draw(card), draw(reset));
         assertEquals(List.of("Language"), lines(draw(card)));
         assertEquals(new Rect(0, 0, 128, 16), hits(draw(card)).getFirst().rect());
     }

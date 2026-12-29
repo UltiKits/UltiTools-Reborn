@@ -13,7 +13,12 @@ import org.jetbrains.annotations.ApiStatus;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public record Tooltip<A>(Text name, Text hint, Node<A> child) implements UiComponent<A> {
+public record Tooltip<A>(Text name, Text hint, Node<A> child) implements DataComponent<A, Tooltip.Piece, Text> {
+    /** The client displays the supplied hint. The anchor can be replaced. Example: {@code Tooltip.Piece.CONTENT}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<Text>> { CONTENT }
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public Tooltip {
@@ -25,7 +30,20 @@ public record Tooltip<A>(Text name, Text hint, Node<A> child) implements UiCompo
     /** @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
+    public PartComponent<A, Piece, ItemState<Text>> parts() {
+        return PartComponent.<A, Piece, ItemState<Text>>builder("Tooltip")
+                .plain(this::buildPlain).packed(this::packed).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
+        var state = ItemState.builder(hint).build();
+        var content = parts.part(Piece.CONTENT, state, true, Style.builder().build(), child);
+        var body = parts.arrange(scope, state, true, java.util.Map.of(Piece.CONTENT, content), () -> content);
+        return new Node.Target<>(name, null, hint, null, body);
+    }
+
+    @Override @ApiStatus.Experimental
+    public Node<A> buildPlain(BuildScope scope) {
         return new Node.Target<>(name, null, hint, null, child);
     }
 }

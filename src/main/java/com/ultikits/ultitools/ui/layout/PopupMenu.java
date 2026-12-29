@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.layout;
 import com.ultikits.ultitools.text.Text;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -10,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
  * A left-click menu. Pass the current value as the dropdown name, or a descriptive
  * name for the compact ellipsis button. A null open action disables the trigger.
  * The page handles the open, dismiss and option actions and supplies the next open state.
+ * Each option is an independent card. Its side buttons remain active even without a card action.
  * Only one menu may be open per page, and an open menu excludes native inputs.
  * A dropdown takes the available width. Wrap it in {@code Node.fill(menu)} in a row.
  * Test the open state. The entire popup must fit above or below the trigger.
@@ -24,7 +26,13 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public final class PopupMenu<A> implements UiComponent<A> {
+public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Text> {
+    /** Layout controls the trigger. PANEL and OPTION are available while open. Example: {@code PopupMenu.Piece.TRIGGER}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<Text>> { TRIGGER, LABEL, MARKER, PANEL, OPTION }
+
+    private final UnaryOperator<PartComponent<A, SelectCard.Piece, ItemState<Text>>> optionParts;
     private final Trigger trigger;
     private final Text name;
     private final Text dismissName;
@@ -52,6 +60,7 @@ public final class PopupMenu<A> implements UiComponent<A> {
     public static final class Builder<A> {
         private final Text name;
         private final List<SelectCard<A>> options;
+        private UnaryOperator<PartComponent<A, SelectCard.Piece, ItemState<Text>>> optionParts = UnaryOperator.identity();
         private Trigger trigger = Trigger.DROPDOWN;
         private boolean open;
         private A openAction;
@@ -63,6 +72,14 @@ public final class PopupMenu<A> implements UiComponent<A> {
         private Builder(Text name, List<SelectCard<A>> options) {
             this.name = Objects.requireNonNull(name, "name");
             this.options = List.copyOf(options);
+        }
+        /** Customizes each option's card, including its label, detail and side content.
+         * Example: {@code builder.optionParts(card -> card.style(SelectCard.Piece.CARD, (s,x) -> s.padding(2)))}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> optionParts(UnaryOperator<PartComponent<A, SelectCard.Piece, ItemState<Text>>> change) {
+            optionParts = Objects.requireNonNull(change);
+            return this;
         }
         /** Chooses the trigger style. Defaults to a dropdown.
          * @since 7.15.0 */
@@ -95,6 +112,7 @@ public final class PopupMenu<A> implements UiComponent<A> {
     }
 
     private PopupMenu(Builder<A> builder) {
+        optionParts = builder.optionParts;
         trigger = builder.trigger;
         name = builder.name;
         open = builder.open;
@@ -112,38 +130,61 @@ public final class PopupMenu<A> implements UiComponent<A> {
     /** @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
+    public PartComponent<A, Piece, ItemState<Text>> parts() {
+        return PartComponent.<A, Piece, ItemState<Text>>builder("PopupMenu").repeated()
+                .plain(this::buildPlain).packed(this::packed).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
         Theme theme = scope.theme();
         int color = openAction == null ? theme.muted() : open ? theme.accent() : theme.text();
         boolean more = trigger == Trigger.MORE;
         Text marker = triggerMarker();
         int markerWidth = scope.width(marker, FontSize.BODY, false);
         int width = more ? markerWidth + 8 : scope.width();
-        if (scope.width() < markerWidth + (more ? 8 : 16)) {
+        if (!parts.customized(scope, Piece.class) && scope.width() < markerWidth + (more ? 8 : 16)) {
             throw new IllegalArgumentException("PopupMenu trigger is too narrow");
         }
-        Node<A> content = new Node.Label<>(marker, FontSize.BODY, color, false, Node.Overflow.ELLIPSIS);
+        boolean enabled = openAction != null;
+        var state = ItemState.builder(name).enabled(enabled).clickable(!open).expanded(open).build();
+        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
+        var symbol = parts.part(Piece.MARKER, state, enabled, Style.builder().textColor(color).fontSize(FontSize.BODY)
+                .bold(false).marginLeft(more ? 0 : 3).build(),
+                new Node.Label<>(marker, null, null, null, Node.Overflow.ELLIPSIS));
+        nodes.put(Piece.MARKER, symbol);
+        Node<A> content = symbol;
         if (!more) {
-            Node<A> value = new Node.Label<>(name, FontSize.BODY, color, false, Node.Overflow.ELLIPSIS);
-            content = Node.row(3, Node.fill(value), content);
+            var value = parts.part(Piece.LABEL, state, enabled, Style.builder().textColor(color)
+                    .fontSize(FontSize.BODY).bold(false).build(),
+                    new Node.Label<>(name, null, null, null, Node.Overflow.ELLIPSIS));
+            nodes.put(Piece.LABEL, value);
+            content = Node.row(0, Node.fill(value), symbol);
         }
-        Node<A> anchor = Node.box(Style.builder().width(width).padding(4).radius(3)
+        var triggerNode = parts.part(Piece.TRIGGER, state, enabled, Style.builder().width(width).padding(4).radius(3)
                 .border(open ? theme.accent() : theme.border()).fill(theme.surface()).build(), content);
-        if (!open) {
-            return closed(anchor);
+        nodes.put(Piece.TRIGGER, triggerNode);
+        if (!open) return closed(parts.arrange(scope, state, enabled, nodes, () -> triggerNode));
+        var items = new java.util.ArrayList<Node<A>>();
+        for (var option : options) {
+            int i = items.size();
+            var item = option.state(i);
+            UiComponent<A> view = local -> option.targetContent(local, optionParts.apply(option.parts()), i, false);
+            items.add(option.target(parts.part(Piece.OPTION, item, true, Style.builder().build(), view)));
         }
-        UiComponent<A> popup = canvas -> Node.box(Style.builder().width(Math.min(canvas.width(),
+        UiComponent<A> list = local -> parts.arrangeItems(local, enabled, items, () -> Node.column(2, items));
+        UiComponent<A> popup = canvas -> parts.part(Piece.PANEL, state, true, Style.builder().width(Math.min(canvas.width(),
                 Math.max(width, 112))).padding(2).radius(4).shadow(true).fill(theme.surface())
-                .border(theme.border()).build(), SelectCard.list(options));
+                .border(theme.border()).build(), list);
+        nodes.put(Piece.PANEL, popup);
+        nodes.put(Piece.OPTION, list);
+        var anchor = parts.arrange(scope, state, enabled, nodes, () -> triggerNode);
         return new Node.Overlay<>(anchor, popup, dismissName, dismissAction);
     }
 
-    /** Lists the options inline followed by an explicit dismiss action.
-     * @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
     public Node<A> buildPlain(BuildScope scope) {
-        return open ? Node.column(2, SelectCard.list(options), Node.button(dismissName, dismissAction))
+        return open ? Node.column(2, Node.column(2, options), Node.button(dismissName, dismissAction))
                 : closed(Node.text(name));
     }
 

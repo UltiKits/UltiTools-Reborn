@@ -10,7 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <pre>{@code Node<String> pending = new Skeleton<>(Text.plain("Loading orders"));}</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record Skeleton<A>(Text label, int width) implements UiComponent<A> {
+public record Skeleton<A>(Text label, int width) implements DataComponent<A, Skeleton.Piece, Text> {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public Skeleton(Text label) { this(label, 64); }
@@ -24,9 +24,28 @@ public record Skeleton<A>(Text label, int width) implements UiComponent<A> {
             throw new IllegalArgumentException("Skeleton width must be a multiple of 8 in [8, 288]");
     }
 
-    @Override
-    public Node<A> build(BuildScope scope) {
-        return Shape.shimmer().width(width).color(scope.theme().muted()).build();
+    /** textColor tints the animation. Example: {@code Skeleton.Piece.SHIMMER}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<Text>> { SHIMMER }
+
+    /** @since 7.15.0 */
+    @Override @ApiStatus.Experimental
+    public PartComponent<A, Piece, ItemState<Text>> parts() {
+        return PartComponent.<A, Piece, ItemState<Text>>builder("Skeleton").plain(this::buildPlain)
+                .packed((scope, parts) -> {
+                    var state = ItemState.builder(label).build();
+                    var style = parts.resolve(scope, Piece.SHIMMER, state, Style.builder()
+                            .width(width).height(8).textColor(scope.theme().muted()).build());
+                    UiComponent<A> animation = local -> {
+                        if (local.width() < 8 || local.width() > 288 || local.width() % 8 != 0)
+                            throw new IllegalArgumentException("Skeleton.SHIMMER content width must be a multiple of 8 in [8, 288]");
+                        return Shape.shimmer().width(local.width())
+                                .color(Objects.requireNonNullElse(style.textColor(), scope.theme().muted())).build();
+                    };
+                    var node = parts.resolvedPart(Piece.SHIMMER, state, true, style, animation);
+                    return parts.arrange(scope, state, true, java.util.Map.of(Piece.SHIMMER, node), () -> node);
+                }).build();
     }
 
     @Override

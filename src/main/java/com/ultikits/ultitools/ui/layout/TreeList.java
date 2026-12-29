@@ -22,7 +22,12 @@ import org.jetbrains.annotations.Nullable;
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public final class TreeList<A> implements UiComponent<A> {
+public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeList.Entry<?>> {
+    /** Layout runs per visible row. Column reports depth. Example: {@code TreeList.Piece.ROW}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<TreeList.Entry<?>>> { ROW, SELECTION, EXPANDER, LABEL }
+
     /** IDs must be unique throughout the tree. A null action disables this row.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -84,18 +89,24 @@ public final class TreeList<A> implements UiComponent<A> {
      * @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
-        if (scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
-        return render(scope, false);
+    public PartComponent<A, Piece, ItemState<TreeList.Entry<?>>> parts() {
+        return PartComponent.<A, Piece, ItemState<TreeList.Entry<?>>>builder("TreeList").repeated()
+                .plain(this::buildPlain).packed(this::packed).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<TreeList.Entry<?>>> parts) {
+        if (!parts.customized(scope, Piece.class) && scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
+        return render(scope, false, parts);
     }
 
     /** @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) { return render(scope, true); }
+    public Node<A> buildPlain(BuildScope scope) { return render(scope, true, parts()); }
 
-    private Node<A> render(BuildScope scope, boolean plain) {
+    private Node<A> render(BuildScope scope, boolean plain, PartComponent<A, Piece, ItemState<Entry<?>>> parts) {
         var nodes = new ArrayList<Node<A>>();
+        boolean custom = !plain && parts.customized(scope, Piece.class);
         for (var row : rows) {
             var entry = row.entry();
             boolean chosen = entry.id().equals(selected);
@@ -107,17 +118,77 @@ public final class TreeList<A> implements UiComponent<A> {
             String prefix = (plain ? "[" + row.depth() + "] " : "") + (chosen ? "* " : "") + marker;
             Text name = prefix.isEmpty() ? label
                     : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
-            Node<A> child = plain ? Node.text(name) : styled(scope, row, chosen, name);
-            nodes.add(entry.action() == null ? child : new Node.Target<>(name, entry.action(), null, entry.id(), child));
+            if (plain) {
+                Node<A> text = Node.text(name);
+                nodes.add(entry.action() == null ? text : new Node.Target<>(name, entry.action(), null, entry.id(), text));
+            } else {
+                int index = nodes.size();
+                UiComponent<A> item = local -> packedRow(local, parts, row, index, chosen, marker, label, name);
+                nodes.add(custom ? item : item.build(scope));
+            }
         }
-        return Node.column(0, nodes);
+        return parts.arrangeItems(scope, true, nodes, () -> Node.column(0, nodes));
     }
 
-    private Node<A> styled(BuildScope scope, Row<A> row, boolean chosen, Text name) {
-        int indent = Math.min(6 * Math.min(row.depth(), 6), scope.width() - 24);
+    private Node<A> packedRow(BuildScope scope, PartComponent<A, Piece, ItemState<Entry<?>>> parts,
+                           Row<A> row, int index, boolean chosen, String marker, Text label, Text name) {
+        var state = ItemState.<Entry<?>>builder(row.entry).row(index).column(row.depth).selected(chosen)
+                .expanded(expanded.contains(row.entry.id())).clickable(true).enabled(row.entry.action() != null).build();
+        int indent = Math.min(6 * Math.min(row.depth, 6), Math.max(0, scope.width() - 24));
         var theme = scope.theme();
-        int color = row.entry().action() == null ? theme.muted() : chosen ? theme.accent() : theme.text();
-        Node<A> line = new Node.Label<>(name, FontSize.BODY, color, chosen, Node.Overflow.ELLIPSIS);
-        return Canvas.<A>builder(scope.width(), 14).at(indent, 3, line).build();
+        int color = !state.enabled() ? theme.muted() : chosen ? theme.accent() : theme.text();
+        var frame = parts.resolve(scope, Piece.ROW, state, Style.builder().width(scope.width()).height(14)
+                .paddingLeft(indent).paddingTop(3).textColor(color).fontSize(FontSize.BODY).bold(chosen).build());
+        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
+        var line = new ArrayList<Node<A>>();
+        int available = (frame.width() == 0 ? scope.width() : frame.width()) - frame.paddingLeft() - frame.paddingRight();
+        var font = Objects.requireNonNullElse(frame.fontSize(), FontSize.BODY);
+        boolean bold = Boolean.TRUE.equals(frame.bold());
+        // Measure suffixes together so adjacent bold spans pay for the overprint only once.
+        int remaining = scope.width(name, font, bold);
+        for (var piece : List.of(Piece.SELECTION, Piece.EXPANDER)) {
+            String prefix = piece == Piece.SELECTION ? (chosen ? "* " : "") : marker;
+            if (prefix.isEmpty()) continue;
+            var suffix = piece == Piece.SELECTION && !marker.isEmpty()
+                    ? Text.literal(Component.text(marker).append(scope.resolve().apply(label))) : label;
+            int next = scope.width(suffix, font, bold);
+            int width = Math.max(scope.width(Text.plain(prefix.stripTrailing()),font,bold), remaining - next);
+            var style = parts.resolve(scope, piece, state, Style.builder().width(width).fontSize(font).build());
+            var node = parts.resolvedPart(piece, state, state.enabled(), style, Node.text(Text.plain(prefix.stripTrailing())));
+            nodes.put(piece, node);
+            line.add(node);
+            remaining = next;
+            available -= style.width() + style.marginLeft() + style.marginRight();
+        }
+        var style = parts.resolve(scope, Piece.LABEL, state, Style.builder().build());
+        if (style.width() > 0) available = style.width();
+        else available -= style.marginLeft() + style.marginRight();
+        available -= style.paddingLeft() + style.paddingRight();
+        font = Objects.requireNonNullElse(style.fontSize(), font);
+        bold = Objects.requireNonNullElse(style.bold(), bold);
+        boolean clipped = scope.width(label, font, bold) > available;
+        Text visible = clipped ? shorten(scope, label, font, bold, available) : label;
+        var text = parts.resolvedPart(Piece.LABEL, state, state.enabled(), style,
+                new Node.Label<>(visible, null, null, null, Node.Overflow.ELLIPSIS));
+        nodes.put(Piece.LABEL, text);
+        line.add(Node.fill(text));
+        var body = parts.resolvedPart(Piece.ROW, state, state.enabled(), frame, Node.row(0, line));
+        nodes.put(Piece.ROW, body);
+        var child = parts.arrange(scope, state, state.clickable(), nodes,
+                inner -> parts.resolvedPart(Piece.ROW, state, state.clickable(), frame, inner), () -> body);
+        return !state.enabled() && !clipped ? child
+                : new Node.Target<>(name, row.entry.action(), clipped ? name : null, row.entry.id(), child);
+    }
+
+    private Text shorten(BuildScope scope, Text label, FontSize font, boolean bold, int width) {
+        var boundaries = java.text.BreakIterator.getCharacterInstance(scope.locale());
+        boundaries.setText(scope.plain(label));
+        Text best = Text.plain("…");
+        for (int i = boundaries.next(); i != java.text.BreakIterator.DONE; i = boundaries.next()) {
+            var candidate = Text.literal(scope.resolve().apply(scope.prefix(label, i)).append(Component.text("…")).compact());
+            if (scope.width(candidate, font, bold) > width) break;
+            best = candidate;
+        }
+        return best;
     }
 }

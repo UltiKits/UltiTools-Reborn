@@ -1,0 +1,377 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import java.time.LocalDate;
+import java.util.*;
+import net.kyori.adventure.text.Component;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DataPartsTest {
+    static final BuildScope S = new BuildScope(Theme.LIGHT, 196, Locale.ENGLISH,
+            (runs, size) -> runs.stream().mapToInt(r -> r.text().length()*6).sum(),
+            text -> text instanceof Text.Literal t ? t.component() : Component.text("translation"));
+    static final Text X = Text.plain("X");
+    static final LocalDate DAY = LocalDate.of(2024, 2, 29);
+    static final DatePicker<String> DATE = DatePicker.builder(DAY, LocalDate::toString, d -> "move")
+            .today(DAY).selected(DAY).disabled(Set.of(DAY.minusDays(1))).build();
+    static final Table<String> TABLE = new Table<>(List.of(Table.Column.fixed(X, 44)),
+            List.of(new Table.Row<>(X, List.of(X), "go", true), new Table.Row<>(X, List.of(X), null, false)), X);
+    static final SelectCard<String> CARD = SelectCard.of(X, "go").detail(X).selected(true)
+            .leading(Node.text(X)).trailing(Node.text(X));
+    static final PopupMenu<String> MENU = PopupMenu.builder(X,List.of(CARD)).openAction("go").dismiss(X,"close").open(true).build();
+    static final TreeList<String> TREE = new TreeList<>(List.of(new TreeList.Entry<>("a", X, "go",
+            List.of(new TreeList.Entry<>("b", X, null, List.of())))), Set.of("a"), "a", 1, 4);
+    static final BarChart<String> BAR = new BarChart<>(List.of(new BarChart.Bar(X,2), new BarChart.Bar(X,1)));
+    static final StepBar<String> STEP = new StepBar<>(List.of(X,X,X),1);
+    static final Tooltip<String> TIP = new Tooltip<>(X,X,Node.text(X));
+    static final ProgressBar<String> PROGRESS = new ProgressBar<>(.5);
+    @Test void independentSideActions() {
+        var card = SelectCard.<String>of(X,null).leading(Node.button(X,"left")).trailing(Node.button(X,"right"));
+        var menu = PopupMenu.builder(X,List.of(card)).openAction("go").dismiss(X,"close").open(true).build();
+        for (var view : List.of(card.parts(), card.style(SelectCard.Piece.CARD,(s,x) -> s.radius(1)),
+                card.render(SelectCard.Piece.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
+                card.layout(c -> Node.row(0,c.get(SelectCard.Piece.LEADING),c.get(SelectCard.Piece.TRAILING))),
+                SelectCard.list(List.of(card)), menu.parts())) {
+            var expected = Drawing.record(view.buildPlain(S), S,180).actions();
+            assertTrue(expected.containsAll(List.of("left","right")));
+            assertEquals(view.name().equals("PopupMenu") ? List.of("close","left","right") : expected,
+                    Drawing.record(view,S,180).actions());
+        }
+        for (var part : List.of(SelectCard.Piece.CARD,SelectCard.Piece.LABEL))
+            assertFalse(Drawing.record(card.render(part,c -> Controls.button(X,"bad")),S,180).actions().contains("bad"));
+        assertTrue(Drawing.record(Controls.<String>radio(List.of(X),0,null)
+                .render(RadioPart.LABEL,c -> Controls.button(X,"bad")),S,180).actions().isEmpty());
+        assertTrue(Drawing.record(Controls.<String>tabs(List.of(X),0,null)
+                .render(TabPart.LABEL,c -> Controls.button(X,"bad")),S,180).actions().isEmpty());
+        assertTrue(Drawing.record(Controls.<String>toggle(X,true,null)
+                .render(TogglePart.LABEL,c -> Controls.button(X,"bad")),S,180).actions().isEmpty());
+    }
+
+    @Test void dividedItems() {
+        var menu = PopupMenu.builder(X,List.of(CARD,CARD)).openAction("go").dismiss(X,"close").open(true).build();
+        var pie = Chart.<String>pie(List.of(new Chart.Entry(X,1,1),new Chart.Entry(X,1,2)));
+        var table = new Table<String>(List.of(Table.Column.weighted(X,1)), TABLE.rows(), X);
+        for (var v : List.<PartComponent<String,?,?>>of(SelectCard.list(List.of(CARD,CARD)), BAR.parts(),
+                TREE.parts(),table.parts(),DATE.parts(),menu.parts(),pie.parts(),STEP.parts())) {
+            for (boolean grid : List.of(true,false)) {
+                var drawing = Drawing.record(v.items((s,n) -> {
+                    assertEquals(v.name().equals("PopupMenu") ? 192 : v.name().equals("Chart") ? 126 : 196,s.width());
+                    var pair = n.subList(0,2);
+                    return grid ? Node.grid(2,4,pair) : Node.row(4,Node.fill(pair.getFirst()),Node.fill(pair.getLast()));
+                }),S,180);
+                assertFalse(drawing.commands().isEmpty());
+                if (v.name().equals("DatePicker")) assertEquals(2, drawing.commands().stream()
+                        .filter(c -> c instanceof DrawCommand.Hit hit && hit.rect().width() == 96).count());
+                if (v.name().equals("SelectCard")) assertEquals(List.of(new Rect(0,0,96,25),new Rect(100,0,96,25)),
+                        drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                                .map(c -> ((DrawCommand.Hit)c).rect()).toList());
+            }
+        }
+        unchanged(menu.parts(), PopupMenu.Piece.OPTION,S);
+    }
+
+    @Test void textOnlyWrapperPreservesInnerBounds() {
+        var child = Node.<String>box(Style.builder().margin(3).build(),new Node.Space<>(10,10));
+        var tip = new Tooltip<>(X,X,child);
+        unchanged(tip.parts(),Tooltip.Piece.CONTENT,S);
+        for (boolean fill : List.of(true,false)) {
+            var view = tip.style(Tooltip.Piece.CONTENT,(s,x) -> fill ? s.fill(1) : s.padding(1));
+            var hit = (DrawCommand.Hit)Drawing.record(view,S,180).commands().getFirst();
+            assertEquals(fill ? new Rect(0,0,16,16) : new Rect(0,0,18,18),hit.rect());
+        }
+    }
+
+    @Test void paddedPlotsAndShimmer() {
+        var data = List.of(new Chart.Entry(X,1,1),new Chart.Entry(X,1,2));
+        for (var chart : List.of(Chart.<String>line(data),Chart.<String>pie(data),Chart.<String>ring(data)))
+            Drawing.record(chart.style(Chart.Piece.PLOT,(s,x) -> s.padding(4)),S,180);
+        var skeleton = new Skeleton<String>(X);
+        Drawing.record(skeleton.style(Skeleton.Piece.SHIMMER,(s,x) -> s.padding(4).height(16)),S,180);
+        for (var view : List.of(skeleton.style(Skeleton.Piece.SHIMMER,(s,x) -> s.width(20)),
+                Chart.<String>line(data).style(Chart.Piece.PLOT,(s,x) -> s.width(0)))) {
+            var error = assertThrows(IllegalArgumentException.class, () -> Drawing.record(view,S,180));
+            assertTrue(error.getMessage().contains(view.name().equals("Chart") ? "Chart.PLOT" : "Skeleton.SHIMMER"));
+        }
+        Drawing.record(new ProgressBar<String>(1).style(ProgressBar.Piece.FILL,
+                (s,x) -> s.height(4).marginTop(1).marginLeft(1)),S,180);
+    }
+    @Test void layoutStateAndErrors() {
+        assertFalse(ItemState.builder(X).enabled(false).clickable(true).build().clickable());
+        var failure = assertThrows(IllegalArgumentException.class, () ->
+                SelectCard.<String>of(X,"go").layout(c -> c.get(SelectCard.Piece.LEADING)).build(S));
+        assertTrue(failure.getMessage().contains("SelectCard.layout"));
+        assertTrue(failure.getMessage().contains("LEADING"));
+        var states = new ArrayList<ItemState<Text>>();
+        Drawing.record(TABLE.style(Table.Piece.HEADER, (b,x) -> { states.add(x); return b; })
+                .style(Table.Piece.CELL, (b,x) -> { states.add(x); return b; })
+                .layout(c -> {
+                    assertEquals(-1,c.state().row());
+                    assertEquals(S.width(),c.scope().width());
+                    return c.get(Table.Piece.ROW);
+                }), S,180);
+        assertTrue(states.getFirst().enabled());
+        assertEquals(List.of(false,true,false), states.stream().map(ItemState::clickable).toList());
+        assertTrue(states.get(1).selected());
+        var nested = SelectCard.<String>of(X,null).layout(c -> c.wrapBody(Node.button(X,"nested")));
+        assertTrue(Drawing.record(nested,S,180).actions().isEmpty());
+    }
+
+    @Test void defaults() {
+        var expected = List.of(2075641893, -1619936065, 1647795568, 1987812938,
+                -1112385350, -1135354751, 644335880, 1308835761).iterator();
+        for (var c : List.of(TABLE, DATE, CARD, MENU, BAR, STEP, TIP, PROGRESS)) {
+            var d = Drawing.record(c, S, 180);
+            assertEquals(expected.next(), d.commands().toString().hashCode(), c.getClass().getSimpleName());
+        }
+    }
+    @Test void calendarAndTable() {
+        check(DATE, DatePicker.Piece.values());
+        check(TABLE, Table.Piece.HEADER, Table.Piece.ROW, Table.Piece.CELL);
+        check(new Table<String>(TABLE.columns(), List.of(), X), Table.Piece.EMPTY);
+        var states = new ArrayList<ItemState<LocalDate>>();
+        Drawing.record(DATE.style(DatePicker.Piece.DAY, (s,x) -> { states.add(x); return s; }), S, 180);
+        assertEquals(29, states.size());
+        assertTrue(states.getLast().selected());
+        assertFalse(states.get(27).enabled());
+        assertEquals(DAY, states.getLast().data());
+        assertEquals(4, states.getLast().row());
+        assertEquals(3, states.getLast().column());
+        var inner = TABLE.render(Table.Piece.CELL, c -> new Node.Target<>(X,"inner",null,null,Node.text(X)));
+        assertEquals(List.of("go","inner"), Drawing.record(inner,S,180).actions());
+        assertEquals(List.of(), Drawing.record(DATE.layout(p -> p.get(DatePicker.Piece.TITLE)), S,180).actions());
+    }
+
+    @Test void otherParts() {
+        check(CARD, SelectCard.Piece.values());
+        check(MENU, PopupMenu.Piece.values());
+        check(STEP, StepBar.Piece.values());
+        check(PROGRESS, ProgressBar.Piece.values());
+        check(TIP, Tooltip.Piece.values());
+        check(TREE, TreeList.Piece.values());
+        check(BAR, BarChart.Piece.values());
+    }
+
+    @Test void chartParts() {
+        var entries = List.of(new Chart.Entry(X,1,255), new Chart.Entry(X,3,128));
+        var pie = Chart.<String>pie(entries);
+        var line = Chart.<String>line(entries);
+        var ring = Chart.<String>ring(entries);
+        assertEquals(List.of(-1908184926, -1107147946, 1894361063), List.of(line,pie,ring).stream()
+                .map(c -> Drawing.record(c,S,180).commands().toString().hashCode()).toList());
+        check(pie, Chart.Piece.PLOT, Chart.Piece.MARKER, Chart.Piece.LABEL, Chart.Piece.LEGEND);
+        check(Chart.<String>line(List.of()), Chart.Piece.EMPTY);
+        check(line, Chart.Piece.PLOT, Chart.Piece.MARKER);
+        var custom = ring.style(Chart.Piece.MARKER, (s,x) -> s.textColor(33 + x.row()));
+        assertEquals(Set.of(33,34), Drawing.record(custom,S,180).commands().stream()
+                .filter(DrawCommand.Sprite.class::isInstance).map(c -> ((DrawCommand.Sprite)c).tint())
+                .collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test void replacementFitsItsOwnCell() {
+        var bad = TABLE.render(Table.Piece.CELL, ctx -> new Node.Space<>(45, 1));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> Drawing.record(bad,S,180))
+                .getMessage().contains("Table.CELL"));
+        var day = DATE.render(DatePicker.Piece.DAY, ctx -> new Node.Space<>(27, 1));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> Drawing.record(day,S,180))
+                .getMessage().contains("DatePicker.DAY"));
+    }
+
+    @Test void collectionsKeepActionsAndCanDiscardDefaultGeometry() {
+        var narrow = new BuildScope(S.theme(),20,S.locale(),S.measure(),S.resolve());
+        var table = new Table<String>(List.of(Table.Column.fixed(X,16),Table.Column.fixed(X,16)),
+                List.of(new Table.Row<>(X,List.of(X,X),"open",false)), X);
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(table,narrow,180));
+        assertEquals(List.of("open"), Drawing.record(table.columnLayout((s,n) -> Node.column(2,n))
+                .items((s,n) -> Node.column(3,n)), narrow,180).actions());
+        assertEquals(List.of(DAY.toString()), Drawing.record(DATE.items((s,n) -> n.getLast())
+                .layout(p -> p.get(DatePicker.Piece.DAY)),narrow,180).actions());
+        assertEquals(List.of("go"), Drawing.record(SelectCard.list(List.of(CARD,CARD))
+                .items((s,n) -> n.getLast()),S,180).actions());
+        assertEquals(List.of(),Drawing.record(TREE.items((s,n) -> n.getLast()),S,180).actions());
+        assertDoesNotThrow(() -> Drawing.record(STEP.items((s,n) -> Node.column(1,n)),narrow,180));
+        assertDoesNotThrow(() -> Drawing.record(BAR.items((s,n) -> n.getFirst())
+                .layout(p -> p.get(BarChart.Piece.VALUE)),narrow,180));
+        var counts = new ArrayList<Integer>();
+        Drawing.record(MENU.items((s,n) -> { counts.add(n.size()); return n.getFirst(); }),S,180);
+        Drawing.record(Chart.<String>pie(List.of(new Chart.Entry(X,1,3),new Chart.Entry(X,2,4)))
+                .items((s,n) -> { counts.add(n.size()); return n.getLast(); }),S,180);
+        assertTrue(counts.containsAll(List.of(1,2)));
+    }
+
+    @Test void weekdayAndOptionParts() {
+        var dates = DATE.weekdayLayout((s,n) -> Node.column(1,n))
+                .layout(p -> p.get(DatePicker.Piece.WEEKDAY));
+        assertEquals(List.of(), Drawing.record(dates,S,180).actions());
+        var menu = PopupMenu.builder(X,List.of(CARD)).openAction("go").dismiss(X,"close").open(true)
+                .optionParts(card -> card.style(SelectCard.Piece.DETAIL,(style,state) -> style.fill(12345))).build();
+        var result = Drawing.record(menu,S,180);
+        assertEquals(Drawing.record(MENU,S,180).actions(), result.actions());
+        assertTrue(result.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b && Objects.equals(b.fill(),12345)));
+    }
+
+    @Test void shapeParts() {
+        check(new Spinner<String>(X), Spinner.Piece.INDICATOR);
+        check(new Skeleton<String>(X), Skeleton.Piece.SHIMMER);
+        var entries = List.of(new Chart.Entry(X,1,255), new Chart.Entry(X,3,128));
+        var narrow = new BuildScope(S.theme(),80,S.locale(),S.measure(),S.resolve());
+        var line = Chart.<String>line(entries).style(Chart.Piece.PLOT,(b,x) -> b.width(72).height(48).textColor(456));
+        assertEquals(48, Drawing.record(line,narrow,180).height());
+        var circle = Chart.<String>ring(entries).style(Chart.Piece.PLOT,(b,x) -> b.width(32).height(32))
+                .layout(p -> p.get(Chart.Piece.PLOT));
+        var result = Drawing.record(circle,narrow,180);
+        assertEquals(32, result.height());
+        var hits = result.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(c -> ((DrawCommand.Hit)c).rect()).toList();
+        assertFalse(hits.isEmpty());
+        for (var r : hits) {
+            assertTrue(r.x() >= 0 && r.x()+r.width() <= 32 && r.y() >= 0 && r.y()+r.height() <= 32);
+            assertFalse(r.x() <= 16 && r.x()+r.width() > 16 && r.y() <= 16 && r.y()+r.height() > 16);
+        }
+        var compact = Chart.<String>line(entries).style(Chart.Piece.LABEL,(s,x) -> s.fill(123));
+        assertTrue(Drawing.record(compact,narrow,180).commands().stream()
+                .anyMatch(c -> c instanceof DrawCommand.Box b && Objects.equals(b.fill(),123)));
+    }
+
+    @Test void colorAndIdentityKeepGeometry() {
+        unchanged(TABLE.parts(),Table.Piece.CELL,S);
+        unchanged(DATE.parts(),DatePicker.Piece.DAY,S);
+        unchanged(CARD.parts(),SelectCard.Piece.LABEL,S);
+        unchanged(SelectCard.list(List.of(CARD,CARD)),SelectCard.Piece.LABEL,S);
+        unchanged(MENU.parts(),PopupMenu.Piece.LABEL,S);
+        unchanged(STEP.parts(),StepBar.Piece.LABEL,S);
+        unchanged(TIP.parts(),Tooltip.Piece.CONTENT,S);
+        unchanged(BAR.parts(),BarChart.Piece.LABEL,S);
+        unchanged(PROGRESS.parts(),ProgressBar.Piece.FILL,S);
+        unchanged(new Spinner<String>(X).parts(),Spinner.Piece.INDICATOR,S);
+        unchanged(new Skeleton<String>(X).parts(),Skeleton.Piece.SHIMMER,S);
+        var narrow = new BuildScope(S.theme(),75,S.locale(),S.measure(),S.resolve());
+        var data = List.of(new Chart.Entry(X,1,255),new Chart.Entry(X,2,127));
+        for (var chart : List.of(Chart.<String>line(data),Chart.<String>ring(data),Chart.<String>pie(data))) {
+            unchanged(chart.parts(),Chart.Piece.MARKER,S);
+            unchanged(chart.parts(),Chart.Piece.LABEL,narrow);
+        }
+        unchanged(Chart.<String>pie(List.of()).parts(),Chart.Piece.EMPTY,S);
+        unchanged(TREE.parts(),TreeList.Piece.ROW,S);
+    }
+
+    private static <P extends Enum<P> & Part<ItemState<T>>,T> void unchanged(
+            PartComponent<String,P,ItemState<T>> view,P part,BuildScope scope) {
+        var expected = Drawing.record(view,scope,180);
+        assertEquals(expected,Drawing.record(view.style(part,(b,x) -> b),scope,180),part.name());
+        var theme = scope.theme().toBuilder().style(part,(b,x) -> b.textColor(12345)).build();
+        var actual = Drawing.record(view,new BuildScope(theme,scope.width(),scope.locale(),scope.measure(),scope.resolve()),180);
+        assertEquals(expected.actions(),actual.actions());
+        assertEquals(expected.height(),actual.height());
+        assertEquals(geometry(expected),geometry(actual),part.name());
+    }
+
+    private static List<DrawCommand> geometry(Drawing<String> drawing) {
+        return drawing.commands().stream().map(command -> switch (command) {
+            case DrawCommand.Line l -> new DrawCommand.Line(l.runs().stream()
+                    .map(r -> new DrawCommand.Run(r.text(),0,r.bold())).toList(),l.x(),l.y(),l.size());
+            case DrawCommand.Sprite s -> new DrawCommand.Sprite(s.id(),s.rect(),0);
+            default -> command;
+        }).toList();
+    }
+
+    @Test void strokeAndHoleAreImmutableAndKeepHoverInSync() {
+        var data = List.of(new Chart.Entry(X,1,255),new Chart.Entry(X,2,127));
+        var line = Chart.<String>line(data);
+        var ring = Chart.<String>ring(data);
+        var before = Drawing.record(line,S,180);
+        assertNotEquals(before.commands(),Drawing.record(line.lineWidth(3),S,180).commands());
+        assertEquals(before,Drawing.record(line,S,180));
+        assertEquals(before,Drawing.record(line.lineWidth(1),S,180));
+        var defaults = Drawing.record(ring,S,180);
+        var solid = Drawing.record(ring.innerDiameter(0),S,180);
+        assertEquals(defaults,Drawing.record(ring,S,180));
+        assertEquals(defaults,Drawing.record(ring.innerDiameter(38),S,180));
+        assertFalse(centerHit(defaults));
+        assertTrue(centerHit(solid));
+        assertThrows(IllegalArgumentException.class,() -> ring.lineWidth(2));
+        assertThrows(IllegalArgumentException.class,() -> line.innerDiameter(0));
+        assertThrows(IllegalArgumentException.class,() -> line.lineWidth(0));
+        assertThrows(IllegalArgumentException.class,() -> ring.innerDiameter(-1));
+        assertThrows(IllegalArgumentException.class,() -> Drawing.record(ring.innerDiameter(64),S,180));
+    }
+
+    private static boolean centerHit(Drawing<String> drawing) {
+        return drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(c -> ((DrawCommand.Hit)c).rect()).anyMatch(r -> r.x() <= 32 && r.x()+r.width() > 32
+                        && r.y() <= 32 && r.y()+r.height() > 32);
+    }
+
+    // Prefixes are independently styled now. Compare occupied cells instead of counting text commands.
+    @Test void treePixelsAndHitBoxesMatchOneLineRows() {
+        var label = Text.literal(Component.text("* - ").append(Component.text("X")));
+        Node<String> old = Node.column(0, new Node.Target<>(label,"go",null,"a",
+                Canvas.<String>builder(196,14).at(0,3,new Node.Label<>(label,FontSize.BODY,
+                        S.theme().accent(),true,Node.Overflow.ELLIPSIS)).build()),
+                Canvas.<String>builder(196,14).at(6,3,new Node.Label<>(X,FontSize.BODY,
+                        S.theme().muted(),false,Node.Overflow.ELLIPSIS)).build());
+        var expected = Drawing.record(old,S,180);
+        assertEquals(-153125884,expected.commands().toString().hashCode());
+        var actual = Drawing.record(TREE,S,180);
+        assertEquals(expected.height(),actual.height());
+        assertEquals(expected.actions(),actual.actions());
+        assertEquals(expected.commands().getFirst(),actual.commands().getFirst());
+        assertArrayEquals(treeRaster(expected),treeRaster(actual));
+    }
+
+    private static int[] treeRaster(Drawing<String> d) {
+        var pixels = new int[S.width()*d.height()];
+        for (var c : d.commands()) if (c instanceof DrawCommand.Line line) {
+            int x = line.x();
+            for (var run : line.runs()) for (char ch : run.text().toCharArray()) {
+                int ink = ch == 32 ? 0 : Objects.hash(ch,run.bold(),run.color());
+                for (int y=line.y(); y<line.y()+line.size().pixels(); y++)
+                    Arrays.fill(pixels,y*S.width()+x,y*S.width()+x+6,ink);
+                x += 6;
+            }
+        }
+        return pixels;
+    }
+
+    @Test void treeRoundingCostsAtMostOneCharacterAndPreservesTheFullHint() {
+        var root = new TreeList.Entry<>("a",Text.plain("XXXXXXXXXX"),"go",
+                List.of(new TreeList.Entry<>("b",X,null,List.of())));
+        var tree = new TreeList<>(List.of(root),Set.of("a"),"a",1,1);
+        var name = Text.plain("* - XXXXXXXXXX");
+        for (int w=24; w<=64; w++) {
+            var scope = new BuildScope(S.theme(),w,S.locale(),
+                    com.ultikits.ultitools.ui.dialog.layout.LayoutFonts.INSTANCE,S.resolve());
+            var old = Drawing.record(new Node.Label<>(name,FontSize.BODY,null,true,Node.Overflow.ELLIPSIS),scope,14);
+            var row = Drawing.record(tree.style(TreeList.Piece.LABEL,(b,x) -> b),scope,14);
+            var hit = assertInstanceOf(DrawCommand.Hit.class,row.commands().getFirst());
+            String shown = shown(row), prior = shown(old).replace(" ", "");
+            assertEquals(new Rect(0,0,w,14),hit.rect());
+            if (prior.endsWith("…")) {
+                assertTrue(shown.equals(prior) || shown.equals(prior.substring(0,prior.length()-2)+"…"),"width "+w);
+                assertEquals(scope.plain(name),scope.plain(hit.hint()));
+            } else assertEquals(prior,shown);
+        }
+    }
+
+    private static String shown(Drawing<?> d) {
+        return d.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .flatMap(c -> ((DrawCommand.Line)c).runs().stream()).map(DrawCommand.Run::text)
+                .collect(java.util.stream.Collectors.joining());
+    }
+
+    @SafeVarargs
+    private static <P extends Enum<P> & Part<ItemState<T>>, T> void check(DataComponent<String,P,T> c, P... parts) {
+        var base = Drawing.record(c,S,180);
+        for (var p : parts) {
+            var styled = c.style(p, (s,x) -> s.fill(0x123456));
+            assertTrue(Drawing.record(styled,S,180).commands().stream()
+                    .anyMatch(cmd -> cmd instanceof DrawCommand.Box b && Objects.equals(b.fill(),0x123456)), p.name());
+            var changed = c.render(p, ctx -> p.equals(PopupMenu.Piece.PANEL)
+                    ? Node.box(Style.builder().fill(123).build(), ctx.content()) : new Node.Space<>(2,2));
+            var result = Drawing.record(changed,S,180);
+            assertNotEquals(base.commands(), result.commands(), p.name());
+            assertEquals(base.actions(), result.actions(), p.name());
+            assertEquals(Drawing.record(c.buildPlain(S),S,180), Drawing.record(changed.buildPlain(S),S,180));
+        }
+    }
+}

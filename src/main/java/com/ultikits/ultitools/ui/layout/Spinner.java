@@ -10,16 +10,31 @@ import org.jetbrains.annotations.ApiStatus;
  * <pre>{@code Node<String> pending = new Spinner<>(Text.plain("Loading orders"));}</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record Spinner<A>(Text label) implements UiComponent<A> {
+public record Spinner<A>(Text label) implements DataComponent<A, Spinner.Piece, Text> {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public Spinner {
         Objects.requireNonNull(label, "label");
     }
 
-    @Override
-    public Node<A> build(BuildScope scope) {
-        return Shape.spinner().color(scope.theme().accent()).build();
+    /** textColor tints the animation. Example: {@code Spinner.Piece.INDICATOR}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<Text>> { INDICATOR }
+
+    /** @since 7.15.0 */
+    @Override @ApiStatus.Experimental
+    public PartComponent<A, Piece, ItemState<Text>> parts() {
+        return PartComponent.<A, Piece, ItemState<Text>>builder("Spinner").plain(this::buildPlain)
+                .packed((scope, parts) -> {
+                    var state = ItemState.builder(label).build();
+                    var style = parts.resolve(scope, Piece.INDICATOR, state, Style.builder()
+                            .width(8).height(8).textColor(scope.theme().accent()).build());
+                    UiComponent<A> animation = local -> Shape.spinner()
+                            .color(Objects.requireNonNullElse(style.textColor(), scope.theme().accent())).build();
+                    var node = parts.resolvedPart(Piece.INDICATOR, state, true, style, animation);
+                    return parts.arrange(scope, state, true, java.util.Map.of(Piece.INDICATOR, node), () -> node);
+                }).build();
     }
 
     @Override
