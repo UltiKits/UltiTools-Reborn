@@ -14,6 +14,10 @@ public final class LayoutFonts implements TextMeasure {
     public record Run(String text, Key font, int advance4, int residualY) {}
 
     private LayoutFonts() {}
+    @ApiStatus.Internal
+    public static final class Unmeasurable extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+    }
 
     @Override public int width(String line, FontSize size, boolean bold) {
         throw new UnsupportedOperationException();
