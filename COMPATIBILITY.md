@@ -957,6 +957,13 @@ Server owners need no new setting. Above 160 KiB of component JSON the server wa
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
 
+As of 7.15.0, module authors and connected JavaPlugin authors can opt into dialog images.
+Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/` and call
+`DialogImages.generate()` once on the server thread at startup. Upload the logged ZIP unchanged
+and switch to `offer(httpsUrl, sha1)`. A missing or mismatched download leaves only local assets.
+One invalid PNG prevents generation of the entire pack. See the `DialogImages` Javadoc for names and limits.
+Earlier versions had no image registration. Existing plugins and server owners need no changes.
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
 The content area is 288 by 162 pixels. A single-line panel title and gap use 14 pixels,

@@ -92,6 +92,11 @@ public final class UiRuntime implements AutoCloseable {
         }
     }
 
+    /** Opaque per-attachment identity used by renderers. */
+    public static Object ownerToken(UiSession<?> session) {
+        return session instanceof RuntimeSession<?> own ? own.service : null;
+    }
+
     /** Returns a diagnostic name for backend logging, read once when opening a session. */
     public String ownerName(UiSession<?> session) {
         Objects.requireNonNull(session, "session");
