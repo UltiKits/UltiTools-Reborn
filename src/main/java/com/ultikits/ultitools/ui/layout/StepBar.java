@@ -76,11 +76,11 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
         var state = ItemState.builder(steps.get(i)).column(i).current(i == current).build();
         var strip = parts.graphic(scope, StepBarPart.TRACK, state, Style.builder().fill(color).radius(1)
                 .width(width - 2).height(3).marginBottom(2).build());
-        var track = parts.resolvedPart(StepBarPart.TRACK, state, true, strip, new Node.Space<>(0, 0));
+        var track = parts.resolvedPart(StepBarPart.TRACK, state, true, strip, Node.space(0, 0));
         var frame = parts.resolve(scope, StepBarPart.STEP, state, Style.builder().width(width).build());
         var label = parts.part(StepBarPart.LABEL, state, true, PartComponent.inherit(Style.builder().fontSize(FontSize.SMALL)
                 .textColor(color).bold(i == current), frame).build(),
-                new Node.Label<>(scope.singleLine(steps.get(i)), null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(scope.singleLine(steps.get(i))).overflow(Node.Overflow.ELLIPSIS));
         var step = parts.resolvedPart(StepBarPart.STEP, state, true, frame, Node.column(0, track, label));
         return parts.arrange(scope, state, true, java.util.Map.of(StepBarPart.TRACK, track, StepBarPart.LABEL, label,
                 StepBarPart.STEP, step), () -> step);

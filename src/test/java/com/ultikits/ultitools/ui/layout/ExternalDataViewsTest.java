@@ -41,7 +41,7 @@ class ExternalDataViewsTest {
                             .style(TogglePart.TRACK, (s, st) -> s.radius(0).fill(st.on() ? 255 : 128))
                             .style(TogglePart.THUMB, (s, st) -> s.radius(0)),
                         Controls.toggle(x, false, b -> b.toString())
-                            .render(TogglePart.THUMB, ctx -> new Node.Icon<>(ctx.state().on() ? sun : moon, 8)),
+                            .render(TogglePart.THUMB, ctx -> Node.icon(ctx.state().on() ? sun : moon, 8)),
                         SelectCard.<String>of(x,null).trailing(Controls.button(x,"view").style(ButtonPart.BODY,(b,v) -> b.width(0))).render(SelectCardPart.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
                         card.layout(c -> c.wrapBody(c.get(SelectCardPart.LABEL))), SelectCard.list(List.of(card,card)),
                         PopupMenu.builder(x,List.of(card)).openAction("open").open(true).dismiss(x,"close").build(),

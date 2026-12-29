@@ -169,7 +169,7 @@ class CurveOrderTest {
     }
 
     private void check(Layout<Integer> layout, TextMeasure measure) {
-        var scope = new BuildScope(layout.theme(),288,Locale.ENGLISH,measure,
+        var scope = BuildScope.of(layout.theme(),288,Locale.ENGLISH,measure,
                 t -> t instanceof Text.Literal l ? l.component() : Component.text("Label"));
         var drawing = Drawing.layout(layout,scope.locale(),measure,scope.resolve());
         int rows = layout.appearance()==Layout.Appearance.FULL ? 18 : Math.ceilDiv(drawing.height(),9);
@@ -200,10 +200,10 @@ class CurveOrderTest {
                 if (radius<=24 && radius%4==1) style.verticalGradient(0,0xffffff);
                 else if (radius<=24 && radius%4==2) style.horizontalGradient(0,0xffffff);
                 else style.fill(1);
-                var canvas = Canvas.<Integer>builder(202,side).at(0,0,Node.box(style.build(),new Node.Space<>(0,0)));
+                var canvas = Canvas.<Integer>builder(202,side).at(0,0,Node.box(style.build(),Node.space(0,0)));
                 for (var size : FontSize.values()) {
                     int x = size.ordinal()*48, y = 2+radius%9;
-                    canvas.at(x,y,new Node.Label<>(Text.plain("j中汐gyp"),size,0,radius%2==0,Node.Overflow.ELLIPSIS));
+                    canvas.at(x,y,Node.<Integer>text(Text.plain("j中汐gyp")).size(size).color(0).bold(radius%2==0).overflow(Node.Overflow.ELLIPSIS));
                 }
                 check(Layout.<Integer>builder(title).appearance(Layout.Appearance.FULL).root(canvas.build()).build(),measure);
             }
@@ -212,7 +212,7 @@ class CurveOrderTest {
 
     @Test void nativeAndTitle() {
         for (TextMeasure measure : List.<TextMeasure>of(fonts,(TextMeasure.Curves)fonts::width)) {
-            var scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,measure,t -> Component.text("gypsy 中汐"));
+            var scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,measure,t -> Component.text("gypsy 中汐"));
             var renderer = new LayoutRenderer(fonts,sprites);
             var label = Node.<Integer>box(Style.builder().fill(1).padding(3).radius(7).build(),Node.text(title));
             var nativeInk = new Raster();
@@ -245,14 +245,14 @@ class CurveOrderTest {
                 Table.of(List.of(Table.Column.weighted(title,1)),List.of(Table.Row.of(title,List.of(title),1,true)),title),
                 Tooltip.of(title,title,Node.text(title)),new PixelArt<>(new int[][]{{1}},2,title),
                 Spinner.of(title),Skeleton.of(title,16),
-                Node.box(style,Node.row(4,new Node.Icon<>(new UiIcon.Item(Material.DIAMOND),16),Node.text(title))),
-                Node.box(style,new Node.Icon<>(new UiIcon.Item(Material.DIAMOND),8)),
-                Node.box(style,new Node.Icon<>(UiIcon.head(new UUID(0,1)),16)),
+                Node.box(style,Node.row(4,Node.icon(new UiIcon.Item(Material.DIAMOND),16),Node.text(title))),
+                Node.box(style,Node.icon(new UiIcon.Item(Material.DIAMOND),8)),
+                Node.box(style,Node.icon(UiIcon.head(new UUID(0,1)),16)),
                 Node.column(2,Collections.nCopies(5,Controls.button(title,1)))));
         for (int y=0; y<9; y++) {
             nodes.add(Canvas.<Integer>builder(96,48)
                     .at(0,0,Node.box(Style.builder().width(92).height(44).shadow(true).radius(8)
-                            .verticalGradient(0,0xff0000).build(),new Node.Space<>(0,0)))
+                            .verticalGradient(0,0xff0000).build(),Node.space(0,0)))
                     .at(0,0,Shape.circle().size(32).build()).at(40,0,Shape.ring().size(32).innerDiameter(20).build())
                     .at(3,y,Node.text(title)).at(49,y+7,Node.text(Text.plain("12"))).build());
         }

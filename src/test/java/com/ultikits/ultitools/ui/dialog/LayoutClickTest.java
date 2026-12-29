@@ -67,8 +67,8 @@ class LayoutClickTest {
     }
 
     private String show(String key, int x, int value) {
-        var target = new Node.Target<>(title,value,null,key,new Node.Space<Integer>(32,12));
-        var page = Layout.<Integer>builder(title).root(Node.row(0,new Node.Space<>(x,0),target)).build();
+        var target = Node.target(title, value, Node.<Integer>space(32,12)).key(key);
+        var page = Layout.<Integer>builder(title).root(Node.row(0,Node.space(x,0),target)).build();
         var frame = backend.prepare(session,page,UiPage.Labels.DEFAULT);
         backend.layout(session,frame,exit,answers::add,callbacks);
         when(session.wasShown()).thenReturn(true);
@@ -199,12 +199,12 @@ class LayoutClickTest {
             for (int x=0; x<288; x+=step) line.point(x,x/step%2==0 ? 5 : 50);
             nodes.add(line.build());
         }
-        nodes.add(new Node.Stack<>(64,40,List.of(
-                new Node.At<>(0,0,Shape.shimmer().width(64).height(40).build()),
-                new Node.At<>(3,3,Node.text(title)))));
-        nodes.add(new Node.Stack<>(64,40,List.of(
-                new Node.At<>(0,0,Shape.shimmer().width(64).height(40).build()),
-                new Node.At<>(0,0,Shape.circle().size(16).build()))));
+        nodes.add(Node.stack(64,40,List.of(
+                Node.at(0,0,Shape.shimmer().width(64).height(40).build()),
+                Node.at(3,3,Node.text(title)))));
+        nodes.add(Node.stack(64,40,List.of(
+                Node.at(0,0,Shape.shimmer().width(64).height(40).build()),
+                Node.at(0,0,Shape.circle().size(16).build()))));
         for (var node : nodes) {
             var layout = Layout.<Integer>builder(title).appearance(Layout.Appearance.FULL).root(node).build();
             when(delivery.curves(viewer)).thenReturn(false);
@@ -227,7 +227,7 @@ class LayoutClickTest {
         when(delivery.ready(viewer)).thenReturn(true);
         when(delivery.motion()).thenReturn(motion);
         var packed = ClockedDialogs.create(messages,delivery,mock(Logger.class),"Test",() -> now);
-        var target = new Node.Target<>(title,42,null,"go",new Node.Space<Integer>(32,12));
+        var target = Node.target(title, 42, Node.<Integer>space(32,12)).key("go");
         var layout = Layout.<Integer>builder(title).root(Node.row(0,Spinner.of(title),
                 Skeleton.of(title,16),target)).build();
         var captured = backend.prepare(session,layout,UiPage.Labels.DEFAULT);
@@ -331,7 +331,7 @@ class LayoutClickTest {
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
         backend = ClockedDialogs.create(messages,delivery,logger,"Test",() -> now);
         for (int i=0; i<2; i++) for (String id : List.of("plate/1","missing\nname")) {
-            var page = Layout.<Integer>builder(title).root(new Node.Sprite<>(id,150,17,0)).build();
+            var page = Layout.<Integer>builder(title).root(Node.sprite(id,150,17,0)).build();
             assertThat(backend.prepare(session,page,UiPage.Labels.DEFAULT).drawing()).isNull();
         }
         verify(logger).warning(contains("plate/1"));

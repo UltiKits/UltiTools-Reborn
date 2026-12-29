@@ -30,8 +30,8 @@ public record Drawing<A>(List<DrawCommand> commands, List<A> actions, int height
     @ApiStatus.Internal
     public static <A> Drawing<A> layout(Layout<A> page, Locale locale, TextMeasure measure,
                                         Function<Text, Component> resolve) {
-        var scope = new BuildScope(page.theme(), Layout.CONTENT_WIDTH, locale, measure, resolve);
-        return new LayoutEngine<A>(scope, Layout.CONTENT_HEIGHT).page(page);
+        var scope = BuildScope.of(page.theme(), Layout.contentWidth(), locale, measure, resolve);
+        return new LayoutEngine<A>(scope, Layout.contentHeight()).page(page);
     }
 
     /** Records just one subtree at the origin within the scope's width and the supplied height.

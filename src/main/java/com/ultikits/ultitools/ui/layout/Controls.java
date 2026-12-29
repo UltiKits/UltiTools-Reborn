@@ -14,8 +14,8 @@ import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
-import static com.ultikits.ultitools.ui.Layout.CONTENT_HEIGHT;
-import static com.ultikits.ultitools.ui.Layout.CONTENT_WIDTH;
+import static com.ultikits.ultitools.ui.Layout.contentHeight;
+import static com.ultikits.ultitools.ui.Layout.contentWidth;
 
 /**
  * Stateless controls for module and connected plugin pages. Pass the current value on each
@@ -80,7 +80,7 @@ public final class Controls {
     private static <A, P extends Enum<P> & Part<ControlState>> Node<A> caption(
             PartComponent<A, P, ControlState> p, P key, ControlState st, Text text, int ink) {
         return p.part(key, st, st.clickable(), Style.builder().textColor(ink).build(),
-                new Node.Label<>(text, null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS));
     }
 
     private static Style.Builder surface(Theme theme, boolean selected, boolean highlighted) {
@@ -112,7 +112,7 @@ public final class Controls {
         Style frame = body == null ? Style.builder().build() : p.resolve(scope, body, st, base.build());
         var type = PartComponent.inherit(Style.builder().textColor(ink), frame).build();
         var text = p.part(label, st, st.clickable(), type,
-                new Node.Label<>(st.name(), null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(st.name()).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(label, text);
         Node<A> content = body == ButtonPart.BODY && frame.width() == 0 ? text : centered(text);
         if (mark != null) {
@@ -120,7 +120,7 @@ public final class Controls {
             UiComponent<A> marker = local -> {
                 int needed = local.width(Text.plain(prefix + "…"), FontSize.BODY, false);
                 var symbol = Text.plain(needed > local.width() ? prefix.stripTrailing() : prefix);
-                return new Node.Label<>(symbol, null, null, null, Node.Overflow.ELLIPSIS);
+                return Node.<A>text(symbol).overflow(Node.Overflow.ELLIPSIS);
             };
             nodes.put(mark, p.part(mark, st, st.clickable(), type, marker));
             content = Node.row(0, nodes.get(mark), Node.flexible(text));
@@ -250,7 +250,7 @@ public final class Controls {
                     int color = cellInk(theme, enabled, enabled && selected);
                     var number = p.part(QuantityPart.NUMBER, st, active,
                             PartComponent.inherit(Style.builder().textColor(color), frame).build(),
-                            new Node.Label<>(Text.plain(caption), null, null, null, Node.Overflow.ELLIPSIS));
+                            Node.<A>text(Text.plain(caption)).overflow(Node.Overflow.ELLIPSIS));
                     var button = p.resolvedPart(QuantityPart.CELL, st, active, frame, number);
                     UiComponent<A> mark = quantityMark(p, st, active, theme, enabled && n <= value, selected);
                     numbers.add(Node.fill(p.target(target, click, number, Integer.toString(n), true)));
@@ -273,7 +273,7 @@ public final class Controls {
                                                PartComponent<A, QuantityPart, ControlState> p, long count, int min, int max) {
         int digits = Math.max(width(scope, min), width(scope, max));
         boolean custom = !plain && p.rearranges();
-        if (custom && count > (long) CONTENT_WIDTH * CONTENT_HEIGHT) {
+        if (custom && count > (long) contentWidth() * contentHeight()) {
             throw new IllegalArgumentException("quantityBar.CELL exceeds the number of pixels on a page");
         }
         if (!custom) {
@@ -288,7 +288,7 @@ public final class Controls {
         var markStyle = Style.builder().height(selected ? 4 : 2).radius(selected ? 2 : 1)
                 .marginTop(selected ? 0 : 1).marginBottom(selected ? 0 : 1).fill(color).build();
         return local -> p.resolvedPart(QuantityPart.TRACK, st, active,
-                p.graphic(local, QuantityPart.TRACK, st, markStyle.toBuilder().width(local.width()).build()), new Node.Space<>(0, 0));
+                p.graphic(local, QuantityPart.TRACK, st, markStyle.toBuilder().width(local.width()).build()), Node.space(0, 0));
     }
 
     /** Two-position switch. The action receives the opposite value.
@@ -312,7 +312,7 @@ public final class Controls {
                     var thumb = sized(parts, TogglePart.THUMB, state, knob);
                     var caption = parts.part(TogglePart.LABEL, state, enabled,
                             Style.builder().textColor(enabled ? theme.text() : theme.muted()).build(),
-                            new Node.Label<>(title, null, null, null, Node.Overflow.ELLIPSIS));
+                            Node.<A>text(title).overflow(Node.Overflow.ELLIPSIS));
                     Node<A> body = parts.arrange(scope, state, enabled, Map.of(TogglePart.TRACK, track,
                             TogglePart.THUMB, thumb, TogglePart.LABEL, caption), () -> {
                         int w = rail.width() + rail.marginLeft() + rail.marginRight();
@@ -321,8 +321,8 @@ public final class Controls {
                         int dx = rail.width() - knob.width() - knob.marginLeft() - knob.marginRight();
                         int dy = rail.height() - knob.height() - knob.marginTop() - knob.marginBottom();
                         if (dx < 0 || dy < 0) throw new IllegalArgumentException("toggle.THUMB exceeds toggle.TRACK");
-                        Node<A> slider = new Node.Stack<>(w, h, List.of(new Node.At<>(0, 0, track),
-                                new Node.At<>(rail.marginLeft() + (on ? dx : 0), rail.marginTop() + dy / 2, thumb)));
+                        Node<A> slider = Node.stack(w, h, List.of(Node.at(0, 0, track),
+                                Node.at(rail.marginLeft() + (on ? dx : 0), rail.marginTop() + dy / 2, thumb)));
                         return Node.row(4, slider, Node.fill(caption));
                     });
                     Text target = prefix(scope, binaryState(scope, true, on, false) + " ", title);
@@ -333,11 +333,11 @@ public final class Controls {
     private static <A> Node<A> sized(PartComponent<A, TogglePart, ToggleState> parts,
                                       TogglePart part, ToggleState state, Style style) {
         var node = parts.resolvedPart(part, state, state.enabled(), style.toBuilder().margin(0).build(),
-                new Node.Space<>(0, 0));
-        var bounds = new Node.Stack<>(style.width(), style.height(), List.of(new Node.At<>(0, 0, node)));
-        return new Node.Stack<>(style.width() + style.marginLeft() + style.marginRight(),
+                Node.space(0, 0));
+        var bounds = Node.stack(style.width(), style.height(), List.of(Node.at(0, 0, node)));
+        return Node.stack(style.width() + style.marginLeft() + style.marginRight(),
                 style.height() + style.marginTop() + style.marginBottom(),
-                List.of(new Node.At<>(style.marginLeft(), style.marginTop(), bounds)));
+                List.of(Node.at(style.marginLeft(), style.marginTop(), bounds)));
     }
 
     /** Independent check mark. The action receives the opposite value.
@@ -415,7 +415,7 @@ public final class Controls {
             boolean active, int destination, IntFunction<A> action, boolean stretch) {
         var st = ControlState.builder(title).enabled(action != null).clickable(active).value(destination).build();
         var style = surface(scope.theme(), false, false).textColor(cellInk(scope.theme(), active, false)).build();
-        Node<A> text = new Node.Label<>(symbol, null, null, null, Node.Overflow.ELLIPSIS);
+        Node<A> text = Node.<A>text(symbol).overflow(Node.Overflow.ELLIPSIS);
         Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)
                 : p.part(key, st, active, style, stretch ? centered(text) : text);
         if (!active) { return button; }
@@ -452,11 +452,11 @@ public final class Controls {
     }
 
     private static <A> Node<A> centered(Node<A> child) {
-        return new Node.Align<>(Node.Alignment.CENTER, Node.Alignment.CENTER, child);
+        return Node.align(Node.Alignment.CENTER, Node.Alignment.CENTER, child);
     }
 
     private static <A> Node<A> label(Text text, int color) {
-        return new Node.Label<>(text, FontSize.BODY, color, false, Node.Overflow.ELLIPSIS);
+        return Node.<A>text(text).size(FontSize.BODY).color(color).bold(false).overflow(Node.Overflow.ELLIPSIS);
     }
 
 

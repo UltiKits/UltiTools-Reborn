@@ -49,7 +49,7 @@ public final class Spinner<A> extends DataComponent<A, SpinnerPart, Text, Spinne
                         if (size < 8 || size != local.width())
                             throw new IllegalArgumentException("SpinnerPart.INDICATOR requires square content in [8, 162]");
                         return Shape.spinner().size(size)
-                                .color(Objects.requireNonNullElse(style.textColor(), scope.theme().accent())).build();
+                                .fill(Objects.requireNonNullElse(style.textColor(), scope.theme().accent())).build();
                     };
                     var node = parts.resolvedPart(SpinnerPart.INDICATOR, state, true, style, animation);
                     return parts.arrange(scope, state, true, java.util.Map.of(SpinnerPart.INDICATOR, node), () -> node);

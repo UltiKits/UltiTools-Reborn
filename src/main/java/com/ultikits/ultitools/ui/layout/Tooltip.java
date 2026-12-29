@@ -65,11 +65,11 @@ public final class Tooltip<A> extends DataComponent<A, TooltipPart, Text, Toolti
         var state = ItemState.builder(hint).build();
         var content = parts.part(TooltipPart.CONTENT, state, true, Style.builder().build(), child);
         var body = parts.arrange(scope, state, true, java.util.Map.of(TooltipPart.CONTENT, content), () -> content);
-        return new Node.Target<>(name, null, hint, null, body);
+        return Node.hover(name, hint, body);
     }
 
     @Override @ApiStatus.Experimental
     protected Node<A> defaultPlain(BuildScope scope) {
-        return new Node.Target<>(name, null, hint, null, child);
+        return Node.hover(name, hint, child);
     }
 }

@@ -13,7 +13,7 @@ class FormPageTest {
     private final TextInput note = TextInput.builder("note", Text.plain("留言")).build();
     private final SliderInput qty = SliderInput.builder("qty", title, 1, 40).step(1).build();
     private final Form form = Form.builder(title).input(note).input(qty).required(note, title).build();
-    private final BuildScope scope = new BuildScope(Theme.DARK, 288, Locale.CHINESE,
+    private final BuildScope scope = BuildScope.of(Theme.DARK, 288, Locale.CHINESE,
             (runs, _) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
             t -> ((Text.Literal) t).component());
 
@@ -102,14 +102,14 @@ class FormPageTest {
                         l.size().pixels());
                 default -> throw new AssertionError(command);
             };
-            assertTrue(r.x() >= 0 && r.y() >= 0 && r.x() + r.width() <= Layout.CONTENT_WIDTH
-                    && r.y() + r.height() <= drawing.height() && drawing.height() <= Layout.CONTENT_HEIGHT, r::toString);
+            assertTrue(r.x() >= 0 && r.y() >= 0 && r.x() + r.width() <= Layout.contentWidth()
+                    && r.y() + r.height() <= drawing.height() && drawing.height() <= Layout.contentHeight(), r::toString);
         }
         return drawing;
     }
 
     @Test void navigationRequiresConsent() {
-        var builder = FormPage.of(form, r -> "save").header(new Node.Target<>(title, "back", null, null, Node.text(title)), 20);
+        var builder = FormPage.of(form, r -> "save").header(Node.target(title, "back", Node.text(title)), 20);
         assertThrows(IllegalArgumentException.class, builder::build);
         assertDoesNotThrow(() -> builder.allowDiscardOnNavigation().build());
     }
@@ -126,7 +126,7 @@ class FormPageTest {
         assertThrows(IllegalArgumentException.class,
                 () -> root.checkDrawing(new Drawing<>(List.of(first), List.of(), 69)));
         assertThrows(IllegalArgumentException.class, () -> FormPage.of(form, r -> "save")
-                .header(Node.column(0, new Node.Target<>(title, "link", null, null, Node.text(title))), 24).build());
+                .header(Node.column(0, Node.target(title, "link", Node.text(title))), 24).build());
     }
 
     @Test void narrowCanvasAndLongLabel() {
@@ -135,7 +135,7 @@ class FormPageTest {
                 r -> r.get(longName)).build();
         assertTrue(draw(page).commands().stream().noneMatch(DrawCommand.Hit.class::isInstance));
         var root = (FormPage<String>) page.root();
-        assertThrows(IllegalArgumentException.class, () -> root.build(new BuildScope(
+        assertThrows(IllegalArgumentException.class, () -> root.build(BuildScope.of(
                 Theme.LIGHT, 80, Locale.ENGLISH, scope.measure(), scope.resolve())));
     }
 
@@ -171,7 +171,7 @@ class FormPageTest {
         assertTrue(controls(panel).stream().allMatch(c -> c.rect().width()==278 && c.rect().height()==20));
         assertEquals(List.of(28, 58, 88, 118), controls(panel).stream().map(c -> c.rect().y()).toList());
         var exact = draw(FormPage.of(fields.build(), r -> r).appearance(Layout.Appearance.FULL).header(Node.text(title), 27).build());
-        assertEquals(Layout.CONTENT_HEIGHT, exact.height());
+        assertEquals(Layout.contentHeight(), exact.height());
         var six = fields.input(ToggleInput.of("six", title, false)).build();
         assertTrue(assertThrows(IllegalArgumentException.class, () -> FormPage.of(six, r -> r).appearance(Layout.Appearance.FULL).build())
                 .getMessage().contains("six"));

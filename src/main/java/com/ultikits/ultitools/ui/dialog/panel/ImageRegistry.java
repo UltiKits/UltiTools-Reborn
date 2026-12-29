@@ -70,6 +70,10 @@ public final class ImageRegistry {
 
         Entry(String key, BiConsumer<Level, String> log) { this.key = key; this.log = log; }
 
+        void imageWarning(String name, String reason) {
+            if (warnings.add("image:" + name)) log.accept(Level.WARNING, "Dialog images for " + key + ": " + reason);
+        }
+
         void once(String reason) {
             if (warnings.add(reason)) log.accept(Level.WARNING, "Dialog images for " + key + ": " + reason);
         }

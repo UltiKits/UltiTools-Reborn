@@ -47,7 +47,7 @@ public final class LayoutRenderer {
     private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, int height, boolean outside) {
         var style = com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(height);
         if (outside) style.fill(scope.theme().surface()).border(scope.theme().border());
-        var slot = new Node.Stack<A>(288,height,List.of(new Node.At<>((288-width)/2,0,
+        var slot = Node.<A>stack(288,height,List.of(Node.at((288-width)/2,0,
                 Node.box(style.build(),node))));
         var drawing = Drawing.record(slot,scope,height);
         if (actions != null) {
@@ -251,7 +251,7 @@ public final class LayoutRenderer {
             // Rows -6 through 8 belong to the face. Padding begins at row 9.
             Node<?> face = root.submitFace();
             if (face instanceof Node.Label<?>)
-                face = new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
+                face = Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
             row.put(0,control(face,scope,null,108,15,false),0);
         } else {
             var tile = sprites.tile("leave/0",0);
@@ -335,8 +335,7 @@ public final class LayoutRenderer {
                 var r = image.rect();
                 int y = r.y()+shift;
                 var tile = images == null ? null : images.image(image.reference(),r,y%9);
-                if (tile == null) paint.box(new Box(r,scope.theme().surface(),scope.theme().border(),0,false));
-                else if (!Component.empty().equals(tile.glyph())) {
+                if (tile != null && !Component.empty().equals(tile.glyph())) {
                     paint.foreground(new Rect(r.x(),y,r.width(),r.height()),y/9,() -> {
                         rows[y/9].kind = "Image";
                         rows[y/9].put((r.x()-144)*4,tile.glyph(),0,(r.width()+1)*4,-(r.width()+1)*4);
@@ -404,8 +403,8 @@ public final class LayoutRenderer {
     }
 
     private void centered(LayoutRow row, Component value, BuildScope scope, FontSize size, int width, int color, int dy) {
-        var local = new BuildScope(scope.theme(),width,scope.locale(),fonts,t -> ((Text.Literal)t).component());
-        var node = new Node.Label<>(local.singleLine(Text.literal(value)),size,color,true,Node.Overflow.ELLIPSIS);
+        var local = BuildScope.of(scope.theme(),width,scope.locale(),fonts,t -> ((Text.Literal)t).component());
+        var node = Node.text(local.singleLine(Text.literal(value))).size(size).color(color).bold(true).overflow(Node.Overflow.ELLIPSIS);
         var label = Drawing.record(node,local,size.pixels());
         for (var c : label.commands()) if (c instanceof Line line) {
             int w = fonts.width(line.runs(),size);

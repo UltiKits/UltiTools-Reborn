@@ -33,7 +33,7 @@ class LayoutExamplesTest {
     void plainComponentsAndCrossAxisDefaults() {
         Node<String> label = Node.text(Text.plain("Name"));
         UiComponent<String> component = scope -> label;
-        var scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
+        var scope = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), Locale.ENGLISH,
                 (runs, size) -> 4, text -> ((Text.Literal) text).component());
         assertSame(label, component.buildPlain(scope));
         assertEquals(Node.Alignment.CENTER, assertInstanceOf(Node.Flow.class, Node.row(0, label)).crossAxis());
@@ -67,7 +67,7 @@ class LayoutExamplesTest {
         var inner = new Card<>(2, Controls.button(Text.plain("Invite Alex"), new Invite("Alex")));
         var outer = new Card<>(4, inner);
         Layout<Invite> page = Layout.<Invite>builder(Text.plain("Team")).root(outer).build();
-        var scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
+        var scope = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), Locale.ENGLISH,
                 (runs, size) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
                 text -> ((Text.Literal) text).component());
         assertSame(outer, page.root());

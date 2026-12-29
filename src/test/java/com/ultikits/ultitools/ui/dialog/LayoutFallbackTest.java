@@ -15,7 +15,7 @@ import static org.mockito.Mockito.*;
 
 class LayoutFallbackTest {
     private final Text title = Text.plain("Title");
-    private final BuildScope scope = new BuildScope(Theme.LIGHT, 288, Locale.CHINESE,
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT, 288, Locale.CHINESE,
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
 
     @Test void transparentImageKeepsItsAlternativeWithoutAPlate() {
@@ -35,7 +35,7 @@ class LayoutFallbackTest {
         assertEquals(title, page.options().getFirst().label());
     }
 
-    @Test void plainBuildIncludesFooterInOrderAndSkipsImages() {
+    @Test void plainBuildIncludesFooterInOrderAndImageAlternatives() {
         UiComponent<String> custom = new UiComponent<>() {
             @Override public Node<String> build(BuildScope unused) { throw new AssertionError(); }
             @Override public Node<String> buildPlain(BuildScope current) {
@@ -43,17 +43,17 @@ class LayoutFallbackTest {
             }
         };
         var longLine = Text.plain("abc".repeat(200));
-        var layout = Layout.<String>builder(title).root(Node.column(0, custom, new Node.Image<>("path", 9, 9),
+        var layout = Layout.<String>builder(title).root(Node.column(0, custom, Node.image("path", 9, 9, Text.plain("path")),
                 Node.row(0, Node.text(longLine), Controls.button(Text.plain("保存"), "save"))))
                 .footer(Node.column(0, Node.text(title), Controls.button(title, "save"))).build();
         var page = (Choice<?>) LayoutFallback.pages(layout, scope).getFirst();
-        assertEquals(List.of(Text.plain("zh"), longLine, title), page.body());
+        assertEquals(List.of(Text.plain("zh"), Text.plain("path"), longLine, title), page.body());
         assertEquals(List.of(Text.plain("保存"), title), page.options().stream().map(ChoiceOption::label).toList());
     }
 
     @Test void nativeControlNeedsAnExplicitAlternative() {
         var input = ToggleInput.of("test", title, true);
-        var builder = Layout.<FormResponse>builder(title).root(new Node.NativeControl<>(input, 20, 20));
+        var builder = Layout.<FormResponse>builder(title).root(Node.nativeControl(input, 20, 20));
         assertThrows(IllegalArgumentException.class, () -> LayoutFallback.pages(builder.build(), scope));
         var form = Form.builder(title).input(input).build();
         assertSame(form, LayoutFallback.pages(builder.fallback(form).build(), scope).getFirst());
@@ -99,12 +99,9 @@ class LayoutFallbackTest {
     }
     @Test void nestedActionsAndHintsSurvive() {
         var root = Node.<String>column(0,
-                new Node.Target<>(Text.plain("Open Alex"), "open", null, null,
-                        Node.row(0, Node.text(Text.plain("Alex, level 12")), Controls.button(Text.plain("Remove"), "remove"))),
-                new Node.Target<>(Text.plain("Buy sword"), "buy", null, null,
-                        Node.column(0, Node.text(Text.plain("Iron sword")), Node.text(Text.plain("250 coins")))),
-                new Node.Target<>(Text.plain("Capacity"), null, Text.plain("12 of 20"), null,
-                        new Node.Image<>("icon", 8, 8)));
+                Node.target(Text.plain("Open Alex"), "open", Node.row(0, Node.text(Text.plain("Alex, level 12")), Controls.button(Text.plain("Remove"), "remove"))),
+                Node.target(Text.plain("Buy sword"), "buy", Node.column(0, Node.text(Text.plain("Iron sword")), Node.text(Text.plain("250 coins")))),
+                Node.hover(Text.plain("Capacity"), Text.plain("12 of 20"), Node.image("icon", 8, 8, Text.plain("Capacity"))));
         var page = (Choice<?>) LayoutFallback.pages(Layout.<String>builder(title).root(root).build(), scope).getFirst();
         assertEquals(List.of(Text.plain("Open Alex"), Text.plain("Remove"), Text.plain("Buy sword")),
                 page.options().stream().map(ChoiceOption::label).toList());
@@ -122,10 +119,10 @@ class LayoutFallbackTest {
         var red = Component.text("VIP", net.kyori.adventure.text.format.NamedTextColor.RED);
         var blue = Component.text("说明", net.kyori.adventure.text.format.NamedTextColor.BLUE);
         var root = Node.<String>column(0,
-                new Node.Target<>(Text.plain("Steve"), "row", null, null, Node.text(Text.plain("* Steve | 12 |\nOnline"))),
-                new Node.Target<>(Text.plain("VIP"), "card", null, null, Node.column(0,
+                Node.target(Text.plain("Steve"), "row", Node.text(Text.plain("* Steve | 12 |\nOnline"))),
+                Node.target(Text.plain("VIP"), "card", Node.column(0,
                         Node.text(Text.plain("[x]")), Node.text(Text.literal(red)), Node.text(Text.literal(blue)))),
-                new Node.Target<>(Text.plain("关闭"), "close", Text.literal(red), null, Node.text(Text.plain("×"))));
+                Node.target(Text.plain("关闭"), "close", Node.text(Text.plain("×"))).hint(Text.literal(red)));
         var options = ((Choice<?>) LayoutFallback.pages(Layout.<String>builder(title).root(root).build(), scope)
                 .getFirst()).options();
         assertEquals("* Steve | 12 | Online", plain(options.getFirst().label()));

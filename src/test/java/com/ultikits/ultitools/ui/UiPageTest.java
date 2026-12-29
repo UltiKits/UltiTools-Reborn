@@ -688,7 +688,7 @@ class UiPageTest implements DialogPresenter {
         var session = UiPage.of(1).view(i -> Confirm.builder(title).build()).onAsync((i, yes) -> pending).show(ui, player);
         tick();
         var layout = Layout.<String>builder(title).root(Node.column(0, java.util.Collections.nCopies(9, Node.text(title)))).build();
-        var scope = new BuildScope(Theme.LIGHT, 288, java.util.Locale.US, (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
+        var scope = BuildScope.of(Theme.LIGHT, 288, java.util.Locale.US, (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
         LayoutFallback.show(backend, session, layout, new AtomicReference<>(() -> {}), ignored -> {},
                 mock(UiBackend.BackendCallbacks.class), null, scope, UiPage.Labels.DEFAULT);
         renderer = mock(DialogPresenter.class);

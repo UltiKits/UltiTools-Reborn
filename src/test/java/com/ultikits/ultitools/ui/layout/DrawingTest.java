@@ -24,10 +24,10 @@ class DrawingTest {
         return ((DrawCommand.Line) command).runs().stream().map(DrawCommand.Run::text).collect(Collectors.joining());
     }
     private static BuildScope scope(int width) {
-        return new BuildScope(Theme.LIGHT, width, Locale.ENGLISH, FIXED, DrawingTest::resolve);
+        return BuildScope.of(Theme.LIGHT, width, Locale.ENGLISH, FIXED, DrawingTest::resolve);
     }
     private static Node<String> target(String value, int w, int h) {
-        return new Node.Target<>(NAME, value, null, value, new Node.Space<>(w, h));
+        return Node.target(NAME, value, Node.space(w, h)).key(value);
     }
     private static List<DrawCommand.Hit> hits(Drawing<?> frame) {
         return frame.commands().stream().filter(DrawCommand.Hit.class::isInstance)
@@ -57,7 +57,7 @@ class DrawingTest {
     }
 
     @Test void flexibleChildrenKeepHitBoundsAndRespectDisabledParts() {
-        var row = Node.row(1, Node.flexible(target("click", 3, 4)), new Node.Space<String>(2, 4));
+        var row = Node.row(1, Node.flexible(target("click", 3, 4)), Node.<String>space(2, 4));
         assertEquals(new Rect(0, 0, 3, 4), hits(Drawing.record(row, scope(20), 8)).getFirst().rect());
         var disabled = Controls.<String>button(NAME, null).render(ButtonPart.BODY, ctx -> row);
         assertTrue(Drawing.record(disabled, scope(100), 30).actions().isEmpty());
@@ -69,8 +69,8 @@ class DrawingTest {
                 result.commands().stream().map(DrawingTest::lineText).toList());
     }
     @Test void flipsPopupAndBlocksDismissBelowContent() {
-        var overlay = new Node.Overlay<>(target("anchor", 5, 3), target("item", 10, 6), NAME, "close");
-        var stack = new Node.Stack<>(20, 12, List.of(new Node.At<>(15, 9, overlay)));
+        var overlay = Node.overlay(target("anchor", 5, 3), target("item", 10, 6), NAME, "close");
+        var stack = Node.stack(20, 12, List.of(Node.at(15, 9, overlay)));
         var result = Drawing.record(stack, scope(20), 12);
         assertEquals(List.of("anchor", "close", "item"), result.actions());
         var regions = hits(result);
@@ -89,9 +89,9 @@ class DrawingTest {
         var head = UiIcon.head(new UUID(0, 42));
         for (int size : List.of(0, 7, 9, 15, 17)) {
             assertTrue(assertThrows(IllegalArgumentException.class,
-                    () -> new Node.Icon<>(head, size)).getMessage().contains("size"));
+                    () -> Node.icon(head, size)).getMessage().contains("size"));
         }
-        var result = Drawing.record(Node.row(0, new Node.Icon<>(head, 16), new Node.Icon<>(head, 8)), scope(24), 16);
+        var result = Drawing.record(Node.row(0, Node.icon(head, 16), Node.icon(head, 8)), scope(24), 16);
         assertEquals(List.of(new DrawCommand.Icon(head, 0, 0, 16), new DrawCommand.Icon(head, 16, 4, 8)),
                 result.commands());
     }
@@ -99,10 +99,10 @@ class DrawingTest {
     @Test void targetsUseBoxBoundsWithoutMarginsButSiblingsKeepTheirSpacing() {
         var style = Style.builder().width(20).height(9).padding(2)
                 .marginLeft(3).marginRight(7).marginTop(4).marginBottom(6).build();
-        var box = Node.box(style, new Node.Space<String>(2, 2));
+        var box = Node.box(style, Node.<String>space(2, 2));
         UiComponent<String> component = ignored -> box;
-        var click = new Node.Target<>(NAME, "go", null, "go", box);
-        var hover = new Node.Target<>(NAME, null, NAME, null, component);
+        var click = Node.target(NAME, "go", box).key("go");
+        var hover = Node.hover(NAME, NAME, component);
         var result = Drawing.record(Node.row(1, click, hover), scope(61), 30);
         assertEquals(19, result.height());
         assertEquals(List.of(new Rect(3, 4, 20, 9), new Rect(34, 4, 20, 9)),
@@ -112,22 +112,22 @@ class DrawingTest {
 
     @Test void alignmentUsesThePaddedMinimumWithoutForcingTheMaximum() {
         var style = Style.builder().minHeight(60).maxHeight(90).paddingTop(4).paddingBottom(6).build();
-        UiComponent<String> centered = ignored -> new Node.Align<>(Node.Alignment.START,
+        UiComponent<String> centered = ignored -> Node.align(Node.Alignment.START,
                 Node.Alignment.CENTER, target("inner", 8, 10));
-        var content = new Node.Target<>(NAME, "outer", null, null, centered);
+        var content = Node.target(NAME, "outer", centered);
         var drawing = Drawing.record(Node.box(style, content), scope(20), 100);
         assertEquals(60, drawing.height());
         assertEquals(List.of(new Rect(0, 4, 20, 50), new Rect(0, 24, 8, 10)),
                 hits(drawing).stream().map(DrawCommand.Hit::rect).toList());
 
-        var taller = new Node.Align<>(Node.Alignment.START, Node.Alignment.END, target("tall", 8, 70));
+        var taller = Node.align(Node.Alignment.START, Node.Alignment.END, target("tall", 8, 70));
         var wrapped = Drawing.record(Node.box(style, taller), scope(20), 100);
         assertEquals(80, wrapped.height());
         assertEquals(new Rect(0, 4, 8, 70), hits(wrapped).getFirst().rect());
     }
 
     @Test void panelShrinksAroundAlignedContentUnlessGivenVerticalFill() {
-        var aligned = new Node.Align<>(Node.Alignment.END, Node.Alignment.CENTER, target("next", 4, 4));
+        var aligned = Node.align(Node.Alignment.END, Node.Alignment.CENTER, target("next", 4, 4));
         var builder = Layout.<String>builder(NAME).root(aligned).footer(target("back", 8, 8));
         var panel = draw(builder.build());
         assertEquals(30, panel.height());
@@ -140,7 +140,7 @@ class DrawingTest {
     }
 
     @Test void popupExtendsShortPanelAndPaintsAfterFooter() {
-        var layer = new Node.Overlay<>(target("anchor", 8, 4), target("item", 16, 20), NAME, "dismiss");
+        var layer = Node.overlay(target("anchor", 8, 4), target("item", 16, 20), NAME, "dismiss");
         var result = draw(Layout.<String>builder(NAME).root(layer).footer(target("back", 9, 6)).build());
         assertEquals(List.of("anchor", "back", "dismiss", "item"), result.actions());
         assertEquals(38, result.height());
@@ -176,17 +176,17 @@ class DrawingTest {
     }
 
     @Test void invalidArgumentsIdentifyFields() {
-        var space = new Node.Space<String>(1, 1);
+        var space = Node.<String>space(1, 1);
         assertTrue(assertThrows(IllegalStateException.class, () -> Layout.builder(NAME).build())
                 .getMessage().contains("root"));
         for (var value : List.of(Duration.ofNanos(-1), Duration.ofMillis(400).plusNanos(1))) {
             fails(() -> Layout.<String>builder(NAME).root(space).fadeIn(value).build(), "fadeIn");
         }
-        fails(() -> new Node.Space<>(-1, 0), "width");
-        fails(() -> new Node.Image<>("a", 1, -1), "height");
-        fails(() -> new Node.At<>(0, -1, space), "y");
+        fails(() -> Node.space(-1, 0), "width");
+        fails(() -> Node.image("a", 1, -1, Text.plain("a")), "height");
+        fails(() -> Node.at(0, -1, space), "y");
         fails(() -> Style.builder().padding(-1).build(), "padding");
-        fails(() -> new Node.Fill<>(0, space), "weight");
+        fails(() -> Node.fill(space).weight(0), "weight");
         fails(() -> Node.grid(0, 1, space), "columns");
         fails(() -> Node.row(-1, space), "gap");
         fails(() -> Drawing.record(Node.fill(space), scope(10), 10), "Fill", "bounded");
@@ -199,7 +199,7 @@ class DrawingTest {
     @Test void reportsBadComponentAndPathWithoutStackOverflow() {
         record Badge(int w) implements UiComponent<String> {
             @Override
-            public Node<String> build(BuildScope scope) { return new Node.Space<>(w, 1); }
+            public Node<String> build(BuildScope scope) { return Node.space(w, 1); }
         }
         record Loop(boolean next) implements UiComponent<String> {
             @Override
@@ -218,7 +218,7 @@ class DrawingTest {
         var result = Drawing.record(text, scope(20), 48);
         assertEquals(List.of("hi", "world", "abcde", "fgh😀", "中文中文中", "文"),
                 result.commands().stream().map(DrawingTest::lineText).toList());
-        var label = new Node.Label<>(Text.plain("😀😀😀😀"), FontSize.SMALL, 123, true, Node.Overflow.ELLIPSIS);
+        var label = Node.<String>text(Text.plain("😀😀😀😀")).size(FontSize.SMALL).color(123).bold(true).overflow(Node.Overflow.ELLIPSIS);
         assertEquals(List.of(new DrawCommand.Line(List.of(new DrawCommand.Run("😀😀…", 123, true)), 0, 0, FontSize.SMALL)),
                 Drawing.record(label, scope(12), 7).commands().stream().filter(DrawCommand.Line.class::isInstance).toList());
         fails(() -> Drawing.record(label, scope(3), 7), "ellipsis", "4", "3");
@@ -239,8 +239,8 @@ class DrawingTest {
 
     @Test void weightedFillsLeaveNoHolesAndDoNotOverflowIntegerArithmetic() {
         UiComponent<String> part = s -> target("part", s.width(), 4);
-        var row = Node.row(0, new Node.Fill<>(1_000_000_000, part), new Node.Fill<>(2_000_000_000, part));
-        for (int width = 1; width <= Layout.CONTENT_WIDTH; width++) {
+        var row = Node.row(0, Node.fill(part).weight(1_000_000_000), Node.fill(part).weight(2_000_000_000));
+        for (int width = 1; width <= Layout.contentWidth(); width++) {
             var regions = hits(Drawing.record(row, scope(width), 4));
             int first = width - 2 * width / 3;
             assertEquals(new Rect(0, 0, first, 4), regions.getFirst().rect());
@@ -249,21 +249,21 @@ class DrawingTest {
     }
 
     @Test void stackKeepsPaintOrderAndRejectsOverflowAtOffset() {
-        var base = new Node.At<>(0, 0, target("base", 10, 8));
-        var top = new Node.At<>(2, 1, target("top", 8, 7));
-        var stack = new Node.Stack<>(10, 8, List.of(base, top));
+        var base = Node.at(0, 0, target("base", 10, 8));
+        var top = Node.at(2, 1, target("top", 8, 7));
+        var stack = Node.stack(10, 8, List.of(base, top));
         var result = Drawing.record(stack, scope(10), 8);
         assertEquals(List.of("base", "top"), result.actions());
         assertEquals(1, hits(result).getLast().actionId());
         assertEquals(new Rect(2, 1, 8, 7), hits(result).getLast().rect());
-        fails(() -> Drawing.record(new Node.Stack<>(9, 8, List.of(top)), scope(10), 8),
+        fails(() -> Drawing.record(Node.stack(9, 8, List.of(top)), scope(10), 8),
                 "Stack[0]", "width", "8", "7");
     }
 
     @Test void overlayRejectsInsufficientRoomDuplicatesAndNativeControls() {
-        var overlay = new Node.Overlay<>(target("anchor", 2, 2), target("item", 7, 5), NAME, "dismiss");
-        var control = new Node.NativeControl<String>(ToggleInput.of("on", NAME, true), 2, 2);
-        var middle = new Node.Stack<>(10, 10, List.of(new Node.At<>(4, 4, overlay)));
+        var overlay = Node.overlay(target("anchor", 2, 2), target("item", 7, 5), NAME, "dismiss");
+        var control = Node.<String>nativeControl(ToggleInput.of("on", NAME, true), 2, 2);
+        var middle = Node.stack(10, 10, List.of(Node.at(4, 4, overlay)));
         fails(() -> Drawing.record(middle, scope(10), 10), "popup", "width", "7", "6");
         fails(() -> Drawing.record(middle, scope(12), 10), "popup", "height", "5", "4");
         fails(() -> Drawing.record(Node.row(0, overlay, overlay), scope(12), 10), "only one Overlay");
@@ -275,9 +275,9 @@ class DrawingTest {
         var input = ToggleInput.of("on", NAME, true);
         var head = UiIcon.head(new UUID(0, 1));
         var hint = Text.plain("More");
-        var row = Node.<String>row(1, new Node.Icon<>(head, 8), new Node.Sprite<>("tick", 4, 4, 123),
-                new Node.Image<>("cloud", 4, 4), new Node.NativeControl<>(input, 10, 8),
-                new Node.Target<>(NAME, "open", hint, "entry", Node.text(NAME)));
+        var row = Node.<String>row(1, Node.icon(head, 8), Node.sprite("tick", 4, 4, 123),
+                Node.image("cloud", 4, 4, Text.plain("cloud")), Node.nativeControl(input, 10, 8),
+                Node.target(NAME, "open", Node.text(NAME)).hint(hint).key("entry"));
         var style = Style.builder().padding(2).fill(12).border(34).radius(2).shadow(true).build();
         var result = Drawing.record(Node.box(style, row), scope(50), 12);
         assertEquals(List.of(new DrawCommand.Box(new Rect(0, 0, 50, 12), 12, 34, 2, true),
@@ -292,12 +292,12 @@ class DrawingTest {
     }
 
     private static Node<String> clipped(String value) {
-        return new Node.Label<>(Text.plain(value), FontSize.BODY, null, false, Node.Overflow.ELLIPSIS);
+        return Node.<String>text(Text.plain(value)).size(FontSize.BODY).bold(false).overflow(Node.Overflow.ELLIPSIS);
     }
 
     @Test void targetMergesTruncatedLabelsBeforeAuthoredHint() {
         var content = Node.column(0, clipped("Monday"), clipped("ok"), clipped("Tuesday"));
-        var target = new Node.Target<>(NAME, "show", Text.plain("Pick"), "week", content);
+        var target = Node.target(NAME, "show", content).hint(Text.plain("Pick")).key("week");
         var frame = Drawing.record(target, scope(12), 24);
         assertEquals(List.of(new DrawCommand.Hit(new Rect(0, 0, 12, 24), 0, NAME,
                 Text.plain("Monday\nTuesday\nPick"), "week")), hits(frame));
@@ -319,9 +319,9 @@ class DrawingTest {
     }
 
     @Test void automaticHintsYieldToClicksWithinTheirLayerAndStayBehindPopup() {
-        var stack = new Node.Stack<>(12, 8, List.of(new Node.At<>(0, 0, target("go", 12, 8)),
-                new Node.At<>(0, 0, clipped("Monday"))));
-        var page = new Node.Overlay<>(stack, clipped("Tuesday"), NAME, "close");
+        var stack = Node.stack(12, 8, List.of(Node.at(0, 0, target("go", 12, 8)),
+                Node.at(0, 0, clipped("Monday"))));
+        var page = Node.overlay(stack, clipped("Tuesday"), NAME, "close");
         var regions = hits(Drawing.record(page, scope(12), 16));
         assertEquals(5, regions.size());
         assertEquals(Text.plain("Monday"), regions.get(0).hint());
@@ -334,15 +334,15 @@ class DrawingTest {
     }
 
     @Test void nestedTargetsKeepSeparateHints() {
-        var inner = new Node.Target<>(NAME, "in", null, null, clipped("inner"));
-        var outer = new Node.Target<>(NAME, "out", null, null, Node.column(0, inner, clipped("outer")));
+        var inner = Node.target(NAME, "in", clipped("inner"));
+        var outer = Node.target(NAME, "out", Node.column(0, inner, clipped("outer")));
         var regions = hits(Drawing.record(outer, scope(12), 16));
         assertEquals(Text.plain("outer"), regions.getFirst().hint());
         assertEquals(Text.plain("inner"), regions.getLast().hint());
     }
 
     private static List<String> wrap(String text, int chars, Locale locale) {
-        var scope = new BuildScope(Theme.LIGHT, chars, locale, UTF16, DrawingTest::resolve);
+        var scope = BuildScope.of(Theme.LIGHT, chars, locale, UTF16, DrawingTest::resolve);
         return Drawing.record(Node.text(Text.plain(text)), scope, 80).commands().stream()
                 .map(DrawingTest::lineText).toList();
     }
@@ -357,7 +357,7 @@ class DrawingTest {
 
     @Test void neverSplitsSurrogatesEvenWhenHalfWouldFit() {
         assertEquals(List.of("😀", "😀", "😀"), wrap("😀😀😀", 3, Locale.ENGLISH));
-        var scope = new BuildScope(Theme.LIGHT, 4, Locale.ENGLISH, UTF16, DrawingTest::resolve);
+        var scope = BuildScope.of(Theme.LIGHT, 4, Locale.ENGLISH, UTF16, DrawingTest::resolve);
         var frame = Drawing.record(clipped("😀😀😀"), scope, 8);
         assertEquals("😀…", lineText(frame.commands().getLast()));
     }
@@ -366,8 +366,8 @@ class DrawingTest {
         int argb = 0xFF112233;
         fails(() -> Style.builder().border(argb).build(), "border", "0xRRGGBB");
         fails(() -> Style.builder().fill(0x01000000).build(), "fill", "0xRRGGBB");
-        fails(() -> new Node.Sprite<>("plate/1", 1, 1, argb), "tint", "0xRRGGBB");
-        fails(() -> new Node.Label<>(NAME, FontSize.BODY, argb, true, Node.Overflow.WRAP), "color", "0xRRGGBB");
+        fails(() -> Node.sprite("plate/1", 1, 1, argb), "tint", "0xRRGGBB");
+        fails(() -> Node.<String>text(NAME).size(FontSize.BODY).color(argb).bold(true), "color", "0xRRGGBB");
         fails(() -> Theme.builder().info(argb).build(), "info", "0xRRGGBB");
         assertEquals(NAME, ((Node.Target<String>) Controls.button(NAME, "open").build(scope(100))).name());
         fails(() -> Drawing.record(Controls.button(NAME, "open"), scope(4), 8), "button.BODY");

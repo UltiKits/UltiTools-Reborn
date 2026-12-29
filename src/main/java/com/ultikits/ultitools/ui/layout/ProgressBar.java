@@ -58,17 +58,17 @@ public final class ProgressBar<A> extends DataComponent<A, ProgressBarPart, Doub
         var track = parts.graphic(scope, ProgressBarPart.TRACK, state, strip(scope.width(), 6, scope.theme().border()));
         int filled = pixels(fraction, track.width());
         var nodes = new java.util.EnumMap<ProgressBarPart, Node<A>>(ProgressBarPart.class);
-        nodes.put(ProgressBarPart.TRACK, parts.resolvedPart(ProgressBarPart.TRACK, state, true, track, new Node.Space<>(0, 0)));
+        nodes.put(ProgressBarPart.TRACK, parts.resolvedPart(ProgressBarPart.TRACK, state, true, track, Node.space(0, 0)));
         if (filled > 0) {
             var fill = parts.graphic(scope, ProgressBarPart.FILL, state, strip(filled, track.height(), scope.theme().accent()));
             if (fill.width() == filled) fill = fill.toBuilder().width(Math.max(0, filled - fill.marginLeft() - fill.marginRight())).build();
-            nodes.put(ProgressBarPart.FILL, parts.resolvedPart(ProgressBarPart.FILL, state, true, fill, new Node.Space<>(0, 0)));
+            nodes.put(ProgressBarPart.FILL, parts.resolvedPart(ProgressBarPart.FILL, state, true, fill, Node.space(0, 0)));
         }
         return parts.arrange(scope, state, true, nodes, () -> {
             List<Node.At<A>> layers = new ArrayList<>();
-            layers.add(new Node.At<>(0, 0, nodes.get(ProgressBarPart.TRACK)));
-            if (filled > 0) layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), nodes.get(ProgressBarPart.FILL)));
-            return new Node.Stack<>(track.width() + track.marginLeft() + track.marginRight(),
+            layers.add(Node.at(0, 0, nodes.get(ProgressBarPart.TRACK)));
+            if (filled > 0) layers.add(Node.at(track.marginLeft(), track.marginTop(), nodes.get(ProgressBarPart.FILL)));
+            return Node.stack(track.width() + track.marginLeft() + track.marginRight(),
                     track.height() + track.marginTop() + track.marginBottom(), layers);
         });
     }

@@ -90,7 +90,7 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
                 var style = parts.resolve(local, BarChartPart.LABEL, state,
                         Style.builder().width(Math.max(minimum, available)).marginRight(4).build());
                 var label = parts.resolvedPart(BarChartPart.LABEL, state, true, style.toBuilder().textColor(null).build(),
-                        new Node.Label<>(local.singleLine(bar.label), null, style.textColor(), null, Node.Overflow.ELLIPSIS));
+                        Node.<A>text(local.singleLine(bar.label)).color(style.textColor()).overflow(Node.Overflow.ELLIPSIS));
                 var value = parts.part(BarChartPart.VALUE, state, true, Style.builder().build(), Node.text(number));
                 nodes.put(BarChartPart.LABEL, label);
                 nodes.put(BarChartPart.VALUE, value);
@@ -98,20 +98,20 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
                         .radius(2).fill(local.theme().border()).marginTop(2).build());
                 int pixels = ProgressBar.pixels((double) bar.value / max, track.width());
                 var layers = new ArrayList<Node.At<A>>();
-                var base = parts.resolvedPart(BarChartPart.TRACK, state, true, track, new Node.Space<>(0, 0));
+                var base = parts.resolvedPart(BarChartPart.TRACK, state, true, track, Node.space(0, 0));
                 nodes.put(BarChartPart.TRACK, base);
-                layers.add(new Node.At<>(0, 0, base));
+                layers.add(Node.at(0, 0, base));
                 if (pixels > 0) {
                     var barStyle = parts.graphic(local, BarChartPart.BAR, state, Style.builder().width(pixels).height(track.height())
                             .radius(Math.min(2, pixels / 2)).fill(local.theme().accent()).build());
                     if (barStyle.width() == pixels) barStyle = barStyle.toBuilder()
                             .width(Math.max(0, pixels - barStyle.marginLeft() - barStyle.marginRight())).build();
-                    var fill = parts.resolvedPart(BarChartPart.BAR, state, true, barStyle, new Node.Space<>(0, 0));
+                    var fill = parts.resolvedPart(BarChartPart.BAR, state, true, barStyle, Node.space(0, 0));
                     nodes.put(BarChartPart.BAR, fill);
-                    layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), fill));
+                    layers.add(Node.at(track.marginLeft(), track.marginTop(), fill));
                 }
                 return parts.arrange(local, state, true, nodes, () -> Node.column(0, Node.row(0, label, value),
-                        new Node.Stack<>(track.width() + track.marginLeft() + track.marginRight(),
+                        Node.stack(track.width() + track.marginLeft() + track.marginRight(),
                                 track.height() + track.marginTop() + track.marginBottom(), layers)));
             });
         }

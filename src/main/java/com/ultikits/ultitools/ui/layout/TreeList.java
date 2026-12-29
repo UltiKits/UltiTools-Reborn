@@ -211,7 +211,8 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
                     : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
             if (plain) {
                 Node<A> text = Node.text(name);
-                nodes.add(entry.action() == null && entry.hint == null ? text : new Node.Target<>(name, entry.action(), entry.hint, entry.key, text));
+                nodes.add(entry.action() == null && entry.hint == null ? text :
+                        entry.action() == null ? Node.hover(name, entry.hint, text).key(entry.key) : Node.target(name, entry.action(), text).hint(entry.hint).key(entry.key));
             } else {
                 int index = nodes.size();
                 UiComponent<A> item = local -> packedRow(local, parts, row, index, chosen, marker, label, name);
@@ -255,7 +256,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
         boolean clipped = scope.width(label, font, bold) > available;
         Text visible = clipped ? shorten(scope, label, font, bold, available) : label;
         var text = parts.resolvedPart(TreeListPart.LABEL, state, state.enabled(), style,
-                new Node.Label<>(visible, null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(visible).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(TreeListPart.LABEL, text);
         line.add(Node.fill(text));
         var body = parts.resolvedPart(TreeListPart.ROW, state, state.enabled(), frame, Node.row(0, line));
@@ -264,7 +265,8 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
                 inner -> parts.resolvedPart(TreeListPart.ROW, state, state.clickable(), frame, inner), () -> body);
         Text hint = row.entry.hint != null ? row.entry.hint : clipped ? name : null;
         return !state.enabled() && hint == null ? child
-                : new Node.Target<>(name, row.entry.action(), hint, row.entry.key, child);
+                : !state.enabled() ? Node.hover(name, hint, child).key(row.entry.key)
+                : Node.target(name, row.entry.action(), child).hint(hint).key(row.entry.key);
     }
 
     private Style rowStyle(BuildScope scope, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts,

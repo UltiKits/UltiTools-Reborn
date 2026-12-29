@@ -127,8 +127,8 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Chart<A> lineWidth(int pixels) {
-        if (kind != Kind.LINE || pixels < 1 || pixels > Layout.CONTENT_HEIGHT)
-            throw new IllegalArgumentException("Chart.lineWidth requires a line chart and 1.." + Layout.CONTENT_HEIGHT + " pixels");
+        if (kind != Kind.LINE || pixels < 1 || pixels > Layout.contentHeight())
+            throw new IllegalArgumentException("Chart.lineWidth requires a line chart and 1.." + Layout.contentHeight() + " pixels");
         return new Chart<A>(kind, data, pixels, null).copy(edits);
     }
 
@@ -137,8 +137,8 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Chart<A> innerDiameter(int pixels) {
-        if (kind != Kind.RING || pixels < 0 || pixels >= Layout.CONTENT_HEIGHT)
-            throw new IllegalArgumentException("Chart.innerDiameter requires a ring and 0.." + (Layout.CONTENT_HEIGHT - 1) + " pixels");
+        if (kind != Kind.RING || pixels < 0 || pixels >= Layout.contentHeight())
+            throw new IllegalArgumentException("Chart.innerDiameter requires a ring and 0.." + (Layout.contentHeight() - 1) + " pixels");
         return new Chart<A>(kind, data, 1, pixels).copy(edits);
     }
 
@@ -169,7 +169,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
         var state = state(index);
         var frame = parts.resolve(scope, ChartPart.LEGEND, state, Style.builder().fontSize(FontSize.SMALL).build());
         Node<A> child = parts.part(ChartPart.LABEL, state, true, PartComponent.inherit(Style.builder().bold(false), frame).build(),
-                new Node.Label<>(visible, null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(visible).overflow(Node.Overflow.ELLIPSIS));
         if (legend) child = Node.row(0, marker(parts, state, marker), Node.fill(child));
         child = parts.resolvedPart(ChartPart.LEGEND, state, true, frame, child);
         // When even the figures overflow, the engine supplies the original styled line on hover.
@@ -268,10 +268,10 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     }
 
     private Node<A> hover(Text hint, Node<A> child) {
-        return new Node.Target<>(hint, null, hint, null, child);
+        return Node.hover(hint, hint, child);
     }
 
-    private Node<A> dot(int color) { return Shape.circle().size(4).color(color).build(); }
+    private Node<A> dot(int color) { return Shape.circle().size(4).fill(color).build(); }
 
     private Node<A> plot(BuildScope scope, PartComponent<A, ChartPart, ItemState<Entry>> parts, Style style) {
         var layers = new ArrayList<Node.At<A>>();
@@ -292,11 +292,11 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
             x = 2 + (int) Math.round((x - 2) * (width - 4.0) / 166);
             y = 2 + (int) Math.round((y - 2) * (height - 4.0) / 70);
             line.point(x, y);
-            points.add(new Node.At<>(x-2, y-2, hover(detail(scope, entry), marker(parts, state(i), tint(scope, parts, i, false)))));
+            points.add(Node.at(x-2, y-2, hover(detail(scope, entry), marker(parts, state(i), tint(scope, parts, i, false)))));
         }
-        if (points.size() > 1) layers.add(new Node.At<>(0, 0, line.build()));
+        if (points.size() > 1) layers.add(Node.at(0, 0, line.build()));
         layers.addAll(points);
-        return new Node.Stack<>(width, height, layers);
+        return Node.stack(width, height, layers);
     }
 
     private Node<A> circle(BuildScope scope, PartComponent<A, ChartPart, ItemState<Entry>> parts, Style style) {
@@ -319,7 +319,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
             if (start < end) {
                 var arc = kind == Kind.PIE ? Shape.sector() : Shape.ring().innerDiameter(hole);
                 arcs.add(new Arc<>(entry.color, arc.size(size).start(start).sweep(end-start)
-                        .color(Objects.requireNonNullElse(marker.textColor(), entry.color)).build()));
+                        .fill(Objects.requireNonNullElse(marker.textColor(), entry.color)).build()));
                 start = end;
             }
             int index = legend.size();
@@ -328,7 +328,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
         }
         var layers = new ArrayList<Node.At<A>>();
         arcs.sort(Comparator.comparingInt(Arc::order));
-        arcs.forEach(s -> layers.add(new Node.At<>(0, 0, s.shape())));
+        arcs.forEach(s -> layers.add(Node.at(0, 0, s.shape())));
         addArcHints(layers, hints, size, hole);
         return arrangeCircle(scope, parts, style, size, layers, legend);
     }
@@ -341,7 +341,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
             for (int x = 0; x <= size; x++) {
                 Text next = sample(hints, x - (size - 1) / 2.0, y + (band - size) / 2.0, size, hole);
                 if (current != next) {
-                    if (current != null) layers.add(new Node.At<>(left, y, hover(current, new Node.Space<>(x-left, band))));
+                    if (current != null) layers.add(Node.at(left, y, hover(current, Node.space(x-left, band))));
                     current = next;
                     left = x;
                 }
@@ -351,9 +351,9 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
 
     private Node<A> arrangeCircle(BuildScope scope, PartComponent<A, ChartPart, ItemState<Entry>> parts,
                                       Style style, int size, List<Node.At<A>> layers, List<Node<A>> legend) {
-        if (!parts.customized(scope, ChartPart.class)) return Node.row(style.marginRight(), new Node.Stack<>(size, size, layers),
+        if (!parts.customized(scope, ChartPart.class)) return Node.row(style.marginRight(), Node.stack(size, size, layers),
                 Node.fill(Node.column(2, legend)));
-        var plot = parts.resolvedPart(ChartPart.PLOT, state(0), true, style, new Node.Stack<>(size, size, layers));
+        var plot = parts.resolvedPart(ChartPart.PLOT, state(0), true, style, Node.stack(size, size, layers));
         UiComponent<A> list = local -> parts.arrangeItems(local, true, legend, () -> Node.column(2, legend));
         return parts.arrange(scope, state(0), true, java.util.Map.of(ChartPart.PLOT, plot, ChartPart.LEGEND, list),
                 () -> scope.width() < style.width() + style.marginLeft() + style.marginRight() + 26 ? compact(scope, parts)

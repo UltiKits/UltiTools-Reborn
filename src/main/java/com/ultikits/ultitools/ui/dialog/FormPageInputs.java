@@ -20,7 +20,7 @@ import net.kyori.adventure.text.format.*;
 
 /** Keep the form mapper's positional keys, initial values and option identifiers. */
 final class FormPageInputs {
-    static final int WIDTH = Layout.CONTENT_WIDTH - 10;
+    static final int WIDTH = Layout.contentWidth() - 10;
     private static final LayoutFonts FONTS = LayoutFonts.INSTANCE;
 
     private FormPageInputs() {}

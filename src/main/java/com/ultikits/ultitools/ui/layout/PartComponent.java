@@ -15,7 +15,7 @@ import org.jetbrains.annotations.ApiStatus;
  * enum Dot implements Part<Boolean> { MARK }
  * var dot = PartComponent.<String, Dot, Boolean>builder("dot")
  *     .packed((scope, parts) -> parts.part(Dot.MARK, true, true,
- *         Style.builder().fill(scope.theme().accent()).build(), new Node.Space<>(4, 4)))
+ *         Style.builder().fill(scope.theme().accent()).build(), Node.space(4, 4)))
  *     .plain(scope -> Controls.button(Text.plain("Dot"), "dot")).build();
  * }</pre>
  * @since 7.15.0 */
@@ -154,7 +154,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     @ApiStatus.Experimental
     public Node<A> part(P part, S state, boolean enabled, Style defaults, Node<A> content) {
         return new Slot<>(this, name + "." + part.name(), enabled, scope ->
-                resolvedPart(part, state, enabled, resolve(scope, part, state, defaults), content));
+                resolvedPart(part, state, enabled, content instanceof Node.Icon<?> || content instanceof Node.Image<?>
+                        ? graphic(scope, part, state, defaults) : resolve(scope, part, state, defaults), content));
     }
 
     /** Resolves dimensions and other properties before positioning a part.
@@ -348,7 +349,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     public Node<A> target(Text title, A action, Node<A> child, String suffix, boolean repeat) {
         String prefix = key == null && repeat ? name : key;
         String id = prefix == null || suffix.isEmpty() ? prefix : prefix + "." + suffix;
-        return action == null && hint == null ? child : new Node.Target<>(title, action, hint, id, child);
+        return action == null && hint == null ? child :
+                action == null ? Node.hover(title, hint, child).key(id) : Node.target(title, action, child).hint(hint).key(id);
     }
 
     /** Arranges a secondary group of items.

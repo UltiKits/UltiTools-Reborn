@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
  * Node<String> themes = SelectCard.list(List.of(day, night));
  * var avatar = com.ultikits.ultitools.ui.UiIcon.head(java.util.UUID.randomUUID());
  * var friend = SelectCard.of(Text.plain("Alex"), "profile").detail(Text.plain("Building"))
- *         .leading(new Node.Icon<>(avatar, 16)).trailing(Node.text(Text.plain("Online")));
+ *         .leading(Node.icon(avatar, 16)).trailing(Node.text(Text.plain("Online")));
  * }</pre>
  * @since 7.15.0
  */
@@ -149,20 +149,20 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
         var nodes = new java.util.EnumMap<SelectCardPart, Node<A>>(SelectCardPart.class);
         var label = parts.part(SelectCardPart.LABEL, state, state.enabled(), PartComponent.inherit(Style.builder().textColor(ink)
                 .fontSize(FontSize.BODY).bold(selected), style).build(),
-                new Node.Label<>(name, null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(SelectCardPart.LABEL, label);
         Node<A> text = label;
         if (detail != null) {
             var info = parts.part(SelectCardPart.DETAIL, state, state.enabled(), PartComponent.inherit(Style.builder().marginTop(2)
                     .fontSize(FontSize.SMALL).textColor(theme.muted()).bold(false), style).build(),
-                    new Node.Label<>(detail, null, null, null, Node.Overflow.ELLIPSIS));
+                    Node.<A>text(detail).overflow(Node.Overflow.ELLIPSIS));
             nodes.put(SelectCardPart.DETAIL, info);
             text = Node.column(0, label, info);
         }
         if (leading != null || parts.replaces(SelectCardPart.LEADING)) nodes.put(SelectCardPart.LEADING, parts.part(SelectCardPart.LEADING, state, true,
-                Style.builder().fontSize(FontSize.BODY).marginRight(4).build(), leading == null ? new Node.Space<>(0,0) : leading));
+                Style.builder().fontSize(FontSize.BODY).marginRight(4).build(), leading == null ? Node.space(0,0) : leading));
         if (trailing != null || parts.replaces(SelectCardPart.TRAILING)) nodes.put(SelectCardPart.TRAILING, parts.part(SelectCardPart.TRAILING, state, true,
-                Style.builder().fontSize(FontSize.BODY).marginLeft(4).build(), trailing == null ? new Node.Space<>(0,0) : trailing));
+                Style.builder().fontSize(FontSize.BODY).marginLeft(4).build(), trailing == null ? Node.space(0,0) : trailing));
         if (nodes.containsKey(SelectCardPart.LEADING) || nodes.containsKey(SelectCardPart.TRAILING)) text = withSides(text, scope, nodes);
         var card = parts.resolvedPart(SelectCardPart.CARD, state, state.enabled(), style.toBuilder().margin(0).build(), text);
         nodes.put(SelectCardPart.CARD, card);
@@ -227,6 +227,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     }
 
     Node<A> target(Node<A> content) {
-        return action == null && hint == null ? content : new Node.Target<>(name, action, hint, key, content);
+        return action == null && hint == null ? content :
+                action == null ? Node.hover(name, hint, content).key(key) : Node.target(name, action, content).hint(hint).key(key);
     }
 }

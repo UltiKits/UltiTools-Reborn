@@ -154,13 +154,13 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         if (more) parts.unavailable(PopupMenuPart.LABEL, "MORE has only a MARKER. Use the text trigger for LABEL");
         var symbol = parts.part(PopupMenuPart.MARKER, state, enabled, PartComponent.inherit(Style.builder().textColor(color).fontSize(FontSize.BODY)
                 .bold(false).marginLeft(more ? 0 : 3), frame).build(),
-                new Node.Label<>(marker, null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(marker).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(PopupMenuPart.MARKER, symbol);
         Node<A> content = symbol;
         if (!more) {
             var value = parts.part(PopupMenuPart.LABEL, state, enabled, PartComponent.inherit(Style.builder().textColor(color)
                     .fontSize(FontSize.BODY).bold(false), frame).build(),
-                    new Node.Label<>(name, null, null, null, Node.Overflow.ELLIPSIS));
+                    Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
             nodes.put(PopupMenuPart.LABEL, value);
             content = Node.row(0, Node.fill(value), symbol);
         }
@@ -179,7 +179,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         nodes.put(PopupMenuPart.PANEL, popup);
         nodes.put(PopupMenuPart.OPTION, list);
         var anchor = parts.arrange(scope, state, enabled, nodes, () -> triggerNode);
-        return new Node.Overlay<>(anchor, popup, dismissName, dismissAction);
+        return Node.overlay(anchor, popup, dismissName, dismissAction);
     }
 
     private Node<A> options(BuildScope scope, PartComponent<A, PopupMenuPart, ItemState<Text>> parts,
@@ -218,6 +218,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
     }
 
     private Node<A> closed(Node<A> content) {
-        return openAction == null && hint == null ? content : new Node.Target<>(name, openAction, hint, key, content);
+        return openAction == null && hint == null ? content :
+                openAction == null ? Node.hover(name, hint, content).key(key) : Node.target(name, openAction, content).hint(hint).key(key);
     }
 }

@@ -165,7 +165,8 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
         @ApiStatus.Experimental public boolean selected() { return selected; }
 
         private Node<A> wrap(Node<A> child) {
-            return action == null && hint == null ? child : new Node.Target<>(name, action, hint, key, child);
+            return action == null && hint == null ? child :
+                    action == null ? Node.hover(name, hint, child).key(key) : Node.target(name, action, child).hint(hint).key(key);
         }
     }
 
@@ -215,7 +216,7 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
         Node<A> data = rows.isEmpty()
                 ? parts.part(TablePart.EMPTY, ItemState.builder(empty).build(), true,
                         Style.builder().textColor(scope.theme().muted()).fontSize(FontSize.BODY).bold(false).build(),
-                        new Node.Label<>(scope.singleLine(empty), null, null, null, Node.Overflow.ELLIPSIS))
+                        Node.<A>text(scope.singleLine(empty)).overflow(Node.Overflow.ELLIPSIS))
                 : parts.arrangeItems(scope, true, body, () -> Node.column(1, body));
         var groups = new java.util.EnumMap<TablePart, Node<A>>(TablePart.class);
         groups.put(TablePart.HEADER, header);
@@ -246,7 +247,7 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
             var piece = header ? TablePart.HEADER : TablePart.CELL;
             var resolved = parts.resolve(scope, piece, state, PartComponent.inherit(style, frame).build());
             var cell = parts.resolvedPart(piece, state, enabled, resolved,
-                    new Node.Label<>(scope.singleLine(text), null, null, null, Node.Overflow.ELLIPSIS));
+                    Node.<A>text(scope.singleLine(text)).overflow(Node.Overflow.ELLIPSIS));
             nodes.add(Node.box(Style.builder().fontSize(FontSize.BODY)
                     .width(resolved.width() + resolved.marginLeft() + resolved.marginRight()).build(), cell));
         }

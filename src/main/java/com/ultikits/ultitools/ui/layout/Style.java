@@ -24,6 +24,8 @@ public final class Style {
     private final @Nullable Integer textColor;
     private final @Nullable FontSize fontSize;
     private final @Nullable Boolean bold;
+    private final @Nullable Node.Alignment textAlign;
+    private final @Nullable Integer maxLines;
     private final int width;
     private final int height;
     private final int minWidth;
@@ -62,7 +64,20 @@ public final class Style {
      * @since 7.15.0 */
     @ApiStatus.Experimental public @Nullable Boolean bold() { return bold; }
 
+    /** Horizontal alignment for each line, or null to inherit.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public @Nullable Node.Alignment textAlign() { return textAlign; }
+    /** Line limit per label, or null to inherit.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public @Nullable Integer maxLines() { return maxLines; }
+
     private Style(Builder b) {
+        textAlign = b.textAlign;
+        maxLines = b.maxLines;
+        if (maxLines != null) LayoutChecks.positive(maxLines, "maxLines");
+        if (textAlign == Node.Alignment.STRETCH) {
+            throw new IllegalArgumentException("textAlign cannot stretch glyphs. Use START, CENTER or END.");
+        }
         textColor = b.textColor;
         fontSize = b.fontSize;
         bold = b.bold;
@@ -86,8 +101,8 @@ public final class Style {
         bottomLeftRadius = range("bottomLeftRadius", b.bottomLeftRadius, 0, Integer.MAX_VALUE);
         borderWidth = range("borderWidth", b.borderWidth, 0, Integer.MAX_VALUE);
         shadowColor = b.shadowColor;
-        shadowOffsetX = range("shadowOffsetX", b.shadowOffsetX, -CONTENT_WIDTH, CONTENT_WIDTH);
-        shadowOffsetY = range("shadowOffsetY", b.shadowOffsetY, -CONTENT_HEIGHT, CONTENT_HEIGHT);
+        shadowOffsetX = range("shadowOffsetX", b.shadowOffsetX, -contentWidth(), contentWidth());
+        shadowOffsetY = range("shadowOffsetY", b.shadowOffsetY, -contentHeight(), contentHeight());
         fill = b.fill;
         border = b.border;
         gradientEnd = b.gradientEnd;
@@ -206,6 +221,8 @@ public final class Style {
         private @Nullable Integer textColor;
         private @Nullable FontSize fontSize;
         private @Nullable Boolean bold;
+        private @Nullable Node.Alignment textAlign;
+        private @Nullable Integer maxLines;
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder textColor(@Nullable Integer value) { textColor = value; return this; }
@@ -213,12 +230,29 @@ public final class Style {
         @ApiStatus.Experimental public Builder fontSize(@Nullable FontSize value) { fontSize = value; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder bold(@Nullable Boolean value) { bold = value; return this; }
+        /** Align each line of descendant labels within the available width.
+         * Use START, CENTER or END. Null inherits from the nearest box.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder textAlign(@Nullable Node.Alignment value) {
+            textAlign = value;
+            return this;
+        }
+        /** Limit each descendant label to a positive line count. Extra text is available on hover.
+         * Example: {@code Style.builder().maxLines(2).textAlign(Node.Alignment.CENTER).build()}.
+         * Null inherits from the nearest box. The default has no limit.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder maxLines(@Nullable Integer value) {
+            maxLines = value;
+            return this;
+        }
         private Builder() {}
 
         private Builder(Style source) {
             textColor = source.textColor;
             fontSize = source.fontSize;
             bold = source.bold;
+            textAlign = source.textAlign;
+            maxLines = source.maxLines;
             width = source.width;
             height = source.height;
             minWidth = source.minWidth;
