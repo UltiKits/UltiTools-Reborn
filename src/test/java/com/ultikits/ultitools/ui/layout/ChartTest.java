@@ -29,10 +29,13 @@ class ChartTest {
             var data = IntStream.range(0,n).mapToObj(i -> entry(i % 2 == 0 ? -Double.MAX_VALUE : Double.MAX_VALUE)).toList();
             var stack = (Node.Stack<?>) Chart.line(data).build(SCOPE);
             assertEquals(n, stack.layers().stream().filter(at -> at.child() instanceof Node.Target).count());
-            for (var at : stack.layers()) {
-                if (at.child() instanceof Node.Sprite<?> s) {
-                    assertTrue(at.x() >= 0 && at.y() >= 0);
-                    assertTrue(at.x()+s.width() <= stack.width() && at.y()+s.height() <= stack.height());
+            var commands = Drawing.record(stack, SCOPE, 74).commands();
+            assertTrue(commands.stream().noneMatch(DrawCommand.Box.class::isInstance));
+            for (var c : commands) {
+                if (c instanceof DrawCommand.Sprite sprite) {
+                    var r = sprite.rect();
+                    assertTrue(r.x() >= 0 && r.y() >= 0);
+                    assertTrue(r.x()+r.width() <= stack.width() && r.y()+r.height() <= stack.height());
                 }
             }
         }
@@ -41,9 +44,9 @@ class ChartTest {
     @Test void fullCircleUsesAlignedRunsAndKeepsTheHoleClear() {
         var row = (Node.Flow<?>) Chart.ring(List.of(entry(1))).build(SCOPE);
         var stack = (Node.Stack<?>) row.children().getFirst();
-        assertEquals(java.util.Collections.nCopies(45, "8"), stack.layers().stream()
-                .map(Node.At::child).filter(Node.Sprite.class::isInstance)
-                .map(s -> ((Node.Sprite<?>)s).id().split("/")[3]).toList());
+        assertEquals(java.util.Collections.nCopies(45, "8"), Drawing.record(stack, SCOPE, 64).commands().stream()
+                .filter(DrawCommand.Sprite.class::isInstance)
+                .map(s -> ((DrawCommand.Sprite)s).id().split("/")[3]).toList());
         var hits = Drawing.record(Chart.ring(List.of(entry(1))), SCOPE, 74).commands().stream()
                 .filter(DrawCommand.Hit.class::isInstance).map(c -> ((DrawCommand.Hit)c).rect()).toList();
         for (int x : List.of(12, 13, 50, 51)) {

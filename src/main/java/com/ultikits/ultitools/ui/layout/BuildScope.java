@@ -31,6 +31,16 @@ public record BuildScope(Theme theme, int width, Locale locale, @ApiStatus.Inter
     @ApiStatus.Experimental
     public Text singleLine(Text text) { return Text.literal(StyledText.read(resolve.apply(text)).singleLine()); }
 
+    /** Returns the first {@code end} UTF-16 units of resolved text, preserving color and bold.
+     * Choose a character boundary, for example with {@link java.text.BreakIterator}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Component prefix(Text text, int end) {
+        var styled = StyledText.read(resolve.apply(text));
+        java.util.Objects.checkFromToIndex(0, end, styled.text().length());
+        return styled.component(0, end);
+    }
+
     /** Measures one resolved line. Explicit weight on a run overrides the supplied default.
      * @since 7.15.0 */
     @ApiStatus.Experimental
