@@ -10,13 +10,14 @@ import org.jetbrains.annotations.ApiStatus;
 public final class ControlState {
     private final Text name;
     private final int index, value;
-    private final boolean enabled, selected, primary;
+    private final boolean enabled, clickable, selected, primary;
 
     private ControlState(Builder b) {
         name = b.name;
         index = b.index;
         value = b.value;
         enabled = b.enabled;
+        clickable = enabled && b.clickable;
         selected = b.selected;
         primary = b.primary;
     }
@@ -26,8 +27,13 @@ public final class ControlState {
     @ApiStatus.Experimental public int index() { return index; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public int value() { return value; }
-    /** @since 7.15.0 */
+    /** Whether the control is enabled, including its selected choices.
+     * @since 7.15.0 */
     @ApiStatus.Experimental public boolean enabled() { return enabled; }
+    /** Whether this item can trigger its action now. Selected choices cannot, but checked boxes can.
+     * Disabled controls always return false.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public boolean clickable() { return clickable; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public boolean selected() { return selected; }
     /** @since 7.15.0 */
@@ -40,7 +46,7 @@ public final class ControlState {
     public static final class Builder {
         private final Text name;
         private int index, value;
-        private boolean enabled = true, selected, primary;
+        private boolean enabled = true, clickable = true, selected, primary;
         private Builder(Text name) { this.name = java.util.Objects.requireNonNull(name); }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder index(int n) { index = n; return this; }
@@ -48,6 +54,8 @@ public final class ControlState {
         @ApiStatus.Experimental public Builder value(int n) { value = n; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder enabled(boolean b) { enabled = b; return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder clickable(boolean b) { clickable = b; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder selected(boolean b) { selected = b; return this; }
         /** @since 7.15.0 */

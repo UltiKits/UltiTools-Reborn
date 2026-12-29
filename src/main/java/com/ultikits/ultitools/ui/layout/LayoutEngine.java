@@ -129,12 +129,13 @@ final class LayoutEngine<A> {
                     (x, y) -> commands.add(new DrawCommand.Icon(icon.icon(), x, y, icon.size())));
             case Node.Target<A> target -> {
                 Tile child = measure(target.child(), w, h, path, minHeight);
-                if (disabledPart) yield child;
+                boolean passive = disabledPart;
+                if (passive && target.hint() == null) yield child;
                 yield new Tile(child.w, child.h, child.box, (x, y) -> {
                     var outer = targetHints;
                     targetHints = new ArrayList<>();
                     int index = commands.size();
-                    Integer id = register(target.action());
+                    Integer id = passive ? null : register(target.action());
                     child.paint.at(x, y);
                     Text hint = target.hint();
                     if (!targetHints.isEmpty()) {
@@ -146,7 +147,7 @@ final class LayoutEngine<A> {
                     }
                     targetHints = outer;
                     commands.add(index, new DrawCommand.Hit(child.bounds(x, y),
-                            id, target.name(), hint, target.key()));
+                            id, target.name(), hint, passive ? null : target.key()));
                 });
             }
             case Node.Stack<A> stack -> stack(stack, w, h, path);
@@ -168,7 +169,10 @@ final class LayoutEngine<A> {
     }
 
     private static String name(Node<?> node) {
-        if (node instanceof PartComponent.Slot<?> slot) return slot.path();
+        Node<?> inner = node;
+        while (inner instanceof Node.Target<?> target) inner = target.child();
+        if (inner instanceof PartComponent<?, ?, ?> component) return component.name();
+        if (inner instanceof PartComponent.Slot<?> slot) return slot.path();
         if (node instanceof Node.Flow<?> flow) { return flow.direction().name().toLowerCase(Locale.ROOT); }
         String simple = node.getClass().getSimpleName();
         return simple.isEmpty() ? node.getClass().getName() : simple;

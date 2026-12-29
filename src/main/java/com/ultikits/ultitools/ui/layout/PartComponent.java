@@ -20,7 +20,7 @@ import org.jetbrains.annotations.ApiStatus;
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements UiComponent<A> {
-    private final BiFunction<BuildScope, Parts<A, P>, Node<A>> layout;
+    private final Function<LayoutContext<A, P, S>, Node<A>> layout;
     private final boolean repeated;
     private final BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
     private final String name;
@@ -62,7 +62,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         private final Map<P, BiFunction<Style.Builder, S, Style.Builder>> styles = new HashMap<>();
         private final Map<P, Function<RenderContext<A, S>, Node<A>>> replacements = new HashMap<>();
 
-        private BiFunction<BuildScope, Parts<A, P>, Node<A>> layout;
+        private Function<LayoutContext<A, P, S>, Node<A>> layout;
 
         private Builder(String name) { this.name = Objects.requireNonNull(name); }
 
@@ -126,9 +126,11 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Style resolve(BuildScope scope, P part, S state, Style defaults) {
-        var style = scope.theme().partStyle(part, defaults.toBuilder(), state);
-        var change = styles.get(part);
-        return (change == null ? style : change.apply(style, state)).build();
+        return checked(part.name(), () -> {
+            var style = Objects.requireNonNull(scope.theme().partStyle(part, defaults.toBuilder(), state));
+            var change = styles.get(part);
+            return Objects.requireNonNull(change == null ? style : change.apply(style, state), "style returned null").build();
+        });
     }
 
     /** Builds a part with an already resolved style.
@@ -138,7 +140,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         Node<A> styled = style.equals(EMPTY) ? content : Node.box(style, content);
         var replacement = replacements.get(part);
         return new Slot<>(name + "." + part.name(), enabled, scope -> replacement == null ? styled :
-                replacement.apply(new RenderContext<>(scope, state, styled)));
+                checked(part.name(), () -> replacement.apply(new RenderContext<>(scope, state, styled))));
     }
 
     /** Supplied by the framework to render callbacks.
@@ -163,12 +165,31 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         @ApiStatus.Experimental public Node<A> content() { return content; }
     }
 
-    /** Typed lookup for a layout, e.g. {@code parts.get(TogglePart.LABEL)}.
+    /** Layout inputs for one item or the whole control. Example:
+     * {@code radio.layout(ctx -> ctx.wrapBody(Node.row(2, ctx.get(RadioPart.LABEL), ctx.get(RadioPart.MARK))))}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public interface Parts<A, P> {
+    public static final class LayoutContext<A, P, S> {
+        private final BuildScope scope;
+        private final S state;
+        private final Map<P, Node<A>> nodes;
+        private final Function<Node<A>, Node<A>> body;
+
+        private LayoutContext(BuildScope scope, S state, Map<P, Node<A>> nodes, Function<Node<A>, Node<A>> body) {
+            this.scope = scope;
+            this.state = state;
+            this.nodes = Map.copyOf(nodes);
+            this.body = body;
+        }
         /** @since 7.15.0 */
-        @ApiStatus.Experimental Node<A> get(P part);
+        @ApiStatus.Experimental public BuildScope scope() { return scope; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public S state() { return state; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Node<A> get(P part) { return Objects.requireNonNull(nodes.get(part), String.valueOf(part)); }
+        /** Applies the original BODY style and renderer. Returns content unchanged for controls without a body.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Node<A> wrapBody(Node<A> content) { return body.apply(content); }
     }
 
     /** Arranges styled, action-bound nodes in source order. Wrap children in Node.fill for equal row widths.
@@ -186,8 +207,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     /** Component authors pass styled items with actions attached, before default spacing or fill.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public Node<A> arrangeItems(BuildScope scope, List<Node<A>> nodes, java.util.function.Supplier<Node<A>> defaults) {
-        return items == null ? defaults.get() : items.apply(scope, List.copyOf(nodes));
+    public Node<A> arrangeItems(BuildScope scope, boolean enabled, List<Node<A>> nodes, java.util.function.Supplier<Node<A>> defaults) {
+        return items == null ? defaults.get() : arranged("items", enabled, () -> items.apply(scope, List.copyOf(nodes)));
     }
 
     /** Rearranges or omits parts inside the component's action boundary.
@@ -195,7 +216,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
      * with CELL containing the result of items. Use items to arrange the choices or cells.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public PartComponent<A, P, S> layout(BiFunction<BuildScope, Parts<A, P>, Node<A>> change) {
+    public PartComponent<A, P, S> layout(Function<LayoutContext<A, P, S>, Node<A>> change) {
         var b = copy();
         b.layout = Objects.requireNonNull(change);
         return b.build();
@@ -204,12 +225,42 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     /** Component authors supply the available parts and a lazy default layout.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public Node<A> arrange(BuildScope scope, boolean enabled, Map<P, Node<A>> parts,
-                            java.util.function.Supplier<Node<A>> defaults) {
-        if (layout == null) return defaults.get();
-        Node<A> result = layout.apply(scope, Map.copyOf(parts)::get);
+    public Node<A> arrange(BuildScope scope, S state, boolean enabled, Map<P, Node<A>> parts,
+                           java.util.function.Supplier<Node<A>> defaults) {
+        return arrange(scope, state, enabled, parts, Function.identity(), defaults);
+    }
+
+    /** Supplies a reusable body wrapper for LayoutContext.wrapBody.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Node<A> arrange(BuildScope scope, S state, boolean enabled, Map<P, Node<A>> parts,
+                           Function<Node<A>, Node<A>> body, java.util.function.Supplier<Node<A>> defaults) {
+        return layout == null ? defaults.get() : arranged("layout", enabled,
+                () -> layout.apply(new LayoutContext<>(scope, state, parts, body)));
+    }
+
+    private Node<A> arranged(String operation, boolean enabled, java.util.function.Supplier<Node<A>> callback) {
+        Node<A> result = checked(operation, callback);
         return enabled ? result : new Slot<>(name, false, ignored -> result);
     }
+
+    private <T> T checked(String path, java.util.function.Supplier<T> callback) {
+        try {
+            return Objects.requireNonNull(callback.get(), "callback returned null");
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException(name + "." + path + ": " + e.getMessage(), e);
+        }
+    }
+
+    String name() { return name; }
+
+    /** Whether a part has replacement content.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public boolean replaced(P part) { return replacements.containsKey(part); }
+
+    /** Whether item or part placement has been overridden.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public boolean rearranged() { return items != null || layout != null; }
 
     /** True when a callback is registered locally or in the current theme.
      * @since 7.15.0 */
