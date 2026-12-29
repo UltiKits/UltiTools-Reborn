@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChartTest {
-    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 288, Locale.US,
+    private static final BuildScope SCOPE = BuildScope.of(Theme.LIGHT, 288, Locale.US,
             (runs, f) -> runs.stream().mapToInt(r -> r.text().length() * 5).sum(), t -> ((Text.Literal)t).component());
 
     private String text(DrawCommand.Line line) {
@@ -91,7 +91,7 @@ class ChartTest {
     @Test void fallbackPreservesValuesAndPercentagesAndHandlesZeroAndEmpty() {
         var a = new Chart.Entry(Text.plain("A"), 0, 1);
         var b = new Chart.Entry(Text.plain("周五"), 3, 2);
-        var narrow = new BuildScope(Theme.LIGHT, 90, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
+        var narrow = BuildScope.of(Theme.LIGHT, 90, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
         var pie = Chart.pie(List.of(a, b));
         assertEquals(Node.column(0, Node.text(Text.plain("A 0 (0%)")), Node.text(Text.plain("周五 3 (100%)"))),
                 pie.buildPlain(SCOPE));
@@ -125,7 +125,7 @@ class ChartTest {
     }
 
     @Test void narrowLegendKeepsFiguresAndTinyShares() {
-        var scope = new BuildScope(Theme.LIGHT, 142, Locale.US, SCOPE.measure(), SCOPE.resolve());
+        var scope = BuildScope.of(Theme.LIGHT, 142, Locale.US, SCOPE.measure(), SCOPE.resolve());
         var pie = Chart.pie(List.of(entry(1), entry(1000000)));
         assertTrue(Drawing.record(pie, scope, 74).commands().stream()
                 .anyMatch(c -> c instanceof DrawCommand.Line l && text(l).endsWith("1 (<0.01%)")));

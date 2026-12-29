@@ -74,10 +74,10 @@ class LayoutFontsTest {
     }
 
     @Test void titleClippingIncludesTheBoldOverprint() {
-        var scope = new BuildScope(Theme.LIGHT, 30, Locale.CHINESE, LayoutFonts.INSTANCE, t -> ((Text.Literal) t).component());
+        var scope = BuildScope.of(Theme.LIGHT, 30, Locale.CHINESE, LayoutFonts.INSTANCE, t -> ((Text.Literal) t).component());
         var text = Text.plain("汐汐汐汐");
         for (boolean bold : List.of(true, false)) {
-            var label = new Node.Label<>(text, FontSize.TITLE, 123, bold, Node.Overflow.ELLIPSIS);
+            var label = Node.text(text).size(FontSize.TITLE).color(123).bold(bold).overflow(Node.Overflow.ELLIPSIS);
             var line = Drawing.record(label, scope, 10).commands().stream()
                     .filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast).findFirst().orElseThrow();
             assertEquals(List.of(new DrawCommand.Run(bold ? "汐…" : "汐汐…", 123, bold)), line.runs());

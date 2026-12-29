@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MotionAssetsTest {
-    private final BuildScope scope = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (_, _) -> 4, _ -> Component.text("x"));
+    private final BuildScope scope = BuildScope.of(Theme.DARK, 288, Locale.ENGLISH, (_, _) -> 4, _ -> Component.text("x"));
 
     @Test void drawsOneRowOfTintedTilesInsideTheRequestedBounds() {
         var label = Text.plain("Loading");
@@ -31,14 +31,14 @@ class MotionAssetsTest {
         for (int width : new int[]{-8, 0, 7, 296}) {
             assertThrows(IllegalArgumentException.class, () -> new Skeleton<>(label, width));
         }
-        var narrow = new BuildScope(Theme.LIGHT, 7, scope.locale(), scope.measure(), scope.resolve());
+        var narrow = BuildScope.of(Theme.LIGHT, 7, scope.locale(), scope.measure(), scope.resolve());
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Spinner<>(label), narrow, 8));
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Skeleton<>(label), narrow, 8));
     }
 
     @Test void scaledPartsUseThePaddedContentArea() {
         var label = Text.plain("Wait");
-        var curves = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (_, _) -> 4, _ -> Component.text("x"));
+        var curves = BuildScope.of(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (_, _) -> 4, _ -> Component.text("x"));
         var spinner = new Spinner<String>(label).style(Spinner.Piece.INDICATOR,
                 (s, _) -> s.width(27).height(27).padding(2).textColor(123));
         var strip = new Skeleton<String>(label, 105).style(Skeleton.Piece.SHIMMER,

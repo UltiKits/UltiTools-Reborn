@@ -25,7 +25,7 @@ class StyledLabelTest {
             (runs.stream().mapToInt(r -> r.text().length() * (r.bold() ? 5 : 3)).sum() + 1) / 2;
 
     private static BuildScope scope(int width) {
-        return new BuildScope(Theme.LIGHT, width, Locale.ENGLISH, HALF, t -> ((Text.Literal) t).component());
+        return BuildScope.of(Theme.LIGHT, width, Locale.ENGLISH, HALF, t -> ((Text.Literal) t).component());
     }
 
     private static List<Run> runs(Drawing<?> drawing, int index) {
@@ -37,7 +37,7 @@ class StyledLabelTest {
         Text value = Text.literal(Component.text("A", RED).append(Component.text("B", BLUE).decoration(BOLD, false))
                 .append(Component.text("C")));
         assertEquals(7, scope(7).width(value, FontSize.BODY, true));
-        var label = new Node.Label<>(value, FontSize.BODY, 456, true, Node.Overflow.WRAP);
+        var label = Node.text(value).size(FontSize.BODY).color(456).bold(true);
         assertEquals(List.of(new Run("A", RED.value(), true), new Run("B", BLUE.value(), false),
                 new Run("C", RED.value(), true)), runs(Drawing.record(label, scope(7), 8), 0));
     }
@@ -58,8 +58,8 @@ class StyledLabelTest {
         var frame = Drawing.record(Node.text(value), scope(6), 16);
         assertEquals(List.of(new Run("ab", RED.value(), false), new Run("cd", BLUE.value(), false)), runs(frame, 0));
         assertEquals(List.of(new Run("ef", BLUE.value(), false)), runs(frame, 1));
-        var clipped = new Node.Label<>(value, FontSize.BODY, null, false, Node.Overflow.ELLIPSIS);
-        var target = new Node.Target<>(Text.plain("Go"), "go", Text.literal(Component.text("More", GREEN)), null, clipped);
+        var clipped = Node.text(value).size(FontSize.BODY).bold(false).overflow(Node.Overflow.ELLIPSIS);
+        var target = Node.target(Text.plain("Go"), "go", clipped).hint(Text.literal(Component.text("More", GREEN)));
         var shortFrame = Drawing.record(target, scope(6), 8);
         assertEquals(List.of(new Run("ab", RED.value(), false), new Run("c…", BLUE.value(), false)), runs(shortFrame, 0));
         var hint = ((DrawCommand.Hit) shortFrame.commands().getFirst()).hint();
@@ -98,7 +98,7 @@ class StyledLabelTest {
             var messages = engine.messagesFor("sample");
             engine.publish(new Catalogue.Builder("sample", Locale.ENGLISH)
                     .put(Locale.ENGLISH, "state", "<red>Lost</red><green>Found</green>").build(), this);
-            var scope = new BuildScope(Theme.LIGHT, 20, Locale.ENGLISH, HALF, t -> messages.render(t, Locale.ENGLISH));
+            var scope = BuildScope.of(Theme.LIGHT, 20, Locale.ENGLISH, HALF, t -> messages.render(t, Locale.ENGLISH));
             var frame = Drawing.record(Node.text(messages.text("state")), scope, 8);
             assertEquals(List.of(new Run("Lost", RED.value(), false), new Run("Found", GREEN.value(), false)), runs(frame, 0));
         }

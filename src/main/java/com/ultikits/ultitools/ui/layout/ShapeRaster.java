@@ -63,7 +63,7 @@ final class ShapeRaster {
     <A> Node<A> finish() {
         var layers = new ArrayList<Node.At<A>>();
         appendTo(layers);
-        return new Node.Stack<>(width, height, layers);
+        return Node.stack(width, height, layers);
     }
 
     <A> void appendTo(java.util.List<Node.At<A>> layers) {
@@ -77,7 +77,7 @@ final class ShapeRaster {
                 Arrays.fill(pixels[bottom++], start, x, 0);
             }
             var style = Style.builder().width(x-start).height(bottom-y).fill(ink-1).build();
-            layers.add(new Node.At<>(start, y, Node.box(style, new Node.Space<>(0, 0))));
+            layers.add(Node.at(start, y, Node.box(style, Node.space(0, 0))));
         }
     }
 

@@ -16,7 +16,7 @@ class LayoutRendererTest {
     private static final Text TITLE = Text.plain("Friends");
     private final LayoutFonts fonts = LayoutFonts.INSTANCE;
     private final LayoutRenderer renderer = new LayoutRenderer(fonts, LayoutSprites.INSTANCE);
-    private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,fonts,
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,fonts,
             t -> Component.text(t == TITLE ? "Friends" : "汐 Иван John"));
 
     @Test void contentFillDefaultsToOnAndCannotBeRemovedFromForms() {
@@ -37,7 +37,7 @@ class LayoutRendererTest {
     @Test void transparentArtKeepsItsClickableAreaWithoutAPlate() {
         for (var mode : Layout.Appearance.values()) {
             var art = new PixelArt<Integer>(new int[][]{{PixelArt.TRANSPARENT}},12,TITLE);
-            var button = new Node.Target<>(TITLE,1,null,"star",art);
+            var button = Node.target(TITLE, 1, art).key("star");
             var builder = Layout.<Integer>builder(TITLE).appearance(mode).root(button);
             int rows = mode == Layout.Appearance.FULL ? 18 : 3;
             var original = Drawing.layout(builder.build(),scope.locale(),fonts,scope.resolve());
@@ -57,7 +57,7 @@ class LayoutRendererTest {
             if (horizontal) style.horizontalGradient(0x203040,0xffeedd);
             else style.verticalGradient(0x203040,0xffeedd);
             var layout = Layout.<Integer>builder(TITLE).appearance(Layout.Appearance.FULL)
-                    .root(Node.box(style.build(),new Node.Space<>(288,162))).build();
+                    .root(Node.box(style.build(),Node.space(288,162))).build();
             var drawing = Drawing.layout(layout,scope.locale(),fonts,scope.resolve());
             var page = renderer.compile(layout,drawing,LayoutHits.of(drawing,18,null),scope,
                     Component.text("Leave"),s -> fail(s));
@@ -69,7 +69,7 @@ class LayoutRendererTest {
 
     @Test void realFontsAndSpritesWithLeaveAndOneVisibleToken() {
         for (var mode : Layout.Appearance.values()) {
-            var button = new Node.Target<>(TITLE,1,TITLE,"same",Node.<Integer>text(Text.plain("friend")));
+            var button = Node.target(TITLE, 1, Node.<Integer>text(Text.plain("friend"))).hint(TITLE).key("same");
             var layout = Layout.<Integer>builder(TITLE).appearance(mode).root(button).build();
             var drawing = Drawing.layout(layout,scope.locale(),fonts,scope.resolve());
             var hits = LayoutHits.of(drawing,mode == Layout.Appearance.FULL ? 18 : 3,null);
@@ -88,7 +88,7 @@ class LayoutRendererTest {
     }
 
     @Test void missingStillNamesTheRequiredAsset() {
-        var page = Layout.builder(TITLE).root(new Node.Sprite<>("motion/missing",8,8,0xffffff)).build();
+        var page = Layout.builder(TITLE).root(Node.sprite("motion/missing",8,8,0xffffff)).build();
         var drawing = Drawing.layout(page,scope.locale(),fonts,scope.resolve());
         var off = new LayoutRenderer(fonts, LayoutSprites.INSTANCE, false);
         assertThatThrownBy(() -> off.compile(page,drawing,LayoutHits.of(drawing,2,null),scope,
@@ -148,9 +148,9 @@ class LayoutRendererTest {
         var styled = Component.text("A",net.kyori.adventure.text.format.TextColor.color(0x6789ab))
                 .append(Component.text("B",net.kyori.adventure.text.format.TextColor.color(0x654321))
                         .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/discard")));
-        var build = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,fonts,t -> styled);
+        var build = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,fonts,t -> styled);
         var layout = Layout.<Integer>builder(TITLE).appearance(Layout.Appearance.FULL)
-                .root(new Node.Target<>(TITLE,1,TITLE,"id",Node.text(TITLE))).build();
+                .root(Node.target(TITLE, 1, Node.text(TITLE)).hint(TITLE).key("id")).build();
         var drawing = Drawing.layout(layout,build.locale(),fonts,build.resolve());
         var page = renderer.compile(layout,drawing,LayoutHits.of(drawing,18,null),build,Component.text("Leave"),s -> fail(s));
         for (var value : List.of(page.body(),page.title())) {
@@ -205,12 +205,12 @@ class LayoutRendererTest {
     }
 
     @Test void topDismissStripNeverStealsClicksFromAnAdjacentPopup() {
-        var menu = new Node.Box<Integer>(Style.builder().fill(0xffffff).width(60).height(90).build(),
-                Node.column(0, new Node.Target<>(TITLE,1,null,"first",new Node.Space<>(50,20)),
-                        new Node.Target<>(TITLE,2,null,"second",new Node.Space<>(50,20))));
-        var back = new Node.At<>(0,0,new Node.Target<>(TITLE,3,null,"back",new Node.Space<>(50,20)));
+        var menu = Node.<Integer>box(Style.builder().fill(0xffffff).width(60).height(90).build(),
+                Node.column(0, Node.target(TITLE, 1, Node.space(50,20)).key("first"),
+                        Node.target(TITLE, 2, Node.space(50,20)).key("second")));
+        var back = Node.at(0,0,Node.target(TITLE, 3, Node.space(50,20)).key("back"));
         for (int height : List.of(154,162)) for (int y=0; y<=9; y++) {
-            var popup = new Node.At<>(0,76+y,new Node.Overlay<>(Node.text(TITLE),menu,TITLE,9));
+            var popup = Node.at(0,76+y,Node.overlay(Node.text(TITLE),menu,TITLE,9));
             var open = panel(height,List.of(back,popup));
             var hits = LayoutHits.of(open,18,null);
             var sent = wire(open,hits);
@@ -233,7 +233,7 @@ class LayoutRendererTest {
     }
 
     private Drawing<Integer> panel(int height, List<Node.At<Integer>> layers) {
-        var root = new Node.Stack<>(288,height-14,layers);
+        var root = Node.stack(288,height-14,layers);
         var drawing = Drawing.layout(Layout.<Integer>builder(TITLE).root(root).build(),scope.locale(),fonts,scope.resolve());
         assertThat(drawing.height()).isEqualTo(height);
         return drawing;

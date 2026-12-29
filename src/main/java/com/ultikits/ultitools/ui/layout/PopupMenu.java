@@ -150,13 +150,13 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
         var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         var symbol = parts.part(Piece.MARKER, state, enabled, Style.builder().textColor(color).fontSize(FontSize.BODY)
                 .bold(false).marginLeft(more ? 0 : 3).build(),
-                new Node.Label<>(marker, null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(marker).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(Piece.MARKER, symbol);
         Node<A> content = symbol;
         if (!more) {
             var value = parts.part(Piece.LABEL, state, enabled, Style.builder().textColor(color)
                     .fontSize(FontSize.BODY).bold(false).build(),
-                    new Node.Label<>(name, null, null, null, Node.Overflow.ELLIPSIS));
+                    Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
             nodes.put(Piece.LABEL, value);
             content = Node.row(0, Node.fill(value), symbol);
         }
@@ -172,7 +172,7 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
         nodes.put(Piece.PANEL, popup);
         nodes.put(Piece.OPTION, list);
         var anchor = parts.arrange(scope, state, enabled, nodes, () -> triggerNode);
-        return new Node.Overlay<>(anchor, popup, dismissName, dismissAction);
+        return Node.overlay(anchor, popup, dismissName, dismissAction);
     }
 
     private List<Node<A>> optionNodes(PartComponent<A, Piece, ItemState<Text>> parts) {
@@ -205,6 +205,7 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
     }
 
     private Node<A> closed(Node<A> content) {
-        return openAction == null && hint == null ? content : new Node.Target<>(name, openAction, hint, key, content);
+        if (openAction == null) return hint == null ? content : Node.hover(name, hint, content).key(key);
+        return Node.target(name, openAction, content).hint(hint).key(key);
     }
 }

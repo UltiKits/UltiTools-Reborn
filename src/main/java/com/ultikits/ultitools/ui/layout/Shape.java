@@ -14,8 +14,8 @@ import org.jetbrains.annotations.Nullable;
  * pages above 256 KiB fall back to a plain dialog.
  * Supply meaningful text in the enclosing component's plain view.
  * <pre>{@code
- * Shape<String> progress = Shape.ring().start(270).sweep(120).color(0x457ADE).build();
- * Node<String> badge = Shape.rectangle().width(20).height(10).radius(3).color(0x008877).build();
+ * Shape<String> progress = Shape.ring().start(270).sweep(120).fill(0x457ADE).build();
+ * Node<String> badge = Shape.rectangle().width(20).height(10).radius(3).fill(0x008877).build();
  * Node<String> outline = Shape.circle().size(20).fill(null).border(0x457ADE).borderWidth(2).build();
  * Node<String> trend = Shape.polyline().width(24).height(12).point(0, 8).point(23, 2).build();
  * }</pre>
@@ -85,7 +85,7 @@ public final class Shape<A> implements UiComponent<A> {
     @ApiStatus.Experimental public static Builder shimmer() { return new Builder(Kind.SHIMMER, 8); }
 
     /** Configure a shape before taking an immutable snapshot.
-     * <pre>{@code Shape.Builder tile = Shape.rectangle().size(8).color(0x123456);}</pre>
+     * <pre>{@code Shape.Builder tile = Shape.rectangle().size(8).fill(0x123456);}</pre>
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static final class Builder {
@@ -118,13 +118,26 @@ public final class Shape<A> implements UiComponent<A> {
             width = height = size;
         }
 
-        /** RGB ink, black by default.
+        /** Stroke color for a polyline, check or arrow. Defaults to black.
          * @since 7.15.0 */
-        @ApiStatus.Experimental public Builder color(int value) { return fill(value); }
+        @ApiStatus.Experimental public Builder color(int value) {
+            if (!isStroke()) throw new IllegalArgumentException(kind + " uses fill(rgb) instead of color(rgb)");
+            LayoutChecks.rgb(value, "color");
+            return ink(value);
+        }
 
-        /** Fill for rectangles and circular shapes. Use {@code fill(null).border(rgb)} for an outline.
+        private boolean isStroke() {
+            return kind == Kind.POLYLINE || kind == Kind.CHECK || kind == Kind.ARROW;
+        }
+
+        /** Fill for rectangles, circular shapes and animated tiles. Use {@code fill(null).border(rgb)} for an outline.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder fill(@Nullable Integer value) {
+            if (isStroke()) throw new IllegalArgumentException(kind + " uses color(rgb) instead of fill(rgb)");
+            return ink(value);
+        }
+
+        private Builder ink(@Nullable Integer value) {
             paint.fill(value);
             color = value == null ? 0 : value;
             return this;
@@ -158,7 +171,7 @@ public final class Shape<A> implements UiComponent<A> {
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder height(int value) { square = false; height = value; return this; }
 
-        /** Rectangle corner radius from zero to half the shorter side.
+        /** Nonnegative rectangle radius, capped at half the shorter side.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder radius(int value) { radius = value; return this; }
 
@@ -186,7 +199,7 @@ public final class Shape<A> implements UiComponent<A> {
         @ApiStatus.Experimental public <A> Shape<A> build() {
             LayoutChecks.rgb(color, "color");
             var style = paint.build();
-            boolean path = kind == Kind.POLYLINE || kind == Kind.CHECK || kind == Kind.ARROW;
+            boolean path = isStroke();
             checkPaint(style, path);
             checkDimensions();
             boolean arc = kind == Kind.RING || kind == Kind.SECTOR;
@@ -195,8 +208,9 @@ public final class Shape<A> implements UiComponent<A> {
             int hole = kind == Kind.RING ? Math.min(width-1, Math.round(width * 38f / 64)) : 0;
             if (innerDiameter != null) hole = innerDiameter;
             Node<A> result = switch (kind) {
-                case RECTANGLE -> Node.box(style.toBuilder().width(width).height(height).radius(radius).build(),
-                        new Node.Space<>(0, 0));
+                case RECTANGLE -> Node.box(style.toBuilder().width(width).height(height)
+                        .radius(Math.min(radius, Math.min(width, height) / 2)).build(),
+                        Node.space(0, 0));
                 case CIRCLE, SECTOR, RING -> circular(style, hole);
                 case SPINNER, SHIMMER -> motion();
                 case CHECK, ARROW, POLYLINE -> path(vertices);
@@ -205,7 +219,7 @@ public final class Shape<A> implements UiComponent<A> {
         }
 
         private void checkPaint(Style style, boolean path) {
-            range("lineWidth", lineWidth, 1, path ? Layout.CONTENT_HEIGHT : 1);
+            range("lineWidth", lineWidth, 1, path ? Layout.contentHeight() : 1);
             if (innerDiameter != null && kind != Kind.RING)
                 throw new IllegalArgumentException("innerDiameter is only valid on rings");
             if (path || kind == Kind.SHIMMER || kind == Kind.SPINNER) {
@@ -218,14 +232,14 @@ public final class Shape<A> implements UiComponent<A> {
         private void checkDimensions() {
             if (square) {
                 switch (kind) {
-                    case CHECK, ARROW -> range("size", width, 4, Layout.CONTENT_HEIGHT);
-                    case SPINNER, SHIMMER -> range("size", width, 8, Layout.CONTENT_HEIGHT);
-                    default -> range("size", width, 1, Layout.CONTENT_HEIGHT);
+                    case CHECK, ARROW -> range("size", width, 4, Layout.contentHeight());
+                    case SPINNER, SHIMMER -> range("size", width, 8, Layout.contentHeight());
+                    default -> range("size", width, 1, Layout.contentHeight());
                 }
             }
-            range("width", width, 1, Layout.CONTENT_WIDTH);
-            range("height", height, 1, Layout.CONTENT_HEIGHT);
-            range("radius", radius, 0, kind == Kind.RECTANGLE ? Math.min(width, height)/2 : 0);
+            range("width", width, 1, Layout.contentWidth());
+            range("height", height, 1, Layout.contentHeight());
+            range("radius", radius, 0, kind == Kind.RECTANGLE ? Integer.MAX_VALUE : 0);
         }
 
         private void checkAnglesAndPoints(boolean arc) {
@@ -237,11 +251,11 @@ public final class Shape<A> implements UiComponent<A> {
         }
 
         private <A> Node<A> circular(Style style, int hole) {
-            range("width", width, 1, Layout.CONTENT_HEIGHT);
+            range("width", width, 1, Layout.contentHeight());
             range("height", height, width, width);
             range("innerDiameter", hole, 0, width-1);
             if (style.fill() != null && (style.border() == null || style.borderWidth() == 0)) {
-                if (width == 4 && kind == Kind.CIRCLE) return new Node.Sprite<>("chart/dot", 4, 4, color);
+                if (width == 4 && kind == Kind.CIRCLE) return Node.sprite("chart/dot", 4, 4, color);
                 if (width == 64 && (kind != Kind.RING || hole == 38)) return arc();
             }
             var raster = new ShapeRaster(width, height);
@@ -256,14 +270,14 @@ public final class Shape<A> implements UiComponent<A> {
         }
 
         private <A> Node<A> motion() {
-            range("height",height,8,Layout.CONTENT_HEIGHT);
+            range("height",height,8,Layout.contentHeight());
             boolean spin = kind == Kind.SPINNER;
-            range("width",width,spin ? height : 8,spin ? height : Layout.CONTENT_WIDTH);
+            range("width",width,spin ? height : 8,spin ? height : Layout.contentWidth());
             int cells = spin ? 1 : width/8;
             Node<A> old = fallbackMotion(spin, cells);
             if (height==8 && width%8==0) return old;
-            var centered = new Node.Stack<A>(width,height,List.of(
-                    new Node.At<>((width-cells*8)/2,(height-8)/2,old)));
+            var centered = Node.<A>stack(width,height,List.of(
+                    Node.at((width-cells*8)/2,(height-8)/2,old)));
             Node<A> scaled = scaledMotion(spin);
             return (UiComponent<A>) scope -> scope.measure() instanceof TextMeasure.Curves ? scaled : centered;
         }
@@ -271,14 +285,14 @@ public final class Shape<A> implements UiComponent<A> {
         private <A> Node<A> scaledMotion(boolean spin) {
             var tiles = new ArrayList<Node<A>>();
             for (int x=0; !spin && x<width; x+=8)
-                tiles.add(new Node.Sprite<>("motion/scaled/bar"+(height-1)/36,Math.min(8,width-x),height,color));
-            return spin ? new Node.Sprite<>("motion/scaled/spinner",width,height,color) : Node.row(0,tiles);
+                tiles.add(Node.sprite("motion/scaled/bar"+(height-1)/36,Math.min(8,width-x),height,color));
+            return spin ? Node.sprite("motion/scaled/spinner",width,height,color) : Node.row(0,tiles);
         }
 
         private <A> Node<A> fallbackMotion(boolean spin, int cells) {
             var fallback = new ArrayList<Node<A>>();
             for (int i=0; i<cells; i++)
-                fallback.add(new Node.Sprite<>(spin ? "motion/spinner" : "motion/bar"+i%8,8,8,color));
+                fallback.add(Node.sprite(spin ? "motion/spinner" : "motion/bar"+i%8,8,8,color));
             return spin ? fallback.getFirst() : Node.row(0,fallback);
         }
 
@@ -297,10 +311,10 @@ public final class Shape<A> implements UiComponent<A> {
                 int degree = (start + i) % 360;
                 int n = degree % 8 == 0 && sweep - i >= 8 ? 8 : 1;
                 String id = prefix + degree + (n == 1 ? "" : "/" + n);
-                layers.add(new Node.At<>(0, 0, new Node.Sprite<>(id, 64, 64, color)));
+                layers.add(Node.at(0, 0, Node.sprite(id, 64, 64, color)));
                 i += n;
             }
-            return new Node.Stack<>(64, 64, layers);
+            return Node.stack(64, 64, layers);
         }
 
         private Point rotate(int x, int y) {
@@ -316,7 +330,7 @@ public final class Shape<A> implements UiComponent<A> {
         private List<Point> vertices() {
             List<Point> vertices = points;
             if (kind != Kind.POLYLINE) {
-                range("width", width, 4, Layout.CONTENT_HEIGHT);
+                range("width", width, 4, Layout.contentHeight());
                 range("height", height, width, width);
                 int end = width - 1;
                 int mid = end / 2;
@@ -343,7 +357,7 @@ public final class Shape<A> implements UiComponent<A> {
                 previous = p;
             }
             if (raster != null) raster.appendTo(layers);
-            return new Node.Stack<>(width, height, layers);
+            return Node.stack(width, height, layers);
         }
 
         private <A> ShapeRaster connect(List<Node.At<A>> layers, ShapeRaster raster, Point from, Point to) {
@@ -383,7 +397,7 @@ public final class Shape<A> implements UiComponent<A> {
                 int top = y - 1 + (vertical ? sign * offset + Math.min(0, sign*n) : Math.floorDiv(low, 2));
                 String id = "chart/line/" + (vertical ? 1 : 0) + "/" + n + "/" + (low & 1) + "/" + (next-last) + "/" + sign;
                 if (left < 0 || top < 0 || left+n+3 > width || top+n+3 > height) return false;
-                layers.add(new Node.At<>(left, top, new Node.Sprite<>(id, n+3, n+3, color)));
+                layers.add(Node.at(left, top, Node.sprite(id, n+3, n+3, color)));
                 offset += n;
                 last = next;
             }

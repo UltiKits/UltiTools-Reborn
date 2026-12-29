@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TestLayoutTest {
-    private final BuildScope scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.US,
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), Locale.US,
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum() * 6, text -> ((Text.Literal) text).component());
     private final Drawing<String> drawing = new Drawing<>(List.of(
             new DrawCommand.Line(List.of(new DrawCommand.Run("He", 0, false),
@@ -34,7 +34,7 @@ class TestLayoutTest {
     }
 
     @Test void oversizedContentFailsEvenWithAnExplicitFallback() {
-        var page = Layout.<String>builder(Text.plain("Title")).root(new Node.Space<>(289, 1))
+        var page = Layout.<String>builder(Text.plain("Title")).root(Node.space(289, 1))
                 .fallback(Choice.<String>builder(Text.plain("Alternative")).option("ok", Text.plain("OK")).build())
                 .build();
         assertThatThrownBy(() -> TestLayout.record(page, scope)).isInstanceOf(IllegalArgumentException.class)
@@ -42,7 +42,7 @@ class TestLayoutTest {
     }
 
     @Test void realOverlayBlocksAnchorAndAllowsDismissalByName() {
-        var overlay = new Node.Overlay<>(Node.button(Text.plain("Open"), "open"),
+        var overlay = Node.overlay(Node.button(Text.plain("Open"), "open"),
                 Node.button(Text.plain("Pick"), "pick"), Text.plain("Dismiss"), "dismiss");
         var page = Layout.<String>builder(Text.plain("Title")).root(overlay).build();
         var snapshot = TestLayout.record(page, scope);
@@ -98,7 +98,7 @@ class TestLayoutTest {
     }
 
     @Test void tallSubtreeUsesItsActualBounds() {
-        var node = new Node.Target<>(Text.plain("Tall"), "tall", null, null, new Node.Space<String>(10, 200));
+        var node = Node.target(Text.plain("Tall"), "tall", Node.<String>space(10, 200));
         assertThat(new TestLayout<>(Drawing.record(node, scope, 400), scope).clickName("Tall")).isEqualTo("tall");
     }
 
@@ -115,7 +115,7 @@ class TestLayoutTest {
         var backend = new DialogBackend(messages, dialogs.presenter(), java.util.logging.Logger.getAnonymousLogger(), s -> "test");
         var name = Text.plain("Save");
         var page = Layout.<String>builder(name).root(Node.column(0, Collections.nCopies(8, Node.text(name))))
-                .footer(new Node.Target<>(name, "save", null, "k", Node.text(name))).build();
+                .footer(Node.target(name, "save", Node.text(name)).key("k")).build();
         var answers = new ArrayList<String>();
         var labels = UiPage.Labels.DEFAULT.withNext(Text.plain("More")).withPrevious(Text.plain("Less"))
                 .withOk(Text.plain("Done"));
