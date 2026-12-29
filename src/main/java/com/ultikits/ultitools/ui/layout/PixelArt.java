@@ -20,9 +20,11 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 public final class PixelArt<A> implements UiComponent<A> {
     /** Leave this cell unpainted while retaining its space in the image.
+     * Convert ARGB pixels explicitly. For binary alpha use
+     * {@code (argb >>> 24) == 0 ? TRANSPARENT : argb & 0xffffff}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static final int TRANSPARENT = -1;
+    public static final int TRANSPARENT = 0x0154524e;
 
     private static final int LIMIT = 513;
     private final Node<A> image;

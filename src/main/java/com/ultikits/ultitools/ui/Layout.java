@@ -33,14 +33,6 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
     @ApiStatus.Experimental
     public static final int CONTENT_HEIGHT = 162;
 
-    /** Creates a layout with the default content plate.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public Layout(Text title, Node<A> root, @Nullable Node<A> footer, Theme theme, Appearance appearance,
-                  @Nullable UiIntent<? extends A> fallback, @Nullable String backgroundImage, Duration fadeIn) {
-        this(title, root, footer, theme, appearance, fallback, backgroundImage, fadeIn, true);
-    }
-
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public Layout {
@@ -110,7 +102,9 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         /** Draw the content plate, including the panel border. Defaults to true.
          * Disable it to see a background image through gaps in either appearance.
          * FULL still paints the screen in the theme background color behind the image.
-         * The native one-pixel focus outline outside the content stays masked in that color.
+         * A one-pixel line in the theme background color always remains visible outside the
+         * content to hide the native focus outline, even without focus. Set the theme's
+         * {@code background} close to the image color to make the line less noticeable.
          * Disabling the plate also disables its fade. A {@link FormPage} needs the plate
          * behind its native fields and is rejected at build time if this is false.
          * <pre>{@code

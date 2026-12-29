@@ -114,9 +114,15 @@ class TreeCanvasTest {
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{0x01000000}}, 1, NAME));
     }
 
+    @Test void transparentMarkerDoesNotSwallowArgbWhiteOrHalfBlack() {
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{-1}}, 1, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{0x80000000}}, 1, NAME));
+        var rgb = new PixelArt<Integer>(new int[][]{{0xffffff, 0, PixelArt.TRANSPARENT}}, 1, NAME);
+        assertEquals(2, Drawing.record(rgb, SCOPE, 1).commands().size());
+    }
+
     @Test void transparentCellsKeepTheSlotAndThePlainAlternative() {
         int hole = PixelArt.TRANSPARENT;
-        assertEquals(-1,hole);
         var art = new PixelArt<Integer>(new int[][]{{hole,hole,hole},{hole,hole,hole}},4,NAME);
         var stack = (Node.Stack<?>)art.build(SCOPE);
         assertEquals(12,stack.width());

@@ -23,8 +23,6 @@ class LayoutRendererTest {
         var builder = Layout.<Integer>builder(TITLE).root(Node.text(TITLE));
         var original = builder.build();
         assertThat(original.contentFill()).isTrue();
-        assertThat(new Layout<>(original.title(),original.root(),original.footer(),original.theme(),
-                original.appearance(),original.fallback(),original.backgroundImage(),original.fadeIn())).isEqualTo(original);
         assertThat(builder.contentFill(false).build().fadeIn()).isZero();
         assertThat(builder.contentFill(true).build()).isEqualTo(original);
         var form = Form.builder(TITLE)
