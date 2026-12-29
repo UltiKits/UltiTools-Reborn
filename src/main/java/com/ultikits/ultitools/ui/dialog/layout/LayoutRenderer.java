@@ -41,14 +41,21 @@ public final class LayoutRenderer {
     @ApiStatus.Internal
     public static final class Failure extends IllegalStateException {
         private static final long serialVersionUID = 1L;
-        Failure(String message) { super(message); }
+        private final String kind;
+        Failure(String kind, String message) {
+            super(message);
+            this.kind = kind;
+        }
+        public String kind() { return kind; }
     }
 
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         shift = hits.shift();
         int count = hits.rows();
-        if (count > 18) throw new Failure("Layout exceeds 18 rows");
+        if (count > 18 && shift>=9) throw new Failure("top",
+                "A short top target cannot extend to 8 pixels without overlapping another region.");
+        if (count > 18) throw new Failure("rows","Layout exceeds 18 rows");
         rows = new LayoutRow[count];
         // A centered narrow line can reach the focus outline. Keep a full-width line for reflow.
         Arrays.setAll(rows, i -> new LayoutRow(sprites,i == 0 ? 136 : 146,false));
@@ -64,6 +71,12 @@ public final class LayoutRenderer {
         var plate = sprites.tile("plate/"+count,0);
         for (int x : new int[]{-150,0})
             rows[0].put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
+        if (layout.appearance()==Layout.Appearance.PANEL) {
+            for (int x : new int[]{-150,0}) {
+                var edge = sprites.tile((x<0 ? "left/" : "right/")+count,0);
+                rows[0].put(x*4,glyph(edge).color(TextColor.color(layout.theme().border())),edge.advance4());
+            }
+        }
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
         var commands = drawing.commands();
@@ -91,7 +104,7 @@ public final class LayoutRenderer {
         if (bytes > 160 * 1024) {
             String largest = Collections.max(totals.entrySet(),Map.Entry.comparingByValue()).getKey();
             String detail = "Layout size " + bytes + " bytes, largest category " + largest;
-            if (bytes > 262144) throw new Failure(detail);
+            if (bytes > 262144) throw new Failure("size",detail);
             warn.accept(detail + ". Above 256 KiB the page falls back to a plain dialog.");
         }
         var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
@@ -115,7 +128,7 @@ public final class LayoutRenderer {
             }
             case Sprite s -> sprite(paint,s);
             case Image image -> paint.box(new Box(image.rect(),scope.theme().surface(),scope.theme().border(),0,false));
-            case NativeControl ignored -> throw new Failure("NativeControl needs a form page");
+            case NativeControl ignored -> throw new Failure("control","NativeControl needs a form page");
         }
     }
 
@@ -162,10 +175,8 @@ public final class LayoutRenderer {
 
     private Component leave(Component label, BuildScope scope) {
         var row = new LayoutRow(sprites,0,false);
-        for (int i=0; i<3; i++) {
-            var tile = sprites.tile("leave/"+i,0);
-            row.put(-2*tile.width(),glyph(tile).color(TextColor.color(scope.theme().accent())),tile.advance4());
-        }
+        var tile = sprites.tile("leave/0",0);
+        row.put(-2*tile.width(),glyph(tile).color(TextColor.color(scope.theme().accent())),tile.advance4());
         centered(row,label,scope,FontSize.BODY,96,scope.theme().surface());
         return row.finish();
     }
@@ -209,7 +220,14 @@ public final class LayoutRenderer {
     private void sprite(LayoutPaint paintOrder, Sprite s) {
         int y = s.rect().y()+shift;
         String id = !animations && s.id().startsWith("motion/") ? s.id()+"/static" : s.id();
-        var paint = sprites.paint(id,y%9);
+        LayoutSprites.Paint paint;
+        try {
+            paint = sprites.paint(id,y%9);
+        } catch (IllegalArgumentException unavailable) {
+            String name = id.substring(0,Math.min(id.length(),96)).replaceAll("[^a-zA-Z0-9_./:-]","?");
+            if (!sprites.known(id)) throw new Failure("sprite","Unknown sprite " + name);
+            throw new Failure("offset","Sprite " + name + " does not support offset " + y%9);
+        }
         Component image = switch (paint) {
             case LayoutSprites.Tile tile -> glyph(tile);
             case LayoutSprites.ObjectTile obj -> Component.object(ObjectContents.sprite(obj.atlas(),obj.sprite()));

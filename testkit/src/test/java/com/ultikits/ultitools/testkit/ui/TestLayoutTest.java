@@ -135,4 +135,11 @@ class TestLayoutTest {
                 mock(UiBackend.BackendCallbacks.class), null, scope, labels);
         assertThat(dialogs.current(player).orElseThrow().buttons()).contains("Done");
     }
+
+    @Test void publicFactorySupportsBothPresentations() {
+        var layout = Layout.<String>builder(Text.plain("Title")).root(Node.button(Text.plain("Go"),"go")).build();
+        var viewer = TestLayout.scope(layout, Locale.US, text -> ((Text.Literal) text).component());
+        assertThat(TestLayout.record(layout,viewer).clickName("Go")).isEqualTo("go");
+        assertThat(TestLayout.plainPages(layout,viewer)).hasSize(1);
+    }
 }

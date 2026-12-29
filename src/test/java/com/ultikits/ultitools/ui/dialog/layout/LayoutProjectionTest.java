@@ -41,7 +41,7 @@ class LayoutProjectionTest {
                     int left = cursor/4-136+150;
                     coverage.set(left,left+tile.width());
                     cursor += tile.advance4();
-                } else cursor += delta(key);
+                } else cursor += frame(key,rows) ? tile.advance4() : delta(key);
             }
             assertThat(cursor).isEqualTo(272*4);
             assertThat(covered(coverage)).isTrue();
@@ -64,6 +64,10 @@ class LayoutProjectionTest {
     }
 
     private boolean covered(BitSet bits) { return bits.nextClearBit(0)==300; }
+    private boolean frame(String key,int rows) {
+        return key.equals(sprites.tile("left/"+rows,0).translationKey())
+                || key.equals(sprites.tile("right/"+rows,0).translationKey());
+    }
     private int delta(String key) { return Integer.parseInt(key.substring(key.lastIndexOf('.')+1)); }
 
     @Test void replayEncodedClickGlyphsAtEveryPixelIncludingOnePixelRemainders() {
@@ -80,7 +84,7 @@ class LayoutProjectionTest {
             int cursor=0;
             for (Component c : body.children().get(2*row).children()) {
                 String key = ((TranslatableComponent)c).key();
-                if (key.equals(plate.translationKey())) {
+                if (key.equals(plate.translationKey()) || frame(key,18)) {
                     assertThat(c.clickEvent()).isNull();
                     cursor += plate.advance4();
                 } else if (click.containsKey(key)) {

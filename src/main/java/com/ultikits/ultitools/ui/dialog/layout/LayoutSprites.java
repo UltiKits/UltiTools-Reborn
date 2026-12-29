@@ -72,13 +72,12 @@ public final class LayoutSprites {
         for (int i=1; i<=18; i++) {
             String id = "plate/"+i;
             images.put(id+".png",asset(id+".png"));
-            add(id,new Cell(150,9*i+8,151,0,1));
-            sheets.put(id,new Sheet(id+".png",9*i+8,11,1,1,List.of(id)));
+            var halves = List.of(id,"left/"+i,"right/"+i);
+            for (String half : halves) add(half,new Cell(150,9*i+8,151,0,1));
+            sheets.put(id,new Sheet(id+".png",9*i+8,11,1,3,halves));
         }
-        // Three centered strips leave the native one-pixel focus rim visible.
-        rectangle("leave/0",100,18,50,9,18,12,1);
-        rectangle("leave/1",104,16,13,2,16,11,1);
-        rectangle("leave/2",106,12,53,6,12,9,1);
+        // Cover the stone interior while retaining the native one-pixel focus rim.
+        rectangle("leave/0",106,18,53,9,18,12,1);
         for (String line : new String(asset("items.txt"), StandardCharsets.UTF_8).lines().toList()) {
             String[] parts = line.split(" ");
             items.put("item16/"+parts[0],new Item(items.size(),Integer.parseInt(parts[1])));
@@ -120,6 +119,10 @@ public final class LayoutSprites {
         if (!keys.isEmpty() || !path.matches("assets/[a-z0-9_.-]+/([a-z0-9_.-]+/)*[a-z0-9_.-]+")
                 || path.contains("..") || contributions.putIfAbsent(path,bytes.clone()) != null)
             throw new IllegalArgumentException(path);
+    }
+
+    boolean known(String id) {
+        return cells.containsKey(id) || objects.containsKey(id) || items.containsKey(id);
     }
 
     public Paint paint(String id, int dy) {

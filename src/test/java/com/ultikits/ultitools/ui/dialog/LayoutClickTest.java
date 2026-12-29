@@ -164,4 +164,21 @@ class LayoutClickTest {
         backend.click(event);
         assertThat(answers).isEmpty();
     }
+
+    @Test void eachCauseIsReportedOnceWithoutLeakingArbitraryText() {
+        var logger = mock(Logger.class);
+        var delivery = mock(com.ultikits.ultitools.ui.dialog.panel.PanelDelivery.class);
+        when(delivery.ready(viewer)).thenReturn(true);
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
+        backend = ClockedDialogs.create(messages,delivery,logger,"Test",() -> now);
+        for (int i=0; i<2; i++) for (String id : List.of("plate/1","missing\nname")) {
+            var page = Layout.<Integer>builder(title).root(new Node.Sprite<>(id,150,17,0)).build();
+            assertThat(backend.prepare(session,page,UiPage.Labels.DEFAULT).drawing()).isNull();
+        }
+        verify(logger).warning(contains("plate/1"));
+        verify(logger).warning(contains("Unknown"));
+        verify(logger,times(2)).warning(anyString());
+        verify(logger,never()).warning(contains("\n"));
+    }
 }

@@ -103,4 +103,58 @@ class LayoutRendererTest {
         assertThat(GsonComponentSerializer.gson().serialize((Component)hover.value()).toLowerCase(Locale.ROOT))
                 .contains("#6789ab","#654321").doesNotContain("discard");
     }
+
+    private Component body(Drawing<Integer> drawing) {
+        var page = Layout.<Integer>builder(TITLE).root(Node.text(TITLE)).build();
+        return renderer.compile(page,drawing,LayoutHits.of(drawing,18,null),scope,Component.text("Leave"),s -> fail(s)).body();
+    }
+
+    @Test void documentedSpritesWorkAtAllOffsetsAndUnsupportedOnesExplainWhy() {
+        for (int dy=0; dy<9; dy++) for (int w=1; w<=128; w*=2) for (int h=8; h<=128; h*=2)
+            assertThat(LayoutSprites.INSTANCE.paint("solid/"+w+"x"+h,dy)).isNotNull();
+        var rect = new Rect(0,1,150,17);
+        for (String id : List.of("plate/1","unknown")) {
+            var drawing = new Drawing<Integer>(List.of(new DrawCommand.Sprite(id,rect,0)),List.of(),18);
+            assertThatThrownBy(() -> body(drawing)).isInstanceOf(LayoutRenderer.Failure.class)
+                    .hasMessageContaining(id).hasMessageContaining(id.equals("unknown") ? "Unknown" : "offset 1");
+        }
+    }
+
+    @Test void adjacentOpaqueFillsCanHideATileButShadowsAndRoundCornersCannot() {
+        var under = new DrawCommand.Box(new Rect(1,1,16,16),0x123456,null,0,false);
+        for (int radius : List.of(0,4)) {
+            var left = new DrawCommand.Box(new Rect(1,1,8,16),0xabcdef,null,radius,false);
+            var right = new DrawCommand.Box(new Rect(9,1,8,16),0xabcdef,null,radius,false);
+            var actual = body(new Drawing<>(List.of(under,left,right),List.of(),18));
+            var alone = body(new Drawing<>(List.of(left,right),List.of(),18));
+            assertThat(actual.equals(alone)).isEqualTo(radius==0);
+        }
+        var shadow = new DrawCommand.Box(new Rect(0,0,16,16),null,null,0,true);
+        assertThat(body(new Drawing<>(List.of(under,shadow),List.of(),18)))
+                .isNotEqualTo(body(new Drawing<>(List.of(shadow),List.of(),18)));
+    }
+
+    @Test void shortTargetsExtendOnlyIntoFreeSpaceOnTallPages() {
+        for (int height : List.of(154,162)) for (int h=1; h<=7; h++) {
+            var top = LayoutHitsTest.hit(0,0,22,h,0,"back");
+            var drawing = new Drawing<>(List.of(top,LayoutHitsTest.hit(0,8,22,12,1,"next")),List.of(1,2),height);
+            var hits = LayoutHits.of(drawing,18,null);
+            assertThat(hits.positions().get("back")).containsExactly(new Rect(0,0,22,8));
+            assertThat(LayoutHits.of(drawing,18,hits).stable()).contains(0);
+            body(drawing);
+        }
+    }
+
+    @Test void topDismissStripNeverStealsClicksFromAnAdjacentPopup() {
+        for (int y=0; y<=9; y++) {
+            var menu = new Node.Box<Integer>(Style.builder().fill(0xffffff).width(60).height(90).build(),
+                    new Node.Target<>(TITLE,1,null,null,new Node.Space<>(50,20)));
+            var root = Node.<Integer>column(0,new Node.Space<>(1,76+y),
+                    new Node.Overlay<>(Node.text(TITLE),menu,TITLE,9),Node.fill(new Node.Space<>(1,1)));
+            var drawing = Drawing.layout(Layout.<Integer>builder(TITLE).root(root).build(),scope.locale(),fonts,scope.resolve());
+            if (y>0 && y<8) assertThatThrownBy(() -> body(drawing)).isInstanceOf(LayoutRenderer.Failure.class)
+                    .hasMessageContaining("top").hasMessageContaining("8");
+            else body(drawing);
+        }
+    }
 }
