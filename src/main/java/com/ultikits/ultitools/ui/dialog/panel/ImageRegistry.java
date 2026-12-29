@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.logging.Level;
 import java.util.function.Supplier;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -17,7 +19,7 @@ public final class ImageRegistry {
     final Map<Object, Entry> entries = new IdentityHashMap<>();
 
     public DialogImages bind(Object owner, String key, PluginCodeSource source, Supplier<Path> directory,
-                             Consumer<String> log) {
+                             BiConsumer<Level, String> log) {
         var entry = new Entry(key, log);
         entries.put(owner, entry);
         Thread server = Thread.currentThread();
@@ -27,9 +29,14 @@ public final class ImageRegistry {
             @Override public void generate() { register(null, null, false); }
             @Override public void offer(String url, String sha1) { register(url, sha1, true); }
 
+            @SuppressWarnings("PMD.CompareObjectsWithEquals") // Both the thread and attachment require identity.
             private void register(String url, String sha1, boolean publish) {
                 if (Thread.currentThread() != server) throw new IllegalStateException("Use the server thread");
-                if (called || entries.get(owner) != entry) return;
+                if (entries.get(owner) != entry) return;
+                if (called) {
+                    entry.once("Ignoring repeated registration. Only the first call to generate or offer takes effect.");
+                    return;
+                }
                 called = true;
                 try {
                     ImagePack pack = ImagePack.generate(key, source);
@@ -52,18 +59,19 @@ public final class ImageRegistry {
 
     static final class Entry {
         final String key;
-        final Consumer<String> log;
+        final BiConsumer<Level, String> log;
         final Set<String> warnings = new HashSet<>();
-        String namespace, hash;
+        String namespace;
+        String hash;
         int bytes;
         URI uri;
         UUID id;
         Map<String, ImagePack.Size> sizes = Map.of();
 
-        Entry(String key, Consumer<String> log) { this.key = key; this.log = log; }
+        Entry(String key, BiConsumer<Level, String> log) { this.key = key; this.log = log; }
 
         void once(String reason) {
-            if (warnings.add(reason)) log.accept("Dialog images for " + key + ": " + reason);
+            if (warnings.add(reason)) log.accept(Level.WARNING, "Dialog images for " + key + ": " + reason);
         }
 
         void load(ImagePack pack, String address, String sha1, boolean publish) {
@@ -82,7 +90,9 @@ public final class ImageRegistry {
                     result = "Registered.";
                 }
             }
-            once(result + " dialog-images/" + pack.file() + " (" + bytes + " B, SHA-1 " + hash + ", " + namespace + ")");
+            String message = result + " dialog-images/" + pack.file() + " (" + bytes + " B, SHA-1 " + hash + ", " + namespace + ")";
+            if (publish && uri == null) once(message);
+            else log.accept(Level.INFO, "Dialog images for " + key + ": " + message);
         }
 
         private static URI https(String address) {

@@ -3,7 +3,6 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import com.ultikits.ultitools.ui.layout.Rect;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.TranslatableComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -14,7 +13,7 @@ public final class ImageFrame {
     private int remaining = 128;
     ImageFrame(ImageRegistry.Entry entry) { this.entry = entry; }
 
-    public record Tile(TranslatableComponent glyph, int width) {}
+    public record Tile(Component glyph, int width) {}
 
     public Tile background(String id) { return id == null ? null : resolve("background/" + id, null, 0); }
 
@@ -29,6 +28,7 @@ public final class ImageFrame {
             entry.once("Unknown image or incorrect dimensions. Check the image name and original size.");
             return null;
         }
+        if (size.tiles() == 0) return new Tile(Component.empty(), size.width());
         if (size.tiles() > remaining) {
             entry.once("Page exceeds 128 image tiles.");
             return null;

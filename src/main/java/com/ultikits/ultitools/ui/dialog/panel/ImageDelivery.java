@@ -15,8 +15,10 @@ final class ImageDelivery {
     final ImageRegistry registry = new ImageRegistry();
     private final Map<Player, Batch> connections = new IdentityHashMap<>();
     private final Map<Entry, Set<UUID>> failures = new IdentityHashMap<>();
-    private Set<String> disabled = Set.of(), merged = Set.of();
-    private boolean enabled, send;
+    private Set<String> disabled = Set.of();
+    private Set<String> merged = Set.of();
+    private boolean enabled;
+    private boolean send;
 
     ImageDelivery() { registry.removed = this::forget; }
 
@@ -121,7 +123,9 @@ final class ImageDelivery {
         final Map<UUID, Entry> pending = new LinkedHashMap<>();
         final Set<Entry> loaded = new HashSet<>();
         final List<Entry> discarded = new ArrayList<>();
-        boolean failed, retried, declined;
+        boolean failed;
+        boolean retried;
+        boolean declined;
 
         void submit(Player p, List<Entry> entries) {
             if (entries.isEmpty()) return;
@@ -152,7 +156,14 @@ final class ImageDelivery {
                 if (status != Status.SUCCESSFULLY_LOADED) loaded.removeIf(e -> e.id.equals(id));
                 return;
             }
-            var entry = pending.remove(id);
+            recordStatus(p, pending.remove(id), status);
+            if (!pending.isEmpty() || !failed || declined || retried || discarded.isEmpty()) return;
+            retried = true;
+            discarded.sort(Comparator.comparing(e -> e.key));
+            submit(p, discarded);
+        }
+
+        private void recordStatus(Player p, Entry entry, Status status) {
             if (entry == null) {
                 if (status == Status.DECLINED) declined = true;
                 else if (status != Status.SUCCESSFULLY_LOADED && status != Status.DISCARDED) failed = true;
@@ -173,10 +184,6 @@ final class ImageDelivery {
                     }
                 }
             }
-            if (!pending.isEmpty() || !failed || declined || retried || discarded.isEmpty()) return;
-            retried = true;
-            discarded.sort(Comparator.comparing(e -> e.key));
-            submit(p, discarded);
         }
     }
 }

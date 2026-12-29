@@ -80,7 +80,7 @@ public final class UiManager implements AutoCloseable {
 
     void bindImages(Object owner, String name, PluginCodeSource source, SimpleContainer context, Plugin framework) {
         context.registerType(DialogImages.class, images.bind(services.get(owner), PlayerHoldManager.ownerId(owner, name),
-                source, () -> framework.getDataFolder().toPath(), message -> framework.getLogger().warning(message)));
+                source, () -> framework.getDataFolder().toPath(), (level, message) -> framework.getLogger().log(level, message)));
     }
 
     /** Ends a copy's sessions before its tasks, storage or unload hook can be retired. */

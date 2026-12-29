@@ -35,8 +35,10 @@ class ImageDeliveryTest {
     final List<String> warnings = new ArrayList<>();
     PanelDelivery panels;
     ImageDelivery images;
-    ImageRegistry.Entry a, b;
-    Object first = new Object(), second = new Object();
+    ImageRegistry.Entry a;
+    ImageRegistry.Entry b;
+    Object first = new Object();
+    Object second = new Object();
 
     @BeforeEach void start() throws Exception {
         Files.createFile(dir.resolve("dialog-used"));
@@ -56,7 +58,9 @@ class ImageDeliveryTest {
     ImageRegistry.Entry register(Object owner, String key) throws Exception {
         var source = PluginCodeSource.fromPath(dir);
         var pack = ImagePack.generate(key, source);
-        panels.imageRegistry().bind(owner, key, source, () -> dir.resolve("out"), warnings::add)
+        panels.imageRegistry().bind(owner, key, source, () -> dir.resolve("out"), (level, text) -> {
+            if (level == java.util.logging.Level.WARNING) warnings.add(text);
+        })
                 .offer("https://example.org/" + pack.file(), pack.zip().sha1());
         return panels.imageRegistry().entries.get(owner);
     }
@@ -274,6 +278,21 @@ class ImageDeliveryTest {
         }
     }
 
+    @Test void transparentImagesEmitNoTranslationKeys() throws Exception {
+        var blank = new BufferedImage(20, 10, BufferedImage.TYPE_INT_ARGB);
+        ImageIO.write(blank, "png", dir.resolve("dialog-images/blank.png").toFile());
+        ImageIO.write(blank, "png", dir.resolve("dialog-images/background/blank.png").toFile());
+        var owner = new Object();
+        var entry = register(owner, "plugin:Blank");
+        var p = loaded();
+        report(p, entry.id, SUCCESSFULLY_LOADED);
+        var frame = panels.imageFrame(p, owner);
+        assertThat(frame.image("blank", new Rect(0, 0, 20, 10), 0).glyph()).isEqualTo(Component.empty());
+        assertThat(frame.background("blank").glyph()).isEqualTo(Component.empty());
+        assertThat(frame.image("badge", new Rect(0, 0, 20, 10), 0).glyph()).isNotEqualTo(Component.empty());
+        assertThat(warnings).isEmpty();
+    }
+
     @Test void allOffsetsExactDimensionsAndPageBudget() {
         var p = loaded();
         report(p, a.id, SUCCESSFULLY_LOADED);
@@ -282,8 +301,9 @@ class ImageDeliveryTest {
         assertThat(frame.image("background/bay", new Rect(0, 0, 20, 10), 0)).isNull();
         for (int i = 0; i < 128; i++) {
             var tile = frame.image("badge", new Rect(268, i%9, 20, 10), i%9);
-            assertThat(tile.glyph().key()).isEqualTo(a.namespace + ".badge." + i%9);
-            assertThat(tile.glyph().fallback()).isEmpty();
+            var glyph = (net.kyori.adventure.text.TranslatableComponent) tile.glyph();
+            assertThat(glyph.key()).isEqualTo(a.namespace + ".badge." + i%9);
+            assertThat(glyph.fallback()).isEmpty();
             assertThat(tile.glyph().font().asString()).isEqualTo(a.namespace + ":images");
         }
         assertThat(frame.background("bay")).isNull();
