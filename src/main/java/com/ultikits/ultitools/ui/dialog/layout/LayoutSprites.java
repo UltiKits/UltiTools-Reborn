@@ -6,6 +6,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import net.kyori.adventure.key.Key;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -118,7 +119,7 @@ public final class LayoutSprites {
             throw new IllegalArgumentException(path);
         byte[] png = asset(path);
         try {
-            var image = ImageIO.read(new ByteArrayInputStream(png));
+            var image = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(png)));
             if (image == null) throw new IllegalArgumentException(path);
             int cols = image.getWidth()/cellPx;
             if (image.getWidth()%cellPx != 0 || image.getHeight()%cellPx != 0 || cols*(image.getHeight()/cellPx) != ids.size()

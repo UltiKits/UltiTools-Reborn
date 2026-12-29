@@ -39,4 +39,16 @@ class LayoutFontsTest {
             assertThrows(LayoutFonts.Unmeasurable.class, () -> fonts.width(s,FontSize.BODY,false));
         assertThrows(IllegalArgumentException.class, () -> fonts.runs("A",FontSize.BODY,false,5));
     }
+
+    @Test void localizedSpacesKeepTheirVanillaAdvance() {
+        var fonts = LayoutFonts.INSTANCE;
+        String spaces = "\u00a0\u202f\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u205f";
+        for (char space : spaces.toCharArray()) {
+            var run = fonts.runs(String.valueOf(space), FontSize.BODY, false, 0).getFirst();
+            assertEquals(String.valueOf(space), run.text());
+            assertEquals(20, run.advance4());
+        }
+        var time = fonts.runs("3:45\u202fPM", FontSize.BODY, true, 0);
+        assertEquals("\u202f", time.get(1).text());
+    }
 }

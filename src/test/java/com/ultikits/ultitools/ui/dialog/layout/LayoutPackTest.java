@@ -27,7 +27,7 @@ class LayoutPackTest {
         String font = ROOT+"font/"+BASE;
         assertEquals("084716bcbb80bdad6c0235754309693744d628e71d0350d4306cb68c43b4e38f",hash(files.get(font+"main.ttf")));
         assertEquals("fd51ab2acdcaa5f61ba45f899a79b879fdbd21f61f0020399d5f22286521ea6b",hash(files.get(font+"extra.ttf")));
-        assertEquals("0a04e6cb5aab374a03d44ce7c1c7a733d0b01f22208329512a829aeea0484eb9",hash(asset("widths.bin")));
+        assertEquals("eb38cdb792aacffb1570f58e5b74f99415133b6dc82904d10dfd1be1e6d26137",hash(asset("widths.bin")));
         assertTrue(new String(files.get(ROOT+"OFL.txt")).contains("Adobe"));
         assertTrue(new String(files.get(ROOT+"UNICODE.txt")).contains("Unicode"));
         var lang = JsonParser.parseString(new String(files.get(ROOT+"lang/en_us.json"))).getAsJsonObject();

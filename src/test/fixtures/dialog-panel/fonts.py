@@ -96,6 +96,10 @@ def vanilla(jar):
         key, body = line.split(b":")
         cp, stride = int(key, 16), len(body)//16
         mask = reduce(operator.or_, (int(body[i:i+stride], 16) for i in range(0, len(body), stride)))
+        # Vanilla keeps a five-pixel advance for blank Unihex separators.
+        # U+0020 and U+3000 use the bundled face instead.
+        if not mask and cp not in (0x20, 0x3000) and unicodedata.category(chr(cp)) == "Zs":
+            widths[cp] = 256 - 5
         if cp >= len(widths) or not mask:
             continue
         span = mask.bit_length() - (mask & -mask).bit_length() + 1
