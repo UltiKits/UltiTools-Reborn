@@ -15,8 +15,8 @@ layout(location=0) out vec4 vertexColor;
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position,1.0);
     vertexColor = Color;
-    vec2 delta = abs(fract(CameraOffset.xz*32.0)-vec2(293,731)/1024.0);
-    if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || any(greaterThan(delta,vec2(1.0/65536.0)))) return;
+    float delta = abs(fract(CameraOffset.y*32.0)-293.0/1024.0);
+    if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || delta>1.0/8192.0) return;
     float center = floor(ceil(2.0/ProjMat[0][0]-0.001)*0.5);
     float height = ceil(abs(2.0/ProjMat[1][1])-0.001);
     ivec3 rgb = ivec3(round(Color.rgb*255.0));

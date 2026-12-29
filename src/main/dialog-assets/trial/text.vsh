@@ -23,11 +23,12 @@ void main() {
     texCoord0 = UV0;
     vertexColor = Color;
 #ifdef IS_GUI
-    vec2 delta = abs(fract(CameraOffset.xz*32.0)-vec2(293,731)/1024.0);
-    if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || any(greaterThan(delta,vec2(1.0/65536.0)))) return;
+    float delta = abs(fract(CameraOffset.y*32.0)-293.0/1024.0);
+    if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || delta>1.0/8192.0) return;
     float center = floor(ceil(2.0/ProjMat[0][0]-0.001)*0.5);
     float height = ceil(abs(2.0/ProjMat[1][1])-0.001);
     ivec3 rgb = ivec3(round(Color.rgb*255.0));
+    // Both marker colors are ordinary dark-control tints without this overlay.
     if (rgb==ivec3(122,171,232) || rgb==ivec3(48,116,202)) vertexColor.a *= 0.64;
     float y = Position.y-min(121.0,height-126.0);
     if (abs(Position.x-center)<=97.0 && (abs(y-10.0)<=11.0 || abs(y-53.0)<=11.0)) {
