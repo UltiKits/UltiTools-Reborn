@@ -24,6 +24,29 @@ class FormPageInputsTest {
         return FormPageInputs.packed(model, page, leave, Theme.DARK);
     }
 
+    @Test void captionsContrastWithTheirBackgroundAndRespectExplicitColors() {
+        var title = Component.text("Note");
+        var label = title.append(Component.text("!", NamedTextColor.RED));
+        var submit = new DialogModel.Button(title, null, new ButtonRole.Submit());
+        var leave = new DialogModel.Button(title, null, new ButtonRole.Cancel());
+        var model = new DialogModel(title, List.of(), List.of(
+                new DialogModel.Text("i0", label, "", 20, 1),
+                new DialogModel.Toggle("i1", label, false),
+                new DialogModel.Range("i2", label, 1, 10, 1, 8),
+                new DialogModel.Single("i3", label, List.of(new DialogModel.Option("0", title, true)))),
+                List.of(submit), leave, DialogModel.Kind.MULTI_ACTION, true);
+        var page = new PanelLayout.Page(title, title, 300, List.of(), null, 1, true, true);
+        for (var theme : List.of(Theme.LIGHT, Theme.DARK)) {
+            var packed = FormPageInputs.packed(model, page, leave, theme);
+            var panelText = TextColor.color(theme.text());
+            assertEquals(List.of(panelText, panelText, NamedTextColor.WHITE, NamedTextColor.WHITE),
+                    packed.inputs().stream().map(input -> input.label().children().getFirst().color()).toList());
+            for (var input : packed.inputs())
+                assertEquals(NamedTextColor.RED, input.label().children().getLast().color());
+            assertNull(packed.buttons().getFirst().tooltip());
+        }
+    }
+
     @Test void longTooltipCountsAgainstPageBudget() {
         var huge = Component.text("A".repeat(262144));
         assertThrows(IllegalArgumentException.class, () -> packed(huge));

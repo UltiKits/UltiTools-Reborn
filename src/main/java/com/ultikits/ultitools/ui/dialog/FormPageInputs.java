@@ -29,7 +29,10 @@ final class FormPageInputs {
                 case DialogModel.Toggle _ -> WIDTH - 17 - 4;
                 default -> WIDTH - 80; // Room for the current value and button padding.
             };
-            var label = caption(field.label(), available, theme, hints);
+            // Sliders and option buttons draw their captions on the native dark control.
+            var color = field instanceof DialogModel.Range || field instanceof DialogModel.Single
+                    ? NamedTextColor.WHITE : TextColor.color(theme.text());
+            var label = caption(field.label(), available, color, hints);
             inputs.add(switch (field) {
                 case DialogModel.Text f -> new DialogModel.Text(f.key(), label, f.initial(), f.maxLength(), f.maxLines());
                 case DialogModel.Toggle f -> new DialogModel.Toggle(f.key(), label, f.initial());
@@ -67,10 +70,10 @@ final class FormPageInputs {
 
     private record Span(String text, TextColor color) {}
 
-    private static Component caption(Component original, int width, Theme theme, List<Component> hints) {
+    private static Component caption(Component original, int width, TextColor fallback, List<Component> hints) {
         var spans = new ArrayList<Span>();
         var colors = new ArrayDeque<TextColor>();
-        colors.push(TextColor.color(theme.text()));
+        colors.push(fallback);
         ComponentFlattener.basic().flatten(original, new FlattenerListener() {
             @Override public void pushStyle(Style style) { colors.push(Objects.requireNonNullElse(style.color(), colors.peek())); }
             @Override public void popStyle(Style style) { colors.pop(); }
