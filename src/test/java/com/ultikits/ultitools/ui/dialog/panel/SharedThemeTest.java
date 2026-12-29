@@ -12,6 +12,9 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.mockito.ArgumentCaptor;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -126,7 +129,7 @@ class SharedThemeTest {
         var colors = Map.of("danger-button","#123456","default","#223344","status","#334455",
                 "danger-status","#445566","detail","#556677","secondary","#667788","unknown","#112233");
         var theme = PanelTheme.read(colors, ignored -> {});
-        assertThat(theme.components()).isEqualTo(Theme.DARK.toBuilder().surface(0x123456).border(0x223344)
+        assertThat(theme.components()).isEqualTo(Theme.DARK.toBuilder().border(0x223344)
                 .warning(0x334455).danger(0x445566).muted(0x667788).build());
         assertThat(theme.colors().get("detail").value()).isEqualTo(0x556677);
         assertThat(PanelTheme.read(Map.of("primary","oops","unknown","#123456"), ignored -> {}).components())
@@ -136,5 +139,49 @@ class SharedThemeTest {
         var config = new HashMap<String,String>();
         mapped.colors().forEach((name,color) -> config.put(name,color.asHexString()));
         assertThat(PanelTheme.read(config, ignored -> {}).components()).isEqualTo(Theme.LIGHT);
+    }
+
+    @Test void warnsAboutComponentTextAgainstBothSurfaces() {
+        var warnings = new ArrayList<String>();
+        PanelTheme.read(Map.of("danger","#991B1B","primary","#1E3A8A"), warnings::add);
+        for (String key : List.of("danger", "primary")) {
+            for (String surface : List.of("panel","button"))
+                assertThat(warnings).anyMatch(w -> w.contains("component page") && w.contains(key) && w.contains(surface));
+        }
+        var danger = PanelTheme.read(Map.of("danger-button","#8B1A1A"), ignored -> {});
+        assertThat(danger.components().surface()).isEqualTo(Theme.DARK.surface());
+        assertThat(danger.colors().get("danger-button").value()).isEqualTo(0x8B1A1A);
+    }
+
+    @Test void nativeLabelsUsePlateInkOnlyOutsideButtons() {
+        var color = TextColor.color(Theme.LIGHT.text());
+        var original = Component.text("blue", NamedTextColor.BLUE);
+        var line = Component.text("Pick ★");
+        var form = Form.builder(TITLE).input(FIELD).input(ToggleInput.of("on", TITLE, true))
+                .input(SliderInput.builder("count", TITLE, 1, 5).build())
+                .input(ChoiceInput.of("choice",TITLE,List.of(ChoiceOption.of(1,TITLE),ChoiceOption.of(2,TITLE)),1))
+                .summary(TITLE).status(TITLE).addBody(TITLE).addBody(Text.literal(original));
+        when(messages.render(any(Text.class),eq(viewer))).thenAnswer(c ->
+                c.getArgument(0) instanceof Text.Literal l ? l.component() : Component.text("Cancel"));
+        var confirm = Confirm.builder(TITLE).addBody(Text.literal(line)).theme(Theme.LIGHT).build();
+        var mapper = new DialogMapper(messages);
+        try (var papers = mockConstruction(PaperDialogPresenter.class)) {
+            var presenter = new PanelPresenter(PanelTheme.read(Map.of(), ignored -> {}));
+            var paper = papers.constructed().getFirst();
+            var ticket = mock(DialogTicket.class);
+            var plain = mapper.map(form.build(),viewer,false);
+            var themed = mapper.map(form.theme(Theme.LIGHT).build(),viewer,false);
+            for (var model : List.of(plain,themed,mapper.map(confirm,viewer,false)))
+                assertThat(presenter.tryShow(viewer,model,ticket)).isNull();
+            var sent = ArgumentCaptor.forClass(DialogModel.class);
+            verify(paper,times(3)).showNative(eq(viewer),sent.capture(),eq(ticket),any());
+            assertThat(sent.getAllValues().getFirst()).isSameAs(plain);
+            var rendered = sent.getAllValues().get(1);
+            assertThat(PaperDialogPresenter.body(rendered)).extracting(Component::color)
+                    .containsExactly(color,color,color,original.color());
+            assertThat(rendered.inputs()).extracting(field -> field.label().color())
+                    .containsExactly(color,color,null,null);
+            assertThat(sent.getValue().body()).containsExactly(line.color(color));
+        }
     }
 }

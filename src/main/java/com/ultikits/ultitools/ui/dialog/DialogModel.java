@@ -23,12 +23,6 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
                           List<Button> buttons, @Nullable Button exit, Kind kind, boolean escapeCloses,
                           @Nullable UiIcon icon, @Nullable Component summary, @Nullable Component status, int columns,
                           @Nullable Theme theme) {
-    public DialogModel(Component title, List<Component> body, List<Input> inputs, List<Button> buttons,
-                       @Nullable Button exit, Kind kind, boolean escapeCloses, @Nullable UiIcon icon,
-                       @Nullable Component summary, @Nullable Component status, int columns) {
-        this(title, body, inputs, buttons, exit, kind, escapeCloses, icon, summary, status, columns, null);
-    }
-
     DialogModel inherit(@Nullable Theme fallback) {
         if (theme != null || fallback == null) return this;
         return new DialogModel(title, body, inputs, buttons, exit, kind, escapeCloses, icon, summary, status, columns, fallback);
@@ -36,7 +30,7 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
 
     public DialogModel(Component title, List<Component> body, List<Input> inputs, List<Button> buttons,
                        @Nullable Button exit, Kind kind, boolean escapeCloses) {
-        this(title, body, inputs, buttons, exit, kind, escapeCloses, null, null, null, 1);
+        this(title, body, inputs, buttons, exit, kind, escapeCloses, null, null, null, 1, null);
     }
 
     /** Copies all collections before publication. */

@@ -176,7 +176,7 @@ class PanelTest {
         for (boolean body : List.of(true,false)) {
             var menu = new DialogModel(model.title(), body ? List.of(text("Body")) : List.of(), List.of(),
                     Collections.nCopies(6, model.buttons().getFirst()),null,DialogModel.Kind.MULTI_ACTION,
-                    false,null,text("Summary"),text("Status"),1);
+                    false,null,text("Summary"),text("Status"),1, null);
             var page = layout.layout(menu).page();
             assertEquals("Status\nSummary"+(body ? "\n\nBody" : ""), visible(page.body()));
             measure(page.body(),page.width(),true);
@@ -199,7 +199,7 @@ class PanelTest {
             var exit = new DialogModel.Button(text("Exit"), null, new ButtonRole.Cancel());
             String body = "Hello 世界 ".repeat(1+random.nextInt(50));
             var model = new DialogModel(text("Title"), List.of(text(body)), List.of(), buttons, exit,
-                    DialogModel.Kind.MULTI_ACTION, false, null, text("Summary"), text("Status"), cols);
+                    DialogModel.Kind.MULTI_ACTION, false, null, text("Summary"), text("Status"), cols, null);
             var result = layout.layout(model);
             var page = result.page();
             assertNotNull(page, result.reason());
@@ -239,13 +239,13 @@ class PanelTest {
         loadPack();
         var model = notice(text("A"), new ButtonRole.Ack());
         var head = UiIcon.head(new UUID(0,1));
-        var small = new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,head,null,null,1);
+        var small = new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,head,null,null,1, null);
         assertEquals(25-162, advance((TranslatableComponent)layout.layout(small).page().title().children().getFirst()));
         for (var large : List.of(
-                new DialogModel(text("A".repeat(36)),List.of(),List.of(),model.buttons(),null,model.kind(),false,head,null,null,1),
+                new DialogModel(text("A".repeat(36)),List.of(),List.of(),model.buttons(),null,model.kind(),false,head,null,null,1, null),
                 new DialogModel(model.title(),List.of(),List.of(),Collections.nCopies(61,model.buttons().getFirst()),
                         null,DialogModel.Kind.MULTI_ACTION,false),
-                new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,null,null,null,4)))
+                new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,null,null,null,4, null)))
             assertNotNull(layout.layout(large).reason());
     }
 
@@ -255,7 +255,7 @@ class PanelTest {
         var yes = new DialogModel.Button(text("Go"),null,new ButtonRole.Yes(),Tone.DANGER,null,null);
         var no = new DialogModel.Button(text("No"),null,new ButtonRole.No());
         var page = layout.layout(new DialogModel(text("Confirm"),List.of(),List.of(),List.of(yes,no),null,
-                DialogModel.Kind.CONFIRMATION,false,null,null,text("Danger"),1)).page();
+                DialogModel.Kind.CONFIRMATION,false,null,null,text("Danger"),1, null)).page();
         assertEquals("Danger",visible(page.body()));
         var colors = new HashSet<TextColor>();
         for (var part : List.of(page.body(),page.actions().getFirst().label()))
@@ -328,7 +328,7 @@ class PanelTest {
         when(item.material()).thenReturn(org.bukkit.Material.CHEST);
         var button = new DialogModel.Button(bold, hint, new ButtonRole.Ack(), Tone.DEFAULT, item, text("é"));
         var page = layout.layout(new DialogModel(bold, List.of(text("“确定”——‘继续’　Café"), bold),
-                List.of(), List.of(button), null, DialogModel.Kind.NOTICE, false, item, null, null, 1)).page();
+                List.of(), List.of(button), null, DialogModel.Kind.NOTICE, false, item, null, null, 1, null)).page();
         assertNotNull(page);
         assertEquals(286, page.width());
         measure(page.body(), page.width(), true);

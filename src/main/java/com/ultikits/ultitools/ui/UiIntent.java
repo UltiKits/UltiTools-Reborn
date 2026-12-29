@@ -16,7 +16,7 @@ public sealed interface UiIntent<R> permits Notice, Confirm, Form, Choice, Grid,
     Text title();
 
     /** The theme set by the author, or {@code null} to use the session or server defaults.
-     * Plain dialogs do not apply panel colors.
+     * Absent for grids. Plain dialogs do not apply panel colors.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     default @Nullable Theme explicitTheme() { return null; }

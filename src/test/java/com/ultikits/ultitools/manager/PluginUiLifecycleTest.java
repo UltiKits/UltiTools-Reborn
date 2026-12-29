@@ -242,18 +242,20 @@ class PluginUiLifecycleTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void directAndInheritedThemesReachBothConsumers(boolean moduleHost) throws Exception {
+        List<DialogModel> models;
         if (moduleHost) {
             var module = load(null, false);
-            try { exerciseLayout(injected(module)); }
+            try { models = exerciseLayout(injected(module)); }
             finally { plugins.unregister(module); }
         } else {
             var plugin = connectExternal(RequiredUiPlugin.class);
-            try { exerciseLayout(plugin.ui); }
+            try { models = exerciseLayout(plugin.ui); }
             finally { UltiToolsAPI.disconnect(plugin); }
         }
+        assertThat(models).extracting(DialogModel::theme).containsExactly(Theme.LIGHT,Theme.DARK,null);
     }
 
-    private void exerciseLayout(UiService service) {
+    private List<DialogModel> exerciseLayout(UiService service) {
         var viewer = server.addPlayer();
         var ticket = new AtomicReference<DialogTicket>();
         var models = new ArrayList<DialogModel>();
@@ -288,7 +290,7 @@ class PluginUiLifecycleTest {
         }
         service.show(viewer,Confirm.builder(title).build());
         clock.advanceTicks(2);
-        assertThat(models).extracting(DialogModel::theme).containsExactly(Theme.LIGHT,Theme.DARK,null);
+        return models;
     }
 
     @Test
