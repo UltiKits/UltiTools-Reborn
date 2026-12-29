@@ -24,6 +24,20 @@ public final class PanelPresenter {
         return null;
     }
 
+    /** Reject dynamic text before the form renderer can flatten a translation or discard a hover. */
+    public static void checkFormText(DialogModel model) {
+        var widths = PanelText.defaults();
+        PanelText.read(model.title(), widths);
+        for (var line : PaperDialogPresenter.body(model)) PanelText.read(line, widths);
+        for (var button : model.buttons()) PanelText.read(button.label(), widths);
+        if (model.exit() != null) PanelText.read(model.exit().label(), widths);
+        for (var field : model.inputs()) {
+            PanelText.read(field.label(), widths);
+            if (field instanceof DialogModel.Single choice)
+                for (var option : choice.options()) PanelText.read(PaperDialogPresenter.label(option.display(), option.detail()), widths);
+        }
+    }
+
     private static DialogModel nativeText(DialogModel model) {
         if (model.theme() == null) return model;
         var ink = TextColor.color(model.theme().text());

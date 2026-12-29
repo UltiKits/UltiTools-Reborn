@@ -57,7 +57,7 @@ Keep the panel loaded. Set the client to zh_cn and use 20 ticks per second. Reco
 
 ## ultitools.ui.panel-form
 
-Run `harborx booking-en Alex` with the panel still loaded. Capture the decorated Ferry booking title and native controls. Type Oak, enable Round trip, cycle Deck to Upper, move Seats to the right endpoint (4) and click Book. Check one `submitted Oak true upper 4.0`. Reopen with the same command, capture the same decoration and controls, type Pine and click Cancel. Expect one `Closed[reason=PLAYER]` and no second submission. Return to the world.
+Run `harborx booking-en Alex` with the panel still loaded. Capture the dark Ferry booking panel with its drawn toggle, Deck arrows and Book below the fields. Type Oak, enable Round trip, cycle Deck to Upper, move Seats to the right endpoint (4) and click Book. Check one `submitted Oak true upper 4.0`. Reopen with the same command, capture the same decoration and controls, type Pine and click Cancel. Expect one `Closed[reason=PLAYER]` and no second submission. Return to the world.
 
 ## ultitools.ui.panel-delivery.neg-colors
 

@@ -94,7 +94,7 @@ public final class DialogTicket {
      * @param <R> the intent's answer type
      */
     <R> DialogTicket(UiSession<R> session, BackendCallbacks<R> callbacks, DialogAnswers answers, Logger logger,
-                     String ownerName) {
+                     String ownerName, @Nullable DialogModel packed) {
         exit = null;
         transitionClock = null;
         viewerId = session.viewer().getUniqueId();
@@ -102,7 +102,7 @@ public final class DialogTicket {
         this.ownerName = ownerName;
         UiIntent<R> intent = session.intent();
         handler = new AtomicReference<>(new Callbacks(
-                (role, response) -> report(intent, callbacks, answers, role, response, ownerName),
+                (role, response) -> report(intent, callbacks, answers, role, response, ownerName, packed),
                 callbacks::interrupted));
     }
 
@@ -128,8 +128,8 @@ public final class DialogTicket {
      * @param <R> the intent's answer type
      */
     private static <R> void report(UiIntent<R> intent, BackendCallbacks<R> callbacks, DialogAnswers answers,
-                                   ButtonRole role, @Nullable DialogResponseView response, String ownerName) {
-        UiResult<?> result = answers.read(intent, role, response, ownerName);
+                                   ButtonRole role, @Nullable DialogResponseView response, String ownerName, @Nullable DialogModel packed) {
+        UiResult<?> result = answers.read(intent, role, response, ownerName, packed, false);
         if (result instanceof UiResult.Closed<?> closed) {
             callbacks.closed(closed.reason());
         } else {

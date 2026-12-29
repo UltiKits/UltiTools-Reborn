@@ -39,8 +39,13 @@ public final class DialogAnswers {
     }
 
     UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner, @Nullable DialogModel page) {
+        return read(intent, role, response, owner, page, page != null);
+    }
+
+    UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner,
+                     @Nullable DialogModel model, boolean draft) {
         try {
-            return checked(intent, role, response, page);
+            return checked(intent, role, response, model, draft);
         } catch (IllegalArgumentException invalid) {
             return rejected(owner, invalid);
         }
@@ -51,7 +56,7 @@ public final class DialogAnswers {
         return new UiResult.Closed<>(CloseReason.PLAYER);
     }
 
-    private static UiResult<?> checked(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, @Nullable DialogModel page) {
+    private static UiResult<?> checked(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, @Nullable DialogModel page, boolean draft) {
         if (role instanceof ButtonRole.Cancel) {
             return new UiResult.Closed<>(CloseReason.PLAYER);
         }
@@ -70,7 +75,7 @@ public final class DialogAnswers {
             if (response == null) {
                 throw new IllegalArgumentException("Missing form response");
             }
-            return new UiResult.Completed<>(form(form, response, page));
+            return new UiResult.Completed<>(form(form, response, page, draft));
         }
         if (intent instanceof Choice<?> choice && role instanceof ButtonRole.Pick pick) {
             if (pick.index() < 0 || pick.index() >= choice.options().size()) {
@@ -81,7 +86,7 @@ public final class DialogAnswers {
         throw new IllegalArgumentException("Button does not belong to this intent");
     }
 
-    private static FormResponse form(Form form, DialogResponseView response, @Nullable DialogModel page) {
+    private static FormResponse form(Form form, DialogResponseView response, @Nullable DialogModel page, boolean draft) {
         Map<FormInput<?>, Object> values = new IdentityHashMap<>();
         for (int index = 0; index < form.inputs().size(); index++) {
             FormInput<?> input = form.inputs().get(index);
@@ -102,7 +107,7 @@ public final class DialogAnswers {
             }
             values.put(input, value);
         }
-        return FormResponse.decode(form, values,page != null);
+        return FormResponse.decode(form, values, draft);
     }
 
     private static Object option(ChoiceInput<?> input, @Nullable String id) {

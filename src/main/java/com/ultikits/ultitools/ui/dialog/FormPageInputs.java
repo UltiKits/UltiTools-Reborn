@@ -49,7 +49,7 @@ final class FormPageInputs {
         }
         checkSize(inputs, page, buttons, exit);
         return new DialogModel(page.title(), List.of(page.body()), inputs, buttons, exit,
-                DialogModel.Kind.MULTI_ACTION, true);
+                DialogModel.Kind.MULTI_ACTION, plain.escapeCloses());
     }
 
     private static void cover(ControlSkin skin, FormPage<?> root, int index, boolean text, Theme theme) {

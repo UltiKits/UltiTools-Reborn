@@ -270,8 +270,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
-        motion.stop(viewer);
-        controls.stop(viewer);
+        stopDecorations(viewer);
         boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
         if (!tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
         if (!form) markUsed();
@@ -305,6 +304,15 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         } catch (RuntimeException | LinkageError failure) {
             once("Cannot start panel warmup. Layouts will compile on demand.", failure);
         }
+    }
+
+    public void stopDecorations(Player viewer) {
+        motion.stop(viewer);
+        controls.stop(viewer);
+    }
+
+    public Theme formTheme() {
+        return settings.theme().formTheme();
     }
 
     public Theme componentTheme() {
@@ -351,8 +359,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void dismiss(Player viewer) {
-        motion.stop(viewer);
-        controls.stop(viewer);
+        stopDecorations(viewer);
         plain.dismiss(viewer);
     }
 
