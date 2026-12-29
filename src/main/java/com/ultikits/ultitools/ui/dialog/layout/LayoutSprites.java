@@ -35,10 +35,8 @@ public final class LayoutSprites {
     public record ObjectTile(Key atlas, Key sprite, int advance4) implements Paint {}
     @ApiStatus.Internal
     public record Tile(Key font, String translationKey, int advance4, int width, int height) implements Paint {}
-    @ApiStatus.Internal
-    private record Cell(int w, int h, int advance, int start, int count) {}
-    @ApiStatus.Internal
-    private record Sheet(String file, int height, int ascent, int count, int cols, List<String> ids) {}
+    @ApiStatus.Internal private record Cell(int w, int h, int advance, int start, int count) {}
+    @ApiStatus.Internal private record Sheet(String file, int height, int ascent, int count, int cols, List<String> ids) {}
     @ApiStatus.Internal private record Item(int index, int width) {}
 
     LayoutSprites(java.util.function.Consumer<LayoutSprites> register) {
@@ -128,9 +126,10 @@ public final class LayoutSprites {
     void registerAtlas(String path, int cellPx, int size, List<String> ids) {
         validateAtlas(path, cellPx, size);
         byte[] png = asset(path);
-        try {
-            var image = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(png)));
-            if (image == null) throw new IllegalArgumentException(path);
+        var reader = ImageIO.getImageReadersByFormatName("png").next();
+        try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(png))) {
+            reader.setInput(stream, true, true);
+            var image = reader.read(0);
             int cols = image.getWidth()/cellPx;
             if (image.getWidth()%cellPx != 0 || image.getHeight()%cellPx != 0 || cols*(image.getHeight()/cellPx) != ids.size()
                     || images.putIfAbsent(path,png) != null) throw new IllegalArgumentException(path);
@@ -142,6 +141,7 @@ public final class LayoutSprites {
             }
             sheets.put("@"+path,new Sheet(path,size,7-start,9,cols,List.copyOf(ids)));
         } catch (IOException e) { throw new UncheckedIOException(e); }
+        finally { reader.dispose(); }
     }
 
     private void validateAtlas(String path, int cellPx, int size) {

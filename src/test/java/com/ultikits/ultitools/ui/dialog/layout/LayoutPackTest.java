@@ -47,7 +47,7 @@ class LayoutPackTest {
         assertTrue(new String(files.get(ROOT+"UNICODE.txt"),UTF_8).contains("Unicode"));
         var lang = JsonParser.parseString(new String(files.get(ROOT+"lang/en_us.json"),UTF_8)).getAsJsonObject();
         int main=0;
-        int extra=0;
+        var extra = new TreeSet<String>();
         int icons=0;
         for (var e : files.entrySet()) {
             if (!e.getKey().startsWith(ROOT+"font/") || !e.getKey().endsWith(".json")) continue;
@@ -60,7 +60,15 @@ class LayoutPackTest {
                     assertEquals(4,p.get("oversample").getAsInt());
                     assertTrue(files.containsKey(ROOT+"font/"+file.substring(10)));
                     if (file.endsWith("main.ttf")) main++;
-                    else { assertEquals(8,p.get("size").getAsInt()); extra++; }
+                    else {
+                        assertEquals("ultitools:"+BASE+"extra.ttf",file);
+                        int size = p.get("size").getAsInt();
+                        double shift = p.getAsJsonArray("shift").get(1).getAsDouble();
+                        int dy = (int) Math.round(shift+3-size*0.38);
+                        assertEquals(dy-3+size*0.38,shift,1e-6);
+                        assertEquals(font+(size == 10 ? "t9_" : "t8_")+dy+".json",e.getKey());
+                        assertTrue(extra.add(size+"_"+dy));
+                    }
                     continue;
                 }
                 int height = p.get("height").getAsInt();
@@ -82,7 +90,7 @@ class LayoutPackTest {
         }
         checkPlates(files);
         assertEquals(36,main);
-        assertEquals(5,extra);
+        assertEquals(Set.of("8_-4","8_-2","8_0","8_2","8_4","10_-3","10_0","10_3"),extra);
         assertEquals(3*1984,icons);
         assertThrows(IllegalArgumentException.class, () -> INSTANCE.tile("click/1x128",0));
     }
