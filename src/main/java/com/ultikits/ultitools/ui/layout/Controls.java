@@ -155,17 +155,20 @@ public final class Controls {
                 String caption = selected && plain ? "[" + n + "]" : Integer.toString(n);
                 Node<A> cell = cell(scope, plain, enabled, selected, Text.plain(caption), false);
                 if (!plain) {
-                    int color = enabled && n <= value ? scope.theme().accent() : scope.theme().border();
                     int segment = (scope.width() + 2) / (int) count - 2;
-                    Node<A> mark = block(segment, selected ? 4 : 2, color);
-                    cell = Node.column(1, cell, new Node.Stack<>(segment, 4,
-                            List.of(new Node.At<>(0, selected ? 0 : 1, mark))));
+                    cell = markedSegment(cell, segment, selected, enabled && n <= value, scope.theme());
                 }
                 cells.add(Node.fill(link(target, enabled && !selected ? action.apply(n) : null,
                         enabled && !selected, cell)));
             }
             return Node.column(2, label(title, scope.theme().text()), Node.row(2, cells));
         };
+    }
+
+    private static <A> Node<A> markedSegment(Node<A> cell, int width, boolean selected, boolean filled, Theme theme) {
+        Node<A> mark = block(width, selected ? 4 : 2, filled ? theme.accent() : theme.border());
+        return Node.column(1, cell, new Node.Stack<>(width, 4,
+                List.of(new Node.At<>(0, selected ? 0 : 1, mark))));
     }
 
     /** Two-position switch. The action receives the opposite value.
@@ -194,7 +197,7 @@ public final class Controls {
 
     private static <A> View<A> choices(List<Text> names, int selected, @Nullable IntFunction<A> action, boolean radio) {
         boolean enabled = action != null;
-        check(radio ? "radio" : "tabs", selected, radio && !names.isEmpty() ? -1 : 0, names.size() - 1);
+        checkChoice(names.size(), selected, radio);
         return (scope, plain) -> {
             requireWidth(scope, radio ? 32 : names.size() * 24L - 4, radio ? "radio" : "tabs");
             List<Node<A>> items = new ArrayList<>();
@@ -209,6 +212,10 @@ public final class Controls {
             }
             return radio ? Node.column(2, items) : Node.row(4, items);
         };
+    }
+
+    private static void checkChoice(int count, int selected, boolean radio) {
+        check(radio ? "radio" : "tabs", selected, radio && count > 0 ? -1 : 0, count - 1);
     }
 
     private static String choicePrefix(BuildScope scope, boolean radio, boolean current, boolean plain) {
@@ -259,14 +266,19 @@ public final class Controls {
 
     private static <A> Node<A> cell(BuildScope scope, boolean plain, boolean enabled, boolean selected, Text text, boolean stretch) {
         Theme theme = scope.theme();
-        int ink = enabled ? theme.text() : theme.muted();
-        Node<A> content = label(text, !plain && selected && (enabled || stretch) ? theme.surface() : ink);
+        boolean highlighted = selected && (enabled || stretch);
+        Node<A> content = label(text, cellInk(theme, enabled, !plain && highlighted));
         if (stretch) { content = centered(content); }
         if (plain) { return content; }
         int edge = selected ? theme.accent() : theme.border();
         return Node.box(Style.builder().padding(3).radius(3).border(edge)
-                .fill(selected && (enabled || stretch) ? theme.accent() : theme.surface()).build(),
+                .fill(highlighted ? theme.accent() : theme.surface()).build(),
                 content);
+    }
+
+    private static int cellInk(Theme theme, boolean enabled, boolean highlighted) {
+        if (highlighted) { return theme.surface(); }
+        return enabled ? theme.text() : theme.muted();
     }
 
     private static <A> Node<A> centered(Node<A> child) {
