@@ -27,6 +27,15 @@ class LayoutFallbackTest {
         assertEquals(List.of(label), page.body());
     }
 
+    @Test void decorativeImagesDoNotConsumePlainPageEntries() {
+        var nodes = new ArrayList<Node<String>>(Collections.nCopies(8, Node.text(title)));
+        nodes.addFirst(Node.image("badge", 4, 4, Text.plain("")));
+        var layout = Layout.<String>builder(title).root(Node.column(0, nodes)).build();
+        var pages = LayoutFallback.pages(layout, scope);
+        assertEquals(1, pages.size());
+        assertEquals(Collections.nCopies(8, title), ((Choice<?>) pages.getFirst()).body());
+    }
+
     @Test void plainPageIgnoresBoxDecorationAndConstraints() {
         var style = Style.builder().minWidth(288).margin(4).paddingLeft(5)
                 .verticalGradient(1,2).border(4).borderWidth(3).shadowColor(5).topRightRadius(4).build();

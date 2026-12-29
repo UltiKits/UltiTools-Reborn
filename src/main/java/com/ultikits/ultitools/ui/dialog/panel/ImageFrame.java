@@ -10,16 +10,18 @@ import org.jetbrains.annotations.ApiStatus;
 /** Per-page budget for one owner's versioned, zero-advance translations. */
 @ApiStatus.Internal
 public final class ImageFrame {
+    enum Status { AVAILABLE, UNAVAILABLE, DISABLED }
+
     private final ImageRegistry.Entry entry;
-    private final boolean available;
+    private final Status status;
     private final BiConsumer<String, String> unbound;
     private int remaining = 128;
 
-    ImageFrame(ImageRegistry.Entry entry) { this(entry, entry != null, (name, message) -> {}); }
+    ImageFrame(ImageRegistry.Entry entry) { this(entry, Status.AVAILABLE, (name, message) -> {}); }
 
-    ImageFrame(ImageRegistry.Entry entry, boolean available, BiConsumer<String, String> unbound) {
+    ImageFrame(ImageRegistry.Entry entry, Status status, BiConsumer<String, String> unbound) {
         this.entry = entry;
-        this.available = available;
+        this.status = status;
         this.unbound = unbound;
     }
 
@@ -37,8 +39,10 @@ public final class ImageFrame {
             return null;
         }
         if (entry.namespace == null && entry.sizes.isEmpty()) {
-            entry.imageWarning(name, "No dialog image registration for " + name + requested(rect)
-                    + ". Call DialogImages.generate() or offer() at startup.");
+            String advice = entry.registrationAttempted
+                    ? "Registration failed. Check the earlier generation warning."
+                    : "Call DialogImages.generate() or offer() at startup.";
+            entry.imageWarning(name, "No dialog image registration for " + name + requested(rect) + ". " + advice);
             return null;
         }
         var size = entry.sizes.get(name);
@@ -51,7 +55,8 @@ public final class ImageFrame {
                     + size.width() + "x" + size.height() + " dimensions.");
             return null;
         }
-        if (!available) {
+        if (status == Status.DISABLED) return null;
+        if (status == Status.UNAVAILABLE) {
             entry.once("Image pack unavailable for " + name + " (" + size.width() + "x" + size.height()
                     + "). Check pack delivery or merged assets.");
             return null;

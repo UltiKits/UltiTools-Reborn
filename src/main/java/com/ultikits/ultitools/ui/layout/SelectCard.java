@@ -167,6 +167,12 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
             throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
                     + " or more including padding");
         }
+        // The default card occupies the slot left after its outer margins.
+        if (style.width() == scope.width() && (style.marginLeft() > 0 || style.marginRight() > 0)) {
+            int left = LayoutChecks.fit("SelectCard", "marginLeft", style.marginLeft(), scope.width());
+            int right = LayoutChecks.fit("SelectCard", "marginRight", style.marginRight(), scope.width() - left);
+            return style.toBuilder().width(scope.width() - left - right).build();
+        }
         return style;
     }
 

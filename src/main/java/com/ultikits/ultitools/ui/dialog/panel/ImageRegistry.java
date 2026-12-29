@@ -24,8 +24,6 @@ public final class ImageRegistry {
         entries.put(owner, entry);
         Thread server = Thread.currentThread();
         return new DialogImages() {
-            private boolean called;
-
             @Override public void generate() { register(null, null, false); }
             @Override public void offer(String url, String sha1) { register(url, sha1, true); }
 
@@ -33,11 +31,11 @@ public final class ImageRegistry {
             private void register(String url, String sha1, boolean publish) {
                 if (Thread.currentThread() != server) throw new IllegalStateException("Use the server thread");
                 if (entries.get(owner) != entry) return;
-                if (called) {
+                if (entry.registrationAttempted) {
                     entry.once("Ignoring repeated registration. Only the first call to generate or offer takes effect.");
                     return;
                 }
-                called = true;
+                entry.registrationAttempted = true;
                 try {
                     ImagePack pack = ImagePack.generate(key, source);
                     pack.write(directory.get().resolve("dialog-images"));
@@ -61,6 +59,7 @@ public final class ImageRegistry {
         final String key;
         final BiConsumer<Level, String> log;
         final Set<String> warnings = new HashSet<>();
+        boolean registrationAttempted;
         String namespace;
         String hash;
         int bytes;

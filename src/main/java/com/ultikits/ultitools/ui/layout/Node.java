@@ -148,7 +148,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** Shares remaining space on the parent flow's main axis in proportion to weight.
      * Each share rounds down, then the first fills receive one extra pixel each until none remain.
      * The slot reserves the whole share. Automatic boxes grow to that share within their size limits.
-     * Example: {@code Node.row(0, Node.fill(left).weight(2), Node.fill(right))}.
+     * Example: {@code Node.row(0, Node.fill(Node.<String>text(name)).weight(2), Node.fill(Node.<String>text(detail)))}.
      * Requires a direct parent row or column with a finite limit. Other placements fail at layout time.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -313,7 +313,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
      * Elsewhere the label defaults apply. Layout drops italics, underlining, strikethrough,
      * obfuscation, custom fonts, shadows, click and hover events and insertion text.
      * By default width is the longest resolved line, height is the line count times the font size.
-     * Example: {@code Node.text(name).bold(true)}.
+     * Example: {@code Node.<String>text(name).bold(true)} for a {@code Layout<String>}.
      * Wrap follows the viewer locale and breaks oversized segments at grapheme boundaries.
      * Ellipsis shortens each explicit line to fit, including the marker itself.
      * Hover reveals the original line. Automatic hints yield to explicit targets in the same layer.
@@ -590,6 +590,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** Image with a fixed rectangle that must fit the parent. The reference is the file stem
      * in {@code dialog-images}, e.g. {@code badge} for {@code badge.png}. IDs match {@code [a-z0-9_-]{1,48}}.
      * Supply the original dimensions and plain-view alternative. There is no implicit plate.
+     * An empty localized alternative skips a decorative image in the plain view.
      * Example: {@code Node.image("badge", 24, 24, Text.plain("Badge"))}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
