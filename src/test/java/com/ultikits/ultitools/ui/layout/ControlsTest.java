@@ -492,7 +492,8 @@ class ControlsTest {
     }
 
     @Test void pathsIdentifyControlsAndParts() {
-        var tabs = Controls.tabs(SHORT, 2, i -> i).items((s, nodes) -> Node.row(6, nodes));
+        var tabs = Controls.tabs(SHORT, 2, i -> i).style(TabPart.BODY, (s, st) -> s.width(SCOPE.width()))
+                .items((s, nodes) -> Node.row(6, nodes));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(tabs)).getMessage().contains("tabs.BODY"));
         var toggle = Controls.toggle(NAME, true, b -> b);
         for (var broken : List.of(toggle.style(TogglePart.TRACK, (s, st) -> s.minWidth(30)),
@@ -518,7 +519,8 @@ class ControlsTest {
         var pages = Controls.pages(2, 3, i -> i);
         assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(pages.layout(ctx -> null)))
                 .getMessage().contains("pages.layout"));
-        var bad = pages.layout(ctx -> Node.row(1, ctx.get(PagePart.PREVIOUS), ctx.get(PagePart.NEXT)));
+        var bad = pages.style(PagePart.PREVIOUS, (s, st) -> s.width(SCOPE.width()))
+                .layout(ctx -> Node.row(1, ctx.get(PagePart.PREVIOUS), ctx.get(PagePart.NEXT)));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(bad)).getMessage().contains("pages.PREVIOUS"));
     }
 }

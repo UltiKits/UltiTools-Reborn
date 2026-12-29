@@ -262,7 +262,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
         var text = parts.resolvedPart(TreeListPart.LABEL, state, state.enabled(), style,
                 Node.<A>text(visible).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(TreeListPart.LABEL, text);
-        line.add(Node.fill(text));
+        line.add(DataLabels.share(scope, frame.width(), text));
         var body = parts.resolvedPart(TreeListPart.ROW, state, state.enabled(), frame, Node.row(0, line));
         nodes.put(TreeListPart.ROW, body);
         var child = parts.arrange(scope, state, state.clickable(), nodes,
@@ -281,7 +281,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
         int indent = Math.min(6 * Math.min(row.depth, 6), Math.max(0, scope.width() - 24));
         var theme = scope.theme();
         int color = !state.enabled() ? theme.muted() : chosen ? theme.accent() : theme.text();
-        return parts.resolve(scope, TreeListPart.ROW, state, Style.builder().width(scope.width()).height(14)
+        return parts.resolve(scope, TreeListPart.ROW, state, Style.builder().width(scope.defaultWidth()).height(14)
                 .paddingLeft(indent).paddingTop(3).textColor(color).fontSize(FontSize.BODY).bold(chosen).build());
     }
 

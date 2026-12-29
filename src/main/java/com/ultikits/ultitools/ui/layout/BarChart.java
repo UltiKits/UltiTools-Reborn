@@ -75,9 +75,20 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 
+    private int naturalWidth(BuildScope scope, int minimum) {
+        int widest = 0;
+        for (Bar bar : bars) {
+            int label = scope.width(scope.singleLine(bar.label), FontSize.BODY, false);
+            int value = scope.width(Text.plain(Long.toString(bar.value)), FontSize.BODY, false);
+            widest = Math.max(widest, Math.max(minimum, label) + 4 + value);
+        }
+        return widest;
+    }
+
     private Node<A> packed(BuildScope scope, PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> parts) {
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.BODY, false));
         long max = Math.max(1, bars.stream().mapToLong(Bar::value).max().orElseThrow());
+        int natural = scope.defaultWidth() == 0 ? naturalWidth(scope, minimum) : scope.defaultWidth();
         List<Node<A>> rows = new ArrayList<>();
         for (Bar bar : bars) {
             Text number = Text.plain(Long.toString(bar.value));
@@ -85,7 +96,8 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
             if (!parts.rearranges() && scope.width() - reserved < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
             var state = ItemState.builder(bar).row(rows.size()).build();
             rows.add((UiComponent<A>) local -> {
-                int available = local.width() - reserved;
+                int width = local.defaultWidth() == 0 ? Math.min(local.width(), natural) : local.defaultWidth();
+                int available = width - reserved;
                 var nodes = new java.util.EnumMap<BarChartPart, Node<A>>(BarChartPart.class);
                 var style = parts.resolve(local, BarChartPart.LABEL, state,
                         Style.builder().width(Math.max(minimum, available)).marginRight(4).build());
@@ -94,7 +106,7 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
                 var value = parts.part(BarChartPart.VALUE, state, true, Style.builder().build(), Node.text(number));
                 nodes.put(BarChartPart.LABEL, label);
                 nodes.put(BarChartPart.VALUE, value);
-                var track = parts.graphic(local, BarChartPart.TRACK, state, Style.builder().width(local.width()).height(6)
+                var track = parts.graphic(local, BarChartPart.TRACK, state, Style.builder().width(width).height(6)
                         .radius(2).fill(local.theme().border()).marginTop(2).build());
                 int pixels = ProgressBar.pixels((double) bar.value / max, track.width());
                 var layers = new ArrayList<Node.At<A>>();

@@ -170,7 +170,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
         var frame = parts.resolve(scope, ChartPart.LEGEND, state, Style.builder().fontSize(FontSize.SMALL).build());
         Node<A> child = parts.part(ChartPart.LABEL, state, true, PartComponent.inherit(Style.builder().bold(false), frame).build(),
                 Node.<A>text(visible).overflow(Node.Overflow.ELLIPSIS));
-        if (legend) child = Node.row(0, marker(parts, state, marker), Node.fill(child));
+        if (legend) child = Node.row(0, marker(parts, state, marker), DataLabels.share(scope, frame.width(), child));
         child = parts.resolvedPart(ChartPart.LEGEND, state, true, frame, child);
         // When even the figures overflow, the engine supplies the original styled line on hover.
         if (visible != full || (legend && !clipped)) return hover(full, child);
@@ -349,12 +349,12 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     private Node<A> arrangeCircle(BuildScope scope, PartComponent<A, ChartPart, ItemState<Entry>> parts,
                                       Style style, int size, List<Node.At<A>> layers, List<Node<A>> legend) {
         if (!parts.customized(scope, ChartPart.class)) return Node.row(style.marginRight(), Node.stack(size, size, layers),
-                Node.fill(Node.column(2, legend)));
+                DataLabels.share(scope, Node.column(2, legend)));
         var plot = parts.resolvedPart(ChartPart.PLOT, state(0), true, style, Node.stack(size, size, layers));
         UiComponent<A> list = local -> parts.arrangeItems(local, true, legend, () -> Node.column(2, legend));
         return parts.arrange(scope, state(0), true, java.util.Map.of(ChartPart.PLOT, plot, ChartPart.LEGEND, list),
                 () -> scope.width() < style.width() + style.marginLeft() + style.marginRight() + 26 ? compact(scope, parts)
-                        : Node.row(0, plot, Node.fill(list)));
+                        : Node.row(0, plot, DataLabels.share(scope, list)));
     }
 
     private Text sample(Text[] hints, double x, double y, int size, int hole) {

@@ -1011,8 +1011,11 @@ supply either card side. Line chart labels and legends apply in compact layouts.
 For new actions in `render`, `layout` or `items`, supply `plain(scope -> ...)` or a
 page fallback. Otherwise the framework warns once per callback class and part.
 
-Use `Controls.button(name, action, Tone.PRIMARY)` for a primary button. Set
-`ButtonPart.BODY` width to zero for a natural width. Use `key` and `hint` to name
+Use `Controls.button(name, action, Tone.PRIMARY)` for a primary button.
+Buttons, cards and dropdown triggers take their content width in a row and fill
+their column. For example, `Node.row(4, yes, no)` leaves space after the buttons.
+Use `Node.fill` to share the remaining space. Setting `ButtonPart.BODY` width to
+zero still requests content width even in a column. Use `key` and `hint` to name
 action targets and provide hover text. Pages, steppers and quantity bars assign
 stable keys using the control type and displayed name. Explicit keys replace that
 prefix. Pages and steppers append the direction and quantity bars append the value.
@@ -1083,6 +1086,10 @@ Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.PLATE` accepts fill, border, borderWidth, radii of 0 to 7 pixels (to cover the focus outline) and shadow. Oversized
 components report their path and the required and available space. Colors use 0xRRGGBB.
 Labels retain color and bold, ignore other formatting and show truncated lines on hover.
+In custom components use `Style.builder().width(scope.defaultWidth())`. An unweighted
+row child gets zero for automatic sizing, even through a column or automatic box.
+A grid cell, horizontal fill or fixed-width box assigns a new width. Use
+`scope.width()` to check the available limit in either case.
 For a 2 to 1 split use `Node.row(0, Node.fill(Node.<String>text(name)).weight(2), Node.fill(Node.<String>text(detail)))`.
 Specify the page action type on a factory when chaining options, as above.
 Automatic boxes expand within their size limits. Set `crossAxis(Node.Alignment.STRETCH)`
