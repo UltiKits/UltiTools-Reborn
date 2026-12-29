@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.ui.layout;
 
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.UiIcon;
 import java.util.List;
+import java.util.UUID;
 import java.util.Locale;
 import net.kyori.adventure.text.TextComponent;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,61 @@ class PopupMenuTest {
             SelectCard.of(Text.plain("中文"), "zh").selected(true).hint(HINT).key("first"),
             SelectCard.of(Text.plain("English".repeat(20)), "en").detail(Text.plain("Detail")),
             SelectCard.of(Text.plain("Unavailable"), null));
+
+    @Test
+    void friendCardReservesBothSidesAndCentersShorterContent() {
+        var avatar = new Node.Icon<String>(UiIcon.head(new UUID(1, 2)), 16);
+        var status = Node.<String>text(Text.plain("OK"));
+        var card = SelectCard.of(NAME, "profile").leading(avatar).trailing(status)
+                .selected(true).detail(NAME).hint(HINT).key("friend");
+        var drawing = Drawing.record(card, new BuildScope(SCOPE.theme(), 68, SCOPE.locale(),
+                SCOPE.measure(), SCOPE.resolve()), 162);
+        assertEquals(List.of("Lang…", "Lang…", "OK"), lines(drawing));
+        assertTrue(drawing.commands().contains(new DrawCommand.Icon(avatar.icon(), 4, 4, 16)));
+        var labels = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .map(DrawCommand.Line.class::cast).toList();
+        assertEquals(List.of(24, 24, 54), labels.stream().map(DrawCommand.Line::x).toList());
+        assertEquals(List.of(4, 14, 8), labels.stream().map(DrawCommand.Line::y).toList());
+        assertEquals("friend", hits(drawing).getFirst().key());
+        var plain = (Node.Flow<String>) card.buildPlain(SCOPE);
+        assertEquals(status, plain.children().getLast());
+        assertInstanceOf(Node.Target.class, plain.children().getFirst());
+        assertEquals(2, plain.children().size());
+    }
+
+    @Test
+    void sideButtonsPaintOverCardAndRemainSeparatePlainActions() {
+        var left = Node.button(Text.plain("L"), "left");
+        var right = Node.button(Text.plain("R"), "right");
+        var card = SelectCard.of(NAME, "card").leading(left).trailing(right);
+        var drawing = Drawing.record(card, SCOPE, 162);
+        var targets = hits(drawing);
+        assertEquals(List.of("card", "left", "right"),
+                targets.stream().map(h -> drawing.actions().get(h.actionId())).toList());
+        assertEquals(new Rect(0, 0, 128, 24), targets.getFirst().rect());
+        assertEquals(new Rect(4, 4, 13, 16), targets.get(1).rect());
+        assertEquals(new Rect(111, 4, 13, 16), targets.getLast().rect());
+        var plain = (Node.Flow<String>) card.buildPlain(SCOPE);
+        assertEquals(List.of(left, SelectCard.of(NAME, "card").buildPlain(SCOPE), right), plain.children());
+    }
+
+    @Test
+    void noSidesPreservesOriginalTreeAndDrawing() {
+        var card = SelectCard.of(NAME, "card");
+        var reset = card.leading(Node.text(NAME)).trailing(Node.text(CLOSE)).leading(null).trailing(null);
+        var expected = new Node.Target<>(NAME, "card", null, null, Node.<String>text(NAME));
+        assertEquals(expected, reset.buildPlain(SCOPE));
+        assertEquals(card.build(SCOPE), reset.build(SCOPE));
+        assertEquals(List.of("Language"), lines(draw(card)));
+        assertEquals(new Rect(0, 0, 128, 16), hits(draw(card)).getFirst().rect());
+    }
+
+    @Test
+    void narrowCardReportsRequiredWidthIncludingPaddingAndGap() {
+        var card = SelectCard.of(NAME, "card").trailing(Node.text(Text.plain("OK")));
+        var error = assertThrows(IllegalArgumentException.class, () -> draw(card, 26));
+        assertTrue(error.getMessage().contains("SelectCard needs width 27"), error::getMessage);
+    }
 
     @Test
     void listRetainsNamesAndSkipsDisabledActions() {
