@@ -98,11 +98,16 @@ class LayoutPackTest {
     private static void checkPlates(Map<String,byte[]> files) throws IOException {
         for (int i=1; i<=18; i++) {
             Tile tile = INSTANCE.tile("plate/"+i,0);
-            assertEquals(604,tile.advance4());
+            assertEquals(636,tile.advance4());
             assertEquals(9*i+8,tile.height());
             var image = ImageIO.read(new ByteArrayInputStream(files.get(ROOT+"textures/"+BASE+"plate/"+i+".png")));
-            assertEquals(150*image.getHeight(),image.getWidth()*tile.height());
-            assertEquals(-1,image.getRGB(0,0));
+            assertEquals(474,image.getWidth());
+            assertEquals(tile.height(),image.getHeight());
+            assertEquals(0,image.getRGB(158,0) >>> 24);
+            assertEquals(-1,image.getRGB(162,0));
+            assertEquals(-1,image.getRGB(473,4));
+            assertEquals(0,image.getRGB(0,0) >>> 24);
+            assertEquals(-1,image.getRGB(4,0));
         }
     }
 

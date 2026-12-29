@@ -5,6 +5,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
 import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
@@ -94,7 +95,15 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     private <V> void frame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry) {
         if (!active()) { return; }
-        if (!dialogs.supports(content, viewer)) {
+        var prepared = content instanceof Layout<V> layout ? dialogs.prepare(this, layout, labels) : null;
+        if (!active()) { return; }
+        if (prepared != null && prepared.drawing() == null && prepared.layout().fallback() != null) {
+            var alternative = prepared.layout().fallback();
+            if (alternative instanceof Layout<?>) throw new IllegalArgumentException("Expected an ordinary layout fallback");
+            frame(alternative, accepted, retry);
+            return;
+        }
+        if (prepared == null && !dialogs.supports(content, viewer)) {
             requestClose(CloseReason.UNSUPPORTED);
             return;
         }
@@ -106,8 +115,12 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         }
         advance();
         long current = generation;
-        dialogs.page(this, content, exit, answer -> dispatch(() -> runIfCurrent(current,
-                () -> validateAnswer(content, accepted, answer))), callbacks(), retry, labels);
+        Consumer<V> answer = value -> dispatch(() -> runIfCurrent(current,
+                () -> validateAnswer(content, accepted, value)));
+        if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels);
+        else if (prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
+                callbacks(), retry, prepared.scope(), labels);
+        else dialogs.layout(this, prepared, exit, answer, callbacks());
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
     }
 

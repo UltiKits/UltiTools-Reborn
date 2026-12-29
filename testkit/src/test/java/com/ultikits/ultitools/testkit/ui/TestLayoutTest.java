@@ -3,6 +3,7 @@ package com.ultikits.ultitools.testkit.ui;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
 import org.bukkit.entity.Player;
@@ -63,6 +64,8 @@ class TestLayoutTest {
 
     @Test void laterHitsIncludingHoverRegionsBlockEarlierPixels() {
         var snapshot = new TestLayout<>(drawing, scope);
+        assertThat(LayoutHits.of(drawing,2,null).actions().values())
+                .containsExactlyInAnyOrderElementsOf(snapshot.clickableActionIds());
         assertThat(snapshot.clickableActionIds()).containsExactlyInAnyOrder(1, 2);
         assertThat(snapshot.lines()).containsExactly("Hello");
         assertThat(snapshot.targets().get(2).hint()).isEqualTo("Hint");
@@ -131,5 +134,12 @@ class TestLayoutTest {
                 new java.util.concurrent.atomic.AtomicReference<>(() -> {}), answers::add,
                 mock(UiBackend.BackendCallbacks.class), null, scope, labels);
         assertThat(dialogs.current(player).orElseThrow().buttons()).contains("Done");
+    }
+
+    @Test void publicFactorySupportsBothPresentations() {
+        var layout = Layout.<String>builder(Text.plain("Title")).root(Node.button(Text.plain("Go"),"go")).build();
+        var viewer = TestLayout.scope(layout, Locale.US, text -> ((Text.Literal) text).component());
+        assertThat(TestLayout.record(layout,viewer).clickName("Go")).isEqualTo("go");
+        assertThat(TestLayout.plainPages(layout,viewer)).hasSize(1);
     }
 }
