@@ -551,4 +551,63 @@ class ControlsTest {
                 .layout(ctx -> Node.row(1, ctx.get(PagePart.PREVIOUS), ctx.get(PagePart.NEXT)));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(bad)).getMessage().contains("pages.PREVIOUS"));
     }
+
+    @Test void largeQuantitiesKeepTargetIdentityInBothViews() {
+        var price = Text.plain("5 coins each");
+        var bar = Controls.quantityBar(NAME, 2, 1, 64, i -> i).key("seat-a").hint(price);
+        for (var node : List.of(bar, bar.buildPlain(SCOPE))) {
+            var result = draw(node);
+            assertEquals(List.of(1,3), result.actions());
+            var hits = commands(result, DrawCommand.Hit.class);
+            assertEquals(List.of("seat-a.DECREASE","seat-a.INCREASE"), hits.stream().map(DrawCommand.Hit::key).toList());
+            assertEquals(List.of(price,price), hits.stream().map(DrawCommand.Hit::hint).toList());
+        }
+    }
+
+    @Test void largeQuantitiesKeepLabelEdits() {
+        var bar = Controls.quantityBar(NAME, 2, 1, 64, i -> i)
+                .style(QuantityPart.LABEL, (b,s) -> b.textColor(123));
+        assertEquals(123,commands(draw(bar),DrawCommand.Line.class).getFirst().runs().getFirst().color());
+        assertEquals("Seats",content(commands(draw(bar.render(QuantityPart.LABEL, c -> Node.text(Text.plain("Seats")))),
+                DrawCommand.Line.class).getFirst()));
+    }
+
+    @Test void narrowStepListKeepsLabelStyle() {
+        var steps = StepBar.of(java.util.Collections.nCopies(4, Text.plain("A")), 0)
+                .style(StepBarPart.LABEL,(b,s) -> b.textColor(123));
+        assertCompactColor(steps);
+    }
+
+    @Test void narrowBarListKeepsLabelStyle() {
+        var bars = BarChart.of(List.of(BarChart.Bar.of(Text.plain("A"), 1000)))
+                .style(BarChartPart.LABEL,(b,s) -> b.textColor(123));
+        assertCompactColor(bars);
+        var value = bars.render(BarChartPart.VALUE, c -> Node.text(Text.plain("B")));
+        var scope = BuildScope.of(Theme.DARK, 30, SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
+        assertEquals(List.of("A","B"),commands(draw(value,scope),DrawCommand.Line.class).stream()
+                .map(ControlsTest::content).toList());
+    }
+
+    private static void assertCompactColor(Node<?> node) {
+        var scope = BuildScope.of(Theme.DARK, 30, SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
+        var result = Drawing.record(node,scope,180);
+        assertTrue(commands(result,DrawCommand.Line.class).stream().flatMap(l -> l.runs().stream())
+                .anyMatch(r -> r.color() == 123 && r.text().contains("A")));
+    }
+
+    @Test void wrappedTabsAndCompactLinesKeepTheirEdits() {
+        var hint = Text.plain("Pick");
+        var tabs = Controls.tabs(java.util.Collections.nCopies(16,Text.plain("A")), -1, i -> i)
+                .key("tab").hint(hint).style(TabPart.LABEL,(b,s) -> b.textColor(123));
+        assertTrue(commands(draw(tabs),DrawCommand.Line.class).stream().flatMap(l -> l.runs().stream())
+                .anyMatch(r -> r.color() == 123));
+        var hits = commands(draw(tabs),DrawCommand.Hit.class);
+        assertEquals(16,hits.size());
+        for (int i = 0; i < hits.size(); i++) {
+            assertEquals("tab." + i,hits.get(i).key());
+            assertEquals(hint,hits.get(i).hint());
+        }
+        assertCompactColor(Chart.line(List.of(Chart.Entry.of(Text.plain("A"),1,1)))
+                .style(ChartPart.LABEL,(b,s) -> b.textColor(123)));
+    }
 }

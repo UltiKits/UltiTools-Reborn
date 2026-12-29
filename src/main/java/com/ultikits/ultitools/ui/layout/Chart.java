@@ -19,6 +19,7 @@ import org.jetbrains.annotations.ApiStatus;
  *                    Chart.Entry.of(Text.plain("Tue"), 31, 0xF2A326));
  * Layout<Void> page = Layout.<Void>builder(Text.plain("Online")).root(Chart.line(data)).build();
  * }</pre>
+ * Compact lists keep LEGEND and LABEL edits. They have no PLOT or MARKER.
  * Circular charts round cumulative angles to degrees. Hover regions approximate curves in
  * horizontal bands. Legend hints retain the exact values even for slices that round to zero.
  * @since 7.15.0

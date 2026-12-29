@@ -143,11 +143,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         int color = triggerColor(theme);
         boolean more = trigger == Trigger.MORE;
         Text marker = triggerMarker();
-        int markerWidth = scope.width(marker, FontSize.BODY, false);
-        int width = more ? markerWidth + 8 : scope.defaultWidth();
-        if (!parts.rearranges() && scope.width() < markerWidth + (more ? 8 : 16)) {
-            throw new IllegalArgumentException("PopupMenu trigger is too narrow");
-        }
+        int width = triggerWidth(scope, parts, marker, more);
         boolean enabled = openAction != null;
         var state = ItemState.builder(name).enabled(enabled).clickable(!open).expanded(open).build();
         var nodes = new java.util.EnumMap<PopupMenuPart, Node<A>>(PopupMenuPart.class);
@@ -182,6 +178,16 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         nodes.put(PopupMenuPart.OPTION, list);
         var anchor = parts.arrange(scope, state, enabled, nodes, () -> triggerNode);
         return Node.overlay(anchor, popup, DataLabels.name(scope, dismissName), dismissAction);
+    }
+
+    private int triggerWidth(BuildScope scope, PartComponent<A, PopupMenuPart, ItemState<Text>> parts,
+                             Text marker, boolean more) {
+        int markerWidth = scope.width(marker, FontSize.BODY, false);
+        int width = more ? markerWidth + 8 : scope.defaultWidth();
+        if (!parts.rearranges() && scope.width() < markerWidth + (more ? 8 : 16)) {
+            throw new IllegalArgumentException("PopupMenu trigger is too narrow");
+        }
+        return width;
     }
 
     private Node<A> options(BuildScope scope, PartComponent<A, PopupMenuPart, ItemState<Text>> parts,
