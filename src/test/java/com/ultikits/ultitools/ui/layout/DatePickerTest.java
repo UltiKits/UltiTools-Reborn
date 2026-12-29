@@ -1,0 +1,136 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Layout;
+import java.time.*;
+import java.util.*;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DatePickerTest {
+    private static final LocalDate FIRST = LocalDate.of(2024, 9, 1);
+    private static final BuildScope EN = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH,
+            (s, size, bold) -> s.length() * 6, DatePickerTest::read);
+
+    private static String read(Text text) {
+        return PlainTextComponentSerializer.plainText().serialize(((Text.Literal) text).component());
+    }
+
+    private static DatePicker<String> picker(LocalDate cursor, DayOfWeek start) {
+        return new DatePicker<>(cursor, FIRST, FIRST.plusDays(1), start, FIRST.minusYears(1),
+                FIRST.plusMonths(1), Set.of(FIRST.plusDays(2)), d -> "pick " + d, d -> "move " + d);
+    }
+
+    @Test void leapDayAndMonthBounds() {
+        var leap = LocalDate.of(2024, 2, 29);
+        var picker = new DatePicker<>(leap, leap, null, DayOfWeek.SUNDAY, leap.minusDays(2), leap,
+                Set.of(leap.minusDays(1)), LocalDate::toString, d -> "move");
+        assertEquals(List.of("2024-02-27", "2024-02-29"), actions(picker.build(EN)));
+        assertEquals(List.of("2024-02-27", "2024-02-29"), actions(picker.buildPlain(EN)));
+    }
+
+    private static List<String> actions(Node<String> node) {
+        if (node instanceof Node.Target<String> t) {
+            assertFalse(read(t.name()).isBlank());
+            return List.of(t.action());
+        }
+        if (node instanceof Node.Stack<String> stack)
+            return stack.layers().stream().flatMap(a -> actions(a.child()).stream()).toList();
+        if (node instanceof Node.Flow<String> flow)
+            return flow.children().stream().flatMap(child -> actions(child).stream()).toList();
+        return List.of();
+    }
+
+    @Test void plainPagesReachEveryAvailableDateAndCrossMonths() {
+        LocalDate cursor = FIRST;
+        List<String> picks = new ArrayList<>();
+        for (int week = 0; week < 6; week++) {
+            var page = actions(picker(cursor, DayOfWeek.MONDAY).buildPlain(EN));
+            assertTrue(page.size() <= 9);
+            assertEquals("move " + cursor.minusDays(1), page.getFirst());
+            picks.addAll(page.stream().filter(s -> s.startsWith("pick")).toList());
+            cursor = LocalDate.parse(page.getLast().substring(5));
+        }
+        assertEquals(FIRST.plusMonths(1), cursor);
+        assertEquals(FIRST.datesUntil(cursor).filter(d -> !d.equals(FIRST.plusDays(2)))
+                .map(d -> "pick " + d).toList(), picks);
+        assertEquals(List.of("move 2024-09-30", "pick 2024-10-01"),
+                actions(picker(cursor, DayOfWeek.MONDAY).buildPlain(EN)));
+    }
+
+    @Test void rangeAndWidthAreChecked() {
+        assertThrows(IllegalArgumentException.class, () -> picker(FIRST.plusMonths(2), DayOfWeek.SUNDAY));
+        var tiny = new BuildScope(Theme.DARK, 111, Locale.CHINA, EN.measure(), EN.resolve());
+        var dates = picker(FIRST, DayOfWeek.SUNDAY);
+        assertThrows(IllegalArgumentException.class, () -> dates.build(tiny));
+        assertTrue(actions(dates.buildPlain(tiny)).contains("pick 2024-09-01"));
+    }
+
+    @Test void sixRowsAndFooterFitPanel() {
+        Layout<String> page = Layout.<String>builder(Text.plain("Booking"))
+                .root(picker(FIRST, DayOfWeek.MONDAY)).footer(Node.button(Text.plain("Done"), "done")).build();
+        var drawing = Drawing.layout(page, EN.locale(), EN.measure(), EN.resolve());
+        assertTrue(drawing.actions().containsAll(List.of("pick 2024-09-30", "done")));
+        inside(drawing, 288, 162);
+    }
+
+    @Test void datesStayCenteredUnderWeekdaysAcrossAllRows() {
+        for (var start : List.of(DayOfWeek.MONDAY, DayOfWeek.SUNDAY)) {
+            boolean monday = start == DayOfWeek.MONDAY;
+            var scope = new BuildScope(Theme.LIGHT, 288, monday ? Locale.ENGLISH : Locale.CHINA,
+                    EN.measure(), EN.resolve());
+            var drawing = Drawing.record(picker(FIRST, start), scope, 120);
+            inside(drawing, 288, 120);
+            assertEquals(31, drawing.actions().size());
+            assertFalse(drawing.actions().contains("pick 2024-09-03"));
+            assertTrue(drawing.actions().containsAll(List.of("move 2024-08-31", "move 2024-10-01")));
+            Map<String, DrawCommand.Line> lines = new HashMap<>();
+            for (var command : drawing.commands()) {
+                if (command instanceof DrawCommand.Line line) lines.put(line.text(), line);
+                if (command instanceof DrawCommand.Hit hit) assertFalse(read(hit.name()).isBlank());
+            }
+            assertTrue(lines.containsKey(monday ? "September 2024" : "2024年9月"));
+            assertEquals(19, center(lines.get(monday ? "Mo" : "日")));
+            for (int i = 0; i < 30; i++) {
+                int slot = i + (monday ? 6 : 0);
+                var line = lines.get(Integer.toString(i + 1));
+                assertEquals(19 + slot % 7 * 41, center(line));
+                assertEquals(33 + slot / 7 * 15, line.y());
+            }
+            assertEquals(Theme.LIGHT.muted(), lines.get("3").color());
+            assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b
+                    && Objects.equals(b.border(), Theme.LIGHT.info()) && b.rect().y() == 30));
+            assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b
+                    && Objects.equals(b.fill(), Theme.LIGHT.accent()) && b.rect().x() == (monday ? 0 : 41)));
+        }
+    }
+
+    private static int center(DrawCommand.Line line) {
+        return line.x() + line.text().length() * 3;
+    }
+
+    @Test void narrowCalendarWithLongYearStaysInside() {
+        var scope = new BuildScope(Theme.DARK, 112, Locale.ENGLISH, EN.measure(), EN.resolve());
+        var date = LocalDate.of(999999999, 9, 1);
+        var picker = new DatePicker<>(date, date, null, DayOfWeek.SUNDAY, date, LocalDate.MAX,
+                Set.of(), LocalDate::toString, LocalDate::toString);
+        var drawing = Drawing.record(picker, scope, 120);
+        inside(drawing, 112, 120);
+        assertTrue(drawing.actions().contains("+999999999-09-30"));
+    }
+
+    private static void inside(Drawing<?> drawing, int width, int height) {
+        assertFalse(drawing.commands().isEmpty());
+        for (var command : drawing.commands()) {
+            Rect r = switch (command) {
+                case DrawCommand.Line l -> new Rect(l.x(), l.y(), l.text().length() * 6, l.size().pixels());
+                case DrawCommand.Box b -> b.rect();
+                case DrawCommand.Hit h -> h.rect();
+                default -> throw new AssertionError(command);
+            };
+            assertTrue(r.x() >= 0 && r.y() >= 0 && r.x() + r.width() <= width
+                    && r.y() + r.height() <= height, command.toString());
+        }
+    }
+}

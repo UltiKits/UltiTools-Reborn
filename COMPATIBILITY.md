@@ -1025,6 +1025,11 @@ As of 7.15.0, `ChoiceOption` has six record components instead of three. The ori
 replace three-component record patterns with accessors or include `tone`, `icon` and `detail`
 after `tooltip`. These fields also participate in equality, hashing and string representation.
 
+As of 7.15.0, module authors and external plugin developers can add an experimental
+`DatePicker` to a layout. Supply today explicitly and keep the full browse date in page
+state, separate from the selected date. The plain view shows one week at a time, split
+at month boundaries. Existing dialogs are unchanged. Operators need no configuration.
+
 ### Module loading and components (7.15)
 
 - As of 7.15.0, the shared `GameMailService` injected into modules and connected external plugins
