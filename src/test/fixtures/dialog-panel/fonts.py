@@ -3,6 +3,7 @@ import ctypes
 import hashlib
 import io
 import json
+import math
 import operator
 import struct
 import sys
@@ -136,3 +137,42 @@ for idx, cps in enumerate(alphabet()):
         metrics.extend(table)
 (dest / "widths.bin").write_bytes(metrics)
 print("metrics", len(metrics), hashlib.sha256(metrics).hexdigest())
+
+# A missing texture invalidates the entire font in 26.3. Limit the scope to
+# 128 icons and keep unrelated providers out of these fonts.
+sprites = Path(__file__).resolve().parents[3] / "main/resources/panel-sprites.properties"
+items = []
+names = set(jar.namelist())
+for line in sprites.read_text().splitlines():
+    name, kind = line.split("=")
+    file = kind + "/" + name + ".png"
+    path = "assets/minecraft/textures/" + file
+    if path not in names:
+        continue
+    if path+".mcmeta" in names and "animation" in json.loads(jar.read(path+".mcmeta")):
+        continue
+    image = Image.open(io.BytesIO(jar.read(path)))
+    if image.size == (16, 16):
+        bounds = image.convert("RGBA").getchannel("A").getbbox()
+        if bounds:
+            items.append((name, file, bounds[2]+1))
+items.sort()
+assert len(items) == len(set(item[0] for item in items)) < 6400
+print("Eligible icons", len(items))
+(dest / "items.txt").write_bytes("".join(f"{name} {width}\n" for name, _, width in items).encode())
+for start in range(0, len(items), 128):
+    for offset in (1, 4, 7):
+        providers = [dict(type="bitmap", file="minecraft:"+file, height=16,
+                          ascent=7-offset, chars=[chr(0xe000+i)])
+                     for i, (_, file, _) in enumerate(items[start:start+128], start)]
+        pack(f"i{start//128}_{offset}.json",
+             json.dumps(dict(providers=providers), ensure_ascii=False, separators=(",", ":")).encode())
+
+# Reduce each white half-panel by the exact aspect ratio. Store the PNGs
+# themselves so the runtime never calls a platform-dependent compressor.
+(dest / "plate").mkdir(exist_ok=True)
+for n in range(1, 19):
+    h = 9*n+8
+    scale = math.gcd(150, h)
+    image = Image.new("L", (150//scale, h//scale), 255)
+    image.save(dest / "plate" / f"{n}.png", compress_level=9)

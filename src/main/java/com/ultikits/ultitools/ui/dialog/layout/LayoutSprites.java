@@ -25,6 +25,8 @@ public final class LayoutSprites {
     private record Cell(int w, int h, int advance, int start, int count) {}
     @ApiStatus.Internal
     private record Sheet(String file, int height, int ascent, int count, int cols, List<String> ids) {}
+    @ApiStatus.Internal private record Item(int index, int width) {}
+    private final Map<String,Item> items = new TreeMap<>();
     private final Map<String,ObjectTile> objects = new TreeMap<>();
     private final Map<String,byte[]> contributions = new TreeMap<>();
     private final Map<String, Cell> cells = new TreeMap<>();
@@ -39,13 +41,22 @@ public final class LayoutSprites {
                 String size = w + "x" + h;
                 int scale = Math.min(w,h);
                 rectangle("solid/"+size, w, h, w/scale, h/scale, h, 7, 9);
-                int height = w == 1 ? Math.min(h,64) : h; // 3*128 exceeds the 256px glyph atlas.
-                rectangle("click/"+size, w, h, w/scale, w == 1 ? 3*height : h/scale, height, 7, 9);
+                // A one-pixel click strip needs triple resolution. Split 128 into two 64s at the caller.
+                if (w != 1 || h < 128) rectangle("click/"+size, w, h, w/scale, w == 1 ? 3*h : h/scale, h, 7, 9);
                 if (h < 7) rectangle("paint/"+size, w, h, w, 7, 7, 7, 7-h);
             }
         }
         for (int i=0; i<6; i++) rectangle("full/"+i, 160, 180, 8, 9, 180, 20-180*i, 1);
-        rectangle("click/lower", 1, 64, 1, 192, 64, 7-64, 9);
+        for (int i=1; i<=18; i++) {
+            String id = "plate/"+i;
+            images.put(id+".png",asset(id+".png"));
+            add(id,new Cell(150,9*i+8,151,0,1));
+            sheets.put(id,new Sheet(id+".png",9*i+8,11,1,1,List.of(id)));
+        }
+        for (String line : new String(asset("items.txt"), StandardCharsets.UTF_8).lines().toList()) {
+            String[] parts = line.split(" ");
+            items.put("item16/"+parts[0],new Item(items.size(),Integer.parseInt(parts[1])));
+        }
         register.accept(this);
         if (cells.size() > 0x17ff) throw new IllegalArgumentException("Sprite range exhausted");
         cells.keySet().forEach(id -> glyphs.put(id, Character.toString(0xe000 + glyphs.size())));
@@ -58,7 +69,8 @@ public final class LayoutSprites {
             }
             add(id, new Cell(first.w, first.h, 0, first.start, 9));
         });
-        if (!Collections.disjoint(objects.keySet(),cells.keySet())) throw new IllegalArgumentException("Duplicate sprite");
+        if (!Collections.disjoint(objects.keySet(),cells.keySet()) || !Collections.disjoint(items.keySet(),cells.keySet())
+                || !Collections.disjoint(objects.keySet(),items.keySet())) throw new IllegalArgumentException("Duplicate sprite");
         cells.keySet().forEach(id -> keys.put(id, PREFIX + Integer.toString(keys.size(),36)));
     }
 
@@ -107,6 +119,7 @@ public final class LayoutSprites {
         byte[] png = asset(path);
         try {
             var image = ImageIO.read(new ByteArrayInputStream(png));
+            if (image == null) throw new IllegalArgumentException(path);
             int cols = image.getWidth()/cellPx;
             if (image.getWidth()%cellPx != 0 || image.getHeight()%cellPx != 0 || cols*(image.getHeight()/cellPx) != ids.size()
                     || images.putIfAbsent(path,png) != null) throw new IllegalArgumentException(path);
@@ -128,6 +141,7 @@ public final class LayoutSprites {
 
     /** Top offset max(0,7-height)..+8. Use paint/ for smaller offsets without clicks, full/ at 0. */
     public Tile tile(String id, int dy) {
+        if (items.containsKey(id)) return item16(id.substring(7),dy).orElseThrow();
         Cell c = cells.get(id);
         if (c == null) throw new IllegalArgumentException(id);
         int n = dy-c.start;
@@ -136,7 +150,17 @@ public final class LayoutSprites {
     }
 
     /** Draw last. Other packs may change the rightmost opaque column. Empty means center an 8px object. */
-    public Optional<Tile> item16(String name, int dy) { return Optional.empty(); }
+    public Optional<Tile> item16(String name, int dy) {
+        if (dy < 0 || dy > 8) throw new IllegalArgumentException("dy");
+        String id = "item16/"+name;
+        Item item = items.get(id);
+        if (item == null) return Optional.empty();
+        return Optional.of(new Tile(Key.key("ultitools",BASE+"i"+item.index/128+"_"+(dy/3*3+1)),
+                itemKey(item.index),4*item.width,16,16));
+    }
+
+    static int batches() { return Math.ceilDiv(INSTANCE.items.size(),128); }
+    private static String itemKey(int i) { return "ulti"+PanelPack.VERSION+".i"+Integer.toString(i,36); }
 
     /** Signed quarter pixels. Apply each translation in order without bold. */
     public List<Tile> move4(int distance4) {
@@ -162,6 +186,7 @@ public final class LayoutSprites {
     }
 
     public void write(Map<String,byte[]> files, Map<String,String> lang) {
+        for (int i=0; i<items.size(); i++) lang.put(itemKey(i),Character.toString(0xe000+i));
         images.forEach((path,png) -> files.put(ROOT+"textures/"+BASE+path,png.clone()));
         glyphs.forEach((id,g) -> lang.put(keys.get(id),g));
         var advances = new TreeMap<String,Number>();
@@ -171,8 +196,6 @@ public final class LayoutSprites {
         }
         font(files,"m",List.of(new TreeMap<>(Map.of("type","space","advances",advances))));
         var backs = new TreeMap<String,Integer>();
-        backs.put("\uf8fe",-1);
-        lang.put(keys.get("click/1x128"),glyphs.get("click/1x128")+"\uf8fe"+glyphs.get("click/lower"));
         runs.forEach((id, parts) -> {
             var line = new StringBuilder();
             for (String part : parts) {
