@@ -35,7 +35,7 @@ class ControlDeliveryTest {
         for (String mode : List.of("auto","auto","off","on")) {
             config.set("dialog-panel.controls",mode);
             if (mode.equals("on")) config.set("dialog-panel.controls-url","");
-            delivery.reload(config);
+            delivery.reload(config, "7.15.0", warnings::add);
             delivery.offer(player,warnings::add);
         }
         assertEquals(1,warnings.size());
@@ -43,8 +43,30 @@ class ControlDeliveryTest {
             assertTrue(warnings.getFirst().contains(s));
         verify(player,never()).addResourcePack(any(),anyString(),any(),isNull(String.class),anyBoolean());
         config.set("dialog-panel.controls-url",null);
-        delivery.reload(config);
+        delivery.reload(config, "7.15.0", warnings::add);
         delivery.offer(player,warnings::add);
         verify(player).addResourcePack(eq(ControlDelivery.ID),eq(ControlDelivery.URL),any(),isNull(String.class),eq(false));
+    }
+    @Test void snapshotNeedsMirrorAndInvalidSettingsWarnWithoutEchoingUrl() {
+        var config = new YamlConfiguration();
+        var warnings = new ArrayList<String>();
+        var delivery = new ControlDelivery();
+        delivery.plugin = mock(Plugin.class);
+        var player = mock(Player.class);
+        when(player.getServer()).thenReturn(mock(Server.class));
+        config.set("dialog-panel.controls-url", ControlDelivery.URL);
+        delivery.reload(config, "7.15.0-SNAPSHOT", warnings::add);
+        delivery.offer(player, warnings::add);
+        verify(player, never()).addResourcePack(any(), anyString(), any(), isNull(String.class), anyBoolean());
+        config.set("dialog-panel.controls", "atuo");
+        config.set("dialog-panel.controls-url", "bad address");
+        delivery.reload(config, "7.15.0-SNAPSHOT", warnings::add);
+        assertEquals(2, warnings.size());
+        assertFalse(warnings.toString().contains("bad address"));
+        config.set("dialog-panel.controls", "auto");
+        config.set("dialog-panel.controls-url", "https://example.org/controls.zip");
+        delivery.reload(config, "7.15.0-SNAPSHOT", warnings::add);
+        delivery.offer(player, warnings::add);
+        verify(player).addResourcePack(eq(ControlDelivery.ID), eq("https://example.org/controls.zip"), any(), isNull(String.class), eq(false));
     }
 }

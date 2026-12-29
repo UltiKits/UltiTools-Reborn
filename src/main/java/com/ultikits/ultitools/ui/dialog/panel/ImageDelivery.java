@@ -131,9 +131,17 @@ final class ImageDelivery {
         batch.submit(p, selected());
     }
 
-    void status(PlayerResourcePackStatusEvent event) {
+    boolean pending(Player player) {
+        var batch = connections.get(player);
+        return batch != null && !batch.pending.isEmpty();
+    }
+
+    boolean status(PlayerResourcePackStatusEvent event) {
         var batch = connections.get(event.getPlayer());
-        if (batch != null) batch.receive(event.getPlayer(), event.getID(), event.getStatus());
+        if (batch == null) return false;
+        boolean waiting = !batch.pending.isEmpty();
+        batch.receive(event.getPlayer(), event.getID(), event.getStatus());
+        return waiting && batch.pending.isEmpty();
     }
 
     private final class Batch {
@@ -170,10 +178,18 @@ final class ImageDelivery {
         void receive(Player p, UUID id, Status status) {
             if (status == Status.ACCEPTED || status == Status.DOWNLOADED) return;
             if (!pending.containsKey(id)) {
+                if (ControlDelivery.ID.equals(id) && status == Status.FAILED_DOWNLOAD) {
+                    failed = true;
+                    retryDiscarded(p);
+                }
                 if (status != Status.SUCCESSFULLY_LOADED) loaded.removeIf(e -> e.id.equals(id));
                 return;
             }
             recordStatus(p, pending.remove(id), status);
+            retryDiscarded(p);
+        }
+
+        private void retryDiscarded(Player p) {
             if (!pending.isEmpty() || !failed || declined || retried || discarded.isEmpty()) return;
             retried = true;
             discarded.sort(Comparator.comparing(e -> e.key, OWNER_ORDER));

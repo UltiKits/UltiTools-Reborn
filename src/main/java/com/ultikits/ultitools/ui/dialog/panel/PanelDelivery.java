@@ -51,7 +51,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final DialogPresenter plain;
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
-    private final ControlDelivery controls = new ControlDelivery();
+    final ControlDelivery controls = new ControlDelivery();
 
     public Runnable controls(Player player, int band) { return controls.open(player, band, this::once); }
     private final PanelMotion motion = new PanelMotion();
@@ -103,7 +103,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public void reload(ConfigurationSection config) {
         try {
             PanelSettings next = PanelSettings.read(config, version, warn);
-            controls.reload(config);
+            controls.reload(config, version, warn);
             // Bukkit drops keys with no value, including unquoted hex colors parsed as comments.
             FrameworkConfigFile.written(marker.resolveSibling("config.yml").toFile(), "dialog-panel", "colors")
                     .keySet().forEach(name -> {
@@ -183,7 +183,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public void status(PlayerResourcePackStatusEvent event) {
         if (!PanelPack.ID.equals(event.getID())) {
             controls.status(event, images.registry);
-            images.status(event);
+            if (images.status(event) && connections.get(event.getPlayer()) == State.LOADED)
+                controls.offer(event.getPlayer(), this::once);
             return;
         }
         Player player = event.getPlayer();
@@ -198,8 +199,15 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             case SUCCESSFULLY_LOADED -> {
                 if (connections.replace(player, State.WAITING, State.LOADED)) {
                     if (downloadFailures < LIMIT) downloadFailures = 0;
-                    controls.offer(player, this::once);
                     images.offer(player);
+                    if (!images.pending(player)) controls.offer(player, this::once);
+                    else if (controls.plugin != null) {
+                        // Missing status events must not block the optional pack indefinitely.
+                        player.getScheduler().runDelayed(controls.plugin, _ -> {
+                            if (connections.get(player) == State.LOADED && player.isOnline())
+                                controls.offer(player, this::once);
+                        }, null, 1200L);
+                    }
                 }
             }
             case FAILED_DOWNLOAD -> {

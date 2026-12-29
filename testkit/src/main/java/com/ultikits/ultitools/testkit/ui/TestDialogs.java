@@ -137,7 +137,22 @@ public final class TestDialogs {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public void submit(Player player, Map<String, ?> values) {
-        Frame frame = frame(player).orElseThrow();
+        respond(player, frame(player).orElseThrow(), new ButtonRole.Submit(), values);
+    }
+
+    /** Clicks a panel button below the inputs with all current field values.
+     * For example {@code dialogs.clickKey(player, "add", Map.of("gift", true))}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void clickKey(Player player, String key, Map<String, ?> values) {
+        var frame = frame(player).orElseThrow();
+        var role = frame.model.buttons().stream().map(DialogModel.Button::role)
+                .filter(r -> r instanceof ButtonRole.Control control && control.key().equals(key))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("No form button with key " + key));
+        respond(player, frame, role, values);
+    }
+
+    private static void respond(Player player, Frame frame, ButtonRole role, Map<String, ?> values) {
         if (!(frame.content instanceof Form form) || values.size() != form.inputs().size()) {
             throw new IllegalArgumentException("Expected one value per form field");
         }
@@ -148,10 +163,12 @@ public final class TestDialogs {
         for (int i = 0; i < form.inputs().size(); i++) {
             var field = form.inputs().get(i);
             Object value = checked.get(field);
-            wire.put(frame.model.inputs().get(i).key(), field instanceof ChoiceInput<?> choice
+            var input = frame.model.inputs().get(i);
+            if (field instanceof ToggleInput && input instanceof DialogModel.Single) value = value.toString();
+            wire.put(input.key(), field instanceof ChoiceInput<?> choice
                     ? Integer.toString(index(choice.options(), value)) : value);
         }
-        frame.ticket.accept(new ButtonRole.Submit(), new DialogResponseView() {
+        frame.ticket.accept(role, new DialogResponseView() {
             @Override public BinaryTagHolder payload() { throw new UnsupportedOperationException(); }
             @Override public String getText(String key) { return (String) wire.get(key); }
             @Override public Boolean getBoolean(String key) { return (Boolean) wire.get(key); }
@@ -179,8 +196,11 @@ public final class TestDialogs {
                     case DialogModel.Text text -> text.initial();
                     case DialogModel.Toggle toggle -> toggle.initial();
                     case DialogModel.Range range -> (double) range.initial();
-                    case DialogModel.Single single -> ((ChoiceInput<?>) field).options().get(Integer.parseInt(
-                            single.options().stream().filter(DialogModel.Option::initial).findFirst().orElseThrow().id())).value();
+                    case DialogModel.Single single -> {
+                        var id = single.options().stream().filter(DialogModel.Option::initial).findFirst().orElseThrow().id();
+                        yield field instanceof ToggleInput ? Boolean.valueOf(id)
+                                : ((ChoiceInput<?>) field).options().get(Integer.parseInt(id)).value();
+                    }
                 });
             }
             FormResponse snapped = FormResponse.of(form, displayed);

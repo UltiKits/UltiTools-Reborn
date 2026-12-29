@@ -19,7 +19,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * A page root with a drawn header and one column of native inputs. Native buttons below the fields retain edits on redraw.
+ * A page root with a drawn header and one column of native inputs. Native buttons below the fields retain edits when the same {@link Form} instance is redrawn.
  * Clicking one removes input focus and scrolls long text to the end. Click the field to resume typing.
  * Edits typed after the last click cannot be recovered from its response. Navigation replaces the controls and discards unsaved edits.
  * The drawn page omits the form's body, status and summary. The ordinary form omits the
@@ -301,7 +301,8 @@ public final class FormPage<A> implements UiComponent<A> {
          * Adds a single-action component as one native button below the panel inputs and Submit.
          * For example {@code builder.below("add", Node.button(Text.plain("+"), "add"))}.
          * Keep the same unique key and position for rapid clicks on the same operation.
-         * Reuse the same inputs to retain edits. Only Submit validates the form.
+         * Reuse the same {@link Form} instance to retain edits and queued clicks.
+         * Build a fresh form for each record, even when sharing field constants. Only Submit validates the form.
          * The ordinary form omits these buttons. Supply a fallback if they are essential.
          * @since 7.15.0
          */

@@ -96,11 +96,8 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         var content = page.view(state);
         Retry retained = null;
         if (draftForm != null && content instanceof Layout<?> layout && layout.root() instanceof FormPage<?> root
-                && draftForm.inputs().equals(root.form().inputs())) {
-            var values = new java.util.IdentityHashMap<com.ultikits.ultitools.ui.FormInput<?>,Object>();
-            for (int i = 0; i < draftForm.inputs().size(); i++)
-                values.put(root.form().inputs().get(i), draft.get(draftForm.inputs().get(i)));
-            retained = new Retry(FormResponse.of(root.form(), values), null);
+                && draftForm == root.form()) {
+            retained = new Retry(draft, null);
         }
         draftForm = null;
         draft = null;

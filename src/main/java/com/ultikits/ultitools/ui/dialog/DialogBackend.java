@@ -301,7 +301,7 @@ public final class DialogBackend implements UiBackend {
                 callbacks::interrupted, session.wasShown() ? clock : null);
         ticket.layout(frame.hits, submit != null);
         if (!frame.controls.isEmpty() && frame.layout.root() instanceof FormPage<?> root)
-            ticket.controls(tickets.get(session), root.form().inputs(), frame.model.buttons());
+            ticket.controls(tickets.get(session), root.form(), frame.model.buttons());
         install(session, ticket, callbacks, frame, () -> {
             if (presenter instanceof DialogPresenter.Capture capture)
                 capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);

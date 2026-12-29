@@ -243,6 +243,7 @@ ultipanel:
 dialog-panel:
   # Optional Java 26.3 shaders. auto skips unverified packs. Use "on" only after checking compatibility.
   # Use "off" or an empty controls-url for dark controls. Use a public mirror of the identical ZIP.
+  # Snapshot builds skip the release URL. Three distinct failed downloads pause offers until restart or a URL change.
   controls: "auto"
   controls-url: "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-controls-1.zip"
   # github: GitHub release ZIP (skipped on snapshots). custom: mirror the identical ZIP at url.
