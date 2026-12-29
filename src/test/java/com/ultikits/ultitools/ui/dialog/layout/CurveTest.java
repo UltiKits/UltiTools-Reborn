@@ -55,6 +55,13 @@ class CurveTest {
         }
     }
 
+    @Test void denseLineStopsBeforePageSerialization() {
+        var line = Shape.polyline().width(288).height(60);
+        for (int x=0; x<288; x++) line.point(x,x%2==0 ? 5 : 50);
+        var shape = line.<Integer>build();
+        assertEquals("curve",assertThrows(LayoutRenderer.Failure.class,() -> body(shape,smooth)).kind());
+    }
+
     @Test void fullSizeAndDensePagesStayWithinBudget() {
         var items = new ArrayList<Node.At<Integer>>();
         for (int y=0; y<5; y++) for (int x=0; x<9; x++)
