@@ -11,31 +11,99 @@ import org.jetbrains.annotations.Nullable;
  * name for the compact ellipsis button. A null open action disables the trigger.
  * The page handles the open, dismiss and option actions and supplies the next open state.
  * Only one menu may be open per page, and an open menu excludes native inputs.
+ * A dropdown takes the available width. Wrap it in {@code Node.fill(menu)} in a row.
+ * Test the open state. The entire popup must fit above or below the trigger.
+ * Allow 4 pixels of padding in total, 16 per option, 9 extra per detail and 2 per gap.
+ * Use a separate page for longer lists.
  * <pre>{@code
- * var choices = List.of(new SelectCard<>(Text.plain("Day"), "day", true, null, null, null));
- * var dropdown = new PopupMenu<>(PopupMenu.Trigger.DROPDOWN, Text.plain("Day"),
- *         false, "open", Text.plain("Close"), "close", choices, null, "theme");
- * var menu = new PopupMenu<>(PopupMenu.Trigger.MORE, Text.plain("More themes"),
- *         true, "open", Text.plain("Close"), "close", choices, null, "more");
+ * var choices = List.of(SelectCard.of(Text.plain("Day"), "day").selected(true));
+ * var menu = PopupMenu.builder(Text.plain("Day"), choices)
+ *         .trigger(PopupMenu.Trigger.DROPDOWN).open(false).openAction("open")
+ *         .dismiss(Text.plain("Close"), "close").key("theme").build();
  * }</pre>
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public record PopupMenu<A>(Trigger trigger, Text name, boolean open, @Nullable A openAction,
-                           Text dismissName, A dismissAction, List<SelectCard<A>> options,
-                           @Nullable Text hint, @Nullable String key) implements UiComponent<A> {
+public final class PopupMenu<A> implements UiComponent<A> {
+    private final Trigger trigger;
+    private final Text name;
+    private final Text dismissName;
+    private final boolean open;
+    private final A openAction;
+    private final A dismissAction;
+    private final List<SelectCard<A>> options;
+    private final Text hint;
+    private final String key;
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public enum Trigger { DROPDOWN, MORE }
 
-    /** @since 7.15.0 */
+    /** Starts a closed dropdown with a readable trigger name and nonempty choices in display order.
+     * @since 7.15.0 */
     @ApiStatus.Experimental
-    public PopupMenu {
-        Objects.requireNonNull(trigger, "trigger");
-        Objects.requireNonNull(name, "name");
-        Objects.requireNonNull(dismissName, "dismissName");
-        Objects.requireNonNull(dismissAction, "dismissAction");
-        options = List.copyOf(options);
+    public static <A> Builder<A> builder(Text name, List<SelectCard<A>> options) {
+        return new Builder<>(name, options);
+    }
+
+    /** Configures one menu state. Call {@code dismiss} before building.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class Builder<A> {
+        private final Text name;
+        private final List<SelectCard<A>> options;
+        private Trigger trigger = Trigger.DROPDOWN;
+        private boolean open;
+        private A openAction;
+        private A dismissAction;
+        private Text dismissName;
+        private Text hint;
+        private String key;
+
+        private Builder(Text name, List<SelectCard<A>> options) {
+            this.name = Objects.requireNonNull(name, "name");
+            this.options = List.copyOf(options);
+        }
+        /** Chooses the trigger style. Defaults to a dropdown.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> trigger(Trigger value) {
+            trigger = Objects.requireNonNull(value, "trigger");
+            return this;
+        }
+        /** Shows the popup when the page state says it is open.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> open(boolean value) { open = value; return this; }
+        /** Sets the trigger action. Null or omitted disables the closed trigger.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> openAction(@Nullable A action) { openAction = action; return this; }
+        /** Sets the plain close button label and the action for that button or an outside click.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> dismiss(Text label, A action) {
+            dismissName = Objects.requireNonNull(label, "label");
+            dismissAction = Objects.requireNonNull(action, "action");
+            return this;
+        }
+        /** Sets hover text for the closed trigger, even when disabled.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> hint(@Nullable Text value) { hint = value; return this; }
+        /** Sets an optional stable trigger identifier. Use a unique key per page for unambiguous lookup.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> key(@Nullable String value) { key = value; return this; }
+        /** Creates an immutable menu with a required dismiss action.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public PopupMenu<A> build() { return new PopupMenu<>(this); }
+    }
+
+    private PopupMenu(Builder<A> builder) {
+        trigger = builder.trigger;
+        name = builder.name;
+        open = builder.open;
+        openAction = builder.openAction;
+        dismissName = builder.dismissName;
+        dismissAction = Objects.requireNonNull(builder.dismissAction, "Call dismiss before build");
+        options = builder.options;
+        hint = builder.hint;
+        key = builder.key;
         if (options.isEmpty() || (open && openAction == null)) {
             throw new IllegalArgumentException("PopupMenu requires options and an enabled trigger when open");
         }
@@ -87,6 +155,6 @@ public record PopupMenu<A>(Trigger trigger, Text name, boolean open, @Nullable A
     }
 
     private Node<A> closed(Node<A> content) {
-        return openAction == null ? content : new Node.Target<>(name, openAction, hint, key, content);
+        return openAction == null && hint == null ? content : new Node.Target<>(name, openAction, hint, key, content);
     }
 }

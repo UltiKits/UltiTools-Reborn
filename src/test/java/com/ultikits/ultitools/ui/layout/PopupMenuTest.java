@@ -18,9 +18,9 @@ class PopupMenuTest {
             (line, size, bold) -> line.length() * 5,
             text -> ((TextComponent) ((Text.Literal) text).component()).content());
     private static final List<SelectCard<String>> ITEMS = List.of(
-            new SelectCard<>(Text.plain("中文"), "zh", true, null, HINT, "first"),
-            new SelectCard<>(Text.plain("English".repeat(20)), "en", false, Text.plain("Detail"), null, null),
-            new SelectCard<>(Text.plain("Unavailable"), null, false, null, null, null));
+            SelectCard.of(Text.plain("中文"), "zh").selected(true).hint(HINT).key("first"),
+            SelectCard.of(Text.plain("English".repeat(20)), "en").detail(Text.plain("Detail")),
+            SelectCard.of(Text.plain("Unavailable"), null));
 
     @Test
     void listRetainsNamesAndSkipsDisabledActions() {
@@ -29,7 +29,7 @@ class PopupMenuTest {
         var hits = hits(drawing);
         assertEquals("first", hits.getFirst().key());
         assertEquals(HINT, hits.getFirst().hint());
-        assertEquals(ITEMS.get(1).name(), hits.getLast().name());
+        assertEquals(Text.plain("English".repeat(20)), hits.getLast().name());
         assertTrue(hits.getLast().rect().y() > hits.getFirst().rect().y());
         assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b
                 && Integer.valueOf(Theme.LIGHT.accent()).equals(b.border())));
@@ -38,11 +38,19 @@ class PopupMenuTest {
     }
 
     @Test
-    void tooltipDoesNotAddAnAction() {
-        var drawing = draw(new Tooltip<>(NAME, HINT, Node.text(NAME)));
+    void tooltipAndDisabledCardKeepHintsWithoutActions() {
+        assertHintOnly(new Tooltip<>(NAME, HINT, Node.text(NAME)));
+        assertHintOnly(SelectCard.<String>of(NAME, null).hint(HINT));
+    }
+
+    private static void assertHintOnly(UiComponent<String> component) {
+        var drawing = draw(component);
         assertTrue(drawing.actions().isEmpty());
         assertEquals(HINT, hits(drawing).getFirst().hint());
         assertNull(hits(drawing).getFirst().actionId());
+        var plain = assertInstanceOf(Node.Target.class, component.buildPlain(SCOPE));
+        assertEquals(HINT, plain.hint());
+        assertNull(plain.action());
     }
 
     private static List<DrawCommand.Hit> hits(Drawing<String> drawing) {
@@ -80,7 +88,8 @@ class PopupMenuTest {
     }
 
     private static PopupMenu<String> menu(PopupMenu.Trigger trigger, boolean open, String action) {
-        return new PopupMenu<>(trigger, NAME, open, action, CLOSE, "close", ITEMS, HINT, "menu");
+        return PopupMenu.builder(NAME, ITEMS).trigger(trigger).open(open).openAction(action)
+                .dismiss(CLOSE, "close").hint(HINT).key("menu").build();
     }
 
     @Test
@@ -92,7 +101,7 @@ class PopupMenuTest {
             assertEquals("open", target.action());
             assertEquals("menu", target.key());
             assertEquals(HINT, target.hint());
-            assertInstanceOf(Node.Box.class, menu(trigger, false, null).build(SCOPE));
+            assertHintOnly(menu(trigger, false, null));
             var open = menu(trigger, true, "open");
             assertInstanceOf(Node.Overlay.class, open.build(SCOPE));
             var plain = (Node.Flow<String>) open.buildPlain(SCOPE);
@@ -167,7 +176,7 @@ class PopupMenuTest {
     @CsvSource({"中文,中文", "Day,Day", "超长文字超长文字超长文字,超长文…", "Extraordinary,Ext…"})
     void narrowLabelsKeepFullNamesAndHints(String value, String expected) {
         Text name = Text.plain(value);
-        var card = new SelectCard<>(name, "pick", true, name, name, "card");
+        var card = SelectCard.of(name, "pick").selected(true).detail(name).hint(name).key("card");
         var cards = draw(SelectCard.list(List.of(card)), 28);
         assertEquals(List.of(expected, expected), lines(cards));
         assertEquals(name, hits(cards).getFirst().name());
@@ -175,13 +184,13 @@ class PopupMenuTest {
         assertEquals(value, String.join("", lines(tip)));
         assertEquals(name, hits(tip).getFirst().hint());
         for (var trigger : PopupMenu.Trigger.values()) {
-            var menu = new PopupMenu<>(trigger, name, false, "open", CLOSE, "close", List.of(card), name, "key");
-            var closed = draw(menu, 36);
+            var menu = PopupMenu.builder(name, List.of(card)).trigger(trigger).openAction("open")
+                    .dismiss(CLOSE, "close").hint(name).key("key");
+            var closed = draw(menu.build(), 36);
             assertEquals(name, hits(closed).getFirst().name());
             assertEquals(name, hits(closed).getFirst().hint());
             assertEquals(trigger == PopupMenu.Trigger.MORE ? List.of("⋯") : List.of(expected, "▼"), lines(closed));
-            var opened = draw(new PopupMenu<>(trigger, name, true, "open", CLOSE, "close",
-                    List.of(card), name, "key"), 32);
+            var opened = draw(menu.open(true).build(), 32);
             var labels = lines(opened);
             assertEquals(List.of(expected, expected), labels.subList(labels.size() - 2, labels.size()));
             assertEquals(name, hits(opened).getLast().name());
