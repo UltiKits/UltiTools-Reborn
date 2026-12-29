@@ -69,7 +69,7 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> defaults() {
-        return PartComponent.<A, BarChartPart, ItemState<BarChart.Bar>>builder("BarChart").repeated()
+        return PartComponent.<A, BarChartPart, ItemState<BarChart.Bar>>builder("BarChart").arrangeable().repeated()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 

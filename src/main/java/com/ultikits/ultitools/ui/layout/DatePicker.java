@@ -192,7 +192,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
     @Override
     @ApiStatus.Experimental
     protected PartComponent<A, DatePickerPart, ItemState<LocalDate>> defaults() {
-        return PartComponent.<A, DatePickerPart, ItemState<LocalDate>>builder("DatePicker").repeated().group(DatePickerPart.WEEKDAY)
+        return PartComponent.<A, DatePickerPart, ItemState<LocalDate>>builder("DatePicker").arrangeable().repeated().group(DatePickerPart.WEEKDAY)
                 .plain(this::defaultPlain).packed((scope, parts) -> packed(scope, parts, parts.group(DatePickerPart.WEEKDAY))).build();
     }
 

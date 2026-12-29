@@ -51,7 +51,7 @@ public final class ProgressBar<A> extends DataComponent<A, ProgressBarPart, Doub
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected PartComponent<A, ProgressBarPart, ItemState<Double>> defaults() {
-        return PartComponent.<A, ProgressBarPart, ItemState<Double>>builder("ProgressBar")
+        return PartComponent.<A, ProgressBarPart, ItemState<Double>>builder("ProgressBar").arrangeable()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 

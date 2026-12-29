@@ -57,7 +57,7 @@ public final class Tooltip<A> extends DataComponent<A, TooltipPart, Text, Toolti
     @Override
     @ApiStatus.Experimental
     protected PartComponent<A, TooltipPart, ItemState<Text>> defaults() {
-        return PartComponent.<A, TooltipPart, ItemState<Text>>builder("Tooltip")
+        return PartComponent.<A, TooltipPart, ItemState<Text>>builder("Tooltip").arrangeable()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 

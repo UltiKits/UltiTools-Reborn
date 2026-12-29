@@ -208,7 +208,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     @ApiStatus.Experimental
     @Override
     protected PartComponent<A, ChartPart, ItemState<Chart.Entry>> defaults() {
-        return PartComponent.<A, ChartPart, ItemState<Chart.Entry>>builder("Chart").repeated()
+        return PartComponent.<A, ChartPart, ItemState<Chart.Entry>>builder("Chart").arrangeable().repeated()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 

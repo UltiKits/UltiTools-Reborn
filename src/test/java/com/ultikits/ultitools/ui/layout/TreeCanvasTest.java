@@ -68,7 +68,7 @@ class TreeCanvasTest {
         assertEquals(List.of("pick"), Drawing.record(tree.buildPlain(SCOPE), SCOPE, 180).actions());
     }
 
-    @Test void measuredTreeTextGrowsLinearly() {
+    @Test void measuredTreeAndChartTextGrowsLinearly() {
         var units = new java.util.concurrent.atomic.AtomicInteger();
         var narrow = BuildScope.of(Theme.DARK, 40, SCOPE.locale(), (runs, size) -> {
             int width = 0;
@@ -82,6 +82,10 @@ class TreeCanvasTest {
         var row = TreeList.Entry.of("key", label, "pick", List.of());
         var tree = TreeList.of(List.of(row), Set.of(), null, 1, 1);
         assertNotNull(tree.build(narrow));
+        assertTrue(units.get() < 512 * 10, units::toString);
+        units.set(0);
+        var chart = Chart.<String>line(List.of(Chart.Entry.of(label,1,123)));
+        assertNotNull(chart.build(narrow));
         assertTrue(units.get() < 512 * 10, units::toString);
     }
 

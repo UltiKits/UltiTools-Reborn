@@ -49,7 +49,7 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected PartComponent<A, StepBarPart, ItemState<Text>> defaults() {
-        return PartComponent.<A, StepBarPart, ItemState<Text>>builder("StepBar").repeated()
+        return PartComponent.<A, StepBarPart, ItemState<Text>>builder("StepBar").arrangeable().repeated()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 

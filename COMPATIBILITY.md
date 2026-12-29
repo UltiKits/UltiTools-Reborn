@@ -1000,6 +1000,12 @@ session uses the plain page. An oversized component is still a layout error.
 As of 7.15.0, data views use top-level part enums in `ui.layout`, just like controls.
 For example, use `TablePart.CELL` for table cells and `ChartPart.MARKER` for chart markers.
 Both module authors and connected plugins can import these types directly.
+Set table stripes on `TablePart.ROW` and menu backgrounds on `PopupMenuPart.OPTION`.
+Explicit cell and card fills take precedence. Tables, trees, card lists and popup menus
+accept entries with more specific action types, including rows chained with `.key(...)`.
+Custom component builders that call `arrange` must declare `.arrangeable()` to enable
+`.layout(...)`. Use `target(title, action, child, suffix, repeatLabel)` for all targets.
+Pass null for a single action without an automatic key, or a label for repeated actions.
 Data views are immutable. Use factories such as `Table.of` and `TreeList.Entry.of`.
 The methods `style`, `render`, `items`, `layout` and `plain` keep the concrete view type.
 A styled card can be passed directly to a list or menu. To arrange cells or weekday

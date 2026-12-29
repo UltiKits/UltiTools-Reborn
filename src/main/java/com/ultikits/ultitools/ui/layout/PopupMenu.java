@@ -44,7 +44,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
     /** Starts a closed dropdown with a readable trigger name and choices in display order.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> Builder<A> builder(Text name, List<SelectCard<A>> options) {
+    public static <A> Builder<A> builder(Text name, List<? extends SelectCard<? extends A>> options) {
         return new Builder<>(name, options);
     }
 
@@ -62,9 +62,9 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         private Text hint;
         private String key;
 
-        private Builder(Text name, List<SelectCard<A>> options) {
+        private Builder(Text name, List<? extends SelectCard<? extends A>> options) {
             this.name = Objects.requireNonNull(name, "name");
-            this.options = List.copyOf(options);
+            this.options = SelectCard.snapshot(options);
         }
         /** Chooses the trigger style. Defaults to a dropdown.
          * @since 7.15.0 */
@@ -132,7 +132,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
     @Override
     @ApiStatus.Experimental
     protected PartComponent<A, PopupMenuPart, ItemState<Text>> defaults() {
-        return PartComponent.<A, PopupMenuPart, ItemState<Text>>builder("PopupMenu").repeated()
+        return PartComponent.<A, PopupMenuPart, ItemState<Text>>builder("PopupMenu").arrangeable().repeated()
                 .plain(this::defaultPlain).packed(this::packed).build();
     }
 
@@ -191,9 +191,9 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
             var item = option.state(i);
             UiComponent<A> row = local -> {
                 var optionStyle = parts.resolve(local, PopupMenuPart.OPTION, item,
-                        PartComponent.inherit(Style.builder(), panel).build());
+                        PartComponent.inherit(Style.builder().fill(local.theme().surface()), panel).build());
                 UiComponent<A> view = slot -> option.targetContent(slot, option.parts(), i, false, optionStyle);
-                return parts.resolvedPart(PopupMenuPart.OPTION, item, true, optionStyle, view);
+                return parts.resolvedPart(PopupMenuPart.OPTION, item, true, optionStyle.toBuilder().fill(null).build(), view);
             };
             items.add(option.target(scope, row));
         }

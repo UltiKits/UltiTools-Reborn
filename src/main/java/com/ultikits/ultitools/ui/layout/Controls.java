@@ -69,15 +69,15 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action, Tone tone) {
         Objects.requireNonNull(tone, "tone");
-        return PartComponent.<A, ButtonPart, ControlState>builder("button").targets()
+        return PartComponent.<A, ButtonPart, ControlState>builder("button").arrangeable().targets()
                 .plain((scope, p) -> {
                     Text title = title(scope, name);
-                    return p.target(title, action, cell(scope, true, action != null, false, DataLabels.name(scope, name), true), "", false);
+                    return p.target(title, action, cell(scope, true, action != null, false, DataLabels.name(scope, name), true), "", null);
                 }).packed((scope, p) -> {
                     Text title = title(scope, name);
                     var st = ControlState.builder(title).enabled(action != null).clickable(action != null).tone(tone).build();
                     return p.target(title, action, face(scope, p, st, ButtonPart.BODY, ButtonPart.LABEL,
-                            null, null, tone != Tone.DEFAULT && st.enabled(), st.enabled()), "", false);
+                            null, null, tone != Tone.DEFAULT && st.enabled(), st.enabled()), "", null);
                 }).build();
     }
 
@@ -262,11 +262,11 @@ public final class Controls {
                             Node.<A>text(Text.plain(caption)).overflow(Node.Overflow.ELLIPSIS));
                     var button = p.resolvedPart(QuantityPart.CELL, st, active, frame, number);
                     UiComponent<A> mark = quantityMark(p, st, active, theme, enabled && n <= value, selected);
-                    numbers.add(Node.fill(p.repeatTarget(target, click, number, Integer.toString(n), scope.plain(title))));
-                    tracks.add(Node.fill(p.repeatTarget(target, click, mark, Integer.toString(n), scope.plain(title))));
+                    numbers.add(Node.fill(p.target(target, click, number, Integer.toString(n), scope.plain(title))));
+                    tracks.add(Node.fill(p.target(target, click, mark, Integer.toString(n), scope.plain(title))));
                     cell = Node.column(1, button, mark);
                 }
-                cells.add(p.repeatTarget(target, click, cell, Integer.toString(n), scope.plain(title)));
+                cells.add(p.target(target, click, cell, Integer.toString(n), scope.plain(title)));
             }
             if (plain) return Node.column(2, label(title, theme.text()), Node.row(2, cells.stream().map(Node::fill).toList()));
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
@@ -301,7 +301,7 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> PartComponent<A, TogglePart, ToggleState> toggle(
             Text name, boolean on, @Nullable Function<Boolean, A> action) {
-        return PartComponent.<A, TogglePart, ToggleState>builder("toggle").targets()
+        return PartComponent.<A, TogglePart, ToggleState>builder("toggle").arrangeable().targets()
                 .plain((scope, p) -> binary(scope, p, name, on, action, true, true))
                 .packed((scope, parts) -> {
                     Theme theme = scope.theme();
@@ -331,7 +331,7 @@ public final class Controls {
                         return Node.row(4, slider, Node.fill(caption));
                     });
                     Text target = prefix(scope, binaryState(scope, true, on, false) + " ", title);
-                    return parts.target(target, enabled ? action.apply(!on) : null, body, "", false);
+                    return parts.target(target, enabled ? action.apply(!on) : null, body, "", null);
                 }).build();
     }
 
@@ -349,7 +349,7 @@ public final class Controls {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, CheckboxPart, ControlState> checkbox(Text name, boolean checked, @Nullable Function<Boolean, A> action) {
-        return PartComponent.<A, CheckboxPart, ControlState>builder("checkbox").targets()
+        return PartComponent.<A, CheckboxPart, ControlState>builder("checkbox").arrangeable().targets()
                 .plain((scope, p) -> binary(scope, p, name, checked, action, false, true))
                 .packed((scope, p) -> {
                     if (!p.rearranges()) requireWidth(scope, 36, "checkbox");
@@ -357,7 +357,7 @@ public final class Controls {
                     String mark = checked ? "[x] " : "[ ] ";
                     var st = ControlState.builder(title).selected(checked).enabled(action != null).clickable(action != null).build();
                     Node<A> row = face(scope, p, st, null, CheckboxPart.LABEL, CheckboxPart.MARK, mark, false, st.enabled());
-                    return p.target(prefix(scope, mark, title), action == null ? null : action.apply(!checked), row, "", false);
+                    return p.target(prefix(scope, mark, title), action == null ? null : action.apply(!checked), row, "", null);
                 }).build();
     }
 
@@ -367,7 +367,7 @@ public final class Controls {
 
     private static <A, P extends Enum<P> & Part<ControlState>> PartComponent<A, P, ControlState> control(
             String name, boolean repeated, Layout<A, P> view) {
-        var builder = PartComponent.<A, P, ControlState>builder(name).targets();
+        var builder = PartComponent.<A, P, ControlState>builder(name).arrangeable().targets();
         return (repeated ? builder.repeated() : builder).plain((scope, p) -> view.draw(scope, true, p))
                 .packed((scope, parts) -> view.draw(scope, false, parts)).build();
     }
@@ -393,7 +393,7 @@ public final class Controls {
                         ? cell(scope, plain, enabled, current, caption, !radio)
                         : face(scope, p, st, body, label, mark, choicePrefix(scope, radio, current, false), current, enabled);
                 A click = active ? action.apply(i) : null;
-                Node<A> choice = p.target(caption, click, item, Integer.toString(i), false);
+                Node<A> choice = p.target(caption, click, item, Integer.toString(i), null);
                 items.add(choice);
             }
             Supplier<Node<A>> defaults = () -> radio ? Node.column(2, items)
@@ -424,7 +424,7 @@ public final class Controls {
         Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)
                 : p.part(key, st, active, style, stretch ? centered(text) : text);
         Text name = active ? numbered(scope, title, destination) : title;
-        return p.repeatTarget(name, active ? action.apply(destination) : null, button, key.name(), scope.plain(title));
+        return p.target(name, active ? action.apply(destination) : null, button, key.name(), scope.plain(title));
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {
@@ -438,7 +438,7 @@ public final class Controls {
         requireWidth(scope, 36, toggle ? "toggle" : "checkbox");
         Text caption = prefix(scope, binaryState(scope, toggle, value, plain) + " ", title(scope, name));
         Node<A> content = label(caption, action != null ? scope.theme().text() : scope.theme().muted());
-        return parts.target(caption, action == null ? null : action.apply(!value), content, "", false);
+        return parts.target(caption, action == null ? null : action.apply(!value), content, "", null);
     }
 
     private static <A> Node<A> cell(BuildScope scope, boolean plain, boolean enabled, boolean selected, Text text, boolean stretch) {
