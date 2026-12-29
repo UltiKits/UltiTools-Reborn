@@ -941,7 +941,8 @@ keep a unique target key and the same visible position across consecutive pages.
 Change the key when the operation changes so the 300 ms guard applies.
 In a custom stack, start an overlapping foreground graphic on the same row as
 the graphic underneath or on a lower row. The client draws higher rows first.
-Server owners need no new setting. Above 64 KiB of component JSON the server warns
+The build scope uses the message language, including a server language override.
+Server owners need no new setting. Above 160 KiB of component JSON the server warns
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
 

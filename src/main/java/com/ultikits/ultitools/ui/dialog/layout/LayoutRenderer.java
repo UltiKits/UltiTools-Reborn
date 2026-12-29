@@ -88,11 +88,11 @@ public final class LayoutRenderer {
         long bytes = totals.get("title")+totals.get("leave")+bytes(message.children(List.of(Component.newline())))
                 - bytes(Component.newline()) + (long)(count-1)*(bytes(Component.newline())+2);
         for (var row : rows) bytes += row.account(totals,sizes);
-        if (bytes > 65536) {
+        if (bytes > 160 * 1024) {
             String largest = Collections.max(totals.entrySet(),Map.Entry.comparingByValue()).getKey();
             String detail = "Layout size " + bytes + " bytes, largest category " + largest;
             if (bytes > 262144) throw new Failure(detail);
-            warn.accept(detail);
+            warn.accept(detail + ". Above 256 KiB the page falls back to a plain dialog.");
         }
         var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);

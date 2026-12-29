@@ -118,12 +118,13 @@ class LayoutProjectionTest {
         var hit = new DrawCommand.Hit(new Rect(0,9,1,1),0,NAME,NAME,"click");
         var drawing = new Drawing<>(List.of(hit),List.of(1),18);
         var hits = LayoutHits.of(drawing,2,null);
-        for (int length : List.of(23000,90000)) {
+        for (int length : List.of(23000,55000,90000)) {
             var viewer = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("汐".repeat(length)));
-            if (length==23000) {
+            if (length<90000) {
                 var page = renderer.compile(layout,drawing,hits,viewer,Component.text("Leave"),warnings::add);
                 int total = LayoutRenderer.bytes(page.title())+LayoutRenderer.bytes(page.body())+LayoutRenderer.bytes(page.actions().getFirst().label());
-                assertThat(warnings).singleElement().asString().contains(Integer.toString(total),"Hit").doesNotContain("汐");
+                if (length==23000) assertThat(warnings).isEmpty();
+                else assertThat(warnings).singleElement().asString().contains(Integer.toString(total),"Hit","256 KiB","plain").doesNotContain("汐");
             } else assertThatThrownBy(() -> renderer.compile(layout,drawing,hits,viewer,Component.text("Leave"),warnings::add))
                     .isInstanceOf(LayoutRenderer.Failure.class).hasMessageContaining("Hit").hasMessageNotContaining("汐");
         }

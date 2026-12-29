@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.ModuleMessages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Choice;
@@ -193,8 +194,10 @@ public final class DialogBackend implements UiBackend {
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;
         TextMeasure measure = LayoutFonts.INSTANCE;
-        Function<Text,Component> resolve = text -> messages.render(text, viewer);
-        var scope = new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, viewer.locale(), measure, resolve);
+        var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
+        Function<Text,Component> resolve = messages instanceof ModuleMessages
+                ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);
+        var scope = new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, locale, measure, resolve);
         if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
         if (capture || presenter instanceof PanelDelivery delivery && delivery.ready(viewer)) {
             String owner = ownerNames.apply(session);
