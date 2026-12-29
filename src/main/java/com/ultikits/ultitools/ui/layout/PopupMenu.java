@@ -175,7 +175,7 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
         return new Node.Overlay<>(anchor, popup, dismissName, dismissAction);
     }
 
-    private java.util.List<Node<A>> optionNodes(PartComponent<A, Piece, ItemState<Text>> parts) {
+    private List<Node<A>> optionNodes(PartComponent<A, Piece, ItemState<Text>> parts) {
         var items = new java.util.ArrayList<Node<A>>();
         for (var option : options) {
             int i = items.size();

@@ -292,9 +292,7 @@ final class LayoutPaint {
         int h = r.height();
         boolean conflict = first>last || dy < -9;
         boolean shifted = dy<0 || dy>=9;
-        if (conflict || shifted && Math.max(w,h)>16) {
-            if (split(r, tint, conflict)) return;
-        }
+        if ((conflict || shifted && Math.max(w,h)>16) && split(r, tint, conflict)) return;
         // Only one negative offset band exists. A tall animation anchored at
         // its bottom can otherwise push a later shape into a missing font.
         if (scaledMotion && dy < -9)
