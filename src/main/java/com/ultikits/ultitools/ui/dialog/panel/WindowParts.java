@@ -63,12 +63,13 @@ final class WindowParts {
         var style = PAGE.style(scope.theme(),LayoutPart.TITLE,page,
                 Style.builder().bold(true).textColor(color("text")).textAlign(CENTER));
         var local = scope.withSize(256,20);
-        var content = withIcon(model.icon(),Node.text(page.title()));
-        var node = PAGE.node(local,LayoutPart.TITLE,page,style,content);
-        boolean flat = node instanceof Node.Box<Void> box && box.child() == content && box.style().equals(style)
+        var content = withIcon(model.icon(),Node.<Void>text(page.title()).overflow(Node.Overflow.ELLIPSIS));
+        var styled = Node.align(Objects.requireNonNullElse(style.textAlign(),CENTER),CENTER,Node.box(style,content));
+        var rendered = PAGE.node(local,LayoutPart.TITLE,page,Style.builder().build(),styled);
+        boolean flat = styled.equals(rendered)
                 && style.equals(Style.builder().bold(style.bold()).textColor(style.textColor()).textAlign(CENTER).build());
-        var centered = Node.align(CENTER,CENTER,node);
-        var heading = slot(centered,256,flat ? commands -> flatRow(commands,0) : null);
+        var centered = Node.align(CENTER,CENTER,rendered);
+        var heading = slot(centered,256,false,flat ? commands -> flatRow(commands,0) : null);
         // The native title is centered together with a 10px gap and a 20px warning button.
         int half = flat ? (headingWidth+1)/2 : 128;
         int offset = half + 15 - PanelPack.WIDTH/2 + 1;
@@ -102,26 +103,33 @@ final class WindowParts {
         if (leave) frame = PAGE.style(scope.theme(),LayoutPart.LEAVE,page,frame.toBuilder());
         var type = BUTTON.style(scope.theme(),ButtonPart.LABEL,state);
         var text = BUTTON.node(local,ButtonPart.LABEL,state,type,Node.text(Text.literal(label)));
+        var row = buttonRow(button,text,detail,frame);
+        var box = Node.box(frame,row);
+        var face = leave ? PAGE.button(local,LayoutPart.LEAVE,page,state,box)
+                : BUTTON.node(local,ButtonPart.BODY,state,frame,row);
+        boolean replaced = !box.equals(face);
+        boolean flat = !replaced && flatButton(frame,text,width);
+        var value = slot(face,width,leave && replaced,flat ? commands -> flatRow(commands,cols) : null);
+        return leave ? footer(value) : value;
+    }
+
+    private Node<Void> buttonRow(DialogModel.Button button, Node<Void> text, Component detail, Style frame) {
         var content = withIcon(button.icon(),text);
         if (detail!=null) content = Node.row(8,Node.fill(content),Node.<Void>text(Text.literal(detail)).color(color("detail")));
-        var stripe = Node.<Void>box(Style.builder().fill(color(state.tone().name().toLowerCase(Locale.ROOT))).build(),
+        var stripe = Node.<Void>box(Style.builder().fill(color(button.tone().name().toLowerCase(Locale.ROOT))).build(),
                 Node.space(2,Math.max(1,Math.min(18,(frame.height()==0 ? 20 : frame.height())-frame.paddingTop()-frame.paddingBottom()))));
-        var row = Node.align(START,CENTER,Node.row(5,stripe,Node.fill(content)));
-        var face = BUTTON.node(local,ButtonPart.BODY,state,frame,row);
-        if (leave) face = PAGE.node(local,LayoutPart.LEAVE,page,Style.builder().build(),face);
-        boolean flat = flatButton(face,row,frame,text,width);
-        var value = slot(face,width,flat ? commands -> flatRow(commands,cols) : null);
-        return leave ? footer(value) : value;
+        return Node.align(START,CENTER,Node.row(5,stripe,Node.fill(content)));
     }
 
     private Component footer(Component value) {
         if (plate.border()==null || plate.borderWidth()==0) return value;
-        return panel.decoration("footer","border").color(TextColor.color(plate.border())).append(value);
+        // A child of the decoration would inherit its bitmap-only font.
+        var edge = panel.decoration("footer","border").color(TextColor.color(plate.border()));
+        return Component.empty().append(edge).append(value);
     }
 
-    private static boolean flatButton(Node<Void> face, Node<Void> row, Style frame, Node<Void> text, int width) {
-        return face instanceof Node.Box<Void> box && box.child()==row && box.style().equals(frame)
-                && simpleLabel(text) && frame.fill()!=null && frame.equals(buttonStyle(width,frame.textColor(),frame.fill()).build());
+    private static boolean flatButton(Style frame, Node<Void> text, int width) {
+        return simpleLabel(text) && frame.fill()!=null && frame.equals(buttonStyle(width,frame.textColor(),frame.fill()).build());
     }
 
     private static Style.Builder buttonStyle(int width, Integer ink, int fill) {
@@ -135,8 +143,8 @@ final class WindowParts {
         return node instanceof Node.Label<Void> label && (label.size()==null || label.size()==FontSize.BODY);
     }
 
-    private Component slot(Node<Void> node, int width, Function<List<DrawCommand>,Component> compact) {
-        var result = renderer.window(node,compact == null ? scope : nativeScope(),width,compact);
+    private Component slot(Node<Void> node, int width, boolean outside, Function<List<DrawCommand>,Component> compact) {
+        var result = renderer.window(node,compact == null ? scope : nativeScope(),width,outside,compact);
         if (!renderer.takeClippedLabels().isEmpty()) throw new IllegalArgumentException("window part does not fit");
         return result;
     }
@@ -147,45 +155,44 @@ final class WindowParts {
         int cursor = 144;
         boolean label = false;
         for (var command : commands) {
-            switch (command) {
-                case DrawCommand.Box box -> {
-                    if (box.fill()==null) continue;
-                    var base = TextColor.color(box.fill());
-                    if (box.rect().width()==2) {
-                        result.append(panel.space(box.rect().x()-cursor),panel.decoration("stripe","default").color(base));
-                        cursor = box.rect().x()+2;
-                    } else {
-                        var shine = TextColor.color(Math.min(255,base.red()+16),Math.min(255,base.green()+16),
-                                Math.min(255,base.blue()+16));
-                        cursor = box.rect().x()+3;
-                        result.append(panel.space(cursor-144),panel.decoration("shine"+cols,"button").color(shine),
-                                panel.decoration("face"+cols,"button").color(base));
-                    }
+            if (command instanceof DrawCommand.Box box) {
+                cursor = flatBox(result,box,cursor,cols);
+            } else if (command instanceof DrawCommand.Icon icon) {
+                if (cols!=0) result.append(panel.space(icon.x()-cursor));
+                else headingWidth += 12;
+                result.append(panel.icon(icon.icon()));
+                cursor = icon.x()+12;
+            } else if (command instanceof DrawCommand.Line line) {
+                if (label && cols==0) throw new IllegalArgumentException("multiline window title");
+                if (label) {
+                    result.append(Component.text("  "));
+                    cursor += 8;
                 }
-                case DrawCommand.Icon icon -> {
-                    if (cols!=0) result.append(panel.space(icon.x()-cursor));
-                    else headingWidth += 12;
-                    result.append(panel.icon(icon.icon()));
-                    cursor = icon.x()+12;
-                }
-                case DrawCommand.Line line -> {
-                    var run = line(line.runs());
-                    if (label && cols==0) throw new IllegalArgumentException("multiline window title");
-                    if (label) {
-                        result.append(Component.text("  "));
-                        cursor += 8;
-                    }
-                    if (cols!=0) result.append(panel.space(line.x()-cursor));
-                    else headingWidth += run.width();
-                    result.append(panel.render(run));
-                    cursor = line.x()+run.width();
-                    label = true;
-                }
-                default -> throw new IllegalArgumentException("window text does not fit");
-            }
+                var run = line(line.runs());
+                if (cols!=0) result.append(panel.space(line.x()-cursor));
+                else headingWidth += run.width();
+                result.append(panel.render(run));
+                cursor = line.x()+run.width();
+                label = true;
+            } else throw new IllegalArgumentException("window text does not fit");
         }
         if (cols!=0) result.append(panel.space(144-cursor));
         else if (headingWidth>256) throw new IllegalArgumentException("title does not fit");
         return result.build();
+    }
+
+    private int flatBox(TextComponent.Builder result, DrawCommand.Box box, int cursor, int cols) {
+        if (box.fill()==null) return cursor;
+        var base = TextColor.color(box.fill());
+        if (box.rect().width()==2) {
+            result.append(panel.space(box.rect().x()-cursor),panel.decoration("stripe","default").color(base));
+            return box.rect().x()+2;
+        }
+        var shine = TextColor.color(Math.min(255,base.red()+16),Math.min(255,base.green()+16),
+                Math.min(255,base.blue()+16));
+        int left = box.rect().x()+3;
+        result.append(panel.space(left-144),panel.decoration("shine"+cols,"button").color(shine),
+                panel.decoration("face"+cols,"button").color(base));
+        return left;
     }
 }

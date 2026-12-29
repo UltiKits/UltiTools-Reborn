@@ -3,6 +3,8 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutRenderer;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites;
 import org.bukkit.entity.Player;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,7 +43,10 @@ class WindowPartsTest {
                 false,null,null,Component.text("Warning"),1,theme);
     }
 
-    private static String json(Component value) { return GsonComponentSerializer.gson().serialize(value).toLowerCase(Locale.ROOT); }
+    private static String json(Component value) {
+        WindowFonts.check(value);
+        return GsonComponentSerializer.gson().serialize(value).toLowerCase(Locale.ROOT);
+    }
 
     @ParameterizedTest @EnumSource(DialogModel.Kind.class)
     void appliesStylesAndRenderersBeforeSending(DialogModel.Kind kind) {
@@ -65,9 +70,22 @@ class WindowPartsTest {
                 .render(ButtonPart.BODY,c -> Node.row(0,c.content()))
                 .render(LayoutPart.LEAVE,c -> Node.text(Text.plain("Return"))).build();
         var other = renderer.layout(window(kind,replacements)).page();
-        assertThat(json(other.title())).contains("harbor").doesNotContain("town");
-        assertThat(json(other.actions().getFirst().label())).contains("charge","5g").doesNotContain("pay");
-        if (other.exit()!=null) assertThat(json(other.exit().label())).contains("return").doesNotContain("exit");
+        assertThat(json(other.title())).contains("harbor").doesNotContain("town","#123456");
+        assertThat(json(other.actions().getFirst().label())).contains("charge","5g","#774411").doesNotContain("pay","#887755");
+        if (other.exit()!=null) assertThat(json(other.exit().label())).contains("return").doesNotContain("exit","#321456");
+    }
+
+    @Test void replacementUsesTheNativeExitBackingAndPlainNodePosition() {
+        var theme = Theme.LIGHT.toBuilder().style(LayoutPart.PLATE,(s,st) -> s.borderWidth(0))
+                .style(LayoutPart.LEAVE,(s,st) -> s.fill(0x174963).padding(4).textAlign(Node.Alignment.END))
+                .render(LayoutPart.LEAVE,c -> Node.text(Text.plain("Return"))).build();
+        var result = renderer.layout(window(DialogModel.Kind.MULTI_ACTION,theme));
+        assertThat(result.reason()).isNull();
+        var scope = BuildScope.of(theme,288,Locale.ROOT,LayoutFonts.INSTANCE,t -> Component.text("Return"));
+        var backing = Style.builder().width(286).height(20).fill(theme.surface()).border(theme.border()).build();
+        var expected = Node.box(backing,Node.<Void>text(Text.plain("Return")));
+        var encoder = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE);
+        assertThat(result.page().exit().label()).isEqualTo(encoder.window(expected,scope,286,null));
     }
 
     @Test void doesNotPublishPartialPanelsOnFailure() {
@@ -85,11 +103,12 @@ class WindowPartsTest {
     }
 
     @Test void bodyRendererGetsTheRealActionAndKeepsItsRole() {
-        var theme = Theme.DARK.toBuilder().render(ButtonPart.BODY,c ->
+        var theme = Theme.DARK.toBuilder().style(ButtonPart.BODY,(s,st) -> s.fill(0x216544))
+                .render(ButtonPart.BODY,c ->
                 Node.text(Text.plain(c.state().clickable() ? "Pick"+c.state().index() : "Disabled"))).build();
         var model = window(DialogModel.Kind.MULTI_ACTION,theme);
         var action = renderer.layout(model).page().actions().getFirst();
-        assertThat(json(action.label())).contains("pick0");
+        assertThat(json(action.label())).contains("pick0").doesNotContain("#216544");
         assertThat(action.role()).isSameAs(model.buttons().getFirst().role());
         assertThat(action.tooltip()).isEqualTo(hover.shadowColor(ShadowColor.none()));
     }

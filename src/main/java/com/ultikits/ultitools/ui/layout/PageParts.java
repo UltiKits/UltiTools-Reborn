@@ -137,11 +137,16 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
         var aligned = Node.align(Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),
                 Node.Alignment.CENTER,content);
         var box = Node.box(style,aligned);
-        var body = theme.replace(ButtonPart.BODY,new RenderContext<>(scope,control,box));
-        var result = node(scope,part,state,EMPTY,body);
+        var result = button(scope,part,state,control,box);
         if (content == original && result == box && style.equals(buttonDefaults(theme)
                 .width(108).height((Enum<?>)part == LayoutPart.LEAVE ? 20 : 15).build())) return null;
         return result;
+    }
+
+    /** Native slots share the body and slot callbacks even when their label rows differ. */
+    public Node<A> button(BuildScope scope, P part, S state, ControlState control, Node.Box<A> box) {
+        var body = scope.theme().replace(ButtonPart.BODY,new RenderContext<>(scope,control,box));
+        return node(scope,part,state,EMPTY,body);
     }
 
     public Node<A> node(BuildScope scope, P part, S state, Style style, Node<A> content) {

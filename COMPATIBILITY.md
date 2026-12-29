@@ -1235,7 +1235,11 @@ the foreground and the panel or button background. The configured colors still a
 
 Packed `Choice`, `Confirm` and `Notice` dialogs use the page theme's `LayoutPart.TITLE`,
 `LayoutPart.PLATE`, `ButtonPart.BODY` and `ButtonPart.LABEL`. A separate exit action also
-uses `LayoutPart.LEAVE`. The plate's fill and border continue down the scrolling sheet.
+uses `LayoutPart.LEAVE`. As on a component page, returning or wrapping `ctx.content()`
+preserves the styled part. A new node replaces the entire part, including its style.
+The exit style overrides the shared button style. A replacement exit still has the
+theme's surface and border underneath it. Wrap a new label in `Node.align` to center it.
+The plate's fill and border continue down the scrolling sheet.
 The title band supports the plate's corner radii, shadow and border width. Packed
 titles, body text, button labels and tooltips suppress the client's default text shadow.
 The default title is centered. Each native button keeps its tone stripe and right-aligned detail

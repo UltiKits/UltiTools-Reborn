@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.ui.layout.LayoutPart;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.*;
@@ -18,6 +20,14 @@ import static org.mockito.Mockito.*;
 class WindowShadowTest {
     @ParameterizedTest @EnumSource(DialogModel.Kind.class)
     void suppressesVanillaShadowOnEverySentTextRun(DialogModel.Kind kind) {
+        var borderless = Theme.LIGHT.toBuilder().style(LayoutPart.PLATE,(s,st) -> s.borderWidth(0)).build();
+        for (var theme : List.of(Theme.LIGHT,borderless)) {
+            checkWindow(kind,theme,null);
+            checkWindow(kind,theme,UiIcon.head(new UUID(1,2)));
+        }
+    }
+
+    private void checkWindow(DialogModel.Kind kind, Theme theme, UiIcon icon) {
         var role = switch (kind) {
             case NOTICE -> new ButtonRole.Ack();
             case CONFIRMATION -> new ButtonRole.Yes();
@@ -25,13 +35,13 @@ class WindowShadowTest {
         };
         var buttons = new ArrayList<DialogModel.Button>();
         buttons.add(new DialogModel.Button(Component.text("Yes"),Component.text("Help"),role,Tone.PRIMARY,
-                null,Component.text("Detail")));
+                icon,Component.text("Detail")));
         if (kind==DialogModel.Kind.CONFIRMATION)
             buttons.add(new DialogModel.Button(Component.text("No"),null,new ButtonRole.No()));
         var exit = kind==DialogModel.Kind.MULTI_ACTION ?
-                new DialogModel.Button(Component.text("Exit"),null,new ButtonRole.Cancel()) : null;
+                new DialogModel.Button(Component.text("Exit"),Component.text("Back"),new ButtonRole.Cancel(),Tone.DEFAULT,icon,null) : null;
         var model = new DialogModel(Component.text("Town"),List.of(Component.text("Pick")),List.of(),
-                buttons,exit,kind,false,null,Component.text("Summary"),Component.text("Status"),1,Theme.LIGHT);
+                buttons,exit,kind,false,icon,Component.text("Summary"),Component.text("Status"),1,theme);
         try (var papers = mockConstruction(PaperDialogPresenter.class)) {
             var presenter = new PanelPresenter(PanelTheme.read(Map.of(), ignored -> {}));
             var viewer = mock(Player.class);
@@ -45,15 +55,19 @@ class WindowShadowTest {
             collect(page.body(),null,shadows);
             for (var action : page.actions()) collect(action.label(),null,shadows);
             collect(page.actions().getFirst().tooltip(),null,shadows);
-            if (exit!=null) collect(page.exit().label(),null,shadows);
+            if (exit!=null) {
+                collect(page.exit().label(),null,shadows);
+                collect(page.exit().tooltip(),null,shadows);
+                assertThat(shadows).containsKeys("Exit","Back");
+            }
             assertThat(shadows).containsKeys("Town","Pick","Status","Summary","Yes","Detail","Help");
-            if (exit!=null) assertThat(shadows).containsKey("Exit");
             if (kind==DialogModel.Kind.CONFIRMATION) assertThat(shadows).containsKey("No");
             assertThat(shadows).allSatisfy((text,shadow) -> assertThat(shadow).as(text).isEqualTo(ShadowColor.none()));
         }
     }
 
     private static void collect(Component component, ShadowColor parent, Map<String,ShadowColor> out) {
+        if (parent==null) WindowFonts.check(component);
         var shadow = component.shadowColor()==null ? parent : component.shadowColor();
         if (component instanceof TextComponent text && !text.content().isBlank()) out.put(text.content(),shadow);
         for (var child : component.children()) collect(child,shadow,out);
