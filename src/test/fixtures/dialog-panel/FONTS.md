@@ -1,0 +1,65 @@
+# Rebuilding the dialog assets
+
+The server and Maven use the checked-in files in `src/main/dialog-assets` without
+downloading fonts or running Python. Run [fonts.py](fonts.py) offline to audit or
+replace those files. Keep the following inputs in a separate directory. The script
+checks their SHA-256 digests before use. Run Python with assertions enabled.
+
+| Input filename | Source |
+| --- | --- |
+| `noto.ttf` | [Noto Sans SC 2.004, variable weight](https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf) |
+| `Unihan.zip` | [Unicode 16.0.0](https://www.unicode.org/Public/16.0.0/ucd/Unihan.zip), field [kTGH](https://www.unicode.org/reports/tr38/#kTGH), year 2013, entries 1 through 3500 |
+| `client.jar` | Vanilla Java Edition 26.3 client from the launcher installation |
+| `402ded0eebd448033ef415e861a17513075f80e7` | 26.3 asset index, `minecraft/font/include/unifont.json` |
+| `ccd5ac4767ce0a9c71d1dd62f2dc25449789b5dd` | 26.3 asset index, `minecraft/font/unifont.zip` |
+
+Use the two asset objects under the launcher's `assets/objects` by their hash names.
+Keep the [OFL notice](../../../main/dialog-assets/OFL.txt) and
+[Unicode notice](../../../main/dialog-assets/UNICODE.txt) alongside the generated files
+and in the pack. The renamed subsets Ulti Dialog SC and Ulti Dialog Extra use weight
+550. Client inputs supply measurements and resource references. The client supplies
+the game textures at render time.
+
+## Reproduction
+
+Use Python 3.12.3 (Unicode 15.0, zlib 1.3), fonttools 4.61.1, Pillow 13.0.0 and
+freetype-py 2.5.1. Set `FREETYPE` to the absolute path of the extracted FreeType
+2.15.0 library from the 26.3 launcher dependency
+`org.lwjgl:lwjgl-freetype:3.4.3-mojang-2.15.0` for your platform. The Linux x64
+library has SHA-256 `a9bbbffc48b294985093d879671589d28fcadeeaa174d9c17c94474919999c38`.
+From the repository root with `INPUT` set to the input directory, run
+
+```sh
+out=$(mktemp -d)
+python3 "$PWD/src/test/fixtures/dialog-panel/fonts.py" "$INPUT" "$out" "$FREETYPE"
+find "$out" -type f | while IFS= read -r file; do
+    cmp "$file" "src/main/dialog-assets/${file#"$out"/}" || exit 1
+done
+```
+
+There are 70 generated files. The two fonts and 48 item font definitions are raw
+DEFLATE streams followed by little-endian CRC32 and uncompressed length. The pack
+writer moves those fields into ZIP headers. All other entries are stored verbatim.
+`LayoutPackTest` verifies the unpacked fonts, metrics, bitmap cell bounds and item
+references. `PanelTest.reproducible` pins the complete ZIP digest. Keep earlier
+released digests when bumping the content version.
+
+## Measurements and drawing
+
+- `widths.bin` begins with four 65,536-byte planes of vanilla advances in pixels.
+  Positive bytes represent bitmap widths, negative bytes encode Unihex widths by
+  magnitude, and zero means unavailable. Five more planes hold quarter-pixel
+  advances from FreeType at 4x resolution for the main face at 7 through 10 pixels
+  and the extra face at 8 pixels. Round once after adding all runs.
+- The main face has 3,794 code points across nine shifts. The extra face adds
+  3,454 GB2312 ideographs and kana across five shifts. Other measured glyphs use
+  vanilla at the nearest line. Unknown or private-use characters become U+25A1.
+  Right-to-left and combining sequences signal that the renderer needs a fallback.
+- `items.txt` lists the 1,984 nonempty static 16 by 16 textures selected from
+  `panel-sprites.properties` with their measured advances. Each font references at
+  most 128 textures. Draw items last because resource overrides can change widths.
+- Register contributions in `LayoutAssets.register`. Atlas IDs are in row-major
+  order, with empty strings for skipped cells. Each bitmap cell must fit the
+  client's 256 by 256 glyph texture. Each plate half covers 150 pixels and advances
+  151. Move back one pixel before its neighbor. Only noninteractive paint glyphs
+  have transparent bottom padding. Use two 1 by 64 click strips for a height of 128.
