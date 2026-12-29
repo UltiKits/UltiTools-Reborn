@@ -109,25 +109,18 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         if (!active()) { return; }
         var prepared = content instanceof Layout<V> layout ? dialogs.prepare(this, layout, labels, retry) : null;
         if (!active()) { return; }
-        var root = content instanceof Layout<V> layout && layout.root() instanceof FormPage<V> form ? form : null;
+        var root = formRoot(content);
         boolean unsupported = root != null && !dialogs.supports(root.form(), viewer);
-        // Retry values belong to the original fields, never to an alternative intent.
-        if (retry == null && prepared != null && (prepared.drawing() == null || unsupported)
-                && prepared.layout().fallback() != null) {
-            var alternative = prepared.layout().fallback();
-            if (alternative instanceof Layout<?>) throw new IllegalArgumentException("Expected an ordinary layout fallback");
-            frame(alternative, accepted, null);
-            return;
-        }
-        if (root != null && prepared.drawing() == null) {
-            root.plain((form, submit) -> frame(form, submit, retry == null ? new Retry(null,null,root)
-                    : new Retry(retry.values(),retry.error(),root)), accepted);
-            return;
-        }
+        if (showFallback(accepted, retry, prepared, root, unsupported)) return;
         if (unsupported || (prepared == null && !dialogs.supports(content, viewer))) {
             requestClose(CloseReason.UNSUPPORTED);
             return;
         }
+        showFrame(content, accepted, retry, prepared, root);
+    }
+
+    private <V> void showFrame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry,
+                               DialogBackend.Prepared<V> prepared, FormPage<V> root) {
         if (!wasShown()) {
             runtime.replacePrevious(this);
             if (!runtime.activate(this, dialogs)) { return; }
@@ -147,6 +140,28 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
                 values -> { draftForm = root.form(); draft = values; });
         else dialogs.layout(this, prepared, exit, answer, callbacks());
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
+    }
+
+    private static <V> FormPage<V> formRoot(UiIntent<V> content) {
+        return content instanceof Layout<V> layout && layout.root() instanceof FormPage<V> form ? form : null;
+    }
+
+    private <V> boolean showFallback(Consumer<? super V> accepted, Retry retry,
+                                     DialogBackend.Prepared<V> prepared, FormPage<V> root, boolean unsupported) {
+        // Retry values belong to the original fields, never to an alternative intent.
+        if (retry == null && prepared != null && (prepared.drawing() == null || unsupported)
+                && prepared.layout().fallback() != null) {
+            var alternative = prepared.layout().fallback();
+            if (alternative instanceof Layout<?>) throw new IllegalArgumentException("Expected an ordinary layout fallback");
+            frame(alternative, accepted, null);
+            return true;
+        }
+        if (root != null && prepared.drawing() == null) {
+            root.plain((form, submit) -> frame(form, submit, retry == null ? new Retry(null,null,root)
+                    : new Retry(retry.values(),retry.error(),root)), accepted);
+            return true;
+        }
+        return false;
     }
 
     private <V> void validateAnswer(UiIntent<V> content, Consumer<? super V> accepted, V answer, Retry previous) {

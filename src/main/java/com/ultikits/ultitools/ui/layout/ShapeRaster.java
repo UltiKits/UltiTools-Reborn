@@ -5,7 +5,8 @@ import java.util.Arrays;
 
 /** Pixel centers are sampled at half-integer positions. Zero denotes untouched space. */
 final class ShapeRaster {
-    private final int width, height;
+    private final int width;
+    private final int height;
     private final int[][] pixels;
 
     ShapeRaster(int width, int height) {
@@ -15,10 +16,12 @@ final class ShapeRaster {
     }
 
     void arc(int hole, int start, int sweep, Style style) {
-        double outer = width / 2.0, inner = hole / 2.0;
+        double outer = width / 2.0;
+        double inner = hole / 2.0;
         int stroke = style.border() == null ? 0 : style.borderWidth();
         for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
-            double dx = x + 0.5 - outer, dy = y + 0.5 - outer;
+            double dx = x + 0.5 - outer;
+            double dy = y + 0.5 - outer;
             double r = Math.hypot(dx, dy);
             if (r >= outer || r < inner) continue;
             boolean edge = r >= outer - stroke || inner > 0 && r < inner + stroke;
@@ -40,14 +43,16 @@ final class ShapeRaster {
 
     // Round caps and joins. Shift even widths by half a pixel to center them between samples.
     void stroke(int x0, int y0, int x1, int y1, int thickness, int color) {
-        int dx = x1 - x0, dy = y1 - y0;
+        int dx = x1 - x0;
+        int dy = y1 - y0;
         int length2 = dx*dx + dy*dy;
         double offset = thickness % 2 == 0 ? 0.5 : 0;
         double radius = thickness / 2.0;
         int pad = (thickness + 1) / 2;
         for (int y = Math.max(0, Math.min(y0,y1)-pad); y <= Math.min(height-1, Math.max(y0,y1)+pad); y++) {
             for (int x = Math.max(0, Math.min(x0,x1)-pad); x <= Math.min(width-1, Math.max(x0,x1)+pad); x++) {
-                double u = x - x0 - offset, v = y - y0 - offset;
+                double u = x - x0 - offset;
+                double v = y - y0 - offset;
                 double t = length2 == 0 ? 0 : Math.clamp((u*dx + v*dy) / length2, 0, 1);
                 if (Math.hypot(u - t*dx, v - t*dy) <= radius) pixels[y][x] = color + 1;
             }
@@ -63,7 +68,8 @@ final class ShapeRaster {
 
     <A> void appendTo(java.util.List<Node.At<A>> layers) {
         for (int y = 0; y < height; y++) for (int x = 0; x < width;) {
-            int start = x, ink = pixels[y][x++];
+            int start = x;
+            int ink = pixels[y][x++];
             if (ink == 0) continue;
             while (x < width && pixels[y][x] == ink) x++;
             int bottom = y + 1;

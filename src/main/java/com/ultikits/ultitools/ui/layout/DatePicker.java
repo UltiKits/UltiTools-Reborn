@@ -245,7 +245,9 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
     private Node<A> grid(BuildScope scope, List<Cell<A>> cells, int offset, int pitch) {
         var layers = new ArrayList<Node.At<A>>();
         int left = Math.max(0, (scope.width() - 7 * pitch) / 2);
-        int x = left + offset * pitch, y = 0, bottom = 0;
+        int x = left + offset * pitch;
+        int y = 0;
+        int bottom = 0;
         for (int i = 0; i < cells.size(); i++) {
             if (i > 0 && (i + offset) % 7 == 0) {
                 x = left;

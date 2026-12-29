@@ -128,13 +128,7 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
     Node<A> targetContent(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int index, boolean wrap) {
         var state = state(index);
         Theme theme = scope.theme();
-        var style = parts.resolve(scope, Piece.CARD, state, Style.builder().width(scope.width()).padding(4)
-                .radius(3).fill(theme.surface()).border(selected ? theme.accent() : theme.border())
-                .build());
-        if (!parts.customized(scope, Piece.class) && scope.width() <= style.paddingLeft() + style.paddingRight()) {
-            throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
-                    + " or more including padding");
-        }
+        var style = cardStyle(scope, parts, state, theme);
         int ink = action == null ? theme.muted() : selected ? theme.accent() : theme.text();
         var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         var label = parts.part(Piece.LABEL, state, state.enabled(), Style.builder().textColor(ink)
@@ -162,6 +156,18 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
         var result = wrap ? target(body) : body;
         return Node.box(Style.builder().fontSize(FontSize.BODY).marginBottom(style.marginBottom())
                 .marginLeft(style.marginLeft()).marginRight(style.marginRight()).marginTop(style.marginTop()).build(), result);
+    }
+
+    private Style cardStyle(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts,
+                            ItemState<Text> state, Theme theme) {
+        var style = parts.resolve(scope, Piece.CARD, state, Style.builder().width(scope.width()).padding(4)
+                .radius(3).fill(theme.surface()).border(selected ? theme.accent() : theme.border())
+                .build());
+        if (!parts.customized(scope, Piece.class) && scope.width() <= style.paddingLeft() + style.paddingRight()) {
+            throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
+                    + " or more including padding");
+        }
+        return style;
     }
 
     private Node<A> withSides(Node<A> text, BuildScope scope, java.util.Map<Piece, Node<A>> nodes) {

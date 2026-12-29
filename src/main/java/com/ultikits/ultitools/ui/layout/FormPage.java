@@ -64,9 +64,23 @@ public final class FormPage<A> implements UiComponent<A> {
     private static final int[] THUMBS = {0x102a59,0x004236,0x621a34,0x351760};
     private final Map<Integer,List<Node<A>>> faces;
     private final Map<Integer,Text> labels;
-    private final Map<Integer,Integer> backgrounds, borders, radii, tracks;
+    private final Map<Integer,Integer> backgrounds;
+    private final Map<Integer,Integer> borders;
+    private final Map<Integer,Integer> radii;
+    private final Map<Integer,Integer> tracks;
     private final Map<Integer,Integer> widths;
-    private final Node<A> submitFace, leaveFace;
+    private final Node<A> submitFace;
+    private final Node<A> leaveFace;
+    private final Integer ink;
+    private final Integer thumb;
+    private final Map<String,Node<A>> controls;
+    private final int top;
+    private final Form form;
+    private final Function<? super FormResponse, ? extends A> mapper;
+    private final Node<A> header;
+    private final int headerHeight;
+    private final boolean discard;
+    private final @Nullable Text error;
 
     @ApiStatus.Internal public Node<A> submitFace() { return submitFace; }
     @ApiStatus.Internal public Node<A> leaveFace() { return leaveFace; }
@@ -74,10 +88,9 @@ public final class FormPage<A> implements UiComponent<A> {
         return widths.getOrDefault(index, form.inputs().get(index) instanceof SliderInput ? 110 : 194);
     }
 
-    private final Integer ink, thumb;
-
     private static int nearest(int rgb, int[] colors) {
-        int best = 0, distance = Integer.MAX_VALUE;
+        int best = 0;
+        int distance = Integer.MAX_VALUE;
         for (int i = 0; i < colors.length; i++) {
             int dr = (rgb >> 16) - (colors[i] >> 16);
             int dg = ((rgb >> 8) & 255) - ((colors[i] >> 8) & 255);
@@ -100,16 +113,7 @@ public final class FormPage<A> implements UiComponent<A> {
     @ApiStatus.Internal public int radius(int i) { return radii.getOrDefault(i, 4); }
     @ApiStatus.Internal public int track(int i, int fallback) { return tracks.getOrDefault(i, fallback); }
 
-    private final Map<String,Node<A>> controls;
     @ApiStatus.Internal public Map<String,Node<A>> controls() { return controls; }
-
-    private final int top;
-    private final Form form;
-    private final Function<? super FormResponse, ? extends A> mapper;
-    private final Node<A> header;
-    private final int headerHeight;
-    private final boolean discard;
-    private final @Nullable Text error;
 
     private FormPage(Builder<A> builder) {
         form = builder.form;
@@ -307,6 +311,17 @@ public final class FormPage<A> implements UiComponent<A> {
         private Layout.Appearance appearance = Layout.Appearance.PANEL;
         private boolean discard;
         private final Map<String,Node<A>> controls = new LinkedHashMap<>();
+        private final Map<Integer,List<Node<A>>> faces = new HashMap<>();
+        private final Map<Integer,Text> labels = new HashMap<>();
+        private Integer ink;
+        private Integer thumb;
+        private Node<A> submitFace;
+        private Node<A> leaveFace;
+        private final Map<Integer,Integer> widths = new HashMap<>();
+        private final Map<Integer,Integer> backgrounds = new HashMap<>();
+        private final Map<Integer,Integer> borders = new HashMap<>();
+        private final Map<Integer,Integer> radii = new HashMap<>();
+        private final Map<Integer,Integer> tracks = new HashMap<>();
 
         /**
          * Adds a single-action component as one native button below the panel inputs and Submit.
@@ -320,18 +335,14 @@ public final class FormPage<A> implements UiComponent<A> {
          */
         @ApiStatus.Experimental
         public Builder<A> below(String key, Node<A> node) {
+            Node<A> face = node;
             if (node instanceof Node.Target<A> target && target.child() instanceof Button<A> button)
-                node = new Node.Target<>(target.name(),target.action(),target.hint(),target.key(),
+                face = new Node.Target<>(target.name(),target.action(),target.hint(),target.key(),
                         new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(button.name())));
-            if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(node)) != null)
+            if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(face)) != null)
                 throw new IllegalArgumentException("Expected a unique nonblank control key");
             return this;
         }
-        private final Map<Integer,List<Node<A>>> faces = new HashMap<>();
-        private final Map<Integer,Text> labels = new HashMap<>();
-        private Integer ink, thumb;
-        private Node<A> submitFace, leaveFace;
-        private final Map<Integer,Integer> widths = new HashMap<>();
 
         /** Replace the panel Submit face in a panel-colored 108 by 15 slot. Plain labels are centered.
          * Taller faces fail layout. Nested actions are unsupported.
@@ -369,10 +380,6 @@ public final class FormPage<A> implements UiComponent<A> {
             widths.put(index(input), pixels);
             return this;
         }
-        private final Map<Integer,Integer> backgrounds = new HashMap<>();
-        private final Map<Integer,Integer> borders = new HashMap<>();
-        private final Map<Integer,Integer> radii = new HashMap<>();
-        private final Map<Integer,Integer> tracks = new HashMap<>();
 
         private int index(FormInput<?> input) {
             for (int i = 0; i < form.inputs().size(); i++) if (form.inputs().get(i) == input) return i;
@@ -458,7 +465,6 @@ public final class FormPage<A> implements UiComponent<A> {
             thumb = rgb;
             return this;
         }
-
 
         private Builder(Form form, Function<? super FormResponse, ? extends A> mapper) {
             this.form = Objects.requireNonNull(form);

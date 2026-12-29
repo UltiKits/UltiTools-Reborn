@@ -49,10 +49,11 @@ public final class DialogBackend implements UiBackend {
     private final DialogAnswers answers;
     private final Logger logger;
     private final Function<? super UiSession<?>, String> ownerNames;
-    private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits, Text title) {}
     private final Map<UUID, Active> layouts = new ConcurrentHashMap<>();
     private final Set<String> reported = ConcurrentHashMap.newKeySet();
     private final Map<UiSession<?>, DialogTicket> tickets = new ConcurrentHashMap<>();
+
+    private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits, Text title) {}
 
     /** Creates an isolated backend; registration and message catalogues belong to runtime wiring. */
     public DialogBackend(Messages messages, DialogPresenter presenter, Logger logger,
@@ -207,9 +208,9 @@ public final class DialogBackend implements UiBackend {
         return prepare(session,layout,labels,retry,true);
     }
 
-    private <A> Prepared<A> prepare(UiSession<?> session, Layout<A> layout, UiPage.Labels labels,
+    private <A> Prepared<A> prepare(UiSession<?> session, Layout<A> original, UiPage.Labels labels,
                                      DialogMapper.Retry retry, boolean smooth) {
-        var original = layout;
+        var layout = original;
         var root = layout.root() instanceof FormPage<A> form ? form : null;
         if (root != null && retry != null && retry.error() != null) {
             layout = new Layout<>(layout.title(), root.withError(retry.error()), layout.footer(), layout.theme(),
@@ -217,63 +218,90 @@ public final class DialogBackend implements UiBackend {
         }
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;
-        TextMeasure measure = smooth && presenter instanceof PanelDelivery panels && panels.curves(viewer)
-                ? (TextMeasure.Curves) LayoutFonts.INSTANCE::width : LayoutFonts.INSTANCE;
-        var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
-        Function<Text,Component> resolve = messages instanceof ModuleMessages
-                ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);
-        var scope = new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, locale, measure, resolve);
+        var scope = layoutScope(layout, viewer, smooth);
         if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
         if (capture || presenter instanceof PanelDelivery delivery && delivery.ready(viewer)) {
             String owner = ownerNames.apply(session);
             try {
-                Drawing<A> drawing;
-                try {
-                    drawing = Drawing.layout(layout, scope.locale(), measure, resolve);
-                } catch (IllegalArgumentException failure) {
-                    if (root == null) throw failure;
-                    String reason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
-                    report(owner, "form", "Form layout unavailable. " + reason);
-                    return new Prepared<>(layout, scope, null, null, null, null);
-                }
-                if (root != null) root.checkDrawing(drawing);
-                var prior = layouts.get(viewer.getUniqueId());
-                int rows = layout.appearance() == Layout.Appearance.FULL ? 18 : Math.max(1,(drawing.height()+8)/9);
-                var hits = LayoutHits.of(drawing, rows, prior != null && prior.session == session ? prior.hits : null);
-                var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
-                if (capture && root == null) return new Prepared<>(layout, scope, drawing, hits, model, null);
-                try {
-                    var images = presenter instanceof PanelDelivery delivery
-                            ? delivery.imageFrame(viewer, UiRuntime.ownerToken(session)) : null;
-                    var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,
-                            presenter instanceof PanelDelivery panels && panels.motion().enabled(), images);
-                    var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
-                            message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
-                    var controls = new ArrayList<A>();
-                    if (root != null) model = FormPageInputs.packed(mapper.page(root.form(), viewer, false, retry, labels),
-                            page, model.buttons().getFirst(), layout.theme(), root, scope, renderer, controls);
-                    return new Prepared<>(layout, scope, drawing, hits, model, page, List.copyOf(controls));
-                } catch (RuntimeException | LinkageError failure) {
-                    if (failure instanceof LayoutRenderer.Failure known) {
-                        // Rebuild the drawing and its hit map together, before sending anything.
-                        if (measure instanceof TextMeasure.Curves &&
-                                ("curve".equals(known.kind()) || "size".equals(known.kind())))
-                            return prepare(session,original,labels,retry,false);
-                        report(owner, known.kind(), "Using plain layout. " + known.getMessage());
-                    } else {
-                        String type = failure.getClass().getName();
-                        report(owner, type, "Using plain layout. " + type);
-                    }
-                }
+                var result = preparePacked(session, viewer, original, layout, root, scope, labels, retry, owner);
+                if (result != null) return result;
             } catch (LayoutFonts.Unmeasurable unsupported) {
                 report(owner, "text", "Using plain layout for unmeasurable text.");
             }
         }
         TextMeasure plain = (line, size) -> {
-            try { return measure.width(line,size); }
+            try { return scope.measure().width(line,size); }
             catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
         };
-        return new Prepared<>(layout,new BuildScope(scope.theme(),scope.width(),scope.locale(),plain,resolve),null,null,null,null);
+        return new Prepared<>(layout,new BuildScope(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve()),null,null,null,null);
+    }
+
+    private BuildScope layoutScope(Layout<?> layout, Player viewer, boolean smooth) {
+        TextMeasure measure = smooth && presenter instanceof PanelDelivery panels && panels.curves(viewer)
+                ? (TextMeasure.Curves) LayoutFonts.INSTANCE::width : LayoutFonts.INSTANCE;
+        var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
+        Function<Text,Component> resolve = messages instanceof ModuleMessages
+                ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);
+        return new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, locale, measure, resolve);
+    }
+
+    private <A> Prepared<A> preparePacked(UiSession<?> session, Player viewer, Layout<A> original,
+                                          Layout<A> layout, FormPage<A> root, BuildScope scope,
+                                          UiPage.Labels labels, DialogMapper.Retry retry, String owner) {
+        Drawing<A> drawing;
+        try {
+            drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
+        } catch (IllegalArgumentException failure) {
+            if (root == null) throw failure;
+            String reason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
+            report(owner, "form", "Form layout unavailable. " + reason);
+            return new Prepared<>(layout, scope, null, null, null, null);
+        }
+        if (root != null) root.checkDrawing(drawing);
+        var hits = hitMap(session, viewer, layout, drawing);
+        var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
+        var frame = new Prepared<>(layout, scope, drawing, hits, model, null);
+        if (presenter instanceof DialogPresenter.Capture && root == null) return frame;
+        try {
+            return compilePage(session, viewer, frame, root, labels, retry, owner);
+        } catch (RuntimeException | LinkageError failure) {
+            if (failure instanceof LayoutRenderer.Failure known) {
+                // Rebuild the drawing and its hit map together, before sending anything.
+                if (scope.measure() instanceof TextMeasure.Curves &&
+                        ("curve".equals(known.kind()) || "size".equals(known.kind())))
+                    return prepare(session,original,labels,retry,false);
+                report(owner, known.kind(), "Using plain layout. " + known.getMessage());
+            } else {
+                String type = failure.getClass().getName();
+                report(owner, type, "Using plain layout. " + type);
+            }
+        }
+        return null;
+    }
+
+    private <A> Prepared<A> compilePage(UiSession<?> session, Player viewer, Prepared<A> frame,
+                                        FormPage<A> root, UiPage.Labels labels, DialogMapper.Retry retry, String owner) {
+        var layout = frame.layout();
+        var drawing = frame.drawing();
+        var hits = frame.hits();
+        var scope = frame.scope();
+        var model = frame.model();
+        var images = presenter instanceof PanelDelivery delivery
+                ? delivery.imageFrame(viewer, UiRuntime.ownerToken(session)) : null;
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,
+                presenter instanceof PanelDelivery panels && panels.motion().enabled(), images);
+        var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
+                message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
+        var controls = new ArrayList<A>();
+        if (root != null) model = FormPageInputs.packed(mapper.page(root.form(), viewer, false, retry, labels),
+                page, model.buttons().getFirst(), layout.theme(), root, scope, renderer, controls);
+        return new Prepared<>(layout, scope, drawing, hits, model, page, List.copyOf(controls));
+    }
+
+    private LayoutHits hitMap(UiSession<?> session, Player viewer, Layout<?> layout, Drawing<?> drawing) {
+        var prior = layouts.get(viewer.getUniqueId());
+        int rows = layout.appearance() == Layout.Appearance.FULL ? 18 : Math.max(1,(drawing.height()+8)/9);
+        return LayoutHits.of(drawing, rows, prior != null && prior.session == session ? prior.hits : null);
     }
 
     private void report(String owner, String kind, String message) {
@@ -313,23 +341,26 @@ public final class DialogBackend implements UiBackend {
         ticket.layout(frame.hits, submit != null);
         if (!frame.controls.isEmpty() && frame.layout.root() instanceof FormPage<?> root)
             ticket.controls(tickets.get(session), root.form(), frame.model.buttons());
-        install(session, ticket, callbacks, frame, () -> {
-            if (presenter instanceof DialogPresenter.Capture capture)
-                capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
-            else if (submit != null) {
-                if (presenter instanceof PanelDelivery delivery && frame.layout.appearance() == Layout.Appearance.PANEL
-                        && frame.layout.root() instanceof FormPage<?> root
-                        && frame.model.inputs().stream().anyMatch(i -> i instanceof DialogModel.Text || i instanceof DialogModel.Range))
-                    ticket.releaseOnClose(delivery.controls(viewer, root.band(frame.layout.theme())));
-                new PaperDialogPresenter().showFormPage(viewer, frame.model, ticket);
-            }
-            else if (presenter instanceof PanelDelivery delivery) {
-                var prior = layouts.get(viewer.getUniqueId());
-                boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());
-                new PaperDialogPresenter().showPanel(viewer, frame.page, ticket, delivery.motion(),
-                        frame.hits.rows(), same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.theme().background());
-            } else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
-        });
+        install(session, ticket, callbacks, frame, () -> presentFrame(session, frame, viewer, ticket, submit != null));
+    }
+
+    private <A> void presentFrame(UiSession<?> session, Prepared<A> frame, Player viewer,
+                                  DialogTicket ticket, boolean form) {
+        if (presenter instanceof DialogPresenter.Capture capture)
+            capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
+        else if (form) {
+            if (presenter instanceof PanelDelivery delivery && frame.layout.appearance() == Layout.Appearance.PANEL
+                    && frame.layout.root() instanceof FormPage<?> root
+                    && frame.model.inputs().stream().anyMatch(i -> i instanceof DialogModel.Text || i instanceof DialogModel.Range))
+                ticket.releaseOnClose(delivery.controls(viewer, root.band(frame.layout.theme())));
+            new PaperDialogPresenter().showFormPage(viewer, frame.model, ticket);
+        }
+        else if (presenter instanceof PanelDelivery delivery) {
+            var prior = layouts.get(viewer.getUniqueId());
+            boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());
+            new PaperDialogPresenter().showPanel(viewer, frame.page, ticket, delivery.motion(),
+                    frame.hits.rows(), same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.theme().background());
+        } else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
     }
 
     /** @since 7.15.0 */
@@ -338,13 +369,17 @@ public final class DialogBackend implements UiBackend {
                 || !(event.getCommonConnection() instanceof PlayerGameConnection connection)) return;
         Player player = connection.getPlayer();
         var active = layouts.get(player.getUniqueId());
-        if (active == null || active.session.viewer() != player || player.getConnection() != connection
-                || !active.session.isOpen() || tickets.get(active.session) != active.ticket || !active.ticket.showing()) return;
+        if (stale(active, player, connection)) return;
         var response = event.getDialogResponseView();
         String token = response == null ? null : response.getText("u");
         if (token == null || token.length() > 30) return;
         Integer id = active.hits.actions().get(token);
         if (id != null) active.ticket.accept(new ButtonRole.Pick(id), null, player);
+    }
+
+    private boolean stale(Active active, Player player, PlayerGameConnection connection) {
+        return active == null || active.session.viewer() != player || player.getConnection() != connection
+                || !active.session.isOpen() || tickets.get(active.session) != active.ticket || !active.ticket.showing();
     }
 
     /** Sends the final message in the viewer's locale.

@@ -154,8 +154,8 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         Row<A> row = header ? null : rows.get(index);
         boolean enabled = header || row.action != null;
         boolean selected = !header && row.selected;
-        int fill = header ? t.border() : enabled && selected ? t.accent() : t.surface();
-        int ink = !enabled ? t.muted() : selected ? t.surface() : t.text();
+        int fill = rowFill(t, header, enabled, selected);
+        int ink = rowInk(t, enabled, selected);
         List<Node<A>> nodes = new ArrayList<>();
         for (int i = 0; i < widths.length; i++) {
             Text text = header ? columns.get(i).header : row.cells.get(i);
@@ -171,6 +171,14 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
                     .width(resolved.width() + resolved.marginLeft() + resolved.marginRight()).build(), cell));
         }
         return change.apply(scope, List.copyOf(nodes));
+    }
+
+    private static int rowFill(Theme t, boolean header, boolean enabled, boolean selected) {
+        return header ? t.border() : enabled && selected ? t.accent() : t.surface();
+    }
+
+    private static int rowInk(Theme t, boolean enabled, boolean selected) {
+        return !enabled ? t.muted() : selected ? t.surface() : t.text();
     }
 
     @Override @ApiStatus.Experimental

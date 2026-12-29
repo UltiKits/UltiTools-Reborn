@@ -9,8 +9,13 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 public final class ItemState<T> {
     private final T data;
-    private final int row, column;
-    private final boolean selected, enabled, clickable, current, expanded;
+    private final int row;
+    private final int column;
+    private final boolean selected;
+    private final boolean enabled;
+    private final boolean clickable;
+    private final boolean current;
+    private final boolean expanded;
 
     private ItemState(Builder<T> b) {
         data = b.data;
@@ -49,8 +54,13 @@ public final class ItemState<T> {
     @ApiStatus.Experimental
     public static final class Builder<T> {
         private final T data;
-        private int row = -1, column = -1;
-        private boolean selected, enabled = true, clickable, current, expanded;
+        private int row = -1;
+        private int column = -1;
+        private boolean selected;
+        private boolean enabled = true;
+        private boolean clickable;
+        private boolean current;
+        private boolean expanded;
         private Builder(T data) { this.data = Objects.requireNonNull(data); }
 
         /** @since 7.15.0 */

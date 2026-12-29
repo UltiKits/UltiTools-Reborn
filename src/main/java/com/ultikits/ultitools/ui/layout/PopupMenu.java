@@ -137,7 +137,7 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
 
     private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
         Theme theme = scope.theme();
-        int color = openAction == null ? theme.muted() : open ? theme.accent() : theme.text();
+        int color = triggerColor(theme);
         boolean more = trigger == Trigger.MORE;
         Text marker = triggerMarker();
         int markerWidth = scope.width(marker, FontSize.BODY, false);
@@ -164,13 +164,7 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
                 .border(open ? theme.accent() : theme.border()).fill(theme.surface()).build(), content);
         nodes.put(Piece.TRIGGER, triggerNode);
         if (!open) return closed(parts.arrange(scope, state, enabled, nodes, () -> triggerNode));
-        var items = new java.util.ArrayList<Node<A>>();
-        for (var option : options) {
-            int i = items.size();
-            var item = option.state(i);
-            UiComponent<A> view = local -> option.targetContent(local, optionParts.apply(option.parts()), i, false);
-            items.add(option.target(parts.part(Piece.OPTION, item, true, Style.builder().build(), view)));
-        }
+        var items = optionNodes(parts);
         UiComponent<A> list = local -> parts.arrangeItems(local, enabled, items, () -> Node.column(2, items));
         UiComponent<A> popup = canvas -> parts.part(Piece.PANEL, state, true, Style.builder().width(Math.min(canvas.width(),
                 Math.max(width, 112))).padding(2).radius(4).shadow(true).fill(theme.surface())
@@ -179,6 +173,21 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
         nodes.put(Piece.OPTION, list);
         var anchor = parts.arrange(scope, state, enabled, nodes, () -> triggerNode);
         return new Node.Overlay<>(anchor, popup, dismissName, dismissAction);
+    }
+
+    private java.util.List<Node<A>> optionNodes(PartComponent<A, Piece, ItemState<Text>> parts) {
+        var items = new java.util.ArrayList<Node<A>>();
+        for (var option : options) {
+            int i = items.size();
+            var item = option.state(i);
+            UiComponent<A> view = local -> option.targetContent(local, optionParts.apply(option.parts()), i, false);
+            items.add(option.target(parts.part(Piece.OPTION, item, true, Style.builder().build(), view)));
+        }
+        return items;
+    }
+
+    private int triggerColor(Theme theme) {
+        return openAction == null ? theme.muted() : open ? theme.accent() : theme.text();
     }
 
     @Override

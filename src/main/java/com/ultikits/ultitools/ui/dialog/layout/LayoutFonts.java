@@ -17,6 +17,12 @@ public final class LayoutFonts implements TextMeasure {
     static final int BOLD_OFFSET4 = 1;
     private final byte[] widths = asset("widths.bin");
 
+    // Vertical ink bounds relative to the client row, in quarter pixels, before provider shift.
+    // FreeType at 4x with the pack's size-dependent baseline, rounded outwards below.
+    // Plane 0 uses the vanilla bitmap envelope. Planes 4..7 are main, 8..9 extra.
+    private static final int[] TOP4 = {-12,0,0,0,-2,-4,-8,-10,0,-4};
+    private static final int[] BOTTOM4 = {36,0,0,0,35,38,40,43,32,36};
+
     @ApiStatus.Internal public record Run(String text, Key font, int advance4, int residualY) {}
 
     private LayoutFonts() {}
@@ -91,14 +97,9 @@ public final class LayoutFonts implements TextMeasure {
         return Character.getType(cp) == Character.PRIVATE_USE || cp >= 0x40000 || widths[cp] == 0 ? 0x25a1 : cp;
     }
 
-    // Vertical ink bounds relative to the client row, in quarter pixels, before provider shift.
-    // FreeType at 4x with the pack's size-dependent baseline, rounded outwards below.
-    // Plane 0 uses the vanilla bitmap envelope. Planes 4..7 are main, 8..9 extra.
-    private static final int[] TOP4 = {-12,0,0,0,-2,-4,-8,-10,0,-4};
-    private static final int[] BOTTOM4 = {36,0,0,0,35,38,40,43,32,36};
-
     Rect inkBounds(DrawCommand.Line line, int width, int rowY, int dy) {
-        int top = Integer.MAX_VALUE, bottom = Integer.MIN_VALUE;
+        int top = Integer.MAX_VALUE;
+        int bottom = Integer.MIN_VALUE;
         for (var part : line.runs()) {
             String text = part.text();
             for (int i=0; i<text.length();) {

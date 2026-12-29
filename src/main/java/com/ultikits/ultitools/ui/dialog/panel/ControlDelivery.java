@@ -80,6 +80,10 @@ final class ControlDelivery {
         if (serverPack != null) other.put(player, serverPack.getId());
         if (!eligible(player, warn) || player.getServer().isResourcePackRequired()
                 || ID.equals(other.get(player)) || offered.containsKey(player)) return;
+        sendPack(player, warn);
+    }
+
+    private void sendPack(Player player, Consumer<String> warn) {
         try {
             if (hash == null) hash = HexFormat.of().parseHex(pack().sha1());
             offered.put(player, false);

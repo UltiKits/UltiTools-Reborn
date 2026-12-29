@@ -15,6 +15,14 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
     private final int band;
     private final Packets packets;
 
+    private ScheduledTask task;
+    private long last;
+    private long offset;
+    private boolean closed;
+    private boolean shown;
+    private volatile boolean replaced;
+    private Object original;
+
     static final class Packets {
         private final Method time;
         private final Method clocks;
@@ -31,14 +39,6 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
             return packet.newInstance((long) time.invoke(msg) - delta, clocks.invoke(msg));
         }
     }
-    private ScheduledTask task;
-    private long last;
-    private long offset;
-    private boolean closed;
-    private boolean shown;
-    private volatile boolean replaced;
-    private Object original;
-
     // gcd(131072, 24000) = 64. Each 64-tick window has exactly one representative
     // in the 375 possible phases. 191 + 254 + 300 delayed client ticks < 750.
     static long shift(long now, int band) {
@@ -117,6 +117,7 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
     }
 
     @Override public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+        Object outgoing = msg;
         try {
             String name = msg.getClass().getName();
             boolean show = name.equals("net.minecraft.network.protocol.common.ClientboundShowDialogPacket");
@@ -126,12 +127,12 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
                 ctx.pipeline().remove(this);
             } else {
                 if (show) shown = true;
-                msg = packets.translate(msg,offset);
+                outgoing = packets.translate(msg,offset);
             }
         } catch (ReflectiveOperationException | RuntimeException failure) {
             ctx.pipeline().remove(this);
         }
-        ctx.write(msg, promise);
+        ctx.write(outgoing, promise);
     }
 
     void stop() {

@@ -117,7 +117,8 @@ final class LayoutPaint {
     record Corners(int topLeft, int topRight, int bottomRight, int bottomLeft) {
         static Corners of(Box b, boolean transpose) {
             int max = Math.min(b.rect().width(), b.rect().height()) / 2;
-            int tr = Math.min(max, b.topRightRadius()), bl = Math.min(max, b.bottomLeftRadius());
+            int tr = Math.min(max, b.topRightRadius());
+            int bl = Math.min(max, b.bottomLeftRadius());
             return new Corners(Math.min(max, b.topLeftRadius()), transpose ? bl : tr,
                     Math.min(max, b.bottomRightRadius()), transpose ? tr : bl);
         }
@@ -128,11 +129,13 @@ final class LayoutPaint {
 
     static boolean covers(Box b, Rect r) {
         var box = b.rect();
-        int top = r.y()-box.y(), bottom = top+r.height()-1;
+        int top = r.y()-box.y();
+        int bottom = top+r.height()-1;
         int h = box.height();
         if (top<0 || bottom>=h || bottom<top) return false;
         var c = Corners.of(b,false);
-        int left = r.x()-box.x(), right = box.width()-left-r.width();
+        int left = r.x()-box.x();
+        int right = box.width()-left-r.width();
         return left>=0 && right>=0 && opaque(c.topLeft,left,top) && opaque(c.topRight,right,top)
                 && opaque(c.bottomLeft,left,h-1-bottom) && opaque(c.bottomRight,right,h-1-bottom);
     }
@@ -145,7 +148,8 @@ final class LayoutPaint {
     static int blend(int from, int to, int index, int last) {
         int color = 0;
         for (int shift=0; shift<=16; shift+=8) {
-            int a = (from >> shift) & 255, b = (to >> shift) & 255;
+            int a = (from >> shift) & 255;
+            int b = (to >> shift) & 255;
             color |= ((a*(last-index) + b*index + last/2) / last) << shift;
         }
         return color;
@@ -155,7 +159,8 @@ final class LayoutPaint {
     private record Span(int start, int end, int gapStart, int gapEnd, int tint) {}
 
     private static Span span(Corners c, int w, int h, int i, int stroke, int tint, Integer gradientEnd) {
-        int left = c.left(i,h), right = w-c.right(i,h);
+        int left = c.left(i,h);
+        int right = w-c.right(i,h);
         if (stroke>0 && i>=stroke && i<h-stroke && stroke<w) {
             // Bridge vertical steps in the outline, including those wider than the stroke.
             int a = Math.max(left+stroke, Math.max(c.left(i-stroke,h), c.left(i+stroke,h)));
@@ -169,7 +174,7 @@ final class LayoutPaint {
         }
         if (gradientEnd!=null) {
             if (stroke>0) return new Span(0,0,0,0,0);
-            if (h>1) tint = blend(tint,gradientEnd,i,h-1);
+            if (h>1) return new Span(left,right,right,right,blend(tint,gradientEnd,i,h-1));
         }
         return new Span(left,right,right,right,tint);
     }
@@ -184,18 +189,29 @@ final class LayoutPaint {
         int x = rect.x() + (shadow ? box.shadowOffsetX() : 0);
         int y = rect.y() + shift + (shadow ? box.shadowOffsetY() : 0);
         int stroke = outline || endColor!=null && box.border()!=null ? box.borderWidth() : 0;
+        paintBands(corners, stroke, tint, endColor, new Rect(x, y, w, h), transpose, shadow);
+    }
+
+    private void paintSpan(Span line, int x, int y, int start, int i, boolean transpose, boolean shadow) {
+        if (transpose) {
+            band(x+start,y+line.start,i-start,line.end-line.start,line.tint,true);
+        } else {
+            band(x+line.start,y+start,line.gapStart-line.start,i-start,line.tint,!shadow);
+            if (line.gapEnd<line.end) band(x+line.gapEnd,y+start,line.end-line.gapEnd,i-start,line.tint,true);
+        }
+    }
+
+    private void paintBands(Corners corners, int stroke, int tint, Integer endColor,
+                            Rect area, boolean transpose, boolean shadow) {
+        int w = area.width();
+        int h = area.height();
         // Coalesce scan lines with identical spans. A radius-three button needs just three fill bands.
         int start = 0;
         Span line = span(corners,w,h,0,stroke,tint,endColor);
         for (int i=1; i<=h; i++) {
             Span next = i==h ? null : span(corners,w,h,i,stroke,tint,endColor);
             if (line.equals(next)) continue;
-            if (transpose) {
-                band(x+start,y+line.start,i-start,line.end-line.start,line.tint,true);
-            } else {
-                band(x+line.start,y+start,line.gapStart-line.start,i-start,line.tint,!shadow);
-                if (line.gapEnd<line.end) band(x+line.gapEnd,y+start,line.end-line.gapEnd,i-start,line.tint,true);
-            }
+            paintSpan(line, area.x(), area.y(), start, i, transpose, shadow);
             line = next;
             start = i;
         }
@@ -206,11 +222,15 @@ final class LayoutPaint {
         if (!covers) {
             int right = Math.min(x+width,CONTENT_WIDTH+1);
             int bottom = Math.min(y+height,Math.min(CONTENT_HEIGHT,rows.length*9)+1);
-            x = Math.max(0,x);
-            y = Math.max(0,y);
-            width = right-x;
-            height = bottom-y;
+            int left = Math.max(0,x);
+            int top = Math.max(0,y);
+            tileBand(left,top,right-left,bottom-top,tint,false);
+        } else {
+            tileBand(x,y,width,height,tint,true);
         }
+    }
+
+    private void tileBand(int x, int y, int width, int height, int tint, boolean covers) {
         if (width<=0 || height<=0) return;
         // Only shadows extend into the margin. Keep that strip independent of row zero.
         if (height>1 && y+height>CONTENT_HEIGHT) {
@@ -264,8 +284,7 @@ final class LayoutPaint {
 
     void place(Rect r,int tint) {
         if (hidden(r)) return;
-        int first = 0;
-        for (var earlier : ink) if (intersects(earlier.bounds,r)) first = Math.max(first,earlier.row);
+        int first = earliest(r);
         int last = Math.min(rows.length-1,latest(r));
         int row = Math.min(last,Math.max(first,r.y()/9));
         int dy = r.y()-(nativeLabel ? 6 : 9*row);
@@ -274,16 +293,7 @@ final class LayoutPaint {
         boolean conflict = first>last || dy < -9;
         boolean shifted = dy<0 || dy>=9;
         if (conflict || shifted && Math.max(w,h)>16) {
-            if (h>1 && (h>16 || conflict)) {
-                place(new Rect(r.x(),r.y(),w,h/2),tint);
-                place(new Rect(r.x(),r.y()+h/2,w,h/2),tint);
-                return;
-            }
-            if (w>1) {
-                place(new Rect(r.x(),r.y(),w/2,h),tint);
-                place(new Rect(r.x()+w/2,r.y(),w/2,h),tint);
-                return;
-            }
+            if (split(r, tint, conflict)) return;
         }
         // Only one negative offset band exists. A tall animation anchored at
         // its bottom can otherwise push a later shape into a missing font.
@@ -293,5 +303,27 @@ final class LayoutPaint {
         var tile = shifted ? sprites.under(w,h,dy) :
                 sprites.tile((dy+h<7 ? "paint/" : "solid/")+w+"x"+h,dy);
         output.add(() -> rows[row].paint((r.x()-144)*4,tile,TextColor.color(tint)));
+    }
+
+    private boolean split(Rect r, int tint, boolean conflict) {
+        int w = r.width();
+        int h = r.height();
+        if (h>1 && (h>16 || conflict)) {
+            place(new Rect(r.x(),r.y(),w,h/2),tint);
+            place(new Rect(r.x(),r.y()+h/2,w,h/2),tint);
+            return true;
+        }
+        if (w>1) {
+            place(new Rect(r.x(),r.y(),w/2,h),tint);
+            place(new Rect(r.x()+w/2,r.y(),w/2,h),tint);
+            return true;
+        }
+        return false;
+    }
+
+    private int earliest(Rect r) {
+        int first = 0;
+        for (var earlier : ink) if (intersects(earlier.bounds,r)) first = Math.max(first,earlier.row);
+        return first;
     }
 }

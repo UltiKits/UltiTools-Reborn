@@ -134,11 +134,7 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
                            Row<A> row, int index, boolean chosen, String marker, Text label, Text name) {
         var state = ItemState.<Entry<?>>builder(row.entry).row(index).column(row.depth).selected(chosen)
                 .expanded(expanded.contains(row.entry.id())).clickable(true).enabled(row.entry.action() != null).build();
-        int indent = Math.min(6 * Math.min(row.depth, 6), Math.max(0, scope.width() - 24));
-        var theme = scope.theme();
-        int color = !state.enabled() ? theme.muted() : chosen ? theme.accent() : theme.text();
-        var frame = parts.resolve(scope, Piece.ROW, state, Style.builder().width(scope.width()).height(14)
-                .paddingLeft(indent).paddingTop(3).textColor(color).fontSize(FontSize.BODY).bold(chosen).build());
+        var frame = rowStyle(scope, parts, state, row, chosen);
         var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         var line = new ArrayList<Node<A>>();
         int available = (frame.width() == 0 ? scope.width() : frame.width()) - frame.paddingLeft() - frame.paddingRight();
@@ -147,10 +143,9 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
         // Measure suffixes together so adjacent bold spans pay for the overprint only once.
         int remaining = scope.width(name, font, bold);
         for (var piece : List.of(Piece.SELECTION, Piece.EXPANDER)) {
-            String prefix = piece == Piece.SELECTION ? (chosen ? "* " : "") : marker;
+            String prefix = rowPrefix(piece, chosen, marker);
             if (prefix.isEmpty()) continue;
-            var suffix = piece == Piece.SELECTION && !marker.isEmpty()
-                    ? Text.literal(Component.text(marker).append(scope.resolve().apply(label))) : label;
+            var suffix = rowSuffix(scope, piece, marker, label);
             int next = scope.width(suffix, font, bold);
             int width = Math.max(scope.width(Text.plain(prefix.stripTrailing()),font,bold), remaining - next);
             var style = parts.resolve(scope, piece, state, Style.builder().width(width).fontSize(font).build());
@@ -178,6 +173,24 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
                 inner -> parts.resolvedPart(Piece.ROW, state, state.clickable(), frame, inner), () -> body);
         return !state.enabled() && !clipped ? child
                 : new Node.Target<>(name, row.entry.action(), clipped ? name : null, row.entry.id(), child);
+    }
+
+    private Style rowStyle(BuildScope scope, PartComponent<A, Piece, ItemState<Entry<?>>> parts,
+                           ItemState<Entry<?>> state, Row<A> row, boolean chosen) {
+        int indent = Math.min(6 * Math.min(row.depth, 6), Math.max(0, scope.width() - 24));
+        var theme = scope.theme();
+        int color = !state.enabled() ? theme.muted() : chosen ? theme.accent() : theme.text();
+        return parts.resolve(scope, Piece.ROW, state, Style.builder().width(scope.width()).height(14)
+                .paddingLeft(indent).paddingTop(3).textColor(color).fontSize(FontSize.BODY).bold(chosen).build());
+    }
+
+    private static String rowPrefix(Piece piece, boolean chosen, String marker) {
+        return piece == Piece.SELECTION ? (chosen ? "* " : "") : marker;
+    }
+
+    private static Text rowSuffix(BuildScope scope, Piece piece, String marker, Text label) {
+        return piece == Piece.SELECTION && !marker.isEmpty()
+                ? Text.literal(Component.text(marker).append(scope.resolve().apply(label))) : label;
     }
 
     private Text shorten(BuildScope scope, Text label, FontSize font, boolean bold, int width) {

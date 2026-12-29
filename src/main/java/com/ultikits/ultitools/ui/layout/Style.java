@@ -22,24 +22,45 @@ import static com.ultikits.ultitools.ui.Layout.*;
 @ToString
 public final class Style {
     private final @Nullable Integer textColor;
+    private final @Nullable FontSize fontSize;
+    private final @Nullable Boolean bold;
+    private final int width;
+    private final int height;
+    private final int minWidth;
+    private final int minHeight;
+    private final int maxWidth;
+    private final int maxHeight;
+    private final int paddingTop;
+    private final int paddingRight;
+    private final int paddingBottom;
+    private final int paddingLeft;
+    private final int marginTop;
+    private final int marginRight;
+    private final int marginBottom;
+    private final int marginLeft;
+    private final int topLeftRadius;
+    private final int topRightRadius;
+    private final int bottomRightRadius;
+    private final int bottomLeftRadius;
+    private final int borderWidth;
+    private final int shadowColor;
+    private final int shadowOffsetX;
+    private final int shadowOffsetY;
+    private final @Nullable Integer fill;
+    private final @Nullable Integer border;
+    private final @Nullable Integer gradientEnd;
+    private final boolean horizontalGradient;
+    private final boolean shadow;
+
     /** Null inherits the enclosing box value.
      * @since 7.15.0 */
     @ApiStatus.Experimental public @Nullable Integer textColor() { return textColor; }
-    private final @Nullable FontSize fontSize;
     /** Null inherits the enclosing box value.
      * @since 7.15.0 */
     @ApiStatus.Experimental public @Nullable FontSize fontSize() { return fontSize; }
-    private final @Nullable Boolean bold;
     /** Null inherits the enclosing box value.
      * @since 7.15.0 */
     @ApiStatus.Experimental public @Nullable Boolean bold() { return bold; }
-    private final int width, height, minWidth, minHeight, maxWidth, maxHeight;
-    private final int paddingTop, paddingRight, paddingBottom, paddingLeft;
-    private final int marginTop, marginRight, marginBottom, marginLeft;
-    private final int topLeftRadius, topRightRadius, bottomRightRadius, bottomLeftRadius;
-    private final int borderWidth, shadowColor, shadowOffsetX, shadowOffsetY;
-    private final @Nullable Integer fill, border, gradientEnd;
-    private final boolean horizontalGradient, shadow;
 
     private Style(Builder b) {
         textColor = b.textColor;
@@ -154,24 +175,42 @@ public final class Style {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public static final class Builder {
-        private int width, height, minWidth, minHeight, maxWidth, maxHeight;
-        private int paddingTop, paddingRight, paddingBottom, paddingLeft;
-        private int marginTop, marginRight, marginBottom, marginLeft;
-        private int topLeftRadius, topRightRadius, bottomRightRadius, bottomLeftRadius;
+        private int width;
+        private int height;
+        private int minWidth;
+        private int minHeight;
+        private int maxWidth;
+        private int maxHeight;
+        private int paddingTop;
+        private int paddingRight;
+        private int paddingBottom;
+        private int paddingLeft;
+        private int marginTop;
+        private int marginRight;
+        private int marginBottom;
+        private int marginLeft;
+        private int topLeftRadius;
+        private int topRightRadius;
+        private int bottomRightRadius;
+        private int bottomLeftRadius;
         private int borderWidth = 1;
         private int shadowColor = 0x324059;
         private int shadowOffsetX = 1;
         private int shadowOffsetY = 1;
-        private @Nullable Integer fill, border, gradientEnd;
-        private boolean horizontalGradient, shadow;
+        private @Nullable Integer fill;
+        private @Nullable Integer border;
+        private @Nullable Integer gradientEnd;
+        private boolean horizontalGradient;
+        private boolean shadow;
 
         private @Nullable Integer textColor;
+        private @Nullable FontSize fontSize;
+        private @Nullable Boolean bold;
+
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder textColor(@Nullable Integer value) { textColor = value; return this; }
-        private @Nullable FontSize fontSize;
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder fontSize(@Nullable FontSize value) { fontSize = value; return this; }
-        private @Nullable Boolean bold;
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder bold(@Nullable Boolean value) { bold = value; return this; }
         private Builder() {}

@@ -248,17 +248,7 @@ final class LayoutEngine<A> {
         int outerH = limit(path, "height", s.height(), s.minHeight(), s.maxHeight(), h - my);
         int px = fit(path, "paddingLeft + paddingRight", (long) s.paddingLeft() + s.paddingRight(), outerW);
         int py = fit(path, "paddingTop + paddingBottom", (long) s.paddingTop() + s.paddingBottom(), outerH);
-        FontSize priorSize = fontSize;
-        Integer priorColor = textColor;
-        boolean priorBold = bold;
-        if (s.fontSize() != null) fontSize = s.fontSize();
-        if (s.textColor() != null) textColor = s.textColor();
-        if (s.bold() != null) bold = s.bold();
-        int minContentHeight = Math.max(0, Math.max(s.height(), s.minHeight()) - py);
-        Tile child = measure(box.child(), outerW - px, outerH - py, path, minContentHeight);
-        fontSize = priorSize;
-        textColor = priorColor;
-        bold = priorBold;
+        Tile child = measureBoxContent(box, path, outerW, outerH, px, py);
         if ((s.textColor() != null || s.fontSize() != null || s.bold() != null)
                 && s.toBuilder().textColor(null).fontSize(null).bold(null).build().equals(EMPTY)) return child;
         int bw = s.width() == 0 ? Math.max(s.minWidth(), child.w + px) : outerW;
@@ -271,6 +261,22 @@ final class LayoutEngine<A> {
             }
             child.paint.at(rect.x() + s.paddingLeft(), rect.y() + s.paddingTop());
         });
+    }
+
+    private Tile measureBoxContent(Node.Box<A> box, String path, int outerW, int outerH, int px, int py) {
+        Style s = box.style();
+        FontSize priorSize = fontSize;
+        Integer priorColor = textColor;
+        boolean priorBold = bold;
+        if (s.fontSize() != null) fontSize = s.fontSize();
+        if (s.textColor() != null) textColor = s.textColor();
+        if (s.bold() != null) bold = s.bold();
+        int minContentHeight = Math.max(0, Math.max(s.height(), s.minHeight()) - py);
+        Tile child = measure(box.child(), outerW - px, outerH - py, path, minContentHeight);
+        fontSize = priorSize;
+        textColor = priorColor;
+        bold = priorBold;
+        return child;
     }
 
     private static int limit(String path, String axis, int fixed, int min, int max, int available) {
@@ -319,30 +325,12 @@ final class LayoutEngine<A> {
             }
         }
         if (weights != 0) {
-            int remaining = limit - main;
-            int[] shares = new int[count];
-            int extra = remaining;
-            for (int i = 0; i < count; i++) {
-                int weight = weight(nodes.get(i));
-                if (weight > 0) {
-                    shares[i] = (int) ((long) remaining * weight / weights);
-                    extra -= shares[i];
-                }
-            }
-            for (int i = 0; i < count; i++) {
-                if (parts[i] != null) continue;
-                int share = shares[i] + (extra-- > 0 ? 1 : 0);
-                if (nodes.get(i) instanceof Node.Fill<A> fill) {
-                    Tile child = measure(fill.child(), row ? share : w, row ? h : share,
-                            path + "[" + i + "]/Fill", row ? 0 : share);
-                    parts[i] = new Tile(row ? share : child.w, row ? child.h : share, child.paint);
-                } else if (nodes.get(i) instanceof Node.Flexible<A> flexible) {
-                    parts[i] = measure(flexible.child(), row ? share : w, row ? h : share,
-                            path + "[" + i + "]/Flexible");
-                }
-                main += row ? parts[i].w : parts[i].h;
-            }
+            main += distribute(nodes, parts, row, limit - main, weights, w, h, path);
         }
+        return arrangeLinear(flow, parts, row, main);
+    }
+
+    private Tile arrangeLinear(Node.Flow<A> flow, Tile[] parts, boolean row, int main) {
         int cross = 0;
         for (Tile part : parts) { cross = Math.max(cross, row ? part.h : part.w); }
         int start = 0;
@@ -353,6 +341,38 @@ final class LayoutEngine<A> {
             start += (row ? part.w : part.h) + flow.gap();
         }
         return group(row ? main : cross, row ? cross : main, paints);
+    }
+
+    private Tile measureFill(Node.Fill<A> fill, boolean row, int share, int w, int h, String path) {
+        Tile child = measure(fill.child(), row ? share : w, row ? h : share, path, row ? 0 : share);
+        return new Tile(row ? share : child.w, row ? child.h : share, child.paint);
+    }
+
+    private int distribute(List<Node<A>> nodes, Tile[] parts, boolean row, int remaining, long weights,
+                           int w, int h, String path) {
+        int count = nodes.size();
+        int used = 0;
+        int[] shares = new int[count];
+        int extra = remaining;
+        for (int i = 0; i < count; i++) {
+            int weight = weight(nodes.get(i));
+            if (weight > 0) {
+                shares[i] = (int) ((long) remaining * weight / weights);
+                extra -= shares[i];
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            if (parts[i] != null) continue;
+            int share = shares[i] + (extra-- > 0 ? 1 : 0);
+            if (nodes.get(i) instanceof Node.Fill<A> fill) {
+                parts[i] = measureFill(fill, row, share, w, h, path + "[" + i + "]/Fill");
+            } else if (nodes.get(i) instanceof Node.Flexible<A> flexible) {
+                parts[i] = measure(flexible.child(), row ? share : w, row ? h : share,
+                        path + "[" + i + "]/Flexible");
+            }
+            used += row ? parts[i].w : parts[i].h;
+        }
+        return used;
     }
 
     private Tile grid(Node.Flow<A> grid, int w, int h, String path) {

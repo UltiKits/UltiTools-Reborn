@@ -9,8 +9,12 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 public final class ControlState {
     private final Text name;
-    private final int index, value;
-    private final boolean enabled, clickable, selected, primary;
+    private final int index;
+    private final int value;
+    private final boolean enabled;
+    private final boolean clickable;
+    private final boolean selected;
+    private final boolean primary;
 
     private ControlState(Builder b) {
         name = b.name;
@@ -45,8 +49,12 @@ public final class ControlState {
     @ApiStatus.Experimental
     public static final class Builder {
         private final Text name;
-        private int index, value;
-        private boolean enabled = true, clickable = true, selected, primary;
+        private int index;
+        private int value;
+        private boolean enabled = true;
+        private boolean clickable = true;
+        private boolean selected;
+        private boolean primary;
         private Builder(Text name) { this.name = java.util.Objects.requireNonNull(name); }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder index(int n) { index = n; return this; }

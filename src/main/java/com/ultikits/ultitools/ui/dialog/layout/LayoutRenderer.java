@@ -99,19 +99,53 @@ public final class LayoutRenderer {
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         shift = hits.shift();
+        boolean form = layout.root() instanceof FormPage<?>;
+        int count = rowCount(form, drawing, hits);
+        rows = new LayoutRow[count];
+        paintBackground(layout, hits, scope, count);
+        boolean panelForm = form && layout.appearance()==Layout.Appearance.PANEL;
+        if (panelForm) {
+            formBacking(layout, drawing);
+        }
+        paintCommands(drawing, scope, warn, form);
+        var body = Component.text();
+        for (int i=0; i<count; i++) {
+            if (i>0) body.appendNewline();
+            body.append(rows[i].finish());
+        }
+        LayoutRow.verify(rows);
+        var title = title(layout,scope);
+        Component exitLabel = panelForm && layout.root() instanceof FormPage<?> root && root.leaveFace() != null
+                ? control(root.leaveFace(),scope,null,108,20,true) : leave(leave,scope);
+        var message = body.build();
+        // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
+        checkSize(title, message, exitLabel, count, warn);
+        var action = new PanelLayout.Action(exitLabel,null,new ButtonRole.Cancel(),108);
+        if (panelForm) {
+            var root = (FormPage<?>)layout.root();
+            var label = submit(root,scope);
+            var button = new PanelLayout.Action(label,null,new ButtonRole.Submit(),108);
+            return new PanelLayout.Page(title,message,300,List.of(button),action,1,true,false);
+        }
+        return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
+    }
+
+    private int rowCount(boolean form, Drawing<?> drawing, LayoutHits hits) {
         int count = hits.rows();
         if (count > 18 && shift>=9) throw new Failure("top",
                 "A short top target cannot extend to 8 pixels without overlapping another region.");
         if (count > 18) throw new Failure("rows","Layout exceeds 18 rows");
         // Native fields follow the message with a 10px gap. Only the plate spans the input rows.
-        boolean form = layout.root() instanceof FormPage<?>;
         if (form) {
             if (shift != 0) throw new Failure("control","Form header requires vertical shift");
             var first = drawing.commands().stream().filter(NativeControl.class::isInstance)
                     .map(NativeControl.class::cast).findFirst().orElseThrow();
             count = (first.rect().y() - 10) / 9;
         }
-        rows = new LayoutRow[count];
+        return count;
+    }
+
+    private void paintBackground(Layout<?> layout, LayoutHits hits, BuildScope scope, int count) {
         // A centered narrow line can reach the focus outline. Keep a full-width line for reflow.
         // The last focus pixel at height 18 is beyond the first row's maximum offset (161).
         int bottomRow = !layout.contentFill() && count == 18 ? 1 : 0;
@@ -126,19 +160,22 @@ public final class LayoutRenderer {
         });
         if (layout.contentFill()) plate(rows[0],layout,hits.rows());
         else coverFocusOutline(bottomRow,layout.theme().background());
-        boolean panelForm = form && layout.appearance()==Layout.Appearance.PANEL;
-        if (panelForm) {
-            // Replace the rounded rim with straight sides through the 10px gap before Submit.
-            // The plate can overhang the last field by 0..8px. A 16px strip covers every rim.
-            int dy = drawing.height()+8+10-16-4;
-            band(rows[0],-154,-153,dy,16,layout.theme().border());
-            band(rows[0],153,154,dy,16,layout.theme().border());
-            band(rows[0],-153,153,dy,16,layout.theme().background());
-            var root = (FormPage<?>)layout.root();
-            int index = 0;
-            for (var command : drawing.commands())
-                if (command instanceof NativeControl c) backing(rows[0],root,index++,c,layout.theme());
-        }
+    }
+
+    private void formBacking(Layout<?> layout, Drawing<?> drawing) {
+        // Replace the rounded rim with straight sides through the 10px gap before Submit.
+        // The plate can overhang the last field by 0..8px. A 16px strip covers every rim.
+        int dy = drawing.height()+8+10-16-4;
+        band(rows[0],-154,-153,dy,16,layout.theme().border());
+        band(rows[0],153,154,dy,16,layout.theme().border());
+        band(rows[0],-153,153,dy,16,layout.theme().background());
+        var root = (FormPage<?>)layout.root();
+        int index = 0;
+        for (var command : drawing.commands())
+            if (command instanceof NativeControl c) backing(rows[0],root,index++,c,layout.theme());
+    }
+
+    private void paintCommands(Drawing<?> drawing, BuildScope scope, Consumer<String> warn, boolean form) {
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
         var commands = drawing.commands();
@@ -151,20 +188,12 @@ public final class LayoutRenderer {
                 + ". Space the centers of player heads and 8-pixel icons vertically in multiples of 9 pixels."
                 + " Leave 8 pixels free below the content for alignment."
                 + " At any spacing, 16-pixel item sprites stay within 1 pixel of the requested position.");
-        var body = Component.text();
-        for (int i=0; i<count; i++) {
-            if (i>0) body.appendNewline();
-            body.append(rows[i].finish());
-        }
-        LayoutRow.verify(rows);
-        var title = title(layout,scope);
-        leave = panelForm && layout.root() instanceof FormPage<?> root && root.leaveFace() != null
-                ? control(root.leaveFace(),scope,null,108,20,true) : leave(leave,scope);
-        var message = body.build();
-        // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
+    }
+
+    private void checkSize(Component title, Component message, Component exitLabel, int count, Consumer<String> warn) {
         var totals = new HashMap<String,Long>();
         totals.put("title",(long)bytes(title));
-        totals.put("leave",(long)bytes(leave));
+        totals.put("leave",(long)bytes(exitLabel));
         var sizes = new HashMap<Component,Integer>();
         long bytes = totals.get("title")+totals.get("leave")+bytes(message.children(List.of(Component.newline())))
                 - bytes(Component.newline()) + (long)(count-1)*(bytes(Component.newline())+2);
@@ -175,14 +204,6 @@ public final class LayoutRenderer {
             if (bytes > 262144) throw new Failure("size",detail);
             warn.accept(detail + ". Above 256 KiB the page falls back to a plain dialog.");
         }
-        var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
-        if (panelForm) {
-            var root = (FormPage<?>)layout.root();
-            var label = submit(root,scope);
-            var button = new PanelLayout.Action(label,null,new ButtonRole.Submit(),108);
-            return new PanelLayout.Page(title,message,300,List.of(button),action,1,true,false);
-        }
-        return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
     }
 
     // The controls shader exposes this part of the scrolling plate. The main pack
@@ -355,15 +376,19 @@ public final class LayoutRenderer {
         boolean panel = layout.appearance() == Layout.Appearance.PANEL;
         if (panel && image == null) return Component.empty();
         var row = new LayoutRow(sprites,152,true);
-        if (!panel) for (int i=0; i<6; i++) {
-            var tile = sprites.tile("full/"+i,0);
-            for (int x=-960; x<960; x+=160)
-                row.put(x*4,glyph(tile).color(TextColor.color(scope.theme().background())),tile.advance4());
-        }
+        if (!panel) fullBackground(row, scope);
         if (image != null) row.put(-6*image.width(), image.glyph(), 0);
         if (panel) return row.finish();
         centered(row,scope.resolve().apply(layout.title()),scope,FontSize.TITLE,272,scope.theme().text(),0);
         return row.finish();
+    }
+
+    private void fullBackground(LayoutRow row, BuildScope scope) {
+        for (int i=0; i<6; i++) {
+            var tile = sprites.tile("full/"+i,0);
+            for (int x=-960; x<960; x+=160)
+                row.put(x*4,glyph(tile).color(TextColor.color(scope.theme().background())),tile.advance4());
+        }
     }
 
     private static Component hint(Component value) {
@@ -440,21 +465,7 @@ public final class LayoutRenderer {
             case LayoutSprites.ObjectTile obj -> Component.object(ObjectContents.sprite(obj.atlas(),obj.sprite()));
         };
         if (id.startsWith("motion/scaled/")) {
-            // Anchor at the bottom so the background on earlier rows is already painted.
-            // 36 heights x 8 tile widths x 14 offsets (including native labels) fit in 12 bits.
-            var rect = s.rect();
-            int bottom = y + rect.height()-1;
-            int line = control ? 0 : bottom/9;
-            int dy = bottom - (control ? 6 : line*9);
-            int size = id.contains("/spinner") ? rect.height()-1 : (rect.height()-1)%36*8+rect.width()-1;
-            int dx = 1+size*14+dy;
-            var value = Component.empty().append(CurveInk.offset(dx))
-                    .append(image.color(TextColor.color(s.tint()))).append(CurveInk.offset(-dx));
-            int left = rect.x()+Math.min(0,rect.width()-8);
-            paintOrder.motion(new Rect(rect.x(),y,rect.width(),rect.height()),line,() -> {
-                rows[line].kind = "Sprite";
-                rows[line].put((left-144)*4,value,32,36,-4);
-            });
+            scaledMotion(paintOrder, s, id, y, image);
             return;
         }
         int row = paint instanceof LayoutSprites.ObjectTile ? (y+4)/9 : bitmapRow;
@@ -464,6 +475,24 @@ public final class LayoutRenderer {
         paintOrder.foreground(area,row,() -> {
             rows[row].kind = "Sprite";
             rows[row].put((r.x()-144)*4,image.color(TextColor.color(s.tint())),paint.advance4(),peak,paint.advance4()-peak);
+        });
+    }
+
+    private void scaledMotion(LayoutPaint paintOrder, Sprite s, String id, int y, Component image) {
+        // Anchor at the bottom so the background on earlier rows is already painted.
+        // 36 heights x 8 tile widths x 14 offsets (including native labels) fit in 12 bits.
+        var rect = s.rect();
+        int bottom = y + rect.height()-1;
+        int line = control ? 0 : bottom/9;
+        int dy = bottom - (control ? 6 : line*9);
+        int size = id.contains("/spinner") ? rect.height()-1 : (rect.height()-1)%36*8+rect.width()-1;
+        int dx = 1+size*14+dy;
+        var value = Component.empty().append(CurveInk.offset(dx))
+                .append(image.color(TextColor.color(s.tint()))).append(CurveInk.offset(-dx));
+        int left = rect.x()+Math.min(0,rect.width()-8);
+        paintOrder.motion(new Rect(rect.x(),y,rect.width(),rect.height()),line,() -> {
+            rows[line].kind = "Sprite";
+            rows[line].put((left-144)*4,value,32,36,-4);
         });
     }
 
@@ -496,8 +525,8 @@ public final class LayoutRenderer {
     }
 
     // A click covers the advance, including the gap after the last opaque column.
-    private void clicks(int x, int y, int width, int height, Style style) {
-        for (int bottom=y+height,h; y<bottom; y+=h) {
+    private void clicks(int x, int top, int width, int height, Style style) {
+        for (int y=top, bottom=top+height,h; y<bottom; y+=h) {
             h = Integer.highestOneBit(Math.min(64,bottom-y));
             int first = Math.max(0,7-h);
             int row = Math.max(0,(y-first)/9);

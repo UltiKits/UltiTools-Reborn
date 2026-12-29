@@ -208,11 +208,7 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
 
     private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Chart.Entry>> parts) {
         if (data.isEmpty()) {
-            if (!parts.customized(scope, Piece.class)) return buildPlain(scope);
-            var state = ItemState.builder(new Entry(Text.plain("—"), 0, 0)).build();
-            var empty = parts.part(Piece.EMPTY, state,
-                    true, Style.builder().build(), buildPlain(scope));
-            return parts.arrange(scope, state, true, java.util.Map.of(Piece.EMPTY, empty), () -> empty);
+            return emptyPlot(scope, parts);
         }
         boolean line = kind == Kind.LINE;
         if (!line && total.signum() == 0) return compact(scope, parts);
@@ -221,6 +217,18 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
         var style = parts.resolve(scope, Piece.PLOT, state(0), defaults.build());
         if (!parts.customized(scope, Piece.class) && scope.width() < (line ? 170 : 96)) return compact(scope, parts);
         if (!line) return circle(scope, parts, style);
+        return linePlot(scope, parts, style);
+    }
+
+    private Node<A> emptyPlot(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts) {
+        if (!parts.customized(scope, Piece.class)) return buildPlain(scope);
+        var state = ItemState.builder(new Entry(Text.plain("—"), 0, 0)).build();
+        var empty = parts.part(Piece.EMPTY, state,
+                true, Style.builder().build(), buildPlain(scope));
+        return parts.arrange(scope, state, true, java.util.Map.of(Piece.EMPTY, empty), () -> empty);
+    }
+
+    private Node<A> linePlot(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts, Style style) {
         if (!parts.customized(scope, Piece.class)) return plot(scope, parts, style);
         UiComponent<A> path = local -> plot(scope, parts, style);
         var plot = parts.resolvedPart(Piece.PLOT, state(0), true, style, path);
@@ -290,6 +298,11 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
         var layers = new ArrayList<Node.At<A>>();
         arcs.sort(Comparator.comparingInt(Arc::order));
         arcs.forEach(s -> layers.add(new Node.At<>(0, 0, s.shape())));
+        addArcHints(layers, hints, size, hole);
+        return arrangeCircle(scope, parts, style, size, layers, legend);
+    }
+
+    private void addArcHints(List<Node.At<A>> layers, Text[] hints, int size, int hole) {
         for (int y = 0; y < size; y += 8) {
             int band = Math.min(8, size - y);
             int left = 0;
@@ -303,6 +316,10 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
                 }
             }
         }
+    }
+
+    private Node<A> arrangeCircle(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts,
+                                      Style style, int size, List<Node.At<A>> layers, List<Node<A>> legend) {
         if (!parts.customized(scope, Piece.class)) return Node.row(style.marginRight(), new Node.Stack<>(size, size, layers),
                 Node.fill(Node.column(2, legend)));
         var plot = parts.resolvedPart(Piece.PLOT, state(0), true, style, new Node.Stack<>(size, size, layers));

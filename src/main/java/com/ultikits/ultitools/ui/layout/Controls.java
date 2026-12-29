@@ -158,11 +158,15 @@ public final class Controls {
             int ink = action == null ? scope.theme().muted() : scope.theme().text();
             var st = ControlState.builder(title).enabled(action != null).value(current).build();
             Node<A> center = plain ? label(counter, ink) : caption(p, PagePart.COUNTER, st, counter, ink);
-            Node<A> row = side < arrows ? Node.column(2, prev, centered(center), next)
-                    : Node.row(4, Node.fill(prev), center, Node.fill(next));
+            Node<A> row = pageRow(side, arrows, prev, center, next);
             return plain ? row : p.arrange(scope, st, st.enabled(), Map.of(PagePart.PREVIOUS, prev,
                     PagePart.NEXT, next, PagePart.COUNTER, center), () -> row);
         });
+    }
+
+    private static <A> Node<A> pageRow(int side, int arrows, Node<A> prev, Node<A> center, Node<A> next) {
+        return side < arrows ? Node.column(2, prev, centered(center), next)
+                : Node.row(4, Node.fill(prev), center, Node.fill(next));
     }
 
     private static int widest(BuildScope scope, Text left, Text right) {
@@ -210,17 +214,11 @@ public final class Controls {
         boolean enabled = action != null;
         return control("quantityBar", true, (scope, plain, p) -> {
             long count = (long) max - min + 1;
-            int digits = Math.max(width(scope, min), width(scope, max));
-            boolean custom = !plain && p.customized(scope, QuantityPart.class);
-            if (custom && count > (long) CONTENT_WIDTH * CONTENT_HEIGHT) {
-                throw new IllegalArgumentException("quantityBar.CELL exceeds the number of pixels on a page");
-            }
-            if (!custom) {
-                int spacing = plain ? scope.width(Text.plain("[]"), FontSize.BODY, false) + 2 : 8;
-                requireWidth(scope, count * (digits + spacing) - 2, "quantityBar");
-            }
+            checkQuantityWidth(scope, plain, p, count, min, max);
             Text title = title(scope, name);
-            List<Node<A>> cells = new ArrayList<>(), numbers = new ArrayList<>(), tracks = new ArrayList<>();
+            List<Node<A>> cells = new ArrayList<>();
+            List<Node<A>> numbers = new ArrayList<>();
+            List<Node<A>> tracks = new ArrayList<>();
             Theme theme = scope.theme();
             for (int i = 0; i < count; i++) {
                 int n = min + i;
@@ -235,11 +233,7 @@ public final class Controls {
                     var st = ControlState.builder(title).enabled(enabled).clickable(active).index(i).value(n).selected(selected).build();
                     var number = caption(p, QuantityPart.NUMBER, st, Text.plain(caption), cellInk(theme, enabled, enabled && selected));
                     var button = p.part(QuantityPart.CELL, st, active, surface(theme, selected, enabled && selected).build(), number);
-                    int color = enabled && n <= value ? theme.accent() : theme.border();
-                    var markStyle = Style.builder().height(selected ? 4 : 2).radius(selected ? 2 : 1)
-                            .marginTop(selected ? 0 : 1).marginBottom(selected ? 0 : 1).fill(color).build();
-                    UiComponent<A> mark = local -> p.part(QuantityPart.TRACK, st, active,
-                            markStyle.toBuilder().width(local.width()).build(), new Node.Space<>(0, 0));
+                    UiComponent<A> mark = quantityMark(p, st, active, theme, enabled && n <= value, selected);
                     numbers.add(Node.fill(link(target, click, active, number)));
                     tracks.add(Node.fill(link(target, click, active, mark)));
                     cell = Node.column(1, button, mark);
@@ -254,6 +248,28 @@ public final class Controls {
                     QuantityPart.NUMBER, Node.row(2, numbers), QuantityPart.TRACK, Node.row(2, tracks)),
                     () -> Node.column(2, heading, row));
         });
+    }
+
+    private static <A> void checkQuantityWidth(BuildScope scope, boolean plain,
+                                               PartComponent<A, QuantityPart, ControlState> p, long count, int min, int max) {
+        int digits = Math.max(width(scope, min), width(scope, max));
+        boolean custom = !plain && p.customized(scope, QuantityPart.class);
+        if (custom && count > (long) CONTENT_WIDTH * CONTENT_HEIGHT) {
+            throw new IllegalArgumentException("quantityBar.CELL exceeds the number of pixels on a page");
+        }
+        if (!custom) {
+            int spacing = plain ? scope.width(Text.plain("[]"), FontSize.BODY, false) + 2 : 8;
+            requireWidth(scope, count * (digits + spacing) - 2, "quantityBar");
+        }
+    }
+
+    private static <A> UiComponent<A> quantityMark(PartComponent<A, QuantityPart, ControlState> p,
+                                                   ControlState st, boolean active, Theme theme, boolean filled, boolean selected) {
+        int color = filled ? theme.accent() : theme.border();
+        var markStyle = Style.builder().height(selected ? 4 : 2).radius(selected ? 2 : 1)
+                .marginTop(selected ? 0 : 1).marginBottom(selected ? 0 : 1).fill(color).build();
+        return local -> p.part(QuantityPart.TRACK, st, active,
+                markStyle.toBuilder().width(local.width()).build(), new Node.Space<>(0, 0));
     }
 
     /** Two-position switch. The action receives the opposite value.
@@ -338,8 +354,7 @@ public final class Controls {
         boolean enabled = action != null;
         checkChoice(names.size(), selected, radio);
         return control(radio ? "radio" : "tabs", true, (scope, plain, p) -> {
-            boolean custom = !plain && p.customized(scope, body.getDeclaringClass());
-            if (!custom) requireWidth(scope, radio ? 32 : names.size() * 24L - 4, radio ? "radio" : "tabs");
+            checkChoiceWidth(scope, plain, p, body, radio, names.size());
             List<Node<A>> items = new ArrayList<>();
             for (int i = 0; i < names.size(); i++) {
                 boolean current = i == selected;
@@ -357,6 +372,12 @@ public final class Controls {
                     : Node.row(4, items.stream().map(Node::fill).toList());
             return plain ? defaults.get() : p.arrangeItems(scope, enabled, items, defaults);
         });
+    }
+
+    private static <A, P extends Enum<P> & Part<ControlState>> void checkChoiceWidth(
+            BuildScope scope, boolean plain, PartComponent<A, P, ControlState> p, P body, boolean radio, int count) {
+        boolean custom = !plain && p.customized(scope, body.getDeclaringClass());
+        if (!custom) requireWidth(scope, radio ? 32 : count * 24L - 4, radio ? "radio" : "tabs");
     }
 
     private static void checkChoice(int count, int selected, boolean radio) {

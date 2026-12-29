@@ -52,10 +52,6 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
     final ControlDelivery controls = new ControlDelivery();
-
-    public boolean curves(Player player) { return controls.ready(player, this::once); }
-
-    public Runnable controls(Player player, int band) { return controls.open(player, band, this::once); }
     private final PanelMotion motion = new PanelMotion();
     private final Runnable warmup;
     private Thread worker;
@@ -65,6 +61,10 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private boolean started;
     private int downloadFailures;
     private int drawFailures;
+
+    public boolean curves(Player player) { return controls.ready(player, this::once); }
+
+    public Runnable controls(Player player, int band) { return controls.open(player, band, this::once); }
 
     public ImageRegistry imageRegistry() { return images.registry; }
     public ImageFrame imageFrame(Player player, Object owner) {
@@ -158,7 +158,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     @EventHandler
     public void loaded(PlayerClientLoadedWorldEvent event) {
         Player player = event.getPlayer();
-        if (settings != null && settings.mode().equals("merged") && player.isOnline() && ready(player)) {
+        if (mergedReady(player)) {
             controls.offer(player, this::once);
             return;
         }
@@ -181,12 +181,14 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         }
     }
 
+    private boolean mergedReady(Player player) {
+        return settings != null && settings.mode().equals("merged") && player.isOnline() && ready(player);
+    }
+
     @EventHandler
     public void status(PlayerResourcePackStatusEvent event) {
         if (!PanelPack.ID.equals(event.getID())) {
-            controls.status(event, images.registry);
-            if (images.status(event) && connections.get(event.getPlayer()) == State.LOADED)
-                controls.offer(event.getPlayer(), this::once);
+            auxiliaryStatus(event);
             return;
         }
         Player player = event.getPlayer();
@@ -201,15 +203,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             case SUCCESSFULLY_LOADED -> {
                 if (connections.replace(player, State.WAITING, State.LOADED)) {
                     if (downloadFailures < LIMIT) downloadFailures = 0;
-                    images.offer(player);
-                    if (!images.pending(player)) controls.offer(player, this::once);
-                    else if (controls.plugin != null) {
-                        // Missing status events must not block the optional pack indefinitely.
-                        player.getScheduler().runDelayed(controls.plugin, _ -> {
-                            if (connections.get(player) == State.LOADED && player.isOnline())
-                                controls.offer(player, this::once);
-                        }, null, 1200L);
-                    }
+                        offerExtras(player);
                 }
             }
             case FAILED_DOWNLOAD -> {
@@ -227,6 +221,24 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 connections.put(player, State.STOPPED);
             }
         }
+    }
+
+    private void offerExtras(Player player) {
+        images.offer(player);
+        if (!images.pending(player)) controls.offer(player, this::once);
+        else if (controls.plugin != null) {
+            // Missing status events must not block the optional pack indefinitely.
+            player.getScheduler().runDelayed(controls.plugin, _ -> {
+                if (connections.get(player) == State.LOADED && player.isOnline())
+                    controls.offer(player, this::once);
+            }, null, 1200L);
+        }
+    }
+
+    private void auxiliaryStatus(PlayerResourcePackStatusEvent event) {
+        controls.status(event, images.registry);
+        if (images.status(event) && connections.get(event.getPlayer()) == State.LOADED)
+            controls.offer(event.getPlayer(), this::once);
     }
 
     @EventHandler

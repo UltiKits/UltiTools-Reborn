@@ -1,7 +1,10 @@
+package scripts;
+
 import java.nio.file.*;
 import javax.imageio.ImageIO;
 
-// Run from the repository root. Reserve three sub-cutoff texels per frame in separate sprites.
+// Launch with java .github/scripts/ScaleMotion.java from the repository root.
+// Reserve three sub-cutoff texels per frame in separate sprites.
 class ScaleMotion {
     public static void main(String[] args) throws Exception {
         var dir = Path.of("src/main/dialog-assets/motion");

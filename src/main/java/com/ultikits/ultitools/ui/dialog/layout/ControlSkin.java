@@ -91,15 +91,7 @@ public final class ControlSkin {
         int left = center-width/2;
         // Three passes of the existing 205/255 border leave under 1% of the native rim.
         int passes = page.border(index,-1)<0 ? 1 : 3;
-        int radius = page.radius(index);
-        int cut = LayoutPaint.pad(radius,0);
-        for (int i=0; i<2; i++) {
-            int x = left+(width-9)*i;
-            int n = (radius < 4 ? radius & ~1 : radius)*6+i;
-            mask(n,delta,x,9-i,page.background(index,theme.accent()),height);
-            for (int pass=0; pass<passes; pass++) mask(n+2,delta,x,9,page.border(index,theme.border()),height);
-            mask(n+4,delta,x,cut == 0 ? 0 : i == 0 ? cut : 9,theme.background(),height);
-        }
+        textCorners(delta, page, index, height, width, left, passes);
         int strip = height == 20 ? 88 : 22;
         for (int x=left+9; x<left+width-9; x+=strip) {
             mask(62,delta,x,strip,page.background(index,theme.accent()),height);
@@ -110,23 +102,40 @@ public final class ControlSkin {
         if (height > 20) {
             for (int x=left+width-88; x<left+width; x+=strip)
                 mask(64,delta,x,strip,theme.background(),height);
-            // A narrower slider leaves part of the count exposed beside its right edge.
-            var fields = page.form().inputs();
-            if (index+1 < fields.size() && width == 282 && (fields.get(index+1) instanceof com.ultikits.ultitools.ui.ToggleInput
-                    || fields.get(index+1) instanceof com.ultikits.ultitools.ui.ChoiceInput<?>))
-                mask(66,delta,center+139,8,theme.background(),height);
-            if (index+1 < fields.size() && fields.get(index+1) instanceof com.ultikits.ultitools.ui.SliderInput) {
-                int start = center+page.width(index+1)/2;
-                int end = left+width;
-                if (end-start == 8) mask(66,delta,start,8,theme.background(),height);
-                else for (int x=start; x<end; x+=strip)
-                    mask(65,delta,Math.min(x,end-strip),strip,theme.background(),height);
-                // The last four rows of the count overlap the next widget. Restore
-                // the whole top of the separate value box, even for partial overlap.
-                if (countOverlapsValue(page,index+1))
-                    for (int x=center+78; x<center+134; x+=strip)
-                        mask(65,delta,Math.min(x,center+134-strip),strip,VALUE_BACKGROUND,height);
-            }
+            coverNextControl(delta, center, page, index, height, width, left, strip);
+        }
+    }
+
+    private void textCorners(int delta, FormPage<?> page, int index, int height, int width, int left, int passes) {
+        int radius = page.radius(index);
+        int cut = LayoutPaint.pad(radius,0);
+        for (int i=0; i<2; i++) {
+            int x = left+(width-9)*i;
+            int n = (radius < 4 ? radius & ~1 : radius)*6+i;
+            mask(n,delta,x,9-i,page.background(index,theme.accent()),height);
+            for (int pass=0; pass<passes; pass++) mask(n+2,delta,x,9,page.border(index,theme.border()),height);
+            mask(n+4,delta,x,cut == 0 ? 0 : i == 0 ? cut : 9,theme.background(),height);
+        }
+    }
+
+    private void coverNextControl(int delta, int center, FormPage<?> page, int index, int height,
+                                  int width, int left, int strip) {
+        // A narrower slider leaves part of the count exposed beside its right edge.
+        var fields = page.form().inputs();
+        if (index+1 < fields.size() && width == 282 && (fields.get(index+1) instanceof com.ultikits.ultitools.ui.ToggleInput
+                || fields.get(index+1) instanceof com.ultikits.ultitools.ui.ChoiceInput<?>))
+            mask(66,delta,center+139,8,theme.background(),height);
+        if (index+1 < fields.size() && fields.get(index+1) instanceof com.ultikits.ultitools.ui.SliderInput) {
+            int start = center+page.width(index+1)/2;
+            int end = left+width;
+            if (end-start == 8) mask(66,delta,start,8,theme.background(),height);
+            else for (int x=start; x<end; x+=strip)
+                mask(65,delta,Math.min(x,end-strip),strip,theme.background(),height);
+            // The last four rows of the count overlap the next widget. Restore
+            // the whole top of the separate value box, even for partial overlap.
+            if (countOverlapsValue(page,index+1))
+                for (int x=center+78; x<center+134; x+=strip)
+                    mask(65,delta,Math.min(x,center+134-strip),strip,VALUE_BACKGROUND,height);
         }
     }
 

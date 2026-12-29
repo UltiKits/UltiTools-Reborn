@@ -91,11 +91,27 @@ public final class Shape<A> implements UiComponent<A> {
     public static final class Builder {
         private final Kind kind;
         private final List<Point> points = new ArrayList<>();
-        private int width, height, radius, color, start, angle;
-        private int sweep = 360, lineWidth = 1;
+        private int width;
+        private int height;
+        private int radius;
+        private int color;
+        private int start;
+        private int angle;
+        private int sweep = 360;
+        private int lineWidth = 1;
         private Integer innerDiameter;
         private boolean square;
         private final Style.Builder paint = Style.builder().fill(0);
+        // The smooth segments in chart_atlas.py cover these spacings and rises up to 52.
+        private static final boolean[] SMOOTH = new boolean[149];
+        static {
+            for (int gaps = 1; gaps <= 29; gaps++) {
+                for (int i = 0; i < gaps; i++) {
+                    int dx = (int) Math.rint(148.0 * (i+1) / gaps) - (int) Math.rint(148.0 * i / gaps);
+                    SMOOTH[dx] = true;
+                }
+            }
+        }
 
         private Builder(Kind kind, int size) {
             this.kind = kind;
@@ -171,6 +187,24 @@ public final class Shape<A> implements UiComponent<A> {
             LayoutChecks.rgb(color, "color");
             var style = paint.build();
             boolean path = kind == Kind.POLYLINE || kind == Kind.CHECK || kind == Kind.ARROW;
+            checkPaint(style, path);
+            checkDimensions();
+            boolean arc = kind == Kind.RING || kind == Kind.SECTOR;
+            checkAnglesAndPoints(arc);
+            var vertices = path ? vertices() : List.<Point>of();
+            int hole = kind == Kind.RING ? Math.min(width-1, Math.round(width * 38f / 64)) : 0;
+            if (innerDiameter != null) hole = innerDiameter;
+            Node<A> result = switch (kind) {
+                case RECTANGLE -> Node.box(style.toBuilder().width(width).height(height).radius(radius).build(),
+                        new Node.Space<>(0, 0));
+                case CIRCLE, SECTOR, RING -> circular(style, hole);
+                case SPINNER, SHIMMER -> motion();
+                case CHECK, ARROW, POLYLINE -> path(vertices);
+            };
+            return decorate(result, style, hole, vertices, path || arc || kind == Kind.CIRCLE);
+        }
+
+        private void checkPaint(Style style, boolean path) {
             range("lineWidth", lineWidth, 1, path ? Layout.CONTENT_HEIGHT : 1);
             if (innerDiameter != null && kind != Kind.RING)
                 throw new IllegalArgumentException("innerDiameter is only valid on rings");
@@ -179,6 +213,9 @@ public final class Shape<A> implements UiComponent<A> {
                 if (style.border() != null || style.borderWidth() != 1)
                     throw new IllegalArgumentException(kind + " does not support border or borderWidth");
             }
+        }
+
+        private void checkDimensions() {
             if (square) {
                 switch (kind) {
                     case CHECK, ARROW -> range("size", width, 4, Layout.CONTENT_HEIGHT);
@@ -189,34 +226,31 @@ public final class Shape<A> implements UiComponent<A> {
             range("width", width, 1, Layout.CONTENT_WIDTH);
             range("height", height, 1, Layout.CONTENT_HEIGHT);
             range("radius", radius, 0, kind == Kind.RECTANGLE ? Math.min(width, height)/2 : 0);
-            boolean arc = kind == Kind.RING || kind == Kind.SECTOR;
+        }
+
+        private void checkAnglesAndPoints(boolean arc) {
             range("start", start, 0, arc ? 359 : 0);
             range("sweep", sweep, arc ? 1 : 360, 360);
             range("angle", angle, 0, kind == Kind.ARROW ? 270 : 0);
             if (angle % 90 != 0) throw invalid("angle", angle, "0, 90, 180 or 270");
             if (kind != Kind.POLYLINE && !points.isEmpty()) throw invalid("points", points.size(), "0");
-            var vertices = path ? vertices() : List.<Point>of();
-            int hole = kind == Kind.RING ? Math.min(width-1, Math.round(width * 38f / 64)) : 0;
-            if (innerDiameter != null) hole = innerDiameter;
-            Node<A> result = switch (kind) {
-                case RECTANGLE -> Node.box(style.toBuilder().width(width).height(height).radius(radius).build(),
-                        new Node.Space<>(0, 0));
-                case CIRCLE, SECTOR, RING -> {
-                    range("width", width, 1, Layout.CONTENT_HEIGHT);
-                    range("height", height, width, width);
-                    range("innerDiameter", hole, 0, width-1);
-                    if (style.fill() != null && (style.border() == null || style.borderWidth() == 0)) {
-                        if (width == 4 && kind == Kind.CIRCLE) yield new Node.Sprite<>("chart/dot", 4, 4, color);
-                        if (width == 64 && (kind != Kind.RING || hole == 38)) yield arc();
-                    }
-                    var raster = new ShapeRaster(width, height);
-                    raster.arc(hole, start, sweep, style);
-                    yield raster.finish();
-                }
-                case SPINNER, SHIMMER -> motion();
-                case CHECK, ARROW, POLYLINE -> path(vertices);
-            };
-            var curve = path || arc || kind == Kind.CIRCLE ? new DrawCommand.Curve(
+        }
+
+        private <A> Node<A> circular(Style style, int hole) {
+            range("width", width, 1, Layout.CONTENT_HEIGHT);
+            range("height", height, width, width);
+            range("innerDiameter", hole, 0, width-1);
+            if (style.fill() != null && (style.border() == null || style.borderWidth() == 0)) {
+                if (width == 4 && kind == Kind.CIRCLE) return new Node.Sprite<>("chart/dot", 4, 4, color);
+                if (width == 64 && (kind != Kind.RING || hole == 38)) return arc();
+            }
+            var raster = new ShapeRaster(width, height);
+            raster.arc(hole, start, sweep, style);
+            return raster.finish();
+        }
+
+        private <A> Shape<A> decorate(Node<A> result, Style style, int hole, List<Point> vertices, boolean curved) {
+            var curve = curved ? new DrawCommand.Curve(
                     new Rect(0,0,width,height),style,hole,start,sweep,lineWidth,vertices) : null;
             return new Shape<>(result, style.fill() == null && style.border() != null ? style.border() : color, curve);
         }
@@ -226,18 +260,26 @@ public final class Shape<A> implements UiComponent<A> {
             boolean spin = kind == Kind.SPINNER;
             range("width",width,spin ? height : 8,spin ? height : Layout.CONTENT_WIDTH);
             int cells = spin ? 1 : width/8;
-            var fallback = new ArrayList<Node<A>>();
-            for (int i=0; i<cells; i++)
-                fallback.add(new Node.Sprite<>(spin ? "motion/spinner" : "motion/bar"+i%8,8,8,color));
-            Node<A> old = spin ? fallback.getFirst() : Node.row(0,fallback);
+            Node<A> old = fallbackMotion(spin, cells);
             if (height==8 && width%8==0) return old;
             var centered = new Node.Stack<A>(width,height,List.of(
                     new Node.At<>((width-cells*8)/2,(height-8)/2,old)));
+            Node<A> scaled = scaledMotion(spin);
+            return (UiComponent<A>) scope -> scope.measure() instanceof TextMeasure.Curves ? scaled : centered;
+        }
+
+        private <A> Node<A> scaledMotion(boolean spin) {
             var tiles = new ArrayList<Node<A>>();
             for (int x=0; !spin && x<width; x+=8)
                 tiles.add(new Node.Sprite<>("motion/scaled/bar"+(height-1)/36,Math.min(8,width-x),height,color));
-            Node<A> scaled = spin ? new Node.Sprite<>("motion/scaled/spinner",width,height,color) : Node.row(0,tiles);
-            return (UiComponent<A>) scope -> scope.measure() instanceof TextMeasure.Curves ? scaled : centered;
+            return spin ? new Node.Sprite<>("motion/scaled/spinner",width,height,color) : Node.row(0,tiles);
+        }
+
+        private <A> Node<A> fallbackMotion(boolean spin, int cells) {
+            var fallback = new ArrayList<Node<A>>();
+            for (int i=0; i<cells; i++)
+                fallback.add(new Node.Sprite<>(spin ? "motion/spinner" : "motion/bar"+i%8,8,8,color));
+            return spin ? fallback.getFirst() : Node.row(0,fallback);
         }
 
         private IllegalArgumentException invalid(String name, int value, String allowed) {
@@ -276,7 +318,8 @@ public final class Shape<A> implements UiComponent<A> {
             if (kind != Kind.POLYLINE) {
                 range("width", width, 4, Layout.CONTENT_HEIGHT);
                 range("height", height, width, width);
-                int end = width - 1, mid = end / 2;
+                int end = width - 1;
+                int mid = end / 2;
                 vertices = kind == Kind.CHECK
                         ? List.of(new Point(0, mid), new Point(end/3, end), new Point(end, 0))
                         : List.of(rotate(0, mid), rotate(mid, 0), rotate(end, mid), rotate(mid, 0), rotate(mid, end));
@@ -303,19 +346,9 @@ public final class Shape<A> implements UiComponent<A> {
             return new Node.Stack<>(width, height, layers);
         }
 
-        // The smooth segments in chart_atlas.py cover these spacings and rises up to 52.
-        private static final boolean[] SMOOTH = new boolean[149];
-        static {
-            for (int gaps = 1; gaps <= 29; gaps++) {
-                for (int i = 0; i < gaps; i++) {
-                    int dx = (int) Math.rint(148.0 * (i+1) / gaps) - (int) Math.rint(148.0 * i / gaps);
-                    SMOOTH[dx] = true;
-                }
-            }
-        }
-
         private <A> ShapeRaster connect(List<Node.At<A>> layers, ShapeRaster raster, Point from, Point to) {
-            int dx = to.x() - from.x(), dy = to.y() - from.y();
+            int dx = to.x() - from.x();
+            int dy = to.y() - from.y();
             if (dx < SMOOTH.length && SMOOTH[dx] && Math.abs(dy) <= 52) {
                 int count = layers.size();
                 if (smooth(layers, from.x(), from.y(), dx, dy)) return raster;
@@ -323,13 +356,13 @@ public final class Shape<A> implements UiComponent<A> {
             }
             // Tight bounds and arbitrary slopes use the nearest pixel on each major-axis step.
             int steps = Math.max(dx, Math.abs(dy));
-            if (raster == null) raster = new ShapeRaster(width, height);
+            ShapeRaster result = raster == null ? new ShapeRaster(width, height) : raster;
             for (int i = 0; i <= steps; i++) {
                 double fraction = (double) i / Math.max(steps, 1);
-                raster.point(from.x() + (int) Math.round(dx * fraction),
+                result.point(from.x() + (int) Math.round(dx * fraction),
                         from.y() + (int) Math.round(dy * fraction), color);
             }
-            return raster;
+            return result;
         }
 
         private <A> boolean smooth(List<Node.At<A>> layers, int x, int y, int dx, int dy) {
@@ -337,6 +370,11 @@ public final class Shape<A> implements UiComponent<A> {
             int major = vertical ? Math.abs(dy) : dx;
             int minor = vertical ? dx : dy;
             int sign = vertical && dy < 0 ? -1 : 1;
+            return smoothSegments(layers, x, y, vertical, major, minor, sign);
+        }
+
+        private <A> boolean smoothSegments(List<Node.At<A>> layers, int x, int y, boolean vertical,
+                                                   int major, int minor, int sign) {
             for (int offset = 0, last = 0; offset < major;) {
                 int n = Math.min(16, Integer.highestOneBit(major-offset));
                 int next = (int) Math.rint(2.0 * minor * (offset+n) / major);

@@ -32,6 +32,19 @@ public final class DialogTicket {
     private Runnable release;
 
     private boolean formPage;
+    private Mailbox mailbox;
+    private boolean acceptingControls = true;
+    private final Set<Object> stableControls = new HashSet<>();
+    private long sequence;
+    private Form form;
+    private final Map<ButtonRole.Control,Object> identities = new HashMap<>();
+    private final UUID viewerId;
+    private final String ownerName;
+    private final Logger logger;
+    private final AtomicBoolean showing = new AtomicBoolean();
+    private final AtomicReference<Callbacks> handler;
+    private final AtomicBoolean claimed = new AtomicBoolean();
+    private final @Nullable AtomicReference<Runnable> exit;
 
     // Old Paper callbacks retain only an opaque identity and a shared, detachable mailbox.
     // A redraw carries identities forward only for unchanged keys at the same position.
@@ -41,12 +54,6 @@ public final class DialogTicket {
         DialogResponseView latest;
         long newest;
     }
-    private Mailbox mailbox;
-    private boolean acceptingControls = true;
-    private final Set<Object> stableControls = new HashSet<>();
-    private long sequence;
-    private Form form;
-    private final Map<ButtonRole.Control,Object> identities = new HashMap<>();
 
     void controls(DialogTicket old, Form current, List<DialogModel.Button> buttons) {
         form = current;
@@ -74,7 +81,6 @@ public final class DialogTicket {
         if (mailbox != null && mailbox == next.mailbox) mailbox.active = next;
     }
 
-
     void layout(LayoutHits targets) { layout(targets, false); }
 
     void layout(LayoutHits targets, boolean formPage) {
@@ -82,13 +88,6 @@ public final class DialogTicket {
         layout = true;
         hits = targets;
     }
-    private final UUID viewerId;
-    private final String ownerName;
-    private final Logger logger;
-    private final AtomicBoolean showing = new AtomicBoolean();
-    private final AtomicReference<Callbacks> handler;
-    private final AtomicBoolean claimed = new AtomicBoolean();
-    private final @Nullable AtomicReference<Runnable> exit;
 
     /**
      * Retains the typed callbacks only until the first answer or invalidation.
@@ -165,18 +164,7 @@ public final class DialogTicket {
             return;
         }
         if (role instanceof ButtonRole.Control control && mailbox != null) {
-            var live = mailbox.active;
-            var id = identities.get(control);
-            if (live == null || !live.acceptingControls || !live.showing() || id == null || !live.identities.containsValue(id)
-                    || mailbox.clicks.size() >= 64) return;
-            if (!live.stableControls.contains(id) && live.transitionClock != null
-                    && live.transitionClock.getAsLong() - live.shownAt < TRANSITION_NANOS) return;
-            if (sequence >= mailbox.newest) {
-                mailbox.newest = sequence;
-                mailbox.latest = response;
-            }
-            mailbox.clicks.addLast(id);
-            live.drain();
+            acceptControl(control, response);
             return;
         }
         // An Escape already in flight still belongs to this session after the next frame arrives.
@@ -184,26 +172,49 @@ public final class DialogTicket {
             Runnable leave = exit.getAndSet(null);
             if (leave != null) { leave.run(); }
         } else if (exit != null) {
-            if (current == null) { return; }
-            LayoutHits targets = hits;
-            boolean stable = false;
-            if (layout) {
-                if (!showing.get() || targets == null) return;
-                if (role instanceof ButtonRole.Pick pick && targets.tokens().containsKey(pick.index())) {
-                    stable = targets.stable().contains(pick.index());
-                } else if (!formPage || !(role instanceof ButtonRole.Submit)) return;
-            }
-            if (!stable && transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS)) {
-                return;
-            }
-            if (claimed.compareAndSet(false, true)) {
-                acceptingControls = false;
-                current.answer().accept(role, response);
-            }
+            acceptPage(current, role, response);
         } else if (handler.compareAndSet(current, null)) {
             showing.set(false);
             current.answer().accept(role, response);
         }
+    }
+
+    private void acceptControl(ButtonRole.Control control, @Nullable DialogResponseView response) {
+        var live = mailbox.active;
+        var id = identities.get(control);
+        if (live == null || !live.acceptingControls || !live.showing() || id == null || !live.identities.containsValue(id)
+                || mailbox.clicks.size() >= 64) return;
+        if (!live.stableControls.contains(id) && live.transitionClock != null
+                && live.transitionClock.getAsLong() - live.shownAt < TRANSITION_NANOS) return;
+        if (sequence >= mailbox.newest) {
+            mailbox.newest = sequence;
+            mailbox.latest = response;
+        }
+        mailbox.clicks.addLast(id);
+        live.drain();
+    }
+
+    private void acceptPage(@Nullable Callbacks current, ButtonRole role, @Nullable DialogResponseView response) {
+        if (current == null) { return; }
+        LayoutHits targets = hits;
+        boolean stable = false;
+        if (layout) {
+            if (!showing.get() || targets == null) return;
+            if (role instanceof ButtonRole.Pick pick && targets.tokens().containsKey(pick.index())) {
+                stable = targets.stable().contains(pick.index());
+            } else if (!formPage || !(role instanceof ButtonRole.Submit)) return;
+        }
+        if (!stable && transitioning()) {
+            return;
+        }
+        if (claimed.compareAndSet(false, true)) {
+            acceptingControls = false;
+            current.answer().accept(role, response);
+        }
+    }
+
+    private boolean transitioning() {
+        return transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS);
     }
 
     /** Ends a game-interrupted screen without sending a later clear-dialog packet to a different screen. */

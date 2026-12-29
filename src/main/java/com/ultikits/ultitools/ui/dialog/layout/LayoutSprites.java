@@ -160,8 +160,7 @@ public final class LayoutSprites {
 
     private void registerAtlas(String path, int size, List<String> ids, int pw, int ph, int height,
                                int top, java.util.function.IntUnaryOperator left) {
-        validateAtlas(path, pw, size);
-        if (ph < 1 || ph > 256 || top < 0 || top+height > size) throw new IllegalArgumentException(path);
+        validateAtlas(path, size, pw, ph, top, height);
         byte[] png = asset(path);
         var reader = ImageIO.getImageReadersByFormatName("png").next();
         try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(png))) {
@@ -176,12 +175,7 @@ public final class LayoutSprites {
                 if (offset != 0) offsets.put(ids.get(i),offset);
                 // Short chart cells cannot use a previous text row at the very top of a full page.
                 if (start > 0 && ids.get(i).startsWith("chart/")) {
-                    var mask = new ArrayList<Rect>();
-                    for (int y=0; y<size; y++) for (int x=0; x<size; x++) {
-                        int pixel = image.getRGB(i%cols*pw+x*pw/size, i/cols*ph+y*ph/size);
-                        if ((pixel >>> 24) >= 128) mask.add(new Rect(x,y,1,1));
-                    }
-                    topMasks.put(ids.get(i), List.copyOf(mask));
+                    topMasks.put(ids.get(i), chartMask(image, i, cols, pw, ph, size));
                 }
                 int right = rightEdge(image, i%cols*pw, i/cols*ph, pw, ph);
                 add(ids.get(i), new Cell(size,size,offset+Math.round(right*((float)height/ph))+1,start,9));
@@ -189,6 +183,20 @@ public final class LayoutSprites {
             sheets.put("@"+path,new Sheet(path,height,7-start-top,9,cols,List.copyOf(ids)));
         } catch (IOException e) { throw new UncheckedIOException(e); }
         finally { reader.dispose(); }
+    }
+
+    private static List<Rect> chartMask(BufferedImage image, int i, int cols, int pw, int ph, int size) {
+        var mask = new ArrayList<Rect>();
+        for (int y=0; y<size; y++) for (int x=0; x<size; x++) {
+            int pixel = image.getRGB(i%cols*pw+x*pw/size, i/cols*ph+y*ph/size);
+            if ((pixel >>> 24) >= 128) mask.add(new Rect(x,y,1,1));
+        }
+        return List.copyOf(mask);
+    }
+
+    private void validateAtlas(String path, int size, int pw, int ph, int top, int height) {
+        validateAtlas(path, pw, size);
+        if (ph < 1 || ph > 256 || top < 0 || top+height > size) throw new IllegalArgumentException(path);
     }
 
     private int registerGrid(String path, byte[] png, BufferedImage image, int pw, int ph, List<String> ids) {

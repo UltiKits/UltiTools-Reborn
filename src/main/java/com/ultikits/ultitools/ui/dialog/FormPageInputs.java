@@ -61,15 +61,15 @@ final class FormPageInputs {
             var skin = new ControlSkin(theme);
             cover(skin,root,inputs.size(),false,theme);
             submit = new DialogModel.Button(skin.finish().append(page.actions().getFirst().label()), null, submit.role());
-            leave = new DialogModel.Button(page.exit().label(), hints.isEmpty() ? null : Component.join(net.kyori.adventure.text.JoinConfiguration.newlines(), hints), leave.role());
+            var panelLeave = new DialogModel.Button(page.exit().label(), hints.isEmpty() ? null : Component.join(net.kyori.adventure.text.JoinConfiguration.newlines(), hints), leave.role());
             var buttons = new ArrayList<DialogModel.Button>();
             buttons.add(submit);
             for (var entry : root.controls().entrySet()) {
                 var role = new ButtonRole.Control(actions.size(), entry.getKey());
                 buttons.add(new DialogModel.Button(renderer.control(entry.getValue(), scope, actions), null, role));
             }
-            checkSize(inputs, page, buttons, leave);
-            return new DialogModel(page.title(), List.of(page.body()), inputs, buttons, leave,
+            checkSize(inputs, page, buttons, panelLeave);
+            return new DialogModel(page.title(), List.of(page.body()), inputs, buttons, panelLeave,
                     DialogModel.Kind.MULTI_ACTION, true);
         }
         checkSize(inputs, page, List.of(submit), leave);
@@ -119,6 +119,13 @@ final class FormPageInputs {
             return new DialogModel.Range(range.key(),skin.finish().append(ControlSkin.move(-212)),
                     range.start(),range.end(),range.step(),range.initial(),width);
         }
+        return panelOptions(field, index, root, scope, renderer, hints, label);
+    }
+
+    private static DialogModel.Input panelOptions(DialogModel.Input field, int index, FormPage<?> root,
+                                                  BuildScope scope, LayoutRenderer renderer, List<Component> hints,
+                                                  Component label) {
+        var theme = scope.theme();
         var options = field instanceof DialogModel.Toggle toggle
                 ? List.of(new DialogModel.Option("false",Component.empty(),!toggle.initial()),
                           new DialogModel.Option("true",Component.empty(),toggle.initial()))

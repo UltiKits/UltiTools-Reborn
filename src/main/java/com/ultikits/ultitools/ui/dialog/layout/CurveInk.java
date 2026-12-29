@@ -10,7 +10,8 @@ import net.kyori.adventure.text.format.TextColor;
 /** A shape is a set of row-local, zero-advance strings. The bitmap's first scanline
  * survives without the shader. All other texels are below the vanilla cutoff. */
 final class CurveInk {
-    static final int CLEAR = -2, SOLID = -1;
+    static final int CLEAR = -2;
+    static final int SOLID = -1;
     private static final int CENTER = 144 << 12;
     private static final Key FONT = Key.key("ultitools", LayoutSprites.BASE+"edges");
     private static final String KEY = "ultitools.l"+PanelPack.VERSION+".edges";
@@ -44,7 +45,9 @@ final class CurveInk {
     }
 
     private void place(Cell cell) {
-        int x = cell.x, y = cell.y, code = cell.code;
+        int x = cell.x;
+        int y = cell.y;
+        int code = cell.code;
         int row = paint.curveRow(x,y);
         int dy = label ? y-6 : y-9*row;
         if (dy < -6 || dy > 13) {
@@ -52,7 +55,8 @@ final class CurveInk {
             return;
         }
         boolean fallback = cell.fallback;
-        int color = cell.color, layer = cell.layer;
+        int color = cell.color;
+        int layer = cell.layer;
         var run = runs.computeIfAbsent(new Batch(row,color,layer), k -> new Run());
         int base = 0xe000 + (dy+6)*280;
         if (fallback || code == SOLID)
@@ -77,7 +81,9 @@ final class CurveInk {
 
     private static final class Run {
         final List<Glyph> glyphs = new ArrayList<>();
-        int first, end, base;
+        int first;
+        int end;
+        int base;
 
         void pixel(int x, int value) {
             if (x != end || value != base) {

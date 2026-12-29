@@ -21,8 +21,16 @@ public final class Theme {
             .accent(0x50DBC9).success(0x73D99F).warning(0xFFCA68).danger(0xFF8896).info(0x88BBFF)
             .build();
 
-    private final int background, surface, border, text, muted;
-    private final int accent, success, warning, danger, info;
+    private final int background;
+    private final int surface;
+    private final int border;
+    private final int text;
+    private final int muted;
+    private final int accent;
+    private final int success;
+    private final int warning;
+    private final int danger;
+    private final int info;
 
     private final Map<Enum<?>, BiFunction<Style.Builder, ?, Style.Builder>> styles;
 

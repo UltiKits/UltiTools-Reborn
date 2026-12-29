@@ -21,6 +21,11 @@ public final class LayoutFallback<A> {
     private static final int PREVIOUS = -1;
     private static final int NEXT = -2;
     private static final int CLOSE = -3;
+    private final List<Entry<A>> entries = new ArrayList<>();
+    private final List<Choice<Selection<A>>> pages = new ArrayList<>();
+
+    private final List<String> path = new ArrayList<>();
+
     /** Per-option identity keeps repeated actions distinct and exposes keys to the test kit.
      * @since 7.15.0 */
     @ApiStatus.Internal @ApiStatus.Experimental
@@ -31,10 +36,6 @@ public final class LayoutFallback<A> {
     public interface Navigation { void navigate(Runnable render); }
 
     private record Entry<A>(Text text, A action, Text hint, String key) {}
-    private final List<Entry<A>> entries = new ArrayList<>();
-    private final List<Choice<Selection<A>>> pages = new ArrayList<>();
-
-    private final List<String> path = new ArrayList<>();
 
     private LayoutFallback(Layout<A> layout, BuildScope scope, UiPage.Labels labels) {
         path.add("root");

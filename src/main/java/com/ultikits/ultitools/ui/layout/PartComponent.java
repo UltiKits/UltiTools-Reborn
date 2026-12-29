@@ -28,6 +28,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     private final Function<BuildScope, Node<A>> plain;
     private final Map<P, BiFunction<Style.Builder, S, Style.Builder>> styles;
     private final Map<P, Function<RenderContext<A, S>, Node<A>>> replacements;
+    private static final Style EMPTY = Style.builder().build();
 
     private PartComponent(Builder<A, P, S> b) {
         name = b.name;
@@ -53,16 +54,16 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         private final String name;
         private boolean repeated;
         private BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
-
-        /** Enables items for components calling arrangeItems from their packed builder.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental public Builder<A, P, S> repeated() { repeated = true; return this; }
         private BiFunction<BuildScope, PartComponent<A, P, S>, Node<A>> packed;
         private Function<BuildScope, Node<A>> plain;
         private final Map<P, BiFunction<Style.Builder, S, Style.Builder>> styles = new HashMap<>();
         private final Map<P, Function<RenderContext<A, S>, Node<A>>> replacements = new HashMap<>();
 
         private Function<LayoutContext<A, P, S>, Node<A>> layout;
+
+        /** Enables items for components calling arrangeItems from their packed builder.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A, P, S> repeated() { repeated = true; return this; }
 
         private Builder(String name) { this.name = Objects.requireNonNull(name); }
 
@@ -262,8 +263,6 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     public boolean customized(BuildScope scope, Class<P> type) {
         return items != null || layout != null || !styles.isEmpty() || !replacements.isEmpty() || scope.theme().styles(type);
     }
-
-    private static final Style EMPTY = Style.builder().build();
 
     record Slot<A>(PartComponent<A, ?, ?> owner, String path, boolean enabled, Function<BuildScope, Node<A>> layout) implements UiComponent<A> {
         @Override public Node<A> build(BuildScope scope) { return layout.apply(scope); }
