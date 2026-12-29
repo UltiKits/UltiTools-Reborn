@@ -39,11 +39,13 @@ public final class LayoutSprites {
                 String size = w + "x" + h;
                 int scale = Math.min(w,h);
                 rectangle("solid/"+size, w, h, w/scale, h/scale, h, 7, 9);
-                rectangle("click/"+size, w, h, w/scale, w == 1 ? 3*h : h/scale, h, 7, 9);
+                int height = w == 1 ? Math.min(h,64) : h; // 3*128 exceeds the 256px glyph atlas.
+                rectangle("click/"+size, w, h, w/scale, w == 1 ? 3*height : h/scale, height, 7, 9);
                 if (h < 7) rectangle("paint/"+size, w, h, w, 7, 7, 7, 7-h);
             }
         }
         for (int i=0; i<6; i++) rectangle("full/"+i, 160, 180, 8, 9, 180, 20-180*i, 1);
+        rectangle("click/lower", 1, 64, 1, 192, 64, 7-64, 9);
         register.accept(this);
         if (cells.size() > 0x17ff) throw new IllegalArgumentException("Sprite range exhausted");
         cells.keySet().forEach(id -> glyphs.put(id, Character.toString(0xe000 + glyphs.size())));
@@ -100,7 +102,7 @@ public final class LayoutSprites {
 
     /** Relative PNG under dialog-assets, empty identifiers skip cells. */
     void registerAtlas(String path, int cellPx, int size, List<String> ids) {
-        if (!keys.isEmpty() || !path.matches("[a-z0-9_-]+/[a-z0-9_/-]+[.]png") || size < 1 || size > 255 || cellPx < 1)
+        if (!keys.isEmpty() || !path.matches("[a-z0-9_-]+/[a-z0-9_/-]+[.]png") || size < 1 || size > 255 || cellPx < 1 || cellPx > 256)
             throw new IllegalArgumentException(path);
         byte[] png = asset(path);
         try {
@@ -169,6 +171,8 @@ public final class LayoutSprites {
         }
         font(files,"m",List.of(new TreeMap<>(Map.of("type","space","advances",advances))));
         var backs = new TreeMap<String,Integer>();
+        backs.put("\uf8fe",-1);
+        lang.put(keys.get("click/1x128"),glyphs.get("click/1x128")+"\uf8fe"+glyphs.get("click/lower"));
         runs.forEach((id, parts) -> {
             var line = new StringBuilder();
             for (String part : parts) {

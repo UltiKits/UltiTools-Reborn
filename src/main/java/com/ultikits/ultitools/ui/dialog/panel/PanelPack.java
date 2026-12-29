@@ -148,7 +148,7 @@ public record PanelPack(byte[] bytes, String sha1) {
             var image = new ByteArrayOutputStream();
             var out = new DataOutputStream(image);
             out.writeLong(0x89504e470d0a1a0aL);
-            chunk(out, "IHDR", new byte[]{0,0,0,(byte)width,0,0,(byte)(height>>8),(byte)height,8,4,0,0,0});
+            chunk(out, "IHDR", new byte[]{0,0,0,(byte)width,0,0,0,(byte)height,8,4,0,0,0});
             byte[] raw = new byte[height*(2*width+1)];
             for (int row = 0; row < rows*(2*width+1); row += 2*width+1) {
                 for (int pixel = row+1; pixel < row+2*width+1; pixel += 2) {
