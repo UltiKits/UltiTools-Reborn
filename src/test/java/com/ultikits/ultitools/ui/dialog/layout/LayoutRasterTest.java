@@ -11,6 +11,7 @@ import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.ToggleInput;
 import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import org.bukkit.Material;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import com.ultikits.ultitools.ui.layout.*;
@@ -282,7 +283,6 @@ class LayoutRasterTest {
         int bytes = LayoutRenderer.bytes(page.body()) + LayoutRenderer.bytes(submit.label()) + LayoutRenderer.bytes(page.exit().label());
         System.out.printf("Form %s: body+buttons=%d%n",name,bytes);
         assertTrue(bytes<=30*1024);
-        var image = raster(page.body(),2);
         for (var command : drawing.commands()) {
             if (command instanceof NativeControl control) {
                 var r = control.rect();
@@ -290,17 +290,29 @@ class LayoutRasterTest {
                 assertTrue(r.y()+8+r.height()<=height);
             }
         }
+        for (int rim : new int[]{0x000000,0xffffff}) {
+            String mismatch = submitMismatch(panel, page, height, name, rim);
+            if (mismatch!=null) return mismatch;
+        }
+        return null;
+    }
+
+    private String submitMismatch(Layout<Integer> panel, PanelLayout.Page page, int height, String name, int rim) {
+        var image = raster(page.body(),2);
         int top = height+10;
-        rectangle(image,106,top+6,108,20,INK);
-        paintSubmit(image,submit.label(),top);
+        rectangle(image,106,top+6,108,20,rim);
+        rectangle(image,107,top+7,106,18,INK);
+        paintSubmit(image,page.actions().getFirst().label(),top);
         height += 30;
         for (int y=0; y<=height; y++) for (int x=0; x<320; x++) {
             // Only the title ink is outside the plate and button masks under test.
             if (y>=4 && y<20 && x>=16 && x<304) continue;
             int side = Math.min(x,319-x)-6;
             int expected = y==height ? 0 : panelPixel(panel.theme(),side,Math.min(y,height-1-y));
-            if (y>=top && y<top+15 && x>=106 && x<214)
-                expected = y==top || x==106 || x==213 ? INK : panel.theme().accent();
+            if (y>=top && y<top+15 && x>=106 && x<214) {
+                expected = y==top || x==106 || x==213 ? rim : panel.theme().accent();
+                if (y==top+14) expected = 0x000000;
+            }
             int actual = image.getRGB(x,y+6)&0xffffff;
             if (expected!=actual) return name+" at "+x+","+y+" expected "+expected+" got "+actual;
         }
