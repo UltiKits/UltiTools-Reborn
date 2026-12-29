@@ -46,8 +46,10 @@ final class FormPageInputs {
         var buttons = new ArrayList<DialogModel.Button>();
         buttons.add(submit);
         for (var entry : root.controls().entrySet()) {
-            var role = new ButtonRole.Control(actions.size(), entry.getKey());
-            buttons.add(new DialogModel.Button(renderer.control(entry.getValue(), scope, actions), null, role));
+            int index = actions.size();
+            var face = renderer.control(entry.getValue(), scope, actions);
+            ButtonRole role = actions.size() == index ? new ButtonRole.Disabled() : new ButtonRole.Control(index, entry.getKey());
+            buttons.add(new DialogModel.Button(face, null, role));
         }
         checkSize(inputs, page, buttons, exit);
         return new DialogModel(page.title(), List.of(page.body()), inputs, buttons, exit,

@@ -5,6 +5,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.Drawing;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.layout.UiComponent;
@@ -42,13 +43,15 @@ public final class LayoutFallback<A> {
     private LayoutFallback(Theme theme) { declaredTheme = theme; }
 
     static <A> DialogModel form(com.ultikits.ultitools.ui.layout.FormPage<A> root, DialogModel model,
-                                BuildScope scope, List<A> actions) {
+                                BuildScope scope, List<A> actions, Consumer<IllegalArgumentException> warning) {
         var fallback = new LayoutFallback<A>(scope.theme());
         var body = new ArrayList<Component>();
         var buttons = new ArrayList<>(model.buttons());
         fallback.visit(root.header(),scope);
+        boolean navigation = fallback.entries.stream().anyMatch(entry -> entry.action != null)
+                && root.checkNavigation(warning);
         for (var entry : fallback.entries) {
-            if (entry.action == null) body.add(scope.resolve().apply(entry.text));
+            if (!navigation || entry.action == null) body.add(scope.resolve().apply(entry.text));
             else fallback.addButton(entry,null,buttons,scope,actions);
         }
         body.addAll(model.body());
@@ -131,9 +134,7 @@ public final class LayoutFallback<A> {
 
     private void visit(Node<A> node, BuildScope scope) {
         if (node == null) throw new IllegalArgumentException(String.join("/",path) + " returned null from build");
-        String name = node instanceof Node.Flow<?> flow ? flow.direction().name().toLowerCase(java.util.Locale.ROOT)
-                : node.getClass().getSimpleName();
-        path.add(name.isEmpty() ? node.getClass().getName() : name);
+        path.add(Drawing.nodeName(node));
         if (path.size()-1 > 64)
             throw new IllegalArgumentException(String.join("/",path) + " exceeds nesting depth 64 (recursive component?)");
         switch (node) {

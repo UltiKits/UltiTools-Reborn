@@ -75,7 +75,7 @@ public final class LayoutRenderer {
         if (actions == null || actionPlate == null) return face;
         // The grid has 20px buttons with a 2px gap. Anchor each slice to its own label
         // so a long list never exceeds the font's vertical range.
-        int remaining = extraRows-actions.size();
+        int remaining = --extraRows;
         var row = new LayoutRow(sprites,0,false);
         int height = 42+22*remaining;
         new PlatePaint(this,actionPlate,scope.theme(),height,20,remaining==0 ? 37 : 42,28,row).paint();
@@ -113,8 +113,8 @@ public final class LayoutRenderer {
         var drawing = Drawing.record(slot,scope,height);
         if (compact != null) return compact.apply(drawing.commands());
         if (actions != null) {
-            if (drawing.actions().size() != 1) throw new Failure("control", "Expected one action per form button");
-            actions.add(drawing.actions().getFirst());
+            if (drawing.actions().size() > 1) throw new Failure("control", "Expected at most one action per form button");
+            actions.addAll(drawing.actions());
         }
         var local = new LayoutRenderer(fonts,sprites,animations,images);
         local.control = true;

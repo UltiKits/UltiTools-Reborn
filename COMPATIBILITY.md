@@ -1307,7 +1307,11 @@ in either presentation. The response and its values are non-null, including pote
 The mapper must return a non-null action. Missing or malformed fields do not invoke it.
 Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
 again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
-requires `allowDiscardOnNavigation()` because it loses unsaved edits. Both presentations include header text, status, summary and body. Existing forms and server settings need no changes.
+requires `allowDiscardOnNavigation()` because it loses unsaved edits. Without consent, the native
+fallback shows header actions as text and logs a warning once per owner. Both presentations include
+header text, status, summary and body. A `below` button with a null action keeps its disabled row
+on the panel and appears as text without the pack. Re-enabling it starts a fresh click sequence.
+Existing forms and server settings need no changes.
 
 Submit sits inside the plate below the fields. Leave stays in the footer and
 Escape leaves without submitting. Without a

@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.FormPart;
 import com.ultikits.ultitools.ui.layout.Node;
@@ -71,6 +72,77 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         ticket.accept(frames.getLast().buttons().getLast().role(),response,viewer);
         fixture.advanceTicks(4);
         assertThat(actions).containsExactly("Edited");
+    }
+
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void unsafeHeadersBecomeTextAndWarnOnce(boolean packed) {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        var logger = mock(Logger.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Note"));
+        DialogPresenter plain = new DialogPresenter() {
+            public void show(Player p, DialogModel m, DialogTicket t) { FormPageSessionTest.this.show(p,m,t); }
+            public void dismiss(Player p) { ticket = null; }
+        };
+        fixture.register(ClockedDialogs.create(messages,packed ? this : plain,logger,service.owner(),() -> now));
+        var form = Form.builder(title).input(note).build();
+        UiPage.of(0).view(i -> {
+            Node<String> header = i == 0 ? Controls.button(title,"go") : Node.target(title,"go",Node.text(title));
+            var builder = FormPage.of(form, r -> "submit").header(header,20);
+            if (i == 2) builder.allowDiscardOnNavigation();
+            return builder.build();
+        }).on((i,a) -> UiPage.next(i+1)).show(service,viewer);
+        fixture.advanceTicks(2);
+        for (int i = 0; i < 2; i++) {
+            assertThat(frames.getLast().body()).contains(Component.text("Note"));
+            assertThat(frames.getLast().buttons()).extracting(DialogModel.Button::role).containsExactly(new ButtonRole.Submit());
+            var response = mock(DialogResponseView.class);
+            when(response.getText("i0")).thenReturn("typed");
+            now += 400_000_000L;
+            ticket.accept(new ButtonRole.Submit(),response,viewer);
+            fixture.advanceTicks(4);
+            assertThat(frames).hasSize(i+2);
+        }
+        verify(logger,times(1)).warning(contains("allowDiscardOnNavigation"));
+        if (!packed) assertThat(frames.getLast().buttons().getLast().role()).isInstanceOf(ButtonRole.Pick.class);
+    }
+
+    @Test void disabledRowKeepsPanelAndBreaksClickInheritance() {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Note"));
+        fixture.register(ClockedDialogs.create(messages,this,mock(Logger.class),service.owner(),() -> now));
+        var form = Form.builder(title).input(note).build();
+        UiPage.of(0).view(i -> FormPage.of(form,r -> "submit")
+                .below("add",Controls.button(title,i == 1 ? null : "add"))
+                .below("next",Controls.button(title,"next")).build())
+                .on((i,a) -> { actions.add(a); return UiPage.next(i+1); }).show(service,viewer);
+        fixture.advanceTicks(2);
+        var first = ticket;
+        var add = frames.getLast().buttons().get(1).role();
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("draft");
+        first.accept(add,response,viewer);
+        first.accept(add,response,viewer);
+        fixture.advanceTicks(6);
+        var disabled = frames.getLast();
+        assertThat(disabled.buttons()).hasSize(3);
+        assertThat(disabled.buttons().get(1).role()).isNotInstanceOf(ButtonRole.Control.class);
+        now += 400_000_000L;
+        ticket.accept(disabled.buttons().get(1).role(),null,viewer);
+        fixture.advanceTicks(4);
+        assertThat(frames).hasSize(2);
+        assertThat(actions).containsExactly("add");
+        ticket.accept(disabled.buttons().getLast().role(),response,viewer);
+        fixture.advanceTicks(4);
+        assertThat(((DialogModel.Text) frames.getLast().inputs().getFirst()).initial()).isEqualTo("draft");
+        now += 400_000_000L;
+        first.accept(add,response,viewer);
+        fixture.advanceTicks(4);
+        assertThat(actions).containsExactly("add","next");
+        ticket.accept(frames.getLast().buttons().get(1).role(),response,viewer);
+        fixture.advanceTicks(4);
+        assertThat(actions).containsExactly("add","next","add");
     }
 
     @Test void plainControlsRetainDraftAndHeader() {

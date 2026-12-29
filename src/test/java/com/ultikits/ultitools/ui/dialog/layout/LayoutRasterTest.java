@@ -464,7 +464,7 @@ class LayoutRasterTest {
                         .input(ToggleInput.of("gift",layout.title(),false)).build();
                 var builder = FormPage.of(form,_ -> 1).appearance(mode).style(LayoutPart.PLATE,
                         (s,_) -> s.fill(INK).border(EDGE).radius(4).borderWidth(2).shadow(true));
-                for (int i=0;i<extra;i++) builder.below("add"+i,Controls.button(layout.title(),2));
+                for (int i=0;i<extra;i++) builder.below("add"+i,Controls.button(layout.title(),extra == 2 && i == 0 ? null : 2));
                 var model = builder.build();
                 var drawing = Drawing.layout(model,scope.locale(),scope.measure(),scope.resolve());
                 var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
@@ -474,9 +474,10 @@ class LayoutRasterTest {
                 assertEquals(top,drawing.height()+18);
                 paintSubmit(pixels,page.actions().getFirst().label(),top);
                 var actions = new ArrayList<Integer>();
+                int row = 0;
                 for (var node : ((FormPage<Integer>)model.root()).controls().values()) {
                     var button = renderer.control(node,scope,actions);
-                    paintSubmit(pixels,button,top+22*actions.size());
+                    paintSubmit(pixels,button,top+22*++row);
                 }
                 int end = top+20+22*extra;
                 for (int y=top;y<end-4;y++) assertEquals(EDGE,pixels.getRGB(6,y+6)&0xffffff,"y="+y);
