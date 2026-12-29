@@ -11,6 +11,7 @@ import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.FormInput;
 import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.TextInput;
@@ -48,6 +49,7 @@ public final class DialogMapper {
             case Form form -> form(form, viewer, escapeCloses, null);
             case Choice<?> choice -> choice(choice, viewer, escapeCloses);
             case Grid ignored -> throw new IllegalArgumentException("Dialogs do not support grids");
+            case Layout<?> _ -> throw new UnsupportedOperationException("Layout rendering is not implemented yet");
             default -> throw new IllegalArgumentException("Unsupported dialog intent");
         };
     }

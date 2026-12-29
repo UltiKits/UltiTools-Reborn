@@ -1,0 +1,319 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Layout;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
+import org.jetbrains.annotations.Nullable;
+
+import static com.ultikits.ultitools.ui.layout.LayoutChecks.fit;
+
+/** Measure once per occurrence, then record in paint order after parent offsets are known. */
+final class LayoutEngine<A> {
+    private static final int GAP = 4;
+    private final BuildScope scope;
+    private final int width;
+    private final int height;
+    private final List<DrawCommand> commands = new ArrayList<>();
+    private final List<A> actions = new ArrayList<>();
+    private boolean nativeControl;
+    private boolean overlay;
+    private boolean panel;
+    private @Nullable Runnable popup;
+    private final List<DrawCommand.Hit> automaticHints = new ArrayList<>();
+    private @Nullable List<Component> targetHints;
+    private int used;
+    private int depth;
+
+    LayoutEngine(BuildScope scope, int height) {
+        this.scope = scope;
+        this.width = scope.width();
+        this.height = height;
+        LayoutChecks.size(height, "height");
+    }
+
+    private interface Paint { void at(int x, int y); }
+    private record Tile(int w, int h, Paint paint) {
+        Paint offset(int dx, int dy) { return (x, y) -> paint.at(x + dx, y + dy); }
+    }
+
+    Drawing<A> page(Layout<A> page) {
+        int top = 0;
+        panel = page.appearance() == Layout.Appearance.PANEL;
+        if (panel) {
+            var title = new Node.Label<A>(page.title(), FontSize.TITLE, null, true, Node.Overflow.ELLIPSIS);
+            Tile heading = measure(title, width, height, "title");
+            heading.paint.at(0, 0);
+            top = fit("title", "height", heading.h + GAP, height);
+        }
+        Tile footer = page.footer() == null ? null : measure(page.footer(), width, height - top, "footer");
+        int reserved = footer == null ? 0 : fit("footer", "height", footer.h + GAP, height - top);
+        Tile body = measure(page.root(), width, height - top - reserved, "root");
+        body.paint.at(0, top);
+        if (footer != null) { footer.paint.at(0, top + body.h + GAP); }
+        return finish(top + body.h + reserved);
+    }
+
+    Drawing<A> record(Node<A> node) {
+        Tile tile = measure(node, width, height, "root", true);
+        tile.paint.at(0, 0);
+        return finish(tile.h);
+    }
+
+    private Drawing<A> finish(int actualHeight) {
+        used = actualHeight;
+        flushHints(0);
+        if (popup != null) { popup.run(); }
+        return new Drawing<>(commands, actions, used);
+    }
+
+    // Hit testing runs backwards. An automatic hint loses to every explicit target in its layer.
+    private void flushHints(int layerStart) {
+        commands.addAll(layerStart, automaticHints);
+        automaticHints.clear();
+    }
+
+    private Tile measure(Node<A> node, int w, int h, String parent) {
+        return measure(node, w, h, parent, false);
+    }
+
+    private Tile measure(Node<A> node, int w, int h, String parent, boolean fixedHeight) {
+        if (node == null) { throw new IllegalArgumentException(parent + " returned null from build"); }
+        String path = parent + "/" + name(node);
+        if (++depth > 64) { throw new IllegalArgumentException(path + " exceeds nesting depth 64 (recursive component?)"); }
+        Tile tile = switch (node) {
+            case UiComponent<A> component -> {
+                var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
+                yield measure(component.build(local), w, h, path, fixedHeight);
+            }
+            case Node.Flow<A> flow -> flow.direction() == Node.Direction.GRID
+                    ? grid(flow, w, h, path) : linear(flow, w, h, path);
+            case Node.Fill<A> _ -> throw new IllegalArgumentException(path + " requires a bounded row or column");
+            case Node.Space<A> space -> new Tile(space.width(), space.height(), (x, y) -> {});
+            case Node.Align<A> align -> {
+                Tile child = measure(align.child(), w, h, path);
+                int slot = fixedHeight ? h : child.h;
+                yield new Tile(w, slot, child.offset(offset(align.horizontal(), w - child.w),
+                        offset(align.vertical(), slot - child.h)));
+            }
+            case Node.Box<A> box -> box(box, w, h, path);
+            case Node.Label<A> label -> label(label, w, h, path);
+            case Node.Icon<A> icon -> new Tile(icon.size(), icon.size(),
+                    (x, y) -> commands.add(new DrawCommand.Icon(icon.icon(), x, y, icon.size())));
+            case Node.Target<A> target -> {
+                Tile child = measure(target.child(), w, h, path, fixedHeight);
+                yield new Tile(child.w, child.h, (x, y) -> {
+                    var outer = targetHints;
+                    targetHints = new ArrayList<>();
+                    int index = commands.size();
+                    Integer id = register(target.action());
+                    child.paint.at(x, y);
+                    Text hint = target.hint();
+                    if (!targetHints.isEmpty()) {
+                        if (hint != null) {
+                            var authored = StyledText.read(scope.resolve().apply(hint));
+                            targetHints.add(authored.component(0, authored.text().length()));
+                        }
+                        hint = Text.literal(Component.join(JoinConfiguration.newlines(), targetHints).compact());
+                    }
+                    targetHints = outer;
+                    commands.add(index, new DrawCommand.Hit(new Rect(x, y, child.w, child.h),
+                            id, target.name(), hint, target.key()));
+                });
+            }
+            case Node.Stack<A> stack -> stack(stack, w, h, path);
+            case Node.Sprite<A> sprite -> leaf(sprite.width(), sprite.height(),
+                    r -> new DrawCommand.Sprite(sprite.id(), r, sprite.tint()));
+            case Node.Image<A> image -> leaf(image.width(), image.height(),
+                    r -> new DrawCommand.Image(image.reference(), r));
+            case Node.NativeControl<A> control -> {
+                nativeControl = true;
+                yield leaf(control.width(), control.height(), r -> new DrawCommand.NativeControl(control.input(), r));
+            }
+            case Node.Overlay<A> layer -> overlay(layer, w, h, path);
+        };
+        if (nativeControl && overlay) { throw new IllegalArgumentException(path + " cannot mix Overlay and NativeControl"); }
+        fit(path, "width", tile.w, w);
+        fit(path, "height", tile.h, h);
+        depth--;
+        return tile;
+    }
+
+    private static String name(Node<?> node) {
+        if (node instanceof Node.Flow<?> flow) { return flow.direction().name().toLowerCase(Locale.ROOT); }
+        String simple = node.getClass().getSimpleName();
+        return simple.isEmpty() ? node.getClass().getName() : simple;
+    }
+
+    private Tile leaf(int w, int h, Function<Rect, DrawCommand> draw) {
+        return new Tile(w, h, (x, y) -> commands.add(draw.apply(new Rect(x, y, w, h))));
+    }
+
+    private @Nullable Integer register(@Nullable A action) {
+        if (action == null) { return null; }
+        actions.add(action);
+        return actions.size() - 1;
+    }
+
+    private Tile overlay(Node.Overlay<A> layer, int w, int h, String path) {
+        if (overlay) { throw new IllegalArgumentException(path + " allows only one Overlay per drawing"); }
+        overlay = true;
+        Tile anchor = measure(layer.anchor(), w, h, path + ".anchor");
+        Tile menu = measure(layer.popup(), width, height, path + ".popup");
+        return new Tile(anchor.w, anchor.h, (x, y) -> {
+            anchor.paint.at(x, y);
+            int right = width - x;
+            int below = height - y - anchor.h;
+            fit(path + ".popup", "width", menu.w, Math.max(right, x + anchor.w));
+            fit(path + ".popup", "height", menu.h, Math.max(below, y));
+            int left = menu.w <= right ? x : x + anchor.w - menu.w;
+            int top = menu.h <= below ? y + anchor.h : y - menu.h;
+            popup = () -> {
+                used = Math.max(used, top + menu.h);
+                commands.add(new DrawCommand.Hit(new Rect(0, 0, width, panel ? used : height),
+                        register(layer.dismissAction()), layer.dismissName(), null, null));
+                commands.add(new DrawCommand.Hit(new Rect(left, top, menu.w, menu.h), null, layer.dismissName(), null, null));
+                int start = commands.size();
+                menu.paint.at(left, top);
+                flushHints(start);
+            };
+        });
+    }
+
+    private Tile stack(Node.Stack<A> stack, int w, int h, String path) {
+        int sw = fit(path, "width", stack.width(), w);
+        int sh = fit(path, "height", stack.height(), h);
+        List<Paint> layers = new ArrayList<>();
+        for (var at : stack.layers()) {
+            String child = path + "[" + layers.size() + "]";
+            fit(child, "x", at.x(), sw);
+            fit(child, "y", at.y(), sh);
+            layers.add(measure(at.child(), sw - at.x(), sh - at.y(), child, true).offset(at.x(), at.y()));
+        }
+        return group(sw, sh, layers);
+    }
+
+    private Tile box(Node.Box<A> box, int w, int h, String path) {
+        Style s = box.style();
+        int outerW = s.width() == 0 ? w : fit(path, "width", s.width(), w);
+        int outerH = s.height() == 0 ? h : fit(path, "height", s.height(), h);
+        int pad = fit(path, "padding", 2L * s.padding(), Math.min(outerW, outerH));
+        Tile child = measure(box.child(), outerW - pad, outerH - pad, path, s.height() != 0);
+        int bw = s.width() == 0 ? child.w + pad : outerW;
+        int bh = s.height() == 0 ? child.h + pad : outerH;
+        return new Tile(bw, bh, (x, y) -> {
+            commands.add(new DrawCommand.Box(new Rect(x, y, bw, bh), s.fill(), s.border(), s.radius(), s.shadow()));
+            child.paint.at(x + s.padding(), y + s.padding());
+        });
+    }
+
+    private static int offset(Node.Alignment align, int slack) {
+        return switch (align) {
+            case START -> 0;
+            case CENTER -> slack / 2;
+            case END -> slack;
+        };
+    }
+
+    private static Tile group(int w, int h, List<Paint> paints) {
+        return new Tile(w, h, (x, y) -> paints.forEach(p -> p.at(x, y)));
+    }
+
+    private Tile linear(Node.Flow<A> flow, int w, int h, String path) {
+        boolean row = flow.direction() == Node.Direction.ROW;
+        int limit = row ? w : h;
+        String axis = row ? "width" : "height";
+        List<Node<A>> nodes = flow.children();
+        int count = nodes.size();
+        Tile[] parts = new Tile[count];
+        int main = fit(path, axis, (long) flow.gap() * Math.max(0, count - 1), limit);
+        long weights = 0;
+        for (int i = 0; i < count; i++) {
+            if (nodes.get(i) instanceof Node.Fill<A> fill) {
+                weights += fill.weight();
+            } else {
+                String child = path + "[" + i + "]";
+                parts[i] = measure(nodes.get(i), w, h, child);
+                main = fit(child + "/" + name(nodes.get(i)), axis, (long) main + (row ? parts[i].w : parts[i].h), limit);
+            }
+        }
+        if (weights != 0) {
+            int remaining = limit - main;
+            int[] shares = new int[count];
+            int extra = remaining;
+            for (int i = 0; i < count; i++) {
+                if (nodes.get(i) instanceof Node.Fill<A> fill) {
+                    shares[i] = (int) ((long) remaining * fill.weight() / weights);
+                    extra -= shares[i];
+                }
+            }
+            for (int i = 0; i < count; i++) {
+                if (nodes.get(i) instanceof Node.Fill<A> fill) {
+                    int share = shares[i] + (extra-- > 0 ? 1 : 0);
+                    Tile child = measure(fill.child(), row ? share : w, row ? h : share,
+                            path + "[" + i + "]/Fill", !row);
+                    parts[i] = new Tile(row ? share : child.w, row ? child.h : share, child.paint);
+                }
+            }
+            main = limit;
+        }
+        int cross = 0;
+        for (Tile part : parts) { cross = Math.max(cross, row ? part.h : part.w); }
+        int start = 0;
+        List<Paint> paints = new ArrayList<>();
+        for (Tile part : parts) {
+            int shift = offset(flow.crossAxis(), cross - (row ? part.h : part.w));
+            paints.add(row ? part.offset(start, shift) : part.offset(shift, start));
+            start += (row ? part.w : part.h) + flow.gap();
+        }
+        return group(row ? main : cross, row ? cross : main, paints);
+    }
+
+    private Tile grid(Node.Flow<A> grid, int w, int h, String path) {
+        int columns = grid.columns();
+        int room = w - fit(path, "width", (columns - 1L) * grid.gap(), w);
+        List<Paint> paints = new ArrayList<>();
+        int y = 0;
+        for (int start = 0; start < grid.children().size();) {
+            if (start > 0) { y = fit(path, "height", (long) y + grid.gap(), h); }
+            int rowHeight = 0;
+            int x = 0;
+            int count = Math.min(columns, grid.children().size() - start);
+            for (int i = 0; i < count; i++) {
+                int cell = room / columns + (i < room % columns ? 1 : 0);
+                Tile child = measure(grid.children().get(start), cell, h - y, path + "[" + start + "]");
+                paints.add(child.offset(x + offset(grid.crossAxis(), cell - child.w), y));
+                rowHeight = Math.max(rowHeight, child.h);
+                x += cell + grid.gap();
+                start++;
+            }
+            y += rowHeight;
+        }
+        return group(w, y, paints);
+    }
+
+    private Tile label(Node.Label<A> label, int w, int h, String path) {
+        var text = new LabelLines(label, scope, path, w, h, StyledText.read(scope.resolve().apply(label.text())));
+        var lines = text.split();
+        int step = label.size().pixels();
+        return new Tile(lines.stream().mapToInt(LabelLines.Line::width).max().orElse(0), lines.size() * step, (x, y) -> {
+            for (int i = 0; i < lines.size(); i++) {
+                var line = lines.get(i);
+                int top = y + i * step;
+                commands.add(new DrawCommand.Line(line.runs(), x, top, label.size()));
+                if (line.original() == null) { continue; }
+                if (targetHints != null) {
+                    targetHints.add(line.original());
+                } else {
+                    Text hint = Text.literal(line.original());
+                    var rect = new Rect(x, top, line.width(), step);
+                    automaticHints.add(new DrawCommand.Hit(rect, null, hint, hint, null));
+                }
+            }
+        });
+    }
+}
