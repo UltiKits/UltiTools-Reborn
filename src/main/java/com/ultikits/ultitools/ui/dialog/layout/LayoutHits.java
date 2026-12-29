@@ -19,11 +19,16 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public static LayoutHits of(Drawing<?> drawing, int minimumRows, LayoutHits previous) {
+        return of(drawing,minimumRows,previous,LayoutSprites.INSTANCE);
+    }
+
+    static LayoutHits of(Drawing<?> drawing, int minimumRows, LayoutHits previous, LayoutSprites sprites) {
         var hits = drawing.commands().stream().filter(Hit.class::isInstance).map(Hit.class::cast).toList();
         var counts = new HashMap<String,Integer>();
         var regions = visible(drawing,hits,counts);
         int shift = alignment(drawing,regions);
         int rows = Math.max(2,Math.max(minimumRows,Math.ceilDiv(drawing.height()+shift,9)));
+        shift = fitTopSprites(drawing,sprites,shift,rows);
         var actions = new HashMap<String,Integer>();
         var tokens = new HashMap<Integer,String>();
         var positions = new HashMap<String,List<Rect>>();
@@ -102,6 +107,38 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
     // The client paints an eight-pixel object one pixel above the start of its text row.
     static int objectRow(int y) { return (y+5)/9; }
 
+    // Row zero has no predecessor. Only use spare space in the already selected rows.
+    private static int fitTopSprites(Drawing<?> drawing, LayoutSprites sprites, int shift, int rows) {
+        int first = shift;
+        for (var c : drawing.commands()) if (c instanceof DrawCommand.Sprite s && s.rect().y()<7)
+            first = Math.max(first,sprites.firstOffset(s.id())-s.rect().y());
+        if (first == shift) return shift;
+        int spare = Math.min(rows*9,CONTENT_HEIGHT)-drawing.height();
+        for (int candidate=first; candidate<=Math.min(spare,shift+9); candidate++) {
+            if (preservesIcons(drawing,shift,candidate)) return candidate;
+        }
+        return shift; // The renderer reports the unsupported offset with the sprite ID.
+    }
+
+    private static boolean preservesIcons(Drawing<?> drawing, int shift, int candidate) {
+        for (var c : drawing.commands()) if (c instanceof Icon icon) {
+            if (iconError(icon,candidate)>iconError(icon,shift)) return false;
+        }
+        return true;
+    }
+
+    private static boolean hasItemTile(Icon icon) {
+        return icon.size()==16 && icon.icon() instanceof UiIcon.Item item &&
+                LayoutSprites.INSTANCE.item16(item.material().name().toLowerCase(Locale.ROOT),0).isPresent();
+    }
+
+    private static int iconError(Icon icon, int shift) {
+        int y = icon.y()+shift;
+        if (hasItemTile(icon)) return Math.abs(LayoutSprites.itemOffset(y%9)-y%9);
+        y += (icon.size()-8)/2;
+        return Math.abs(objectRow(y)*9-1-y);
+    }
+
     private static int alignment(Drawing<?> drawing, Map<Hit,List<Rect>> regions) {
         int base = 0;
         int height = drawing.height();
@@ -111,8 +148,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         }
         int[] costs = new int[9];
         for (var c : drawing.commands()) if (c instanceof Icon i) {
-            if (i.size()==16 && i.icon() instanceof UiIcon.Item item &&
-                    LayoutSprites.INSTANCE.item16(item.material().name().toLowerCase(Locale.ROOT),0).isPresent()) continue;
+            if (hasItemTile(i)) continue;
             for (int delta=0; delta<9; delta++) {
                 int y = i.y()+(i.size()-8)/2+delta;
                 costs[delta] += Math.abs(objectRow(y)*9-1-y);
