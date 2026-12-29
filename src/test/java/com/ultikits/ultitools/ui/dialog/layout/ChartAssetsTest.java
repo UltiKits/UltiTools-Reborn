@@ -25,13 +25,7 @@ class ChartAssetsTest {
             for (int i = 0; i < ids.size(); i++) {
                 if (ids.get(i).isEmpty()) continue;
                 assertTrue(tiles.add(ids.get(i)));
-                boolean ink = false;
-                for (int x = 0; x < px && !ink; x++) {
-                    for (int y = 0; y < px; y++) {
-                        ink |= image.getRGB(i % columns * px+x, i / columns * px+y) >>> 24 > 0;
-                    }
-                }
-                assertTrue(ink, ids.get(i));
+                assertTrue(hasInk(image, px, i % columns, i / columns), ids.get(i));
                 if (ids.get(i).startsWith("chart/line/")) {
                     String[] parts = ids.get(i).split("/");
                     boolean vertical = parts[2].equals("1");
@@ -62,6 +56,15 @@ class ChartAssetsTest {
         ChartAssets.register(sprites);
         assertEquals(1195, tiles.size());
         assertEquals(720, runs.size());
+    }
+
+    private boolean hasInk(java.awt.image.BufferedImage image, int px, int column, int row) {
+        for (int x = 0; x < px; x++) {
+            for (int y = 0; y < px; y++) {
+                if (image.getRGB(column * px+x, row * px+y) >>> 24 > 0) return true;
+            }
+        }
+        return false;
     }
 
     private int size(LayoutSprites catalog) throws java.io.IOException {

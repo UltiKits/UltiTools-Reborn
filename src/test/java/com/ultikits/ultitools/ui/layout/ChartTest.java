@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.ui.layout;
 
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.IntStream;
@@ -36,6 +38,11 @@ class ChartTest {
         assertEquals(java.util.Collections.nCopies(45, "8"), stack.layers().stream()
                 .map(Node.At::child).filter(Node.Sprite.class::isInstance)
                 .map(s -> ((Node.Sprite<?>)s).id().split("/")[3]).toList());
+        var hits = Drawing.record(Chart.ring(List.of(entry(1))), SCOPE, 74).commands().stream()
+                .filter(DrawCommand.Hit.class::isInstance).map(c -> ((DrawCommand.Hit)c).rect()).toList();
+        for (int x : List.of(12, 13, 50, 51)) {
+            assertEquals(x == 12 || x == 51, hits.stream().anyMatch(r -> r.y() == 32 && r.x() <= x && x < r.x()+r.width()));
+        }
         for (var at : stack.layers()) {
             if (at.child() instanceof Node.Target<?> t) {
                 var region = (Node.Space<?>) t.child();
@@ -79,19 +86,72 @@ class ChartTest {
         var pie = Chart.pie(List.of(a, b));
         assertEquals(Node.column(0, Node.text(Text.plain("A 0 (0%)")), Node.text(Text.plain("周五 3 (100%)"))),
                 pie.buildPlain(SCOPE));
-        assertEquals(pie.buildPlain(SCOPE), pie.build(narrow));
-        assertEquals(Node.column(0, Node.text(Text.plain("A 0"))), Chart.ring(List.of(a)).build(SCOPE));
+        assertTrue(Drawing.record(pie, narrow, 74).commands().stream().anyMatch(c -> c instanceof DrawCommand.Line l
+                && l.text().equals("周五 3 (100%)")));
+        assertTrue(Drawing.record(Chart.ring(List.of(a)), SCOPE, 74).commands().stream()
+                .anyMatch(c -> c instanceof DrawCommand.Line l && l.text().equals("A 0")));
         assertEquals(Node.text(Text.plain("—")), Chart.line(List.of()).build(SCOPE));
         var line = Chart.line(List.of(a,a));
-        assertEquals(line.buildPlain(SCOPE), line.build(narrow));
+        assertEquals(2, Drawing.record(line, narrow, 74).commands().stream().filter(DrawCommand.Line.class::isInstance).count());
         assertEquals(2, Drawing.record(line, SCOPE, 74).commands().stream()
                 .filter(c -> c instanceof DrawCommand.Hit h && h.rect().y() == 26).count());
+    }
+
+    @Test void maximumSeriesFitInThePageBody() {
+        var line = Chart.line(Collections.nCopies(30, entry(123)));
+        var pair = Node.row(4, Node.fill(line), Node.fill(line));
+        var lines = Drawing.record(pair, SCOPE, 148).commands().stream()
+                .filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast).toList();
+        assertEquals(60, lines.size());
+        assertTrue(lines.stream().allMatch(l -> l.text().endsWith("123")));
+        for (boolean ring : List.of(true, false)) {
+            var data = Collections.nCopies(16, entry(1));
+            Drawing.record(ring ? Chart.ring(data) : Chart.pie(data), SCOPE, 148);
+            var more = Collections.nCopies(17, entry(1));
+            var error = assertThrows(IllegalArgumentException.class, () -> {
+                if (ring) Chart.ring(more); else Chart.pie(more);
+            });
+            assertTrue(error.getMessage().contains("17") && error.getMessage().contains("16"));
+        }
+    }
+
+    @Test void narrowLegendKeepsFiguresAndTinyShares() {
+        var scope = new BuildScope(Theme.LIGHT, 142, Locale.US, SCOPE.measure(), SCOPE.resolve());
+        var pie = Chart.pie(List.of(entry(1), entry(1000000)));
+        assertTrue(Drawing.record(pie, scope, 74).commands().stream()
+                .anyMatch(c -> c instanceof DrawCommand.Line l && l.text().endsWith("1 (<0.01%)")));
+    }
+
+    @Test void aSinglePointHasAHint() {
+        var drawing = Drawing.record(Chart.line(List.of(entry(7))), SCOPE, 74);
+        assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Hit h
+                && SCOPE.resolve().apply(h.hint()).endsWith(" 7")));
+        assertEquals(1, drawing.commands().stream().filter(DrawCommand.Sprite.class::isInstance).count());
+    }
+
+    @Test void lineTilesAreRegisteredAcrossSlopes() {
+        for (int n = 2; n <= 30; n++) {
+            for (int rise = 0; rise <= 52; rise++) {
+                int step = rise;
+                var data = IntStream.range(0, n).mapToObj(i -> entry(switch (i % 4) {
+                    case 0, 2 -> 0;
+                    case 1 -> 52;
+                    default -> step;
+                })).toList();
+                for (var c : Drawing.record(Chart.line(data), SCOPE, 74).commands()) {
+                    if (c instanceof DrawCommand.Sprite s) assertNotNull(LayoutSprites.INSTANCE.tile(s.id(), 4));
+                }
+            }
+        }
     }
 
     @Test void rejectsInvalidData() {
         assertThrows(IllegalArgumentException.class, () -> entry(Double.NaN));
         assertThrows(IllegalArgumentException.class, () -> Chart.pie(List.of(entry(-1))));
-        assertThrows(IllegalArgumentException.class, () -> Chart.line(List.of(entry(1))));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> Chart.ring(List.of(entry(1), entry(-3))))
+                .getMessage().contains("2: -3"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> new Chart.Entry(Text.plain("bad"), 1, 0xff112233))
+                .getMessage().contains("ff112233"));
         assertThrows(IllegalArgumentException.class, () -> Chart.line(java.util.Collections.nCopies(31, entry(0))));
     }
 }

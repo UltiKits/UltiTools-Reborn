@@ -936,8 +936,10 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 As of 7.15.0, module authors and connected external plugin developers can opt into
 `Chart.line`, `Chart.pie` and `Chart.ring` in a layout. Existing pages are unchanged.
 Operators need no migration. Without the optional panel pack or with too little
-width, charts list the values as text. Circular charts round boundaries to whole
-degrees and sample hover areas in eight-unit bands. Use the legend for exact values
+width, charts list the values as text. Lines accept 0 to 30 points. Pies and rings
+accept up to 16 entries. Combine smaller slices into "Other" for longer lists.
+Circular charts round boundaries to whole
+degrees and sample hover areas in eight-unit bands. Hover over legend entries for exact values
 at boundaries or for slices too small to draw.
 
 As of 7.15.0, module authors and external plugin developers can compose a dialog page

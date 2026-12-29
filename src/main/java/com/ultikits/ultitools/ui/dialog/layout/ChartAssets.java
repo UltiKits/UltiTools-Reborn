@@ -10,6 +10,21 @@ final class ChartAssets {
 
     static void register(LayoutSprites sprites) {
         sprites.registerAtlas("chart/dot.png", 8, 4, List.of("chart/dot"));
+        registerLines(sprites);
+        for (String kind : List.of("pie", "ring")) {
+            String prefix = "chart/" + kind + "/";
+            var ids = IntStream.range(0, 360).mapToObj(i -> prefix + i).toList();
+            for (int i = 0; i < 360; i += 64) {
+                sprites.registerAtlas("chart/" + kind + i + ".png", 128, 64, ids.subList(i, Math.min(360, i+64)));
+            }
+            int n = 8;
+            for (int i = 0; i+n <= 360; i += n) {
+                sprites.registerRun(prefix + i + "/" + n, ids.subList(i, i+n));
+            }
+        }
+    }
+
+    private static void registerLines(LayoutSprites sprites) {
         for (int n = 1; n <= 16; n *= 2) {
             var ids = new ArrayList<String>();
             for (int axis = 0; axis <= 1; axis++) {
@@ -33,17 +48,6 @@ final class ChartAssets {
             for (int i = unused.length - 1; i >= 0; i--) ids.remove(unused[i]);
             while (ids.size() % 16 != 0) ids.add("");
             sprites.registerAtlas("chart/line" + n + ".png", 2*n + 6, n + 3, ids);
-        }
-        for (String kind : List.of("pie", "ring")) {
-            String prefix = "chart/" + kind + "/";
-            var ids = IntStream.range(0, 360).mapToObj(i -> prefix + i).toList();
-            for (int i = 0; i < 360; i += 64) {
-                sprites.registerAtlas("chart/" + kind + i + ".png", 128, 64, ids.subList(i, Math.min(360, i+64)));
-            }
-            int n = 8;
-            for (int i = 0; i+n <= 360; i += n) {
-                sprites.registerRun(prefix + i + "/" + n, ids.subList(i, i+n));
-            }
         }
     }
 }
