@@ -317,7 +317,15 @@ public final class LayoutRenderer {
         int y = s.rect().y()+shift;
         String id = !animations && s.id().startsWith("motion/") ? s.id()+"/static" : s.id();
         // Short glyphs may start below the baseline. Use the previous row's last offsets.
-        int bitmapRow = Math.max(0,(y-sprites.firstOffset(id))/9);
+        int first = sprites.firstOffset(id);
+        if (y < first && sprites.topMask(id) != null) {
+            for (var pixel : sprites.topMask(id)) {
+                var rect = new Rect(s.rect().x()+pixel.x(),s.rect().y()+pixel.y(),1,1);
+                paintOrder.box(new Box(rect,s.tint(),null,0,false));
+            }
+            return;
+        }
+        int bitmapRow = Math.max(0,(y-first)/9);
         LayoutSprites.Paint paint;
         try {
             paint = sprites.paint(id,y-9*bitmapRow);
