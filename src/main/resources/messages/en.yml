@@ -39,6 +39,7 @@ command:
     entry: "<yellow><usage>"
     entry_described: "<yellow><usage> <gray>- <description>"
 ui:
+  panel_first_use: "Players will now be offered the optional dialog resource pack when they join. Players already online need to reconnect."
   previous_page: "Previous"
   next_page: "Next"
   selected: "Selected"

@@ -33,7 +33,7 @@ Start a separate clean server with only the two JARs from `control/` under `plug
 
 ## ultitools.ui.panel-delivery
 
-1. On a fresh server confirm the marker is absent. Join, run `harborm form-en Alex`, replace the name with Oak and save. Expect `submitted Oak` and no marker. Rejoin and select Go. Expect plain English, no offer on either connection and an empty marker after Go.
+1. On a fresh server confirm the marker is absent. Join, run `harborm form-en Alex`, replace the name with Oak and save. Expect `submitted Oak` and no marker. Rejoin and select Go. Expect plain English, no offer on either connection and an empty marker after Go. Check the console for one INFO message in the server language when the choice opens. It explains that future joins get the offer and online players need to reconnect. Check that it does not repeat after restart.
 2. Restart Paper. Set the client language to Simplified Chinese (zh_cn). With an empty download cache join and leave the optional prompt open. In a second shell set `mirror` to the printed mirror PID. Run `kill -STOP "$mirror"`, accept, then move and select Stay before resuming. Keep the pause short. Capture movement and the plain window between ACCEPTED and DOWNLOADED.
 3. Always run `kill -CONT "$mirror"` even if the step fails. Check GET /panel.zip 200 and SUCCESSFULLY_LOADED. Run `harborx route-zh Alex`, capture 星湾港口 on a panel and click 出发. Check the last three choice results in order, module Go, module Stay, external Go. Return to en_us.
 

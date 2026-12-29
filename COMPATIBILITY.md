@@ -1117,8 +1117,10 @@ values, selection and row actions. Existing pages and operator settings need no 
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
-`dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper
-times out waiting for the client, the prompt can appear while the world is still loading.
+`dialog-used` and offers the optional pack once per subsequent eligible connection.
+If offers are enabled when the marker is created, the console logs one INFO message in the
+server language explaining that players already online need to reconnect for the prompt.
+If Paper times out waiting for the client, the prompt can appear while the world is still loading.
 Both `dialog-panel.mode` (panel) and `dialog-panel.controls` default to `auto`. Empty
 `url` and `controls-url` select the matching GitHub release assets, skipped on snapshots.
 Both modes also accept `merged` and `"off"`. Only controls accept `"on"`. YAML accepts

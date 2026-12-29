@@ -1,6 +1,12 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.text.FixedLocaleResolver;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.CatalogueLoader;
+import com.ultikits.ultitools.text.internal.FrameworkKeys;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.Layout;
@@ -14,11 +20,14 @@ import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
+import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +50,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -176,6 +186,76 @@ class PanelDeliveryTest {
         var title = Text.plain("Page");
         var layout = Layout.builder(title).root(Node.text(title)).build();
         assertThat(backend.prepare(session, layout, UiPage.Labels.DEFAULT).page()).isNotNull();
+    }
+
+    private PanelDelivery installed(Logger logger, String version) {
+        Plugin plugin = mock(Plugin.class);
+        PluginMeta meta = mock(PluginMeta.class);
+        when(meta.getVersion()).thenReturn(version);
+        when(plugin.getPluginMeta()).thenReturn(meta);
+        when(plugin.getDataFolder()).thenReturn(dir.toFile());
+        when(plugin.getLogger()).thenReturn(logger);
+        when(plugin.getServer()).thenReturn(server);
+        when(plugin.getConfig()).thenReturn(config);
+        return PanelDelivery.install(plugin);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void firstUseExplainsNextJoinOnceInServerLanguageWithoutInterruptingPlayers(String language) throws Exception {
+        Logger logger = mock(Logger.class);
+        Locale locale = Locale.forLanguageTag(language);
+        var resolver = new FixedLocaleResolver(locale, Optional.empty());
+        try (var engine = new TextEngine(resolver, Logger.getAnonymousLogger())) {
+            var catalogue = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
+                    FrameworkKeys.class.getProtectionDomain().getCodeSource().getLocation()).catalogue();
+            engine.publish(catalogue, new Object());
+            try (var scope = FrameworkMessages.overrideForTests(engine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE), locale)) {
+                try (var panels = installed(logger, "7.15.0")) {
+                    assertThat(panels).isNotNull();
+                    var player = player();
+                    panels.join(new PlayerJoinEvent(player, Component.empty()));
+                    verify(logger, never()).info(anyString());
+                    panels.markUsed();
+                    verify(logger).info(anyString());
+                    panels.markUsed();
+                    panels.loaded(new PlayerClientLoadedWorldEvent(player, false));
+                    noOffer(player);
+                    assertThat(dir.resolve("dialog-used")).isRegularFile();
+                }
+                try (var restarted = installed(logger, "7.15.0")) {
+                    restarted.markUsed();
+                }
+                verify(logger).info(anyString());
+                verify(logger).info(language.equals("en")
+                        ? "Players will now be offered the optional dialog resource pack when they join. Players already online need to reconnect."
+                        : "从现在起，玩家进服时可选择下载对话框资源包。已在线的玩家需要重新进服才能收到提示。");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"merged", "off", "auto"})
+    void firstUseIsSilentWhenNoOfferIsAvailable(String mode) {
+        Logger logger = mock(Logger.class);
+        config.set("dialog-panel.mode", mode);
+        try (var panels = installed(logger, mode.equals("auto") ? "7.15.0-SNAPSHOT" : "7.15.0")) {
+            panels.markUsed();
+            assertThat(dir.resolve("dialog-used")).isRegularFile();
+            verify(logger, never()).info(anyString());
+        }
+    }
+
+    @Test
+    void failedMarkerWriteDoesNotAnnounceOffers() throws Exception {
+        Files.createDirectory(dir.resolve("dialog-used"));
+        Logger logger = mock(Logger.class);
+        try (var panels = installed(logger, "7.15.0")) {
+            assertThat(panels).isNotNull();
+            panels.markUsed();
+            verify(logger).warning(contains("Cannot save dialog-used"));
+            verify(logger, never()).info(anyString());
+        }
     }
 
     private void start() throws Exception {
