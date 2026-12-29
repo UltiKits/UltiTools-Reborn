@@ -97,4 +97,24 @@ class CurveTest {
             assertEquals(2,code/3%4);
         }
     }
+
+    @Test void animationBoundsAndFallback() {
+        for (int h : new int[]{9,36,37,72,73,108,109,144,145,162}) {
+            var spinner = Shape.spinner().size(h).color(0xe0e0e0).<Integer>build();
+            var bar = Shape.shimmer().width(281).height(h).<Integer>build();
+            var large = (DrawCommand.Sprite)Drawing.record(spinner,smooth,162).commands().getFirst();
+            assertEquals(new Rect(0,0,h,h),large.rect());
+            assertEquals("motion/scaled/spinner",large.id());
+            var old = (DrawCommand.Sprite)Drawing.record(spinner,original,162).commands().getFirst();
+            assertEquals("motion/spinner",old.id());
+            assertEquals(new Rect((h-8)/2,(h-8)/2,8,8),old.rect());
+            var tiles = Drawing.record(bar,smooth,162).commands();
+            assertEquals(36,tiles.size());
+            assertEquals(new Rect(280,0,1,h),((DrawCommand.Sprite)tiles.getLast()).rect());
+            assertEquals(35,Drawing.record(bar,original,162).commands().size());
+            assertTrue(GsonComponentSerializer.gson().serialize(body(bar,smooth)).contains("motion/scaled/"));
+            assertFalse(GsonComponentSerializer.gson().serialize(body(bar,original)).contains("motion/scaled/"));
+            body(spinner,smooth);
+        }
+    }
 }

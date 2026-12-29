@@ -16,6 +16,21 @@ layout(location=0) out vec4 fragColor;
 
 #if defined(IS_GUI) && !defined(IS_GRAYSCALE) && !defined(OIT_ALPHA_ONLY)
 layout(location=6) in vec4 originalInk;
+layout(location=7) in vec2 motionPoint;
+layout(location=8) flat in ivec2 motion;
+
+float motionAlpha() {
+    if (motion.x < 0) {
+        float x = mod(motionPoint.x - 4.0*motion.y + 32.0,64.0)-32.0;
+        return 0.26 + 0.57*(1.0-smoothstep(0.0,18.0,abs(x)));
+    }
+    float radius = float(motion.x)*0.5;
+    float distance = abs(length(motionPoint)-0.84*radius)-0.16*radius;
+    float coverage = clamp(0.5-distance/abs(dFdx(motionPoint.x)),0.0,1.0);
+    if (coverage<=0.0) return 0.0;
+    float turn = atan(motionPoint.y,motionPoint.x)/6.28318530718;
+    return coverage*(0.12+0.88*fract(turn-float(motion.y)/16.0));
+}
 layout(location=4) in vec2 curveCorner;
 layout(location=5) flat in int curveLow;
 
@@ -97,6 +112,10 @@ void main() {
 #endif
     vec4 ink = sampleInk * vertexColor * ColorModulator;
 #if defined(IS_GUI) && !defined(IS_GRAYSCALE) && !defined(OIT_ALPHA_ONLY)
+    if (motion.x!=0) {
+        fragColor = originalInk * ColorModulator * vec4(1,1,1,motionAlpha());
+        return;
+    }
     if (curveFragment(ink)) {
         if (ink.a <= 0.0) discard;
         fragColor = ink;

@@ -57,6 +57,12 @@ final class CurveInk {
         });
     }
 
+    static Component offset(int dx) {
+        var text = new StringBuilder();
+        Run.move(text,dx);
+        return Component.translatable(KEY,"",Component.text(text.toString())).font(FONT);
+    }
+
     private static final class Run {
         final List<Glyph> glyphs = new ArrayList<>();
         int first, end, base;

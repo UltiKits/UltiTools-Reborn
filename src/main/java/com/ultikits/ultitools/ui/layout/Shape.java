@@ -72,13 +72,13 @@ public final class Shape<A> implements UiComponent<A> {
      * @since 7.15.0 */
     @ApiStatus.Experimental public static Builder arrow() { return new Builder(Kind.ARROW, 8); }
 
-    /** An animated 8 by 8 loading indicator aligned to the nearest text row.
-     * The client draws inline animations in fixed 8 by 8 cells. Defaults to 8 by 8.
+    /** A square loading indicator, 8 to 162 pixels.
+     * Defaults to 8 by 8. Without the overlay, centered 8 by 8 tiles snap to a text row.
      * @since 7.15.0 */
     @ApiStatus.Experimental public static Builder spinner() { return new Builder(Kind.SPINNER, 8); }
 
-    /** An animated strip 8 high and a multiple of 8 wide, aligned to the nearest text row.
-     * The client draws inline animations in fixed 8 by 8 cells. Defaults to 8 by 8.
+    /** An animated strip, 8 to 288 wide and 8 to 162 high.
+     * Defaults to 8 by 8. Without the overlay, centered 8 by 8 tiles snap to a text row.
      * @since 7.15.0 */
     @ApiStatus.Experimental public static Builder shimmer() { return new Builder(Kind.SHIMMER, 8); }
 
@@ -180,7 +180,7 @@ public final class Shape<A> implements UiComponent<A> {
             if (square) {
                 switch (kind) {
                     case CHECK, ARROW -> range("size", width, 4, Layout.CONTENT_HEIGHT);
-                    case SPINNER, SHIMMER -> range("size", width, 8, 8);
+                    case SPINNER, SHIMMER -> range("size", width, 8, Layout.CONTENT_HEIGHT);
                     default -> range("size", width, 1, Layout.CONTENT_HEIGHT);
                 }
             }
@@ -211,22 +211,31 @@ public final class Shape<A> implements UiComponent<A> {
                     raster.arc(hole, start, sweep, style);
                     yield raster.finish();
                 }
-                case SPINNER, SHIMMER -> {
-                    range("height", height, 8, 8);
-                    if (kind == Kind.SPINNER) {
-                        range("width", width, 8, 8);
-                        yield new Node.Sprite<>("motion/spinner", 8, 8, color);
-                    }
-                    if (width % 8 != 0) throw invalid("width", width, "multiples of 8 in [8, 288]");
-                    var row = new ArrayList<Node<A>>();
-                    for (int i = 0; i < width/8; i++) row.add(new Node.Sprite<>("motion/bar" + i%8, 8, 8, color));
-                    yield Node.row(0, row);
-                }
+                case SPINNER, SHIMMER -> motion();
                 case CHECK, ARROW, POLYLINE -> path(vertices);
             };
             var curve = path || arc || kind == Kind.CIRCLE ? new DrawCommand.Curve(
                     new Rect(0,0,width,height),style,hole,start,sweep,lineWidth,vertices) : null;
             return new Shape<>(result, style.fill() == null && style.border() != null ? style.border() : color, curve);
+        }
+
+        private <A> Node<A> motion() {
+            range("height",height,8,Layout.CONTENT_HEIGHT);
+            boolean spin = kind == Kind.SPINNER;
+            range("width",width,spin ? height : 8,spin ? height : Layout.CONTENT_WIDTH);
+            int cells = spin ? 1 : width/8;
+            var fallback = new ArrayList<Node<A>>();
+            for (int i=0; i<cells; i++)
+                fallback.add(new Node.Sprite<>(spin ? "motion/spinner" : "motion/bar"+i%8,8,8,color));
+            Node<A> old = spin ? fallback.getFirst() : Node.row(0,fallback);
+            if (height==8 && width%8==0) return old;
+            var centered = new Node.Stack<A>(width,height,List.of(
+                    new Node.At<>((width-cells*8)/2,(height-8)/2,old)));
+            var tiles = new ArrayList<Node<A>>();
+            for (int x=0; !spin && x<width; x+=8)
+                tiles.add(new Node.Sprite<>("motion/scaled/bar"+(height-1)/36,Math.min(8,width-x),height,color));
+            Node<A> scaled = spin ? new Node.Sprite<>("motion/scaled/spinner",width,height,color) : Node.row(0,tiles);
+            return (UiComponent<A>) scope -> scope.measure() instanceof TextMeasure.Curves ? scaled : centered;
         }
 
         private IllegalArgumentException invalid(String name, int value, String allowed) {

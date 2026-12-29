@@ -114,4 +114,23 @@ class MotionAssetsTest {
             assertEquals(Math.round(255.0 * i / 8), ImageIO.read(new ByteArrayInputStream(png)).getRGB(0, 0) >>> 24);
         }
     }
+
+    @Test void scaledSpritesStoreTheFrameInSubThresholdTexels() throws Exception {
+        var files = new TreeMap<String,byte[]>();
+        LayoutSprites.INSTANCE.write(files, new TreeMap<>());
+        for (int kind=0; kind<=5; kind++) {
+            String root = LayoutSprites.ROOT+"textures/gui/sprites/"+LayoutSprites.BASE+"motion/scaled/"
+                    +(kind==0 ? "spinner" : "bar"+(kind-1));
+            for (var suffix : List.of(".png","/static.png")) {
+                var sprite = ImageIO.read(new ByteArrayInputStream(files.get(root+suffix)));
+                assertEquals(16,sprite.getWidth());
+                assertEquals(suffix.equals(".png") ? 256 : 16,sprite.getHeight());
+                for (int y=0; y<sprite.getHeight(); y+=16) {
+                    assertEquals(0x015dad13,sprite.getRGB(0,y));
+                    assertEquals(0x01f17e88,sprite.getRGB(1,y));
+                    assertEquals(0x01ac0000 | kind << 8 | y/16,sprite.getRGB(2,y));
+                }
+            }
+        }
+    }
 }

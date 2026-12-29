@@ -386,6 +386,24 @@ public final class LayoutRenderer {
             case LayoutSprites.Tile tile -> glyph(tile);
             case LayoutSprites.ObjectTile obj -> Component.object(ObjectContents.sprite(obj.atlas(),obj.sprite()));
         };
+        if (id.startsWith("motion/scaled/")) {
+            // Anchor at the bottom so the background on earlier rows is already painted.
+            // 36 heights x 8 tile widths x 14 offsets (including native labels) fit in 12 bits.
+            var rect = s.rect();
+            int bottom = y + rect.height()-1;
+            int line = control ? 0 : bottom/9;
+            int dy = bottom - (control ? 6 : line*9);
+            int size = id.contains("/spinner") ? rect.height()-1 : (rect.height()-1)%36*8+rect.width()-1;
+            int dx = 1+size*14+dy;
+            var value = Component.empty().append(CurveInk.offset(dx))
+                    .append(image.color(TextColor.color(s.tint()))).append(CurveInk.offset(-dx));
+            int left = rect.x()+Math.min(0,rect.width()-8);
+            paintOrder.foreground(new Rect(rect.x(),y,rect.width(),rect.height()),line,() -> {
+                rows[line].kind = "Sprite";
+                rows[line].put((left-144)*4,value,32,36,-4);
+            });
+            return;
+        }
         int row = paint instanceof LayoutSprites.ObjectTile ? (y+4)/9 : bitmapRow;
         int peak = paint instanceof LayoutSprites.Tile t && t.advance4()==0 ? (t.width()+1)*4 : paint.advance4();
         var r = s.rect();

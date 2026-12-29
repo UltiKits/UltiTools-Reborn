@@ -12,6 +12,8 @@ final class MotionAssets {
 
     static void register(LayoutSprites sprites) {
         indicator(sprites, "motion/spinner");
+        indicator(sprites, "motion/scaled/spinner");
+        for (int i = 0; i < 5; i++) indicator(sprites, "motion/scaled/bar" + i);
         for (int i = 0; i < 8; i++) indicator(sprites, "motion/bar" + i);
         for (int i = 0; i <= 8; i++) {
             String name = "item/" + BASE + "fade" + i;
