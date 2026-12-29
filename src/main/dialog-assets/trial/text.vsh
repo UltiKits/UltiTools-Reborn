@@ -9,6 +9,8 @@ layout(location=2) out vec4 vertexColor;
 layout(location=3) out vec2 texCoord0;
 #ifdef IS_GUI
 #include <minecraft:globals.glsl>
+layout(location=4) out vec2 trialPoint;
+layout(location=5) flat out ivec2 trialOrigin;
 #elif !defined(IS_SEE_THROUGH)
 #include <minecraft:sample_lightmap.glsl>
 #include <minecraft:fog.glsl>
@@ -23,6 +25,11 @@ void main() {
     texCoord0 = UV0;
     vertexColor = Color;
 #ifdef IS_GUI
+    // The 240 x 132 glyph spans more than half a 256 x 256 font atlas
+    // in both axes. Round off the atlas UV inset before decoding its corners.
+    ivec2 uv = ivec2(round(UV0*256.0));
+    trialPoint = step(vec2(128.0),vec2(uv))*vec2(240,132);
+    trialOrigin = uv-ivec2(trialPoint);
     if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || !(GameTime<0.0)) return;
     float center = floor(ceil(2.0/ProjMat[0][0]-0.001)*0.5);
     float height = ceil(abs(2.0/ProjMat[1][1])-0.001);
