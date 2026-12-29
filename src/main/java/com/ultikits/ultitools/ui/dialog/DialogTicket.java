@@ -28,6 +28,7 @@ public final class DialogTicket {
     private long shownAt;
     private volatile LayoutHits hits;
     private boolean layout;
+    private Runnable release;
 
     private boolean formPage;
 
@@ -150,7 +151,6 @@ public final class DialogTicket {
     private record Callbacks(BiConsumer<ButtonRole, @Nullable DialogResponseView> answer,
                              Consumer<CloseCause> interruption) { }
 
-    private Runnable release;
     void releaseOnClose(Runnable callback) { release = callback; }
 
     /** Drops all references to the intent and callbacks, returning whether a screen still needs dismissal. */
