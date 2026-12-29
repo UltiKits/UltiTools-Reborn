@@ -32,10 +32,15 @@ import org.jetbrains.annotations.Nullable;
 public final class DatePicker<A> implements UiComponent<A> {
     private static final int PITCH = 15;
     private static final int HEADER = 30;
-    private final LocalDate cursor, today, selected, min, max;
+    private final LocalDate cursor;
+    private final LocalDate today;
+    private final LocalDate selected;
+    private final LocalDate min;
+    private final LocalDate max;
     private final DayOfWeek weekStart;
     private final Set<LocalDate> disabled;
-    private final Function<LocalDate, A> pick, browse;
+    private final Function<LocalDate, A> pick;
+    private final Function<LocalDate, A> browse;
 
     /** Defaults to Monday, all dates enabled, no today marker and no selection.
      * @since 7.15.0 */
@@ -48,8 +53,12 @@ public final class DatePicker<A> implements UiComponent<A> {
     @ApiStatus.Experimental
     public static final class Builder<A> {
         private final LocalDate cursor;
-        private final Function<LocalDate, A> pick, browse;
-        private LocalDate today, selected, min = LocalDate.MIN, max = LocalDate.MAX;
+        private final Function<LocalDate, A> pick;
+        private final Function<LocalDate, A> browse;
+        private LocalDate today;
+        private LocalDate selected;
+        private LocalDate min = LocalDate.MIN;
+        private LocalDate max = LocalDate.MAX;
         private DayOfWeek weekStart = DayOfWeek.MONDAY;
         private Set<LocalDate> disabled = Set.of();
 
@@ -111,8 +120,7 @@ public final class DatePicker<A> implements UiComponent<A> {
         return cursor.format(DateTimeFormatter.ofLocalizedPattern("yMMMM").withLocale(scope.locale()));
     }
 
-    private static String translated(BuildScope scope, String key, String fallback) {
-        MessageKey message = MessageKey.of("ultitools", "ui.date_picker." + key);
+    private static String translated(BuildScope scope, MessageKey message, String fallback) {
         String text = scope.plain(Text.of(message));
         return text.isBlank() || text.equals(message.translationKey()) ? fallback : text;
     }
@@ -145,9 +153,9 @@ public final class DatePicker<A> implements UiComponent<A> {
 
     private String describe(LocalDate date, BuildScope scope) {
         String name = date + " " + date.getDayOfWeek().getDisplayName(TextStyle.SHORT, scope.locale());
-        if (date.equals(today)) name += " " + translated(scope, "today", "Today");
-        if (date.equals(selected)) name += " " + translated(scope, "selected", "Selected");
-        if (!enabled(date)) name += " " + translated(scope, "unavailable", "Unavailable");
+        if (date.equals(today)) name += " " + translated(scope, MessageKey.of("ultitools", "ui.date_picker.today"), "Today");
+        if (date.equals(selected)) name += " " + translated(scope, MessageKey.of("ultitools", "ui.date_picker.selected"), "Selected");
+        if (!enabled(date)) name += " " + translated(scope, MessageKey.of("ultitools", "ui.date_picker.unavailable"), "Unavailable");
         return name;
     }
 
@@ -237,8 +245,8 @@ public final class DatePicker<A> implements UiComponent<A> {
     }
 
     private static String monthName(BuildScope scope, boolean back) {
-        return back ? translated(scope, "previous_month", "Previous month")
-                : translated(scope, "next_month", "Next month");
+        return back ? translated(scope, MessageKey.of("ultitools", "ui.date_picker.previous_month"), "Previous month")
+                : translated(scope, MessageKey.of("ultitools", "ui.date_picker.next_month"), "Next month");
     }
 
     private void jumps(List<Node<A>> rows, BuildScope scope, int months) {
@@ -246,9 +254,9 @@ public final class DatePicker<A> implements UiComponent<A> {
         long before = current - min.getLong(ChronoField.PROLEPTIC_MONTH);
         long after = max.getLong(ChronoField.PROLEPTIC_MONTH) - current;
         if (before > 0) rows.add(link(before < months ? min : cursor.minusMonths(months),
-                months == 1 ? monthName(scope, true) : translated(scope, "previous_year", "Previous year")));
+                months == 1 ? monthName(scope, true) : translated(scope, MessageKey.of("ultitools", "ui.date_picker.previous_year"), "Previous year")));
         if (after > 0) rows.add(link(after < months ? max : cursor.plusMonths(months),
-                months == 1 ? monthName(scope, false) : translated(scope, "next_year", "Next year")));
+                months == 1 ? monthName(scope, false) : translated(scope, MessageKey.of("ultitools", "ui.date_picker.next_year"), "Next year")));
     }
 
     private Node<A> link(LocalDate destination, String label) {
