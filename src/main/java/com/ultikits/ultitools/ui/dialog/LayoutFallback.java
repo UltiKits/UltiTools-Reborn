@@ -39,6 +39,39 @@ public final class LayoutFallback<A> {
 
     private record Entry<A>(Text text, A action, Text hint, String key) {}
 
+    private LayoutFallback(Theme theme) { declaredTheme = theme; }
+
+    static <A> DialogModel form(com.ultikits.ultitools.ui.layout.FormPage<A> root, DialogModel model,
+                                BuildScope scope, List<A> actions) {
+        var fallback = new LayoutFallback<A>(scope.theme());
+        var body = new ArrayList<Component>();
+        var buttons = new ArrayList<>(model.buttons());
+        fallback.visit(root.header(),scope);
+        for (var entry : fallback.entries) {
+            if (entry.action == null) body.add(scope.resolve().apply(entry.text));
+            else fallback.addButton(entry,null,buttons,scope,actions);
+        }
+        body.addAll(model.body());
+        for (var control : root.controls().entrySet()) {
+            fallback.entries.clear();
+            fallback.visit(control.getValue(),scope.withSize(278,20));
+            for (var entry : fallback.entries) {
+                if (entry.action == null) body.add(scope.resolve().apply(entry.text));
+                else fallback.addButton(entry,"below/" + control.getKey(),buttons,scope,actions);
+            }
+        }
+        return new DialogModel(model.title(),body,model.inputs(),buttons,model.exit(),model.kind(),
+                model.escapeCloses(),model.icon(),model.summary(),model.status(),1,model.theme());
+    }
+
+    private void addButton(Entry<A> entry, String key, List<DialogModel.Button> buttons,
+                           BuildScope scope, List<A> actions) {
+        ButtonRole role = key == null ? new ButtonRole.Pick(actions.size()) : new ButtonRole.Control(actions.size(),key);
+        buttons.add(new DialogModel.Button(scope.resolve().apply(entry.text),
+                entry.hint == null ? null : scope.resolve().apply(entry.hint),role));
+        actions.add(entry.action);
+    }
+
     private LayoutFallback(Layout<A> layout, BuildScope scope, UiPage.Labels labels) {
         declaredTheme = layout.explicitTheme();
         path.add("root");

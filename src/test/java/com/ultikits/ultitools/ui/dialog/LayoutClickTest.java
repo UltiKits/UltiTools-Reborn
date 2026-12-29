@@ -340,6 +340,32 @@ class LayoutClickTest {
         return logger;
     }
 
+    @Test void frameworkCapacityWarnsOnceAndKeepsNativeInputs() {
+        var logger = packedLogger();
+        var fields = Form.builder(title);
+        for (int i=0;i<4;i++) fields.input(TextInput.builder("f"+i,title).build());
+        var layout = FormPage.of(fields.build(),r -> 1).build();
+        for (int i=0;i<2;i++) {
+            var frame = backend.prepare(session,layout,UiPage.Labels.DEFAULT);
+            assertThat(frame.drawing()).isNull();
+            assertThat(frame.model().inputs()).hasSize(4);
+        }
+        verify(logger).warning(matches(".*framework.*row 4.*33.*remaining 5.*"));
+    }
+
+    @Test void decoratedContentKeepsFormattingByUsingNativeText() {
+        var messages = mock(Messages.class);
+        var label = Component.text("former price").decorate(net.kyori.adventure.text.format.TextDecoration.STRIKETHROUGH);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(label);
+        backend = ClockedDialogs.create(messages,capture,mock(Logger.class),"Test",() -> now);
+        var layout = Layout.<Integer>builder(title).root(Node.text(title)).build();
+        assertThat(backend.prepare(session,layout,UiPage.Labels.DEFAULT).drawing()).isNull();
+        var form = Form.builder(title).input(TextInput.builder("note",title).build()).build();
+        var frame = backend.prepare(session,FormPage.of(form,r -> 1).build(),UiPage.Labels.DEFAULT);
+        assertThat(frame.drawing()).isNull();
+        assertThat(frame.model().inputs().getFirst().label()).isEqualTo(label);
+    }
+
     @Test void changingDimensionsReportOnlyTheFirstFailureOfEachPart() {
         var logger = packedLogger();
         var form = Form.builder(title).input(TextInput.builder("note",title).build()).build();

@@ -25,19 +25,19 @@ import org.jetbrains.annotations.Nullable;
  * A page root with a drawn header and one column of native inputs. Native buttons below the fields retain edits when the same {@link Form} instance is redrawn.
  * Clicking one removes input focus and scrolls long text to the end. Click the field to resume typing.
  * Edits typed after the last click cannot be recovered from its response. Navigation replaces the controls and discards unsaved edits.
- * The drawn page omits the form's body, status and summary. The ordinary form omits the
- * header and its navigation. Put essential instructions in both views.
+ * Both views include the form status, summary, body, header text and additional buttons.
+ * Forms exceeding the framework canvas open with scrolling native controls.
  * Supply server-localized labels. Client-side translations can appear as keys on the drawn page.
- * An explicit fallback applies only on first display. If a validation retry cannot be drawn,
+ * An explicit fallback applies on first display and button redraws. If a validation retry cannot be drawn,
  * the original form reopens with the submitted values and error.
- * With no header or rules, both appearances fit three labeled single-line fields (33 pixels each),
+ * With no introductory content or rules, both appearances fit three labeled single-line fields (33 pixels each),
  * or four toggles, sliders or choices. Fields of 2-3 lines use 38 pixels and longer fields use 56.
  * Hover Leave for shortened captions. Submit follows the fields. Both appearances share all controls.
  * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
  * header or validation scrolls when 56 + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
  * toggle exceeds 174. Examples include three text fields, four sliders or choices, four toggles,
  * or a toggle with one text field and two sliders.
- * At 204 pixels all supported panels fit.
+ * Additional buttons may require scrolling even at 204 pixels.
  * <pre>{@code
  * var note = TextInput.builder("note", Text.plain("Note")).build();
  * var form = Form.builder(Text.plain("Order")).input(note)
@@ -128,6 +128,9 @@ public final class FormPage<A> implements UiComponent<A> {
         }
         Style style = faceStyle(index,part,state);
         var source = local != null && local.renders(part) ? local : parts;
+        if (part == FormPart.SUBMIT) return source.button(scope,part,state,style,content,form.submit());
+        if (part == FormPart.TOGGLE && scope.theme().styles(TogglePart.class))
+            content = themedToggle(scope,index,state,content);
         var body = part == FormPart.LABEL ? content : Node.align(
                 Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),Node.Alignment.CENTER,content);
         return source.node(scope,part,state,style,body);
@@ -139,8 +142,18 @@ public final class FormPage<A> implements UiComponent<A> {
         return new State(field,option,value);
     }
 
+    private Node<A> themedToggle(BuildScope scope, int index, State state, Node<A> content) {
+        // The native control owns the action. A null result leaves the themed face unbound.
+        var toggle = Controls.<A>toggle(form.inputs().get(index).label(),state.on(),_ -> null);
+        if (content instanceof Node.Flow<A> row &&
+                (parts.custom(scope.theme(),FormPart.LABEL) || fields.get(index).has(FormPart.LABEL))) {
+            toggle = toggle.render(TogglePart.LABEL,_ -> row.children().getFirst());
+        }
+        return toggle.build(scope);
+    }
+
     private Style faceStyle(int index, FormPart part, State state) {
-        Style base = parts.style(theme,part,state);
+        Style base = parts.style(theme,part,state,form.submit());
         return index < 0 ? base : fields.get(index).apply(part,state,base.toBuilder());
     }
 
@@ -230,18 +243,9 @@ public final class FormPage<A> implements UiComponent<A> {
         error = message;
         top = builder.noTitle ? 0 : FontSize.TITLE.pixels() + 4;
         checkHeader(header);
-        int y = top + firstRow();
-        int row = 0;
-        for (var field : form.inputs()) {
-            row++;
-            int height = height(field);
-            if (y + height > Layout.contentHeight()) {
-                throw new IllegalArgumentException("Field " + field.key() + " (row " + row + ") needs "
-                        + height + " pixels, remaining " + Math.max(0, Layout.contentHeight() - y));
-            }
-            y += height + GAP;
-        }
     }
+
+    @ApiStatus.Internal public Node<A> header() { return header; }
 
     private FormPage(FormPage<A> source, Text message) {
         theme = source.theme;
@@ -356,10 +360,23 @@ public final class FormPage<A> implements UiComponent<A> {
         return HEIGHT;
     }
 
+    private Node<A> introduction(BuildScope scope) {
+        var lines = new ArrayList<Node<A>>();
+        if (error == null && form.status() != null)
+            lines.add(Node.<A>text(form.status()).color(scope.theme().warning()));
+        if (form.summary() != null) lines.add(Node.<A>text(form.summary()).color(scope.theme().muted()));
+        for (var line : form.body()) lines.add(Node.text(line));
+        if (lines.isEmpty() && form.icon() == null) return null;
+        Node<A> intro = lines.isEmpty() ? Node.space(0,0) : Node.column(2,lines);
+        if (form.icon() == null) return intro;
+        var icon = Node.<A>box(Style.builder().marginTop(3).build(), Node.icon(form.icon(),8));
+        return Node.row(4,icon,Node.flexible(intro)).crossAxis(Node.Alignment.START);
+    }
+
     // A whole number of body lines, followed by the native gap. Reserve a line for validation.
-    private int firstRow() {
+    private int firstRow(int introHeight) {
         // The plate advances 151 pixels. A second, wider line prevents client reflow.
-        return Math.max(2, Math.ceilDiv(top + headerHeight, LINE) + (form.hasRules() || error != null ? 1 : 0)) * LINE + GAP - top;
+        return Math.max(2, Math.ceilDiv(top + introHeight, LINE) + (form.hasRules() || error != null ? 1 : 0)) * LINE + GAP - top;
     }
 
     /** @since 7.15.0 */
@@ -372,7 +389,13 @@ public final class FormPage<A> implements UiComponent<A> {
         if (headerHeight > 0) {
             layers.add(Node.at(0, 0, Node.box(Style.builder().width(width).height(headerHeight).build(), header)));
         }
-        int y = firstRow();
+        int introHeight = headerHeight;
+        var intro = introduction(scope);
+        if (intro != null) {
+            layers.add(Node.at(0,headerHeight,intro));
+            introHeight += Drawing.record(intro,scope,Layout.contentHeight()).height();
+        }
+        int y = firstRow(introHeight);
         if (error != null) {
             layers.add(Node.at(0, y - GAP - LINE, Node.box(Style.builder().width(width).height(LINE).build(),
                     Node.<A>text(error).size(FontSize.BODY).color(scope.theme().danger()).bold(false))));
@@ -380,6 +403,10 @@ public final class FormPage<A> implements UiComponent<A> {
         for (int i=0; i<form.inputs().size(); i++) {
             var input = form.inputs().get(i);
             int height = height(input);
+            int remaining = Math.max(0,Layout.contentHeight() - top - y);
+            if (height > remaining)
+                throw new IllegalArgumentException("FormPage framework canvas limit: Field " + input.key()
+                        + " (row " + (i+1) + ") needs " + height + " pixels, remaining " + remaining);
             int w = width-10;
             if (input instanceof SliderInput || input instanceof TextInput) w = width(i);
             layers.add(Node.at((width-w)/2, y, new Node.NativeControl<>(input, w, height)));
@@ -395,9 +422,12 @@ public final class FormPage<A> implements UiComponent<A> {
     public Node<A> buildPlain(BuildScope scope) {
         var nodes = new ArrayList<Node<A>>();
         if (error != null) nodes.add(Node.text(error));
+        else if (form.status() != null) nodes.add(Node.text(form.status()));
+        if (form.summary() != null) nodes.add(Node.text(form.summary()));
         if (headerHeight > 0) nodes.add(header);
         for (var line : form.body()) nodes.add(Node.text(line));
         for (var input : form.inputs()) nodes.add(new Node.NativeControl<>(input, scope.width(), height(input)));
+        nodes.addAll(controls.values());
         return Node.column(GAP, nodes);
     }
 
@@ -423,7 +453,7 @@ public final class FormPage<A> implements UiComponent<A> {
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.
          * Build a fresh form for each record, even when sharing field constants. Only Submit validates the form.
-         * The ordinary form omits these buttons. Supply a fallback if they are essential.
+         * Both presentations return the current draft with these buttons.
          * @since 7.15.0
          */
         @ApiStatus.Experimental
@@ -481,7 +511,7 @@ public final class FormPage<A> implements UiComponent<A> {
         /** Nonzero durations would push native inputs down by eleven pixels.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder<A> fadeIn(java.time.Duration duration) { layout.fadeIn(duration); return this; }
-        /** Vanilla lays out the entire body before inputs. Use below for a trailing action.
+        /** This version has no form footer. Use below(key, button) for a trailing action.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder<A> footer(Node<A> node) { layout.footer(node); return this; }
         /** @since 7.15.0 */

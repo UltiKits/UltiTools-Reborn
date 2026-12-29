@@ -49,7 +49,7 @@ class FormPageTest {
         fields.input(TextInput.builder("f4", title).build());
         for (var appearance : Layout.Appearance.values()) {
             var four = FormPage.of(fields.build(), r -> r).appearance(appearance);
-            assertTrue(assertThrows(IllegalArgumentException.class, four::build).getMessage().contains("f4 (row 4) needs 33"));
+            assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(four.build())).getMessage().contains("f4 (row 4) needs 33"));
         }
     }
 
@@ -61,7 +61,7 @@ class FormPageTest {
         assertEquals(List.of(28, 89), rows.stream().map(c -> c.rect().y()).toList());
         assertEquals(List.of(51, 69), rows.stream().map(c -> c.rect().height()).toList());
         var overflow = fields.input(note).build();
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> FormPage.of(overflow, r -> r).build())
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(FormPage.of(overflow, r -> r).build()))
                 .getMessage().contains("row 3"));
     }
 
@@ -114,6 +114,20 @@ class FormPageTest {
                     && r.y() + r.height() <= drawing.height() && drawing.height() <= Layout.contentHeight(), r::toString);
         }
         return drawing;
+    }
+
+    @Test void formMetadataPrecedesTheNativeFields() {
+        var info = Form.builder(title).status(title).summary(title).addBody(title).input(note).build();
+        var page = FormPage.of(info,r -> 1).header(Node.text(title),10).build();
+        assertEquals(5, draw(page).commands().stream().filter(DrawCommand.Line.class::isInstance).count());
+    }
+
+    @Test void buttonsInheritThemeBeforePageOverrides() {
+        var theme = Theme.LIGHT.toBuilder().style(ButtonPart.BODY,(s,_) -> s.fill(123).height(22)).build();
+        var page = FormPage.of(form,r -> 1).theme(theme).build();
+        assertEquals(123,page.parts().style(theme,LayoutPart.LEAVE,page.partState()).fill());
+        var root = (FormPage<Integer>)page.root();
+        assertNotNull(root.face(BuildScope.of(theme,108,scope.locale(),scope.measure(),scope.resolve()),-1,FormPart.SUBMIT,-1,Node.text(title)));
     }
 
     @Test void navigationRequiresConsent() {
@@ -170,7 +184,7 @@ class FormPageTest {
         var fields = Form.builder(title);
         for (int i = 1; i <= 5; i++) fields.input(ToggleInput.of("t" + i, title, false));
         for (var mode : Layout.Appearance.values())
-            assertThrows(IllegalArgumentException.class, () -> FormPage.of(fields.build(),r -> r).appearance(mode).build());
+            assertDoesNotThrow(() -> FormPage.of(fields.build(),r -> r).appearance(mode).build());
         var four = Form.builder(title);
         for (int i=0; i<4; i++) four.input(ToggleInput.of("b"+i,title,false));
         var panel = draw(FormPage.of(four.build(), r -> r).build());

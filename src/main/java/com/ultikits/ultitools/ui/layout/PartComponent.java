@@ -179,8 +179,9 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     private Style resolve(BuildScope scope, P part, S state, Style defaults, boolean graphic) {
         return checked(part.name(), () -> {
             var base = defaults.toBuilder();
-            if (formSlot && part == ButtonPart.BODY) base.height(20).radius(0);
+            if (formSlot && part == ButtonPart.BODY) base.radius(0);
             var style = Objects.requireNonNull(scope.theme().partStyle(part, base, state));
+            if (formSlot && part == ButtonPart.BODY) style.width(scope.width()).height(20);
             var change = styles.get(part);
             if (change == null) return style.build();
             var before = graphic ? style.build() : null;

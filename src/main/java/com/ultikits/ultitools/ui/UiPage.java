@@ -30,7 +30,7 @@ import org.jetbrains.annotations.ApiStatus;
  * Any other action or view error closes the page, warns the player and logs the owner.
  *
  * <p>Death, another framework screen, disconnect and owner unload end the session. World changes,
- * respawns and inventory opens interrupt only after the first page appears. Paper cannot report another plugin directly calling {@code Player.showDialog}.
+ * respawns and inventory opens interrupt only after the first page appears. The framework does not track other plugins calling {@code Player.showDialog}.
  * A later result may cover that dialog and a timeout may dismiss it.
  *
  * <p>For example, a counter can keep the same target across updates:

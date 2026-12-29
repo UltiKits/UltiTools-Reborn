@@ -22,6 +22,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class FormPageInputsTest {
     private final PlainTextComponentSerializer plain = PlainTextComponentSerializer.plainText();
 
+    @Test void toggleUsesSharedThemePartsForBothOptions() {
+        var seen = new java.util.HashSet<Boolean>();
+        var theme = Theme.DARK.toBuilder().style(TogglePart.TRACK,(s,state) -> {
+            seen.add(state.on());
+            return s.fill(123);
+        }).build();
+        assertNotNull(packed(Component.text("Name"), theme));
+        assertEquals(java.util.Set.of(false,true),seen);
+    }
+
     private DialogModel packed(Component label) { return packed(label,Theme.DARK); }
 
     private DialogModel packed(Component label, Theme theme) {

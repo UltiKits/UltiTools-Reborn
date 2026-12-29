@@ -119,7 +119,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         if (!active()) { return; }
         var root = formRoot(content);
         boolean unsupported = root != null && !dialogs.supports(root.form(), viewer);
-        if (showFallback(accepted, retry, prepared, root, unsupported)) return;
+        if (showFallback(accepted, retry, prepared, unsupported)) return;
         if (unsupported || (prepared == null && !dialogs.supports(content, viewer))) {
             requestClose(CloseReason.UNSUPPORTED);
             return;
@@ -140,7 +140,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         Consumer<V> answer = value -> dispatch(() -> runIfCurrent(current,
                 () -> validateAnswer(content, accepted, value, retry)));
         if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels, pageTheme.get());
-        else if (prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
+        else if (root == null && prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
                 callbacks(), retry, prepared.scope(), labels);
         else if (root != null) dialogs.layout(this, prepared, exit, answer, callbacks(),
                 values -> dispatch(() -> runIfCurrent(current, () -> validate(root.form(), values,
@@ -155,17 +155,12 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     }
 
     private <V> boolean showFallback(Consumer<? super V> accepted, Retry retry,
-                                     DialogBackend.Prepared<V> prepared, FormPage<V> root, boolean unsupported) {
+                                     DialogBackend.Prepared<V> prepared, boolean unsupported) {
         // Retry values belong to the original fields, never to an alternative intent.
-        if (retry == null && prepared != null && (prepared.drawing() == null || unsupported)
+        if ((retry == null || retry.error() == null) && prepared != null && (prepared.drawing() == null || unsupported)
                 && prepared.layout().fallback() != null) {
             var alternative = prepared.layout().fallback();
             frame(alternative, accepted, null);
-            return true;
-        }
-        if (root != null && prepared.drawing() == null) {
-            root.plain((form, submit) -> frame(form, submit, retry == null ? new Retry(null,null,root)
-                    : new Retry(retry.values(),retry.error(),root)), accepted);
             return true;
         }
         return false;

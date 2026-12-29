@@ -165,9 +165,9 @@ public final class LayoutRenderer {
         var parts = layout.parts();
         if (!parts.custom(scope.theme(),LayoutPart.LEAVE)) return leave(label,scope);
         var text = Text.literal(label);
-        var style = parts.style(scope.theme(),LayoutPart.LEAVE,layout.partState());
-        var face = parts.node(scope.withSize(108,20),LayoutPart.LEAVE,layout.partState(),style,
-                Node.align(Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),Node.Alignment.CENTER,Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS)));
+        var style = parts.style(scope.theme(),LayoutPart.LEAVE,layout.partState(),text);
+        var face = parts.button(scope.withSize(108,20),LayoutPart.LEAVE,layout.partState(),style,
+                Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS),text);
         return face(face,scope,108,20,LayoutPart.LEAVE);
     }
 

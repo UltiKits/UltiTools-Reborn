@@ -27,6 +27,19 @@ class PagePartsTest {
                 + (page.exit()==null ? "" : json.serialize(page.exit().label()));
     }
 
+    @Test void sharedButtonRenderersRunBeforeSpecificPageOverrides() {
+        var seen = new java.util.ArrayList<String>();
+        var theme = Theme.LIGHT.toBuilder().style(ButtonPart.BODY,(s,_) -> s.width(200).height(24))
+                .render(ButtonPart.BODY,c -> { seen.add("shared"); return c.content(); }).build();
+        var page = FormPage.of(form,r -> "save").theme(theme)
+                .render(LayoutPart.LEAVE,c -> { seen.add("leave"); return c.content(); })
+                .render(FormPart.SUBMIT,c -> { seen.add("submit"); return c.content(); }).build();
+        assertFalse(render(page).isEmpty());
+        assertEquals(4,seen.size());
+        assertEquals("shared",seen.get(seen.indexOf("submit")-1));
+        assertEquals("shared",seen.get(seen.indexOf("leave")-1));
+    }
+
     @Test void panelOutput() throws Exception {
         for (var layout : java.util.List.of(Layout.<String>builder(title).root(Node.text(title)).build(),
                 FormPage.of(form,r -> "save").build())) {

@@ -1050,8 +1050,8 @@ color to make the line less noticeable.
 Both form appearances support background images and transparent gaps. Native controls,
 including the masks around their corners, remain opaque. A nonzero fade requires a plate.
 Forms reject a nonzero fade because the overlay item is drawn before native fields and cannot cover them.
-Vanilla places all body content before inputs. Use `header` for instructions and
-`below` for actions after Submit. A form footer fails at build time.
+This version of FormPage has no footer. Use `header` for instructions and
+`below(key, button)` for actions after Submit.
 
 As of 7.15.0, module authors and connected external plugins can use experimental
 `Shape` builders for layout decorations and `BuildScope.prefix` for styled text.
@@ -1082,7 +1082,9 @@ Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
 `LayoutPart.PLATE` accepts fill, border, borderWidth, radii of 0 to 7 pixels (to cover the focus outline) and shadow. Oversized
 components report their path and the required and available space. Colors use 0xRRGGBB.
-Labels retain color and bold, ignore other formatting and show truncated lines on hover.
+Drawn labels retain color and bold and show truncated lines on hover. Pages and forms
+use native presentation for italic, underlined or struck-through text to preserve its meaning.
+This version does not expose arbitrary opacity or replacement of the whole plate.
 For a 2 to 1 split use `Node.row(0, Node.fill(Node.<String>text(name)).weight(2), Node.fill(Node.<String>text(detail)))`.
 Specify the page action type on a factory when chaining options, as above.
 Automatic boxes expand within their size limits. Set `crossAxis(Node.Alignment.STRETCH)`
@@ -1225,32 +1227,36 @@ operation running. Deduplicate charges by business ID across retries and reopene
 Before the first page appears, world changes, respawns and inventory opens leave the queued
 request intact, as for single dialogs. Once shown, the framework discards late results
 after exit, death, world change, respawn, disconnect, inventory open,
-framework replacement, timeout or owner unload. As with single dialogs, it cannot observe another
+framework replacement, timeout or owner unload. As with single dialogs, the framework does not track another
 plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
 may dismiss it.
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
 `FormPage` for one column of text, toggles, sliders and single choices. The header and
-validation message share space with the inputs. A page holds up to three labeled single-line fields.
+validation message share space with the inputs. The framework canvas fits three labeled single-line fields without introductory content or rules.
 Both appearances accept multiline text at widths 106, 194 and 282. A limit of 2–3 lines
 uses a 38-pixel box and a higher limit uses 56 pixels. Existing text gets extra wrapping space and
 excess explicit line breaks prompt correction. Scroll manually if the fourth or sixth
 visual line is partly clipped. Without the controls pack, the panel keeps light text on a dark field.
-Construction reports the first field that exceeds the height limit. Without a
+The framework presets the panel width, the 108-pixel Submit and Leave widths and
+three widths each for text fields and sliders. Widened sliders still use white value text
+even with the controls pack. This version does not recolor it.
+On canvas overflow the framework warns once with the first overflowing field and available space. Without a
 compatible pack or when rendering exceeds the layout limits, the original form opens
-unless a fallback was supplied for the initial display. If a retry cannot be drawn, the original
+unless a fallback was supplied for first display or a button redraw. If a retry cannot be drawn, the original
 form retains the submitted values and validation error. Hover Leave for shortened labels.
 Only Submit validates the form. Each single-action panel button added with `below(key, node)`
 returns current edits. Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
 again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
-requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original
-`Form` for instructions needed without the pack. Existing forms and server settings need no changes.
+requires `allowDiscardOnNavigation()` because it loses unsaved edits. Both presentations include header text, status, summary and body. Existing forms and server settings need no changes.
 
 Submit sits inside the plate below the fields. Leave stays in the footer and
 Escape leaves without submitting. Without a
 header or rules, allow 56 pixels plus 43 per text field and 30 per slider, choice or toggle.
 Three text fields (185 pixels) or four toggles (176 pixels) scroll in a 174-pixel viewport.
-Each extra button below Submit adds another 30 pixels. Plain forms omit these buttons.
+Each extra button below Submit adds another 30 pixels. These buttons also return edits in native forms.
+Submit, Leave and additional buttons inherit `ButtonPart` before slot sizing.
+Switches inherit `TogglePart`. More specific page and field overrides take precedence.
 
 Use `style(part, callback)` and `render(part, callback)` on the form builder or theme.
 Pass the field as the first argument on the builder to override a single field.
