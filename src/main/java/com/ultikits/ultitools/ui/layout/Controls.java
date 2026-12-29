@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.IntFunction;
+import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -53,8 +54,11 @@ public final class Controls {
     }
 
     private static <A> View<A> button(Text name, @Nullable A action, boolean primary) {
-        return (scope, plain) -> link(name, action, action != null,
-                cell(scope, plain, action != null, primary && action != null, name, true));
+        return (scope, plain) -> {
+            Text title = title(scope, name);
+            return link(title, action, action != null,
+                    cell(scope, plain, action != null, primary && action != null, title, true));
+        };
     }
 
     /** Horizontal tabs with a zero-based selected index.
@@ -81,12 +85,12 @@ public final class Controls {
         int last = Math.max(1, total);
         int current = Math.clamp(page, 1, last);
         return (View<A>) (scope, plain) -> {
-            String title = translated(scope, message("page"), "Page");
+            Text title = translated(scope, message("page"), "Page");
             Text counter = Text.plain(current + "/" + last);
             int digits = scope.width(counter, FontSize.BODY, false);
             int side = (scope.width() - digits - 8) / 2 - (plain ? 0 : 6);
-            Text left = Text.plain(translated(scope, message("previous_page"), "Previous"));
-            Text right = Text.plain(translated(scope, message("next_page"), "Next"));
+            Text left = translated(scope, message("previous_page"), "Previous");
+            Text right = translated(scope, message("next_page"), "Next");
             if (side < widest(scope, left, right)) {
                 left = Text.plain("<");
                 right = Text.plain(">");
@@ -114,7 +118,7 @@ public final class Controls {
         boolean enabled = action != null;
         check("stepper", value, min, max);
         return (View<A>) (scope, plain) -> {
-            String title = resolve(scope, name);
+            Text title = title(scope, name);
             String number = Integer.toString(value);
             Text left = Text.plain("-");
             Text right = Text.plain("+");
@@ -126,7 +130,7 @@ public final class Controls {
                     step(scope, plain, title, left, enabled && value > min, value - 1, action, false),
                     label(center, enabled ? scope.theme().text() : scope.theme().muted()),
                     step(scope, plain, title, right, enabled && value < max, value + 1, action, false));
-            return Node.column(2, label(name, scope.theme().text()), row);
+            return Node.column(2, label(title, scope.theme().text()), row);
         };
     }
 
@@ -142,12 +146,12 @@ public final class Controls {
             long count = (long) max - min + 1;
             int digits = Math.max(width(scope, min), width(scope, max));
             requireWidth(scope, count * (digits + (plain ? scope.width(Text.plain("[]"), FontSize.BODY, false) + 2 : 8)) - 2, "quantityBar");
-            String title = resolve(scope, name);
+            Text title = title(scope, name);
             List<Node<A>> cells = new ArrayList<>();
             for (int i = 0; i < count; i++) {
                 int n = min + i;
                 boolean selected = n == value;
-                Text target = Text.plain(title + " " + n);
+                Text target = numbered(scope, title, n);
                 String caption = selected && plain ? "[" + n + "]" : Integer.toString(n);
                 Node<A> cell = cell(scope, plain, enabled, selected, Text.plain(caption), false);
                 if (!plain) {
@@ -160,7 +164,7 @@ public final class Controls {
                 cells.add(Node.fill(link(target, enabled && !selected ? action.apply(n) : null,
                         enabled && !selected, cell)));
             }
-            return Node.column(2, label(name, scope.theme().text()), Node.row(2, cells));
+            return Node.column(2, label(title, scope.theme().text()), Node.row(2, cells));
         };
     }
 
@@ -197,8 +201,8 @@ public final class Controls {
             for (int i = 0; i < names.size(); i++) {
                 boolean current = i == selected;
                 boolean active = enabled && !current;
-                String title = resolve(scope, names.get(i));
-                Text caption = Text.plain(choicePrefix(scope, radio, current, plain) + title);
+                Text title = title(scope, names.get(i));
+                Text caption = prefix(scope, choicePrefix(scope, radio, current, plain), title);
                 Node<A> item = cell(scope, plain, enabled, current, caption, !radio);
                 Node<A> choice = link(caption, active ? action.apply(i) : null, active, item);
                 items.add(radio ? choice : Node.fill(choice));
@@ -213,15 +217,15 @@ public final class Controls {
         return current ? "(*) " : "( ) ";
     }
 
-    private static <A> Node<A> step(BuildScope scope, boolean plain, String title, Text symbol,
+    private static <A> Node<A> step(BuildScope scope, boolean plain, Text title, Text symbol,
                                      boolean active, int destination, IntFunction<A> action, boolean stretch) {
         Node<A> button = cell(scope, plain, active, false, symbol, stretch);
         if (!active) { return button; }
-        return link(Text.plain(title + " " + destination), action.apply(destination), true, button);
+        return link(numbered(scope, title, destination), action.apply(destination), true, button);
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {
-        if (toggle) { return translated(scope, message(value ? "switch_on" : "switch_off"), value ? "On" : "Off"); }
+        if (toggle) { return scope.plain(translated(scope, message(value ? "switch_on" : "switch_off"), value ? "On" : "Off")); }
         if (plain) { return status(scope, value); }
         return value ? "[x]" : "[ ]";
     }
@@ -231,9 +235,9 @@ public final class Controls {
         return (scope, plain) -> {
             requireWidth(scope, 36, toggle ? "toggle" : "checkbox");
             Theme theme = scope.theme();
-            String title = resolve(scope, name);
+            Text title = title(scope, name);
             String state = binaryState(scope, toggle, value, plain);
-            Text caption = Text.plain(state + " " + title);
+            Text caption = prefix(scope, state + " ", title);
             int ink = enabled ? theme.text() : theme.muted();
             Node<A> content;
             if (plain || !toggle) {
@@ -243,7 +247,7 @@ public final class Controls {
                 Node<A> slider = new Node.Stack<>(20, 10, List.of(
                         new Node.At<>(0, 0, block(20, 10, track)),
                         new Node.At<>(value ? 11 : 1, 1, block(8, 8, theme.surface()))));
-                content = Node.row(4, slider, Node.fill(label(name, ink)));
+                content = Node.row(4, slider, Node.fill(label(title, ink)));
             }
             return link(caption, enabled ? action.apply(!value) : null, enabled, content);
         };
@@ -274,25 +278,34 @@ public final class Controls {
     }
 
     private static <A> Node<A> link(Text name, A action, boolean active, Node<A> child) {
-        return active ? new Node.Target<>(name, Objects.requireNonNull(action, "action"), name, null, child) : child;
+        return active ? new Node.Target<>(name, Objects.requireNonNull(action, "action"), null, null, child) : child;
     }
 
     private static String status(BuildScope scope, boolean selected) {
-        return translated(scope, message(selected ? "selected" : "unselected"), selected ? "Selected" : "Unselected");
+        return scope.plain(translated(scope, message(selected ? "selected" : "unselected"), selected ? "Selected" : "Unselected"));
     }
 
-    private static String translated(BuildScope scope, Text text, String fallback) {
-        String result = scope.resolve().apply(text);
-        return result.isBlank() || text instanceof Text.Translated t && result.equals(t.key().toString()) ? fallback : result;
+    private static Text translated(BuildScope scope, Text text, String fallback) {
+        String result = scope.plain(text);
+        return result.isBlank() || text instanceof Text.Translated t && result.equals(t.key().toString())
+                ? Text.plain(fallback) : scope.singleLine(text);
     }
 
     private static Text message(String key) {
         return Text.of(MessageKey.of("ultitools", "ui." + key));
     }
 
-    private static String resolve(BuildScope scope, Text text) {
-        String title = scope.resolve().apply(text);
-        if (title.isBlank()) { throw new IllegalArgumentException("Empty control label"); }
+    private static Text numbered(BuildScope scope, Text title, int number) {
+        return Text.literal(Component.empty().append(scope.resolve().apply(title)).append(Component.text(" " + number)));
+    }
+
+    private static Text prefix(BuildScope scope, String prefix, Text title) {
+        return prefix.isEmpty() ? title : Text.literal(Component.text(prefix).append(scope.resolve().apply(title)));
+    }
+
+    private static Text title(BuildScope scope, Text text) {
+        Text title = scope.singleLine(text);
+        if (scope.plain(title).isBlank()) { throw new IllegalArgumentException("Empty control label"); }
         return title;
     }
 
