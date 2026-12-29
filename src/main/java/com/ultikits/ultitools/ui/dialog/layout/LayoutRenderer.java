@@ -41,15 +41,15 @@ public final class LayoutRenderer {
     }
 
     public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
-        return control(node, scope, actions, 278, actions != null);
+        return control(node, scope, actions, 278, 20, actions != null);
     }
 
-    private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, boolean outside) {
-        var style = com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(20);
+    private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, int height, boolean outside) {
+        var style = com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(height);
         if (outside) style.fill(scope.theme().surface()).border(scope.theme().border());
-        var slot = new Node.Stack<A>(288,20,List.of(new Node.At<>((288-width)/2,0,
+        var slot = new Node.Stack<A>(288,height,List.of(new Node.At<>((288-width)/2,0,
                 Node.box(style.build(),node))));
-        var drawing = Drawing.record(slot,scope,20);
+        var drawing = Drawing.record(slot,scope,height);
         if (actions != null) {
             if (drawing.actions().size() != 1) throw new Failure("control", "Expected one action per form button");
             actions.add(drawing.actions().getFirst());
@@ -156,7 +156,7 @@ public final class LayoutRenderer {
         LayoutRow.verify(rows);
         var title = title(layout,scope);
         leave = panelForm && layout.root() instanceof FormPage<?> root && root.leaveFace() != null
-                ? control(root.leaveFace(),scope,null,108,true) : leave(leave,scope);
+                ? control(root.leaveFace(),scope,null,108,20,true) : leave(leave,scope);
         var message = body.build();
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
         var totals = new HashMap<String,Long>();
@@ -224,13 +224,17 @@ public final class LayoutRenderer {
         }
         if (root.submitFace() != null) {
             band(row,-54,54,-6,16,fill);
-            row.put(0,control(root.submitFace(),scope,null,108,false),0);
+            // Rows -6 through 8 belong to the face. Padding begins at row 9.
+            Node<?> face = root.submitFace();
+            if (face instanceof Node.Label<?>)
+                face = new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
+            row.put(0,control(face,scope,null,108,15,false),0);
         } else {
             var tile = sprites.tile("leave/0",0);
             row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
+            // Restore the native rim only for the default face.
+            band(row,-54,54,8,1,0x000000);
         }
-        // The padding hides the native bottom rim. Restore its idle color on the last visible row.
-        band(row,-54,54,8,1,0x000000);
         band(row,-150,150,9,4,fill);
         band(row,-150,150,13,1,edge);
         if (root.submitFace() == null)
