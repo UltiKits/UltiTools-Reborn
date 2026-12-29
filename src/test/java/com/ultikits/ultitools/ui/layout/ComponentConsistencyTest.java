@@ -169,7 +169,7 @@ class ComponentConsistencyTest {
     @Test void optionalContentMayVaryAcrossRows() {
         var card = SelectCard.of(X,"a");
         var styled = SelectCard.list(List.of(card.detail(X), card)).style(SelectCardPart.DETAIL,(s,x) -> s.bold(true));
-        draw(styled);
+        assertEquals(List.of("a", "a"), draw(styled).actions());
         draw(card.detail(null).style(SelectCardPart.DETAIL,(s,x) -> s.bold(true)));
         draw(SelectCard.list(List.of(card)).style(SelectCardPart.LEADING,(s,x) -> s.padding(1)));
     }
@@ -177,7 +177,9 @@ class ComponentConsistencyTest {
     @Test void iconsAcceptSharedTypography() {
         var icon = Node.<String>icon(com.ultikits.ultitools.ui.UiIcon.head(new java.util.UUID(1,2)),16);
         var theme = S.theme().toBuilder().style(SelectCardPart.LEADING,(s,x) -> s.textColor(42)).build();
-        Drawing.record(SelectCard.of(X,"a").leading(icon), BuildScope.of(theme,S.width(),S.locale(),S.measure(),S.resolve()),180);
+        var drawing = Drawing.record(SelectCard.of(X,"a").leading(icon),
+                BuildScope.of(theme,S.width(),S.locale(),S.measure(),S.resolve()),180);
+        assertTrue(drawing.commands().stream().anyMatch(DrawCommand.Icon.class::isInstance));
     }
 
     @Test void disabledTargetsKeepExplicitHints() {
@@ -214,11 +216,14 @@ class ComponentConsistencyTest {
     }
 
     @Test void calendarIndexIsDayPosition() {
+        var days = new java.util.HashSet<Integer>();
         draw(DatePicker.<String>builder(LocalDate.of(2024,2,1),null,null).build()
                 .style(DatePickerPart.DAY,(s,x) -> {
+                    days.add(x.index());
                     assertEquals(x.data().getDayOfMonth()-1,x.index());
                     assertEquals(x.row(),x.week());
                     return s;
                 }));
+        assertEquals(29, days.size());
     }
 }

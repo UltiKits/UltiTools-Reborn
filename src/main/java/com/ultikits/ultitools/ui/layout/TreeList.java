@@ -208,9 +208,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
             if (scope.plain(label).isBlank()) {
                 throw new IllegalArgumentException("Empty TreeList label: " + entry.id());
             }
-            String prefix = (plain ? "[" + row.depth() + "] " : "") + (chosen ? "* " : "") + marker;
-            Text name = prefix.isEmpty() ? label
-                    : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
+            Text name = rowName(scope, plain, row.depth(), chosen, marker, label);
             if (plain) {
                 nodes.add(target(entry, name, entry.hint, Node.text(name)));
             } else {
@@ -220,6 +218,12 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
             }
         }
         return plain ? Node.column(0, nodes) : parts.arrangeItems(scope, true, nodes, () -> Node.column(0, nodes));
+    }
+
+    private static Text rowName(BuildScope scope, boolean plain, int depth, boolean chosen, String marker, Text label) {
+        String prefix = (plain ? "[" + depth + "] " : "") + (chosen ? "* " : "") + marker;
+        return prefix.isEmpty() ? label
+                : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
     }
 
     private Node<A> packedRow(BuildScope scope, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts,
