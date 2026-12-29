@@ -17,6 +17,22 @@ class LayoutRendererTest {
     private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,fonts,
             t -> Component.text(t == TITLE ? "Friends" : "汐 Иван John"));
 
+    @Test void fullPageGradientSkipsPixelsHiddenByBorder() {
+        for (boolean horizontal : List.of(false,true)) {
+            var style = Style.builder().border(0x101010);
+            if (horizontal) style.horizontalGradient(0x203040,0xffeedd);
+            else style.verticalGradient(0x203040,0xffeedd);
+            var layout = Layout.<Integer>builder(TITLE).appearance(Layout.Appearance.FULL)
+                    .root(Node.box(style.build(),new Node.Space<>(288,162))).build();
+            var drawing = Drawing.layout(layout,scope.locale(),fonts,scope.resolve());
+            var page = renderer.compile(layout,drawing,LayoutHits.of(drawing,18,null),scope,
+                    Component.text("Leave"),s -> fail(s));
+            int bytes = LayoutRenderer.bytes(page.body()) + LayoutRenderer.bytes(page.title())
+                    + LayoutRenderer.bytes(page.actions().getFirst().label());
+            assertThat(bytes).isLessThanOrEqualTo(160*1024);
+        }
+    }
+
     @Test void realFontsAndSpritesWithLeaveAndOneVisibleToken() {
         for (var mode : Layout.Appearance.values()) {
             var button = new Node.Target<>(TITLE,1,TITLE,"same",Node.<Integer>text(Text.plain("friend")));

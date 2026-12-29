@@ -238,12 +238,8 @@ public final class LayoutRenderer {
     }
 
     private static boolean covered(Rect r, List<DrawCommand> later) {
-        for (var command : later) if (command instanceof Box b && b.fill()!=null) {
-            var box = b.rect();
-            int edge = Math.min(r.y()-box.y(),box.y()+box.height()-r.y()-r.height());
-            if (edge<0) continue;
-            int pad = LayoutPaint.pad(Math.min(b.radius(),Math.min(box.width(),box.height())/2),edge);
-            if (box.x()+pad <= r.x() && box.x()+box.width()-pad >= r.x()+r.width()) return true;
+        for (var command : later) {
+            if (command instanceof Box b && b.fill()!=null && LayoutPaint.covers(b,r)) return true;
         }
         return false;
     }

@@ -170,6 +170,87 @@ class LayoutRasterTest {
         return new Box(new Rect(x,y,w,h),color,null,0,false);
     }
 
+    private BufferedImage styled(Style style, int w, int h) {
+        var commands = Drawing.record(Node.box(style, new Node.Space<>(w,h)),scope,162).commands();
+        return render(commands);
+    }
+
+    private int rgb(BufferedImage page, int x, int y) {
+        return page.getRGB(16+x,10+y)&0xffffff;
+    }
+
+    @Test void styledBoundsAndIndependentCorners() {
+        var style = Style.builder().fill(INK).minWidth(32).maxWidth(32).minHeight(24).maxHeight(24)
+                .marginLeft(5).marginTop(6).marginBottom(3).marginRight(4)
+                .paddingTop(1).paddingLeft(3).paddingBottom(2).paddingRight(4)
+                .topLeftRadius(0).topRightRadius(4).bottomLeftRadius(8).bottomRightRadius(12)
+                .border(EDGE).borderWidth(3).build();
+        var page = styled(style, 1, 1);
+        for (int y=0; y<24; y++) for (int x=0; x<32; x++) {
+            int radius = y<12 ? (x<16 ? 0 : 4) : (x<16 ? 8 : 12);
+            int dy = Math.min(y,23-y), dx = Math.min(x,31-x);
+            int inset = LayoutPaint.pad(radius,dy);
+            int actual = rgb(page,5+x,6+y);
+            if (dx<inset) assertEquals(Theme.LIGHT.background(),actual);
+            else if (dx<inset+3 || dy<3) assertEquals(EDGE,actual);
+            else if (dx>=12) assertEquals(INK,actual);
+        }
+        assertEquals(Theme.LIGHT.background(),rgb(page,4,6));
+        assertEquals(Theme.LIGHT.background(),rgb(page,37,6));
+        var padded = Drawing.record(Node.box(style, Node.box(Style.builder().fill(0).build(),
+                new Node.Space<>(25,21))),scope,162);
+        var inner = render(padded.commands());
+        assertEquals(0,rgb(inner,8,7));
+        assertEquals(0,rgb(inner,32,27));
+        assertEquals(EDGE,rgb(inner,8,28));
+        assertEquals(EDGE,rgb(inner,7,7));
+    }
+
+    @Test void offsetsAndGradientsKeepTheirDirectionAndEndpoints() {
+        var b = Style.builder().margin(5).shadowColor(EDGE).shadowOffsetX(-3).shadowOffsetY(2);
+        var horizontal = styled(b.horizontalGradient(0x00ff00,0xff00ff).build(),9,9);
+        var vertical = styled(b.verticalGradient(0x00ff00,0xff00ff).build(),9,9);
+        for (int i=5; i<14; i++) {
+            assertEquals(0x00ff00,rgb(horizontal,5,i));
+            assertEquals(0xff00ff,rgb(horizontal,13,i));
+            assertEquals(0x808080,rgb(horizontal,9,i));
+            assertEquals(0x00ff00,rgb(vertical,i,5));
+            assertEquals(0xff00ff,rgb(vertical,i,13));
+            assertEquals(0x808080,rgb(vertical,i,9));
+        }
+        assertEquals(EDGE,rgb(horizontal,2,7));
+        assertEquals(EDGE,rgb(vertical,10,15));
+        assertEquals(Theme.LIGHT.background(),rgb(vertical,11,15));
+        assertEquals(Theme.LIGHT.background(),rgb(horizontal,2,6));
+        var clipped = styled(b.margin(0).shadowOffsetY(-3).build(),288,162);
+        assertEquals(0x00ff00,rgb(clipped,0,0));
+        assertEquals(0xff00ff,rgb(clipped,287,161));
+    }
+
+    @Test void gradientsLeaveExactlyTheSameOutlineAsASolidFill() {
+        for (int stroke : List.of(0,1,3,12,Integer.MAX_VALUE)) {
+            var b = Style.builder().topLeftRadius(11).topRightRadius(3).bottomRightRadius(0)
+                    .bottomLeftRadius(7).border(EDGE).borderWidth(stroke);
+            var solid = styled(b.fill(INK).build(),33,23);
+            var down = styled(b.verticalGradient(0,0x00ff00).build(),33,23);
+            var across = styled(b.horizontalGradient(0,0x00ff00).build(),33,23);
+            for (int y=0; y<23; y++) for (int x=0; x<33; x++) {
+                int color = rgb(solid,x,y);
+                assertEquals(color==INK ? (255*y+11)/22*256 : color,rgb(down,x,y));
+                assertEquals(color==INK ? (255*x+16)/32*256 : color,rgb(across,x,y));
+            }
+        }
+    }
+
+    @Test void onlyOpaqueCornersHideEarlierInk() {
+        var cover = new Box(new Rect(0,7,24,24),Style.builder().fill(PAPER).topRightRadius(12).build());
+        var marker = new Rect(23,7,1,1);
+        assertFalse(LayoutPaint.covers(cover,marker));
+        assertTrue(LayoutPaint.covers(cover,new Rect(0,7,1,1)));
+        var page = render(List.of(new Sprite("solid/1x1",marker,INK),cover));
+        assertEquals(INK,rgb(page,23,7));
+    }
+
     @Test void panelOutlineCoversFocusWithTransparentCornersAndNoSeam() {
         for (var theme : List.of(Theme.LIGHT,Theme.DARK)) {
             var panel = Layout.<Integer>builder(layout.title()).root(layout.root()).theme(theme).build();

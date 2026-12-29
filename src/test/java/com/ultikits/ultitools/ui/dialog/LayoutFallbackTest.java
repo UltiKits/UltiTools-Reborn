@@ -18,6 +18,14 @@ class LayoutFallbackTest {
     private final BuildScope scope = new BuildScope(Theme.LIGHT, 288, Locale.CHINESE,
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
 
+    @Test void plainPageIgnoresBoxDecorationAndConstraints() {
+        var style = Style.builder().minWidth(288).margin(4).paddingLeft(5)
+                .verticalGradient(1,2).border(4).borderWidth(3).shadowColor(5).topRightRadius(4).build();
+        var layout = Layout.<String>builder(title).root(Node.box(style, Node.button(title,"go"))).build();
+        var page = (Choice<?>) LayoutFallback.pages(layout, scope).getFirst();
+        assertEquals(title, page.options().getFirst().label());
+    }
+
     @Test void plainBuildIncludesFooterInOrderAndSkipsImages() {
         UiComponent<String> custom = new UiComponent<>() {
             @Override public Node<String> build(BuildScope unused) { throw new AssertionError(); }
