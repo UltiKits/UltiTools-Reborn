@@ -26,6 +26,24 @@ class PanelToggleTest {
         new TestTime(server).advanceTicks(4);
         return viewer;
     }
+    @Test void multilineDraftAndSubmission(ServerMock server, TestDialogs dialogs) {
+        var viewer = server.addPlayer();
+        var note = TextInput.builder("note", Text.plain("Note")).maxLines(6).build();
+        var form = Form.builder(Text.plain("Post")).input(note).input(gift).build();
+        UiPage.of(0).view(i -> FormPage.of(form, r -> r.get(note))
+                .below("add", Node.button(Text.plain("Add"), "add")).build())
+                .on((i, a) -> { answers.add(a); return UiPage.next(i + 1); }).show(ui, viewer);
+        var time = new TestTime(server);
+        time.advanceTicks(20);
+        var values = Map.of("note", "first\nsecond", "gift", true);
+        dialogs.clickKey(viewer, "add", values);
+        time.advanceTicks(20);
+        assertThat(dialogs.current(viewer).orElseThrow().values()).containsEntry("note", "first\nsecond");
+        dialogs.submit(viewer, values);
+        time.advanceTicks(4);
+        assertThat(answers).containsExactly("add", "first\nsecond");
+    }
+
     @Test void belowCarriesBooleanOnRedraw(ServerMock server, TestDialogs dialogs) {
         var viewer = server.addPlayer();
         var form = Form.builder(Text.plain("Order")).input(gift).build();

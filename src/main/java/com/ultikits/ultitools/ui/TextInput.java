@@ -42,10 +42,9 @@ public final class TextInput implements FormInput<String> {
     /** Maximum length, 1..{@value #MAX_LENGTH}; default 32. */
     public int maxLength() { return maxLength; }
     /**
-     * 1 for single-line; more for a multi-line box. The client counts the lines it displays, and it wraps text at
-     * the width of the box (about 200 pixels). It accepts no more typing once the lines are full, even below
-     * {@link #maxLength()}, and shows an empty box if the initial text needs more lines. Allow one line for about
-     * every 20 characters of {@link #maxLength()}.
+     * One for single-line input. For multiline input, the client counts wrapped lines too.
+     * To preserve prefilled text at any font or width, the client limit may increase to the
+     * initial length plus one. Extra explicit line breaks prompt a correction on submission.
      */
     public int maxLines() { return maxLines; }
 

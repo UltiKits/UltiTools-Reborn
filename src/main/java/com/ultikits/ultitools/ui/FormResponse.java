@@ -33,6 +33,13 @@ public interface FormResponse {
      * @throws IllegalArgumentException if a handle is missing or foreign, or a value fails its input's check
      */
     static FormResponse of(Form form, Map<FormInput<?>, ?> values) {
+        return decode(form,values,false);
+    }
+
+    /** Page drafts can be corrected before the application receives them.
+     * @since 7.15.0 */
+    @ApiStatus.Internal
+    static FormResponse decode(Form form, Map<FormInput<?>, ?> values, boolean draft) {
         Objects.requireNonNull(form, "form");
         Objects.requireNonNull(values, "values");
         Map<FormInput<?>, Object> copy = new IdentityHashMap<>();
@@ -45,7 +52,7 @@ public interface FormResponse {
             if (!copy.containsKey(input)) {
                 throw new IllegalArgumentException("Missing or incorrectly typed value for input: " + input.key());
             }
-            copy.put(input, checkedValue(input, copy.get(input)));
+            copy.put(input, checkedValue(input, copy.get(input),draft));
         }
         return new FormResponse() {
             @Override
@@ -62,10 +69,10 @@ public interface FormResponse {
         };
     }
 
-    private static Object checkedValue(FormInput<?> input, Object value) {
+    private static Object checkedValue(FormInput<?> input, Object value, boolean draft) {
         boolean valid = switch (input) {
             case TextInput text -> value instanceof String string && string.length() <= text.maxLength()
-                    && string.chars().filter(c -> c == '\n').count() <= text.maxLines() - 1;
+                    && ((draft && text.maxLines()>1) || string.chars().filter(c -> c == '\n').count() <= text.maxLines() - 1);
             case ToggleInput ignored -> value instanceof Boolean;
             case SliderInput ignored -> value instanceof Double number && Double.isFinite(number);
             case ChoiceInput<?> choice -> choice.options().stream().anyMatch(option -> option.value().equals(value));

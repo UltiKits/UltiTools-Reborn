@@ -27,6 +27,39 @@ class LayoutPackTest {
         }
     }
 
+    @Test void controlSheetsPreserveEveryCornerAndStretchOnlyTheMiddle() throws IOException {
+        var original = ImageIO.read(new ByteArrayInputStream(asset("control-caps.png")));
+        var masks = ImageIO.read(new ByteArrayInputStream(asset("control-masks.png")));
+        for (int[] spec : new int[][]{{20,30,36,60,66,90,96},{38,48,54,78,84,114},{56,66,72,102,132}}) {
+            int height = spec[0];
+            for (int i=1; i<spec.length; i++) {
+                String suffix = height+"_"+spec[i]+".png";
+                var caps = ImageIO.read(new ByteArrayInputStream(asset("control-caps"+suffix)));
+                var strips = ImageIO.read(new ByteArrayInputStream(asset("control-masks"+suffix)));
+                assertEquals(spec[i]+7,caps.getHeight());
+                assertEquals(caps.getHeight(),strips.getHeight());
+                for (int y=0; y<caps.getHeight(); y++) {
+                    int source = y<10 ? y : y<height-10 ? 9 : y-height+20;
+                    for (int x=0; x<486; x++) {
+                        int radius = x/54;
+                        int cell = radius<4 ? radius/2 : radius-2;
+                        assertEquals(original.getRGB(x,source),caps.getRGB(cell*54+x%54,y));
+                    }
+                    if (height==20) {
+                        for (int x=0; x<440; x++) assertEquals(masks.getRGB(x,y),strips.getRGB(x,y));
+                    } else {
+                        for (int x=0; x<88; x++) {
+                            assertEquals(masks.getRGB(220+x,source),strips.getRGB(x%22,y));
+                            assertEquals(masks.getRGB(330+x,source),strips.getRGB(22+x%22,y));
+                        }
+                        int end = height+(spec[i]==height+10 ? 14 : 10);
+                        assertEquals(y>=height && y<end ? 255 : 0,strips.getRGB(65,y)>>>24);
+                    }
+                }
+            }
+        }
+    }
+
     private static String hash(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }

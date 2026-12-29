@@ -151,7 +151,7 @@ public final class DialogBackend implements UiBackend {
         String owner = ownerNames.apply(session);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
-            var result = answers.read(content, role, response, owner);
+            var result = answers.read(content, role, response, owner,false,true);
             if (result.isCompleted()) {
                 // As in DialogTicket.report, the decoder validates against this exact typed intent.
                 @SuppressWarnings("unchecked") A value = (A) result.value();
@@ -301,7 +301,7 @@ public final class DialogBackend implements UiBackend {
                 (role, response) -> {
                     if (role instanceof ButtonRole.Pick pick) answer.accept(frame.drawing.actions().get(pick.index()));
                     else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
-                        var result = answers.read(root.form(), new ButtonRole.Submit(), response, ownerNames.apply(session), frame.layout.appearance()==Layout.Appearance.PANEL);
+                        var result = answers.read(root.form(), new ButtonRole.Submit(), response, ownerNames.apply(session), frame.layout.appearance()==Layout.Appearance.PANEL,true);
                         if (result.isCompleted() && role instanceof ButtonRole.Control button) {
                             retain.accept((FormResponse) result.value());
                             answer.accept(frame.controls.get(button.index()));

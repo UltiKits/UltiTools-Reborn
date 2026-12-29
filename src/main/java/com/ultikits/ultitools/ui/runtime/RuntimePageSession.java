@@ -62,7 +62,8 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     static <R> RuntimeSession<R> single(RuntimeUiService service, Player viewer, UiIntent<R> intent,
                                         RuntimeGridSession asker) {
-        return intent instanceof Form form && form.hasRules()
+        return intent instanceof Form form && (form.hasRules() || form.inputs().stream()
+                .anyMatch(i -> i instanceof com.ultikits.ultitools.ui.TextInput t && t.maxLines()>1 && t.initial().length()>=t.maxLines()))
                 ? new RuntimePageSession<>(service, viewer, intent, asker, null, null)
                 : new RuntimeSession<>(service, viewer, intent, asker);
     }
@@ -119,7 +120,8 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
             return;
         }
         if (root != null && prepared.drawing() == null) {
-            root.plain((form, submit) -> frame(form, submit, retry), accepted);
+            root.plain((form, submit) -> frame(form, submit, retry == null ? new Retry(null,null,root)
+                    : new Retry(retry.values(),retry.error(),root)), accepted);
             return;
         }
         if (unsupported || (prepared == null && !dialogs.supports(content, viewer))) {
@@ -135,7 +137,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         advance();
         long current = generation;
         Consumer<V> answer = value -> dispatch(() -> runIfCurrent(current,
-                () -> validateAnswer(content, accepted, value)));
+                () -> validateAnswer(content, accepted, value, retry)));
         if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels);
         else if (prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
                 callbacks(), retry, prepared.scope(), labels);
@@ -147,9 +149,10 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
     }
 
-    private <V> void validateAnswer(UiIntent<V> content, Consumer<? super V> accepted, V answer) {
+    private <V> void validateAnswer(UiIntent<V> content, Consumer<? super V> accepted, V answer, Retry previous) {
         if (content instanceof Form form && answer instanceof FormResponse response) {
-            validate(form, response, next -> frame(content, accepted, next), () -> accepted.accept(answer));
+            validate(form, response, next -> frame(content, accepted, previous == null ? next
+                    : new Retry(next.values(),next.error(),previous.source())), () -> accepted.accept(answer));
         } else accepted.accept(answer);
     }
 

@@ -84,8 +84,11 @@ final class FormPageInputs {
         int center = text ? root.width(index)/2 : 0;
         for (int i=index-1; i>=0; i--, delta+=30) {
             var input = root.form().inputs().get(i);
-            if (input instanceof com.ultikits.ultitools.ui.TextInput)
-                skin.previousText(delta,center,root,i);
+            if (input instanceof com.ultikits.ultitools.ui.TextInput field) {
+                int height = FormPage.boxHeight(field.maxLines());
+                skin.previousText(delta + height - 20,center,root,i,height);
+                break;
+            }
             if (!(input instanceof com.ultikits.ultitools.ui.SliderInput)) break;
             skin.previousSlider(delta,center,root.track(i,theme.accent()),root.width(i));
         }

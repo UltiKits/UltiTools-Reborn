@@ -27,13 +27,17 @@ import org.jetbrains.annotations.Nullable;
  * Supply server-localized labels. Client-side translations can appear as keys on the drawn page.
  * An explicit fallback applies only on first display. If a validation retry cannot be drawn,
  * the original form reopens with the submitted values and error.
- * With no header or rules, both appearances fit three labeled text fields (33 pixels each),
+ * With no header or rules, both appearances fit three labeled single-line fields (33 pixels each),
  * or four toggles (five in full mode). Both appearances fit four sliders or choices.
+ * Panel text fields with 2-3 allowed lines use a 38-pixel box (three visible lines).
+ * Four or more use 56 pixels (five visible lines). The client wraps at the chosen width
+ * and may clip the fourth or sixth visual line until you scroll manually. Its scrollbar, cursor and input font remain native.
+ * Full mode supports single-line fields only.
  * Panel labels retain colors and bold weight. Full mode uses regular weight.
  * In panel mode hover Leave and in full mode hover Submit for the full text of shortened labels. In panel mode Submit follows the
  * fields inside the panel and Leave stays in the footer. Full mode keeps both in the footer.
  * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
- * header or validation scrolls when 56 + 43 per text field + 30 per slider, choice or
+ * header or validation scrolls when 56 + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
  * toggle exceeds 174. Examples include three text fields, four sliders or choices, four toggles,
  * or a toggle with one text field and two sliders.
  * At 204 pixels all supported panels fit.
@@ -133,10 +137,8 @@ public final class FormPage<A> implements UiComponent<A> {
         int y = top + firstRow();
         int row = 0;
         for (var field : form.inputs()) {
-            if (!(field instanceof TextInput text && text.maxLines() == 1
-                    || field instanceof ToggleInput || field instanceof SliderInput || field instanceof ChoiceInput<?>)) {
-                throw new IllegalArgumentException("Field " + field.key() + " needs single-line text, toggle, slider or choice");
-            }
+            if (field instanceof TextInput text && text.maxLines() > 1 && builder.appearance == Layout.Appearance.FULL)
+                throw new IllegalArgumentException("Multiline field " + field.key() + " requires the panel appearance");
             row++;
             int height = height(field);
             if (y + height > Layout.CONTENT_HEIGHT) {
@@ -235,15 +237,23 @@ public final class FormPage<A> implements UiComponent<A> {
         }
     }
 
+    /** Native box height excluding the caption. Keep the interior a multiple of the 18-pixel sprite.
+     * @since 7.15.0 */
+    @ApiStatus.Internal
+    public static int boxHeight(int lines) {
+        if (lines == 1) return HEIGHT;
+        return lines <= 3 ? 38 : 56;
+    }
+
     private int height(FormInput<?> input) {
-        if (input instanceof TextInput) return LINE + 4 + HEIGHT;
+        if (input instanceof TextInput text) return LINE + 4 + boxHeight(text.maxLines());
         return top==0 && input instanceof ToggleInput ? CHECKBOX : HEIGHT;
     }
 
     // A whole number of body lines, followed by the native gap. Reserve a line for validation.
     private int firstRow() {
         // The plate advances 151 pixels. A second, wider line prevents client reflow.
-        return Math.max(2, Math.ceilDiv(top + headerHeight, LINE) + (form.hasRules() ? 1 : 0)) * LINE + GAP - top;
+        return Math.max(2, Math.ceilDiv(top + headerHeight, LINE) + (form.hasRules() || error != null ? 1 : 0)) * LINE + GAP - top;
     }
 
     /** @since 7.15.0 */

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
@@ -36,6 +37,11 @@ public final class Form implements UiIntent<FormResponse> {
     /** @since 7.15.0 */
     @ApiStatus.Internal @ApiStatus.Experimental
     public @Nullable Text firstError(FormResponse response) {
+        for (var input : inputs) {
+            if (input instanceof TextInput text && response.get(text).chars().filter(c -> c=='\n').count() >= text.maxLines())
+                return Text.of(MessageKey.of("ultitools", "ui.max_lines"),
+                        Arg.text("label", text.label()), Arg.number("n", text.maxLines()));
+        }
         for (Rule rule : rules) {
             if (!rule.valid.test(response)) { return rule.error; }
         }

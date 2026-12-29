@@ -26,7 +26,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     private final List<DialogModel> frames = new ArrayList<>();
     private final List<String> actions = new ArrayList<>();
     private final Text title = Text.plain("Note");
-    private final TextInput note = TextInput.builder("note", title).build();
+    private TextInput note = TextInput.builder("note", title).build();
     private final ToggleInput gift = ToggleInput.of("gift", title, false);
     private Player viewer;
     private RuntimeFixture fixture;
@@ -35,6 +35,19 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     private int mapped;
     private boolean full;
     private boolean repeat;
+
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void multilineRetryKeepsLineBreaks(boolean packed) {
+        note = TextInput.builder("note", title).maxLines(4).initial("公告\n" + "W".repeat(25)).build();
+        open(packed,false);
+        submit("a\nb\nc\nd\ne");
+        assertThat(mapped).isZero();
+        var retry = (DialogModel.Text) frames.getLast().inputs().getFirst();
+        assertThat(retry.initial()).isEqualTo("a\nb\nc\nd\ne");
+        assertThat(retry.maxLines()).isEqualTo(4);
+        submit("first\nsecond");
+        assertThat(actions).containsExactly("first\nsecondtrue");
+    }
 
     @Test void olderFrameCanRepeatAnActionButCannotOverwriteNewerText() {
         repeat = true;
@@ -150,6 +163,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
 
     @ParameterizedTest @ValueSource(booleans={true,false})
     void retryKeepsOriginalFieldsWhenDrawingBecomesUnavailable(boolean lostPack) {
+        note = TextInput.builder("note",title).maxLines(4).maxLength(256).build();
         var service = fixture.service("RetryOwner");
         var messages = mock(Messages.class);
         var error = Text.plain("Error");
@@ -164,10 +178,10 @@ class FormPageSessionTest implements DialogPresenter.Capture {
             return null;
         }).when(delivery).show(eq(viewer), any(), any());
         fixture.register(ClockedDialogs.create(messages, delivery, mock(Logger.class), service.owner(), () -> now));
-        var original = Form.builder(title).input(note).input(gift).check(note, s -> s.length() > 1, error).build();
+        var original = Form.builder(title).input(note).input(gift).check(note, s -> s.equals("ok"), error).build();
         UiIntent<?> alternative = lostPack ? Form.builder(title).input(TextInput.builder("other", title).build()).build()
                 : Choice.<String>builder(title).option("other", title).build();
-        var layout = FormPage.<Object>of(original, r -> r.get(note) + r.get(gift)).fallback(alternative).build();
+        var layout = FormPage.<Object>of(original, r -> r.get(note) + r.get(gift)).width(note,282).fallback(alternative).build();
         try (var paper = mockConstruction(PaperDialogPresenter.class, withSettings().defaultAnswer(call -> {
             if (call.getMethod().getName().equals("showFormPage"))
                 show(viewer, call.getArgument(1), call.getArgument(2));
@@ -181,11 +195,13 @@ class FormPageSessionTest implements DialogPresenter.Capture {
             assertThat(paper.constructed()).hasSize(1);
             assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
             if (lostPack) when(delivery.ready(viewer)).thenReturn(false);
-            submit("x");
+            String draft = "公告\n"+"W".repeat(202);
+            submit(draft);
             assertThat(frames).hasSize(2);
             var retry = frames.getLast();
             assertThat(retry.status()).isEqualTo(rendered);
-            assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo("x");
+            assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo(draft);
+            assertThat(((DialogModel.Text) retry.inputs().getFirst()).panelWidth()).isEqualTo(282);
             assertThat(((DialogModel.Toggle) retry.inputs().getLast()).initial()).isTrue();
             assertThat(actions).isEmpty();
             submit("ok");

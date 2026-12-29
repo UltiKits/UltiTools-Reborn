@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import com.ultikits.ultitools.ui.dialog.panel.PanelMotion;
 import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
@@ -197,12 +198,18 @@ public final class PaperDialogPresenter implements DialogPresenter {
         };
     }
 
-    private static TextDialogInput text(DialogModel.Text text, boolean packed) {
+    static TextDialogInput text(DialogModel.Text text, boolean packed) {
         TextDialogInput.Builder builder = DialogInput.text(text.key(), text.label())
                 .initial(text.initial()).maxLength(text.maxLength());
         if (packed) builder.width(text.panelWidth()).labelVisible(true);
         if (text.maxLines() > 1) {
-            builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), boxHeight(text)));
+            Integer height = packed ? Integer.valueOf(FormPage.boxHeight(text.maxLines())) : boxHeight(text);
+            if (!packed && text.panelWidth()!=278) builder.width(text.panelWidth());
+            // Each wrapped line consumes at least one character, except a trailing empty line.
+            int limit = Math.max(text.maxLines(), text.initial().length()+1);
+            if (height == null && limit > text.maxLines())
+                height = Math.min(LONG_TEXT_LINES,text.maxLines()) * LINE_HEIGHT + BOX_PADDING;
+            builder.multiline(TextDialogInput.MultilineOptions.create(limit, height));
         }
         return builder.build();
     }

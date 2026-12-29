@@ -42,7 +42,7 @@ class FormPageTest {
         var multi = TextInput.builder("multi", title).maxLines(2).build();
         var bad = Form.builder(title).input(multi).build();
         assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> FormPage.of(bad, r -> r).build()).getMessage().contains(multi.key()));
+                () -> FormPage.of(bad, r -> r).appearance(Layout.Appearance.FULL).build()).getMessage().contains(multi.key()));
         var fields = Form.builder(title);
         for (int i = 1; i <= 3; i++) fields.input(TextInput.builder("f" + i, title).build());
         assertEquals(147, draw(FormPage.of(fields.build(), r -> r).build()).height());
@@ -52,6 +52,18 @@ class FormPageTest {
             var four = FormPage.of(fields.build(), r -> r).appearance(appearance);
             assertTrue(assertThrows(IllegalArgumentException.class, four::build).getMessage().contains("f4 (row 4) needs 33"));
         }
+    }
+
+    @Test void panelUsesActualMultilineHeights() {
+        var shortBox = TextInput.builder("memo", title).maxLines(3).build();
+        var longBox = TextInput.builder("post", title).maxLines(4).build();
+        var fields = Form.builder(title).input(shortBox).input(longBox);
+        var rows = controls(draw(FormPage.of(fields.build(), r -> r).build()));
+        assertEquals(List.of(28, 89), rows.stream().map(c -> c.rect().y()).toList());
+        assertEquals(List.of(51, 69), rows.stream().map(c -> c.rect().height()).toList());
+        var overflow = fields.input(note).build();
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> FormPage.of(overflow, r -> r).build())
+                .getMessage().contains("row 3"));
     }
 
     @Test void alignedRowsAndRetry() {

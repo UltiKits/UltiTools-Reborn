@@ -57,7 +57,9 @@ public final class DialogMapper {
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public record Retry(FormResponse values, @Nullable Text error) {}
+    public record Retry(@Nullable FormResponse values, @Nullable Text error, @Nullable com.ultikits.ultitools.ui.layout.FormPage<?> source) {
+        public Retry(FormResponse values, @Nullable Text error) { this(values,error,null); }
+    }
 
     // A native notice or confirmation would reuse Ack or No for Escape.
     DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting, @Nullable Retry retry) {
@@ -107,7 +109,8 @@ public final class DialogMapper {
         DialogModel.Kind kind = escapeCloses ? DialogModel.Kind.NOTICE : DialogModel.Kind.CONFIRMATION;
         List<DialogModel.Input> inputs = new ArrayList<>();
         for (int index = 0; index < form.inputs().size(); index++) {
-            inputs.add(input(form.inputs().get(index), DialogModel.inputKey(index), viewer, retry == null ? null : retry.values()));
+            inputs.add(input(form.inputs().get(index), DialogModel.inputKey(index), viewer, retry == null ? null : retry.values(),
+                    retry == null || retry.source()==null ? 278 : retry.source().width(index)));
         }
         return model(form, viewer, form.body(), inputs, buttons, kind, escapeCloses);
     }
@@ -132,10 +135,10 @@ public final class DialogMapper {
                         : escapeCloses ? null : cancel(viewer));
     }
 
-    private DialogModel.Input input(FormInput<?> input, String wireKey, Player viewer, @Nullable FormResponse values) {
+    private DialogModel.Input input(FormInput<?> input, String wireKey, Player viewer, @Nullable FormResponse values, int width) {
         Component label = messages.render(input.label(), viewer);
         return switch (input) {
-            case TextInput text -> new DialogModel.Text(wireKey, label, (values == null ? text.initial() : values.get(text)), text.maxLength(), text.maxLines());
+            case TextInput text -> new DialogModel.Text(wireKey, label, (values == null ? text.initial() : values.get(text)), text.maxLength(), text.maxLines(),width);
             case ToggleInput toggle -> new DialogModel.Toggle(wireKey, label, (values == null ? toggle.initial() : values.get(toggle)));
             case ChoiceInput<?> single -> single(single, wireKey, label, viewer, values);
             case SliderInput range -> new DialogModel.Range(wireKey, label, (float) range.min(), (float) range.max(),
