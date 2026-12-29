@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
@@ -20,10 +21,16 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Internal
 public record DialogModel(Component title, List<Component> body, List<Input> inputs,
                           List<Button> buttons, @Nullable Button exit, Kind kind, boolean escapeCloses,
-                          @Nullable UiIcon icon, @Nullable Component summary, @Nullable Component status, int columns) {
+                          @Nullable UiIcon icon, @Nullable Component summary, @Nullable Component status, int columns,
+                          @Nullable Theme theme) {
+    DialogModel inherit(@Nullable Theme fallback) {
+        if (theme != null || fallback == null) return this;
+        return new DialogModel(title, body, inputs, buttons, exit, kind, escapeCloses, icon, summary, status, columns, fallback);
+    }
+
     public DialogModel(Component title, List<Component> body, List<Input> inputs, List<Button> buttons,
                        @Nullable Button exit, Kind kind, boolean escapeCloses) {
-        this(title, body, inputs, buttons, exit, kind, escapeCloses, null, null, null, 1);
+        this(title, body, inputs, buttons, exit, kind, escapeCloses, null, null, null, 1, null);
     }
 
     /** Copies all collections before publication. */

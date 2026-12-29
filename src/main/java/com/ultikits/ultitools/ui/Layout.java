@@ -18,7 +18,8 @@ import lombok.ToString;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
-/** A component tree for a single {@link UiPage} view. Keep state in the page and supply immutable actions.
+/** A component tree for a single {@link UiPage} view or a direct {@code ui.show(player, layout)}.
+ * Direct display completes with the selected action or mapped form submission. Keep state in the page and supply immutable actions.
  * A one-line panel title takes 10 pixels plus a 4-pixel gap, leaving 148 for the body and footer.
  * A shortened panel title shows its full text on hover. Use noTitle() to reclaim all 14 pixels.
  * The footer follows the body with a four-pixel gap. A vertical fill consumes the remaining height.
@@ -36,7 +37,7 @@ public final class Layout<A> implements UiIntent<A> {
     private final Text title;
     private final Node<A> root;
     private final @Nullable Node<A> footer;
-    private final Theme theme;
+    private final @Nullable Theme theme;
     private final Appearance appearance;
     private final @Nullable UiIntent<? extends A> fallback;
     private final @Nullable String backgroundImage;
@@ -59,15 +60,14 @@ public final class Layout<A> implements UiIntent<A> {
         title = builder.title;
         noTitle = builder.noTitle;
         parts = builder.parts.build();
-        root = builder.root instanceof FormPage<A> form ? form.forLayout(builder.theme,noTitle) : builder.root;
-        footer = builder.footer;
         theme = builder.theme;
+        root = builder.root instanceof FormPage<A> form ? form.forLayout(theme(), noTitle) : builder.root;
+        footer = builder.footer;
         appearance = builder.appearance;
         fallback = builder.fallback;
         backgroundImage = builder.backgroundImage;
         contentFill = builder.contentFill;
         Objects.requireNonNull(title, "title");
-        Objects.requireNonNull(theme, "theme");
         Objects.requireNonNull(appearance, "appearance");
         explicitFade = builder.fadeIn != null;
         fadeIn = explicitFade ? builder.fadeIn : contentFill && !(root instanceof FormPage<?>)
@@ -87,23 +87,24 @@ public final class Layout<A> implements UiIntent<A> {
     }
 
     private void validateParts() {
-        if (!noTitle) PageParts.slot(LayoutPart.TITLE,parts.style(theme,LayoutPart.TITLE,partState()),288,10);
-        PageParts.slot(LayoutPart.LEAVE,parts.style(theme,LayoutPart.LEAVE,partState()),108,20);
+        if (!noTitle) PageParts.slot(LayoutPart.TITLE,parts.style(theme(),LayoutPart.TITLE,partState()),288,10);
+        PageParts.slot(LayoutPart.LEAVE,parts.style(theme(),LayoutPart.LEAVE,partState()),108,20);
         if (root instanceof FormPage<?> && footer != null)
             throw new IllegalArgumentException("FormPage footer would precede native fields. Use below(key, button) or header");
         if (noTitle && parts.has(LayoutPart.TITLE))
             throw new IllegalArgumentException("noTitle hides TITLE. Remove the title customization");
         if (!contentFill && parts.has(LayoutPart.PLATE))
             throw new IllegalArgumentException("contentFill(false) hides PLATE. Enable contentFill");
-        if (contentFill) PageParts.plate(parts.style(theme,LayoutPart.PLATE,partState()));
+        if (contentFill) PageParts.plate(parts.style(theme(),LayoutPart.PLATE,partState()));
     }
 
     /** Use the same fill for native masks and the fade veil as for the surrounding plate. */
     @ApiStatus.Internal
     public Theme controlTheme() {
-        if (!contentFill || !parts.custom(theme,LayoutPart.PLATE)) return theme;
-        Integer fill = parts.style(theme,LayoutPart.PLATE,partState()).fill();
-        return fill == null ? theme : theme.toBuilder().background(fill).build();
+        Theme resolved = theme();
+        if (!contentFill || !parts.custom(resolved,LayoutPart.PLATE)) return resolved;
+        Integer fill = parts.style(resolved,LayoutPart.PLATE,partState()).fill();
+        return fill == null ? resolved : resolved.toBuilder().background(fill).build();
     }
 
     /** @since 7.15.0 */
@@ -119,7 +120,7 @@ public final class Layout<A> implements UiIntent<A> {
     /** @since 7.15.0 */
     @ApiStatus.Experimental public @Nullable Node<A> footer() { return footer; }
     /** @since 7.15.0 */
-    @ApiStatus.Experimental public Theme theme() { return theme; }
+    @ApiStatus.Experimental @Override public @Nullable Theme explicitTheme() { return theme; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public Appearance appearance() { return appearance; }
     /** @since 7.15.0 */
@@ -135,13 +136,19 @@ public final class Layout<A> implements UiIntent<A> {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Builder<A> toBuilder() {
-        var copy = Layout.<A>builder(title).root(root).footer(footer).theme(theme).appearance(appearance)
+        var copy = Layout.<A>builder(title).root(root).footer(footer).appearance(appearance)
                 .fallback(fallback).backgroundImage(backgroundImage).contentFill(contentFill);
         if (explicitFade) copy.fadeIn(fadeIn);
         if (noTitle) copy.noTitle();
         parts.copyTo(copy.parts);
-        return copy;
+        return theme == null ? copy : copy.theme(theme);
     }
+
+    /** Returns the declared theme or the light default for a standalone drawing.
+     * During display an unset theme uses the server palette if configured.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Theme theme() { return theme == null ? Theme.LIGHT : theme; }
 
     /** Future releases may add values. Include a {@code default} branch in switches.
      * @since 7.15.0 */
@@ -159,7 +166,7 @@ public final class Layout<A> implements UiIntent<A> {
         private final Text title;
         private Node<A> root;
         private Node<A> footer;
-        private Theme theme = Theme.LIGHT;
+        private Theme theme;
         private Appearance appearance = Appearance.PANEL;
         private UiIntent<? extends A> fallback;
         private String backgroundImage;
@@ -201,15 +208,21 @@ public final class Layout<A> implements UiIntent<A> {
         public Builder<A> footer(Node<A> value) { footer = value; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> theme(Theme value) { theme = value; return this; }
+        public Builder<A> theme(Theme value) { theme = Objects.requireNonNull(value, "theme"); return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> appearance(Appearance value) { appearance = value; return this; }
         /** Without the resource pack this intent takes precedence over automatic conversion
-         * through {@code UiComponent.buildPlain}.
+         * through {@code UiComponent.buildPlain}. Supply a Choice, Confirm, Notice or Form.
          * @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> fallback(UiIntent<? extends A> value) { fallback = value; return this; }
+        public Builder<A> fallback(@Nullable UiIntent<? extends A> value) {
+            if (value instanceof Layout<?> || value instanceof Grid) {
+                throw new IllegalArgumentException("Layout fallback cannot open another layout or grid. Use Choice, Confirm, Notice or Form.");
+            }
+            fallback = value;
+            return this;
+        }
         /** Decorative image behind the page. It takes no layout space.
          * Use the file stem in {@code dialog-images/background}, e.g. {@code clouds} for
          * {@code clouds.png}. IDs match {@code [a-z0-9_-]{1,48}}.

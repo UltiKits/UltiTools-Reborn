@@ -6,6 +6,7 @@ import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
+import com.ultikits.ultitools.ui.layout.Theme;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -307,6 +308,10 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         } catch (RuntimeException | LinkageError failure) {
             once("Cannot start panel warmup. Layouts will compile on demand.", failure);
         }
+    }
+
+    public Theme componentTheme() {
+        return settings == null ? Theme.LIGHT : settings.theme().components();
     }
 
     public boolean ready(Player viewer) {

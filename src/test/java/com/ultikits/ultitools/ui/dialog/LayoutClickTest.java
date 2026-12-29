@@ -191,6 +191,7 @@ class LayoutClickTest {
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
         var delivery = mock(PanelDelivery.class);
         when(delivery.ready(viewer)).thenReturn(true);
+        when(delivery.componentTheme()).thenReturn(Theme.LIGHT);
         when(delivery.motion()).thenReturn(mock(PanelMotion.class));
         var packed = ClockedDialogs.create(messages,delivery,mock(Logger.class),"Test",() -> now);
         var nodes = new ArrayList<Node<Integer>>();
@@ -225,6 +226,7 @@ class LayoutClickTest {
         var delivery = mock(PanelDelivery.class);
         var motion = mock(PanelMotion.class);
         when(delivery.ready(viewer)).thenReturn(true);
+        when(delivery.componentTheme()).thenReturn(Theme.LIGHT);
         when(delivery.motion()).thenReturn(motion);
         var packed = ClockedDialogs.create(messages,delivery,mock(Logger.class),"Test",() -> now);
         var target = Node.target(title, 42, Node.<Integer>space(32,12)).key("go");
@@ -326,6 +328,7 @@ class LayoutClickTest {
         var logger = mock(Logger.class);
         var delivery = mock(PanelDelivery.class);
         when(delivery.ready(viewer)).thenReturn(true);
+        when(delivery.componentTheme()).thenReturn(Theme.LIGHT);
         when(delivery.motion()).thenReturn(mock(PanelMotion.class));
         var messages = mock(Messages.class);
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));

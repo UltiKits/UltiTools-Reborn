@@ -89,7 +89,7 @@ public final class DialogBackend implements UiBackend {
             case Form form -> form.inputs().stream().filter(SliderInput.class::isInstance)
                     .map(SliderInput.class::cast).allMatch(DialogBackend::representable);
             case Grid _ -> false;
-            case Layout<?> _ -> false;
+            case Layout<?> _ -> true;
             default -> false;
         };
     }
@@ -145,10 +145,20 @@ public final class DialogBackend implements UiBackend {
     public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
                          Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry,
                          UiPage.Labels labels) {
+        page(session, content, exit, answer, callbacks, retry, labels, null);
+    }
+
+    public Theme defaultTheme() {
+        return presenter instanceof PanelDelivery delivery ? delivery.componentTheme() : Theme.LIGHT;
+    }
+
+    public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
+                         Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry,
+                         UiPage.Labels labels, Theme inherited) {
         Player viewer = session.viewer();
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
         boolean waiting = content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
-        DialogModel model = mapper.page(content, viewer, waiting, retry, labels);
+        DialogModel model = mapper.page(content, viewer, waiting, retry, labels).inherit(inherited);
         String owner = ownerNames.apply(session);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
@@ -210,16 +220,14 @@ public final class DialogBackend implements UiBackend {
 
     private <A> Prepared<A> prepare(UiSession<?> session, Layout<A> original, UiPage.Labels labels,
                                      DialogMapper.Retry retry, boolean smooth) {
-        var layout = original;
-        var root = layout.root() instanceof FormPage<A> form ? form : null;
-        if (root != null && retry != null && retry.error() != null) {
-            layout = layout.toBuilder().root(root.withError(retry.error())).build();
-        }
         Player viewer = session.viewer();
-        boolean capture = presenter instanceof DialogPresenter.Capture;
-        var scope = layoutScope(layout, viewer, smooth);
         if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
-        if (capture || presenter instanceof PanelDelivery delivery && delivery.ready(viewer)) {
+        boolean packed = presenter instanceof DialogPresenter.Capture
+                || presenter instanceof PanelDelivery delivery && delivery.ready(viewer);
+        var layout = displayLayout(original, retry, packed);
+        var root = layout.root() instanceof FormPage<A> form ? form : null;
+        var scope = layoutScope(layout, viewer, smooth);
+        if (packed) {
             String owner = ownerNames.apply(session);
             try {
                 var result = preparePacked(session, viewer, original, layout, root, scope, labels, retry, owner);
@@ -233,6 +241,18 @@ public final class DialogBackend implements UiBackend {
             catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
         };
         return new Prepared<>(layout,BuildScope.of(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve()),null,null,null,null);
+    }
+
+    private <A> Layout<A> displayLayout(Layout<A> original, DialogMapper.Retry retry, boolean packed) {
+        var layout = original;
+        if (packed && original.explicitTheme() == null) {
+            var defaults = defaultTheme();
+            if (!Theme.LIGHT.equals(defaults)) layout = original.toBuilder().theme(defaults).build();
+        }
+        if (original.root() instanceof FormPage<A> form && retry != null && retry.error() != null) {
+            return layout.toBuilder().root(form.withError(retry.error())).build();
+        }
+        return layout;
     }
 
     private BuildScope layoutScope(Layout<?> layout, Player viewer, boolean smooth) {

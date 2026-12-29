@@ -24,6 +24,16 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.TextInput;
+import com.ultikits.ultitools.ui.layout.FormPage;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiPage;
+import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.ui.dialog.DialogModel;
+import com.ultikits.ultitools.ui.dialog.DialogTicket;
+import com.ultikits.ultitools.ui.layout.Controls;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Confirm;
@@ -104,6 +114,7 @@ import static org.mockito.Mockito.when;
 @Timeout(value = 25, unit = TimeUnit.SECONDS)
 class PluginUiLifecycleTest {
     @TempDir Path temporary;
+    private final DialogPresenter.Capture capture = mock(DialogPresenter.Capture.class);
     private ServerMock server;
     private ManualScheduler.Engine clock;
     private SimpleContainer parent;
@@ -126,7 +137,7 @@ class PluginUiLifecycleTest {
         Messages messages = mock(Messages.class);
         when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("UI"));
         ui = spy(UiManager.create(new RecordingScheduler(clock.scheduler("FrameworkUi")), messages, mock(ItemRenderer.class),
-                Logger.getAnonymousLogger(), Thread.currentThread(), mock(DialogPresenter.class)));
+                Logger.getAnonymousLogger(), Thread.currentThread(), capture));
         when(dependencies.getContext()).thenReturn(parent);
         when(dependencies.getUiManager()).thenReturn(ui);
         when(framework.getDependenceManagers()).thenReturn(dependencies);
@@ -226,6 +237,60 @@ class PluginUiLifecycleTest {
         assertThat(plugin.annotatedRuns).hasValue(1);
         assertThat(queued).hasSize(4);
         assertThat(repeating.state()).isEqualTo(TaskState.CANCELLED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void directAndInheritedThemesReachBothConsumers(boolean moduleHost) throws Exception {
+        List<DialogModel> models;
+        if (moduleHost) {
+            var module = load(null, false);
+            try { models = exerciseLayout(injected(module)); }
+            finally { plugins.unregister(module); }
+        } else {
+            var plugin = connectExternal(RequiredUiPlugin.class);
+            try { models = exerciseLayout(plugin.ui); }
+            finally { UltiToolsAPI.disconnect(plugin); }
+        }
+        assertThat(models).extracting(DialogModel::theme).containsExactly(Theme.LIGHT,Theme.DARK,null);
+    }
+
+    private List<DialogModel> exerciseLayout(UiService service) {
+        var viewer = server.addPlayer();
+        var ticket = new AtomicReference<DialogTicket>();
+        var models = new ArrayList<DialogModel>();
+        doAnswer(call -> { ticket.set(call.getArgument(2)); return null; })
+                .when(capture).presentLayout(any(),any(),any(),any(),any(),any());
+        doAnswer(call -> { models.add(call.getArgument(1)); ticket.set(call.getArgument(2)); return null; })
+                .when(capture).present(any(),any(),any(),any());
+        var title = Text.plain("Visit");
+        var layout = Layout.<Boolean>builder(title).root(Controls.button(title,true)).build();
+        var session = service.show(viewer,layout);
+        clock.advanceTicks(2);
+        assertThat(session.wasShown()).isTrue();
+        ticket.get().accept(new ButtonRole.Pick(0),null,viewer);
+        clock.advanceTicks(2);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(true));
+        var field = TextInput.builder("name", title).build();
+        var form = Form.builder(title).input(field).build();
+        var packed = service.show(viewer, FormPage.of(form, values -> "Hello " + values.get(field)).build());
+        clock.advanceTicks(2);
+        assertThat(packed.wasShown()).isTrue();
+        var response = mock(io.papermc.paper.dialog.DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("Sam");
+        ticket.get().accept(new ButtonRole.Submit(), response, viewer);
+        clock.advanceTicks(2);
+        assertThat(packed.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>("Hello Sam"));
+        for (var confirm : List.of(Confirm.builder(title).build(), Confirm.builder(title).theme(Theme.DARK).build())) {
+            UiPage.of(false).<Boolean>view(next -> next ? confirm : layout)
+                    .on((next,answer) -> UiPage.next(true)).show(service,viewer);
+            clock.advanceTicks(2);
+            ticket.get().accept(new ButtonRole.Pick(0),null,viewer);
+            clock.advanceTicks(2);
+        }
+        service.show(viewer,Confirm.builder(title).build());
+        clock.advanceTicks(2);
+        return models;
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.runtime;
 
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
 import com.ultikits.ultitools.ui.Form;
@@ -13,6 +14,7 @@ import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.dialog.DialogMapper.Retry;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiIntent;
@@ -45,6 +47,8 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     private AtomicReference<BiConsumer<Optional<S>, Throwable>> receiver = new AtomicReference<>();
     private DialogBackend dialogs;
     private long generation;
+    // Resolve an implicit page again after reload. A dialog never becomes the source for another dialog.
+    private Supplier<Theme> pageTheme = () -> null;
     private Form draftForm;
     private FormResponse draft;
 
@@ -62,7 +66,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     static <R> RuntimeSession<R> single(RuntimeUiService service, Player viewer, UiIntent<R> intent,
                                         RuntimeGridSession asker) {
-        return intent instanceof Form form && (form.hasRules() || form.inputs().stream()
+        return intent instanceof Layout<?> || intent instanceof Form form && (form.hasRules() || form.inputs().stream()
                 .anyMatch(i -> i instanceof com.ultikits.ultitools.ui.TextInput t && t.maxLines()>1 && t.initial().length()>=t.maxLines()))
                 ? new RuntimePageSession<>(service, viewer, intent, asker, null, null)
                 : new RuntimeSession<>(service, viewer, intent, asker);
@@ -107,6 +111,10 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     private <V> void frame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry) {
         if (!active()) { return; }
+        if (content instanceof Layout<V> pageLayout) {
+            var declared = pageLayout.explicitTheme();
+            pageTheme = declared == null ? dialogs::defaultTheme : () -> declared;
+        }
         var prepared = content instanceof Layout<V> layout ? dialogs.prepare(this, layout, labels, retry) : null;
         if (!active()) { return; }
         var root = formRoot(content);
@@ -131,7 +139,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         long current = generation;
         Consumer<V> answer = value -> dispatch(() -> runIfCurrent(current,
                 () -> validateAnswer(content, accepted, value, retry)));
-        if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels);
+        if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels, pageTheme.get());
         else if (prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
                 callbacks(), retry, prepared.scope(), labels);
         else if (root != null) dialogs.layout(this, prepared, exit, answer, callbacks(),
@@ -152,7 +160,6 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         if (retry == null && prepared != null && (prepared.drawing() == null || unsupported)
                 && prepared.layout().fallback() != null) {
             var alternative = prepared.layout().fallback();
-            if (alternative instanceof Layout<?>) throw new IllegalArgumentException("Expected an ordinary layout fallback");
             frame(alternative, accepted, null);
             return true;
         }
@@ -198,7 +205,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         long started = now();
         long operation = generation;
         later(WAIT, () -> {
-            if (!expired(started)) { dialogs.page(this, intent(), exit, ignored -> { }, callbacks(), null, labels); }
+            if (!expired(started)) { dialogs.page(this, intent(), exit, ignored -> { }, callbacks(), null, labels, pageTheme.get()); }
         });
         later(LIMIT, this::timedOut);
         CompletionStage<Optional<S>> stage;
