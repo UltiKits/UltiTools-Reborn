@@ -162,4 +162,86 @@ class NaturalWidthTest {
         var bars = BarChart.<String>of(List.of(BarChart.Bar.of(LAKE, 3), BarChart.Bar.of(OPEN, 21)));
         assertEquals(44, hits(Node.row(4, bars, YES)).getLast().x());
     }
+
+    @Test void singleActionOverloadPreservesTheKeyAndHint() {
+        var button = Controls.button(OPEN, "open").key("single").hint(LAKE);
+        var content = Node.<String>text(OPEN);
+        var single = draw(button.target(OPEN, "open", content));
+        assertEquals(draw(button.target(OPEN, "open", content, "", null)), single);
+        var hit = assertInstanceOf(DrawCommand.Hit.class, single.commands().getFirst());
+        assertEquals("single", hit.key());
+        assertEquals(LAKE, hit.hint());
+    }
+
+    private static List<Node<String>> emptyComponents() {
+        return List.of(BarChart.of(List.of()), StepBar.of(List.of(), 0), ProgressBar.of(Double.NaN),
+                Controls.tabs(List.of(), -1, Integer::toString), Controls.radio(List.of(), -1, Integer::toString),
+                PopupMenu.<String>builder(OPEN, List.of()).dismiss(OPEN, "leave").build());
+    }
+
+    private static Node<String> seriesList() {
+        return Chart.line(java.util.Collections.nCopies(31, Chart.Entry.of(Text.plain("A"), 1, 255)));
+    }
+
+    private static Node<String> wrappedTabs() {
+        return Controls.tabs(java.util.Collections.nCopies(13, Text.plain("A")), -1, Integer::toString);
+    }
+
+    private static Node<String> compactQuantity() {
+        return Controls.quantityBar(LAKE, 1, 0, 100, Integer::toString);
+    }
+
+    private static Node<String> bounds(Node<String> node) {
+        return Node.target(LAKE, "bounds", node);
+    }
+
+    @Test void emptyPartsUseContentWidthBesideAnAction() {
+        for (var empty : emptyComponents()) {
+            assertEquals(10, hits(Node.row(4, empty, YES)).getFirst().x());
+        }
+    }
+
+    @Test void emptyPartsTakeTheColumnWidth() {
+        for (var empty : emptyComponents()) {
+            assertEquals(288, hits(Node.column(0, bounds(empty))).getFirst().width());
+        }
+    }
+
+    @Test void longSeriesLeavesSpaceForASibling() {
+        var row = Node.row(4, seriesList(), YES);
+        assertEquals(42, hits(row).getLast().x());
+        assertEquals(32, draw(row).commands().stream().filter(DrawCommand.Line.class::isInstance).count());
+    }
+
+    @Test void longSeriesUsesTheEntireColumn() {
+        var column = Node.column(0, bounds(seriesList()));
+        assertEquals(288, hits(column).getFirst().width());
+        assertEquals(31, draw(column).commands().stream().filter(DrawCommand.Line.class::isInstance).count());
+    }
+
+    @Test void wrappingTabsLeaveSpaceForASibling() {
+        var row = Node.row(4, wrappedTabs(), YES);
+        var targets = hits(row);
+        assertEquals(192, targets.getLast().x());
+        assertTrue(targets.get(12).y() > targets.getFirst().y());
+        assertEquals("yes", draw(row).actions().get(13));
+    }
+
+    @Test void wrappingTabsUseTheEntireColumn() {
+        var column = Node.column(0, bounds(wrappedTabs()));
+        assertEquals(288, hits(column).getFirst().width());
+        assertEquals("12", draw(column).actions().get(13));
+    }
+
+    @Test void compactQuantityLeavesSpaceForASibling() {
+        var row = Node.row(4, compactQuantity(), YES);
+        assertEquals(42, hits(row).getLast().x());
+        assertEquals(List.of("0", "2", "yes"), draw(row).actions());
+    }
+
+    @Test void compactQuantityUsesTheEntireColumn() {
+        var column = Node.column(0, bounds(compactQuantity()));
+        assertEquals(288, hits(column).getFirst().width());
+        assertEquals(List.of("bounds", "0", "2"), draw(column).actions());
+    }
 }

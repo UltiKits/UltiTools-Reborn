@@ -72,12 +72,12 @@ public final class Controls {
         return PartComponent.<A, ButtonPart, ControlState>builder("button").arrangeable().targets()
                 .plain((scope, p) -> {
                     Text title = title(scope, name);
-                    return p.target(title, action, cell(scope, true, action != null, false, DataLabels.name(scope, name), true), "", null);
+                    return p.target(title, action, cell(scope, true, action != null, false, DataLabels.name(scope, name), true));
                 }).packed((scope, p) -> {
                     Text title = title(scope, name);
                     var st = ControlState.builder(title).enabled(action != null).clickable(action != null).tone(tone).build();
                     return p.target(title, action, face(scope, p, st, ButtonPart.BODY, ButtonPart.LABEL,
-                            null, null, tone != Tone.DEFAULT && st.enabled(), st.enabled()), "", null);
+                            null, null, tone != Tone.DEFAULT && st.enabled(), st.enabled()));
                 }).build();
     }
 
@@ -237,7 +237,8 @@ public final class Controls {
             long count = (long) max - min + 1;
             if (!quantityFits(scope, plain, p, count, min, max)) {
                 var compact = stepper(name, value, min, max, action);
-                return plain ? compact.buildPlain(scope) : compact.build(scope);
+                if (plain) return compact.buildPlain(scope);
+                return Node.box(Style.builder().width(scope.defaultWidth()).build(), compact.build(scope));
             }
             Text title = title(scope, name);
             List<Node<A>> cells = new ArrayList<>();
@@ -332,7 +333,7 @@ public final class Controls {
                         return Node.row(4, slider, DataLabels.share(scope, caption));
                     });
                     Text target = prefix(scope, binaryState(scope, true, on, false) + " ", title);
-                    return parts.target(target, enabled ? action.apply(!on) : null, body, "", null);
+                    return parts.target(target, enabled ? action.apply(!on) : null, body);
                 }).build();
     }
 
@@ -358,7 +359,7 @@ public final class Controls {
                     String mark = checked ? "[x] " : "[ ] ";
                     var st = ControlState.builder(title).selected(checked).enabled(action != null).clickable(action != null).build();
                     Node<A> row = face(scope, p, st, null, CheckboxPart.LABEL, CheckboxPart.MARK, mark, false, st.enabled());
-                    return p.target(prefix(scope, mark, title), action == null ? null : action.apply(!checked), row, "", null);
+                    return p.target(prefix(scope, mark, title), action == null ? null : action.apply(!checked), row);
                 }).build();
     }
 
@@ -410,7 +411,7 @@ public final class Controls {
 
     private static <A> Node<A> tabRows(BuildScope scope, List<Node<A>> items) {
         int columns = Math.max(1, (scope.width() + 4) / 24);
-        if (items.size() > columns) return Node.grid(columns, 4, items);
+        if (items.size() > columns) return DataLabels.grid(scope, columns, 4, items);
         return itemRow(scope, 4, items);
     }
 
@@ -444,7 +445,7 @@ public final class Controls {
         requireWidth(scope, 36, toggle ? "toggle" : "checkbox");
         Text caption = prefix(scope, binaryState(scope, toggle, value, plain) + " ", title(scope, name));
         Node<A> content = label(caption, action != null ? scope.theme().text() : scope.theme().muted());
-        return parts.target(caption, action == null ? null : action.apply(!value), content, "", null);
+        return parts.target(caption, action == null ? null : action.apply(!value), content);
     }
 
     private static <A> Node<A> cell(BuildScope scope, boolean plain, boolean enabled, boolean selected, Text text, boolean stretch) {

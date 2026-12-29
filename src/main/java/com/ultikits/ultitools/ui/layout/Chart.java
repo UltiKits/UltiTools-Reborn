@@ -191,7 +191,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
             int index = items.size();
             items.add((UiComponent<A>) local -> caption(local, entry, local.width(), false, parts, index, null));
         }
-        var list = parts.arrangeItems(scope, true, items, () -> Node.grid(columns, 2, items));
+        var list = parts.arrangeItems(scope, true, items, () -> DataLabels.grid(scope, columns, 2, items));
         return parts.arrange(scope, state(0), true, java.util.Map.of(ChartPart.LEGEND, list, ChartPart.LABEL, list), () -> list);
     }
 

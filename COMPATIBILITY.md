@@ -1004,8 +1004,9 @@ Set table stripes on `TablePart.ROW` and menu backgrounds on `PopupMenuPart.OPTI
 Explicit cell and card fills take precedence. Tables, trees, card lists and popup menus
 accept entries with more specific action types, including rows chained with `.key(...)`.
 Custom component builders that call `arrange` must declare `.arrangeable()` to enable
-`.layout(...)`. Use `target(title, action, child, suffix, repeatLabel)` for all targets.
-Pass null for a single action without an automatic key, or a label for repeated actions.
+`.layout(...)`. Use `target(title, action, child)` for a single action.
+Use `target(title, action, child, suffix, repeatLabel)` for a key suffix or repeated actions.
+Pass a repeat label for an automatic key prefix, or null to use only an explicitly set key.
 Data views are immutable. Use factories such as `Table.of` and `TreeList.Entry.of`.
 The methods `style`, `render`, `items`, `layout` and `plain` keep the concrete view type.
 A styled card can be passed directly to a list or menu. To arrange cells or weekday

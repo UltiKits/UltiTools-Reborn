@@ -3,7 +3,9 @@ package com.ultikits.ultitools.ui.layout;
 import com.ultikits.ultitools.text.Text;
 import java.text.BreakIterator;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.flattener.ComponentFlattener;
 import net.kyori.adventure.text.flattener.FlattenerListener;
@@ -23,13 +25,25 @@ final class DataLabels {
         return frameWidth == 0 && scope.defaultWidth() == 0 ? Node.flexible(child) : Node.fill(child);
     }
 
+    // A grid consumes the entire assigned width. In a row, cap each cell at its
+    // share but let short labels return unused space to the next component.
+    static <A> Node<A> grid(BuildScope scope, int columns, int gap, List<Node<A>> items) {
+        if (scope.defaultWidth() != 0) return Node.grid(columns, gap, items);
+        var rows = new ArrayList<Node<A>>();
+        for (int i = 0; i < items.size(); i += columns) {
+            var cells = items.subList(i, Math.min(i + columns, items.size()));
+            rows.add(Node.row(gap, cells.stream().map(Node::flexible).toList()));
+        }
+        return Node.column(gap, rows);
+    }
+
     static Text name(BuildScope scope, Text text) {
         return scope.plain(text).isBlank() ? EMPTY : text;
     }
 
     static <A, P extends Enum<P> & Part<S>, S> Node<A> empty(
             BuildScope scope, PartComponent<A, P, S> parts, P key, S state) {
-        var node = parts.part(key, state, true, Style.builder().build(), Node.text(EMPTY));
+        var node = parts.part(key, state, true, Style.builder().width(scope.defaultWidth()).build(), Node.text(EMPTY));
         return parts.arrange(scope, state, true, java.util.Map.of(key, node), () -> node);
     }
 

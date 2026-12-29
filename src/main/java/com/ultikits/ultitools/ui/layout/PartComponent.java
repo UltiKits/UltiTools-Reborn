@@ -392,6 +392,13 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         return b.build();
     }
 
+    /** Binds a single action using the configured key and hint, if any.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Node<A> target(Text title, A action, Node<A> child) {
+        return target(title, action, child, "", null);
+    }
+
     /** Binds an action with an optional key suffix. Pass a repeat label for a default
      * component.label prefix, or null for no automatic key. An explicit key replaces the prefix.
      * @since 7.15.0 */
