@@ -202,16 +202,35 @@ class BuildConfigurationTests(unittest.TestCase):
         plugins = required(POM, "m:build/m:plugins", NS)
         comparison = required(plugins, "m:plugin[m:artifactId='japicmp-maven-plugin']", NS)
         self.assertEqual(comparison.findtext("m:configuration/m:skip", namespaces=NS), "${japicmp.skip}")
-        self.assertEqual(comparison.findtext("m:executions/m:execution/m:phase", namespaces=NS), "verify")
+        # The comparison execution has no id. Select it by its goal.
+        phases = [execution.findtext("m:phase", namespaces=NS)
+                  for execution in comparison.findall("m:executions/m:execution", NS)
+                  if execution.find("m:goals[m:goal='cmp']", NS) is not None]
+        self.assertEqual(phases, ["verify"])
         self.assertEqual(comparison.findtext(
             "m:configuration/m:parameter/m:breakBuildOnBinaryIncompatibleModifications", namespaces=NS), "true")
         self.assertEqual(comparison.findtext(
             "m:configuration/m:parameter/m:ignoreMissingOldVersion", namespaces=NS), "false")
         self.assertIsNotNone(comparison.find("m:configuration/m:parameter/m:excludes", NS))
         generator = required(plugins, "m:plugin[m:artifactId='exec-maven-plugin']", NS)
-        self.assertEqual([item.text for item in generator.findall("m:configuration/m:arguments/m:argument", NS)],
+        registry = required(generator, "m:executions/m:execution[m:id='generate-deprecation-registry']", NS)
+        self.assertEqual(registry.findtext("m:phase", namespaces=NS), "verify")
+        arguments = registry.find("m:configuration/m:arguments", NS)
+        if arguments is None:
+            arguments = required(generator, "m:configuration/m:arguments", NS)
+        self.assertEqual([item.text for item in arguments.findall("m:argument", NS)],
                          ["${project.basedir}", "${japicmp.skip}"])
-        self.assertEqual(generator.findtext("m:executions/m:execution/m:phase", namespaces=NS), "verify")
+
+    def test_dialog_packs_are_generated_during_process_classes(self):
+        generator = required(POM, "m:build/m:plugins/m:plugin[m:artifactId='exec-maven-plugin']", NS)
+        packs = required(generator, "m:executions/m:execution[m:id='generate-dialog-packs']", NS)
+        self.assertEqual(packs.findtext("m:phase", namespaces=NS), "process-classes")
+        configuration = required(packs, "m:configuration", NS)
+        self.assertEqual(configuration.findtext("m:skip", namespaces=NS), "false")
+        arguments = required(configuration, "m:arguments", NS)
+        self.assertEqual(arguments.get("combine.self"), "override")
+        self.assertEqual([item.text for item in arguments.findall("m:argument", NS)],
+                         ["${project.build.directory}", "${project.build.outputDirectory}"])
 
     def test_paper_baseline_is_pinned_and_jsr305_is_explicit(self):
         dependencies = required(POM, "m:dependencies", NS)
