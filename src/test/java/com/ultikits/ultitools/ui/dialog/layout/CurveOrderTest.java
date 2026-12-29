@@ -62,6 +62,7 @@ class CurveOrderTest {
         for (int dy=0; dy<9; dy++) remember(sprites.item16("diamond",dy).orElseThrow(),LayoutSprites.itemOffset(dy),true);
         for (int w=1; w<=16; w*=2) for (int h=1; h<=16; h*=2)
             for (int dy=-9; dy<162; dy++) remember(sprites.under(w,h,dy),dy,true);
+        for (int dy=9; dy<162; dy++) remember(sprites.under(64,16,dy),dy,true);
         for (int d=-1400; d<=1400; d++) if (d!=0)
             for (var t : sprites.move4(d)) remember(t,0,false);
     }
