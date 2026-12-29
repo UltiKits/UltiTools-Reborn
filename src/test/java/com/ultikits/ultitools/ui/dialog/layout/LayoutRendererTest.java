@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
 import net.kyori.adventure.text.Component;
@@ -16,6 +18,38 @@ class LayoutRendererTest {
     private final LayoutRenderer renderer = new LayoutRenderer(fonts, LayoutSprites.INSTANCE);
     private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,fonts,
             t -> Component.text(t == TITLE ? "Friends" : "汐 Иван John"));
+
+    @Test void contentFillDefaultsToOnAndCannotBeRemovedFromForms() {
+        var builder = Layout.<Integer>builder(TITLE).root(Node.text(TITLE));
+        var original = builder.build();
+        assertThat(original.contentFill()).isTrue();
+        assertThat(builder.contentFill(false).build().fadeIn()).isZero();
+        assertThat(builder.contentFill(true).build()).isEqualTo(original);
+        var form = Form.builder(TITLE)
+                .input(TextInput.builder("note",TITLE).build()).build();
+        for (var mode : Layout.Appearance.values()) {
+            var root = FormPage.of(form,r -> 1).appearance(mode).build().root();
+            assertThatThrownBy(() -> builder.root(root).appearance(mode).contentFill(false).build())
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("FormPage");
+        }
+    }
+
+    @Test void transparentArtKeepsItsClickableAreaWithoutAPlate() {
+        for (var mode : Layout.Appearance.values()) {
+            var art = new PixelArt<Integer>(new int[][]{{PixelArt.TRANSPARENT}},12,TITLE);
+            var button = new Node.Target<>(TITLE,1,null,"star",art);
+            var builder = Layout.<Integer>builder(TITLE).appearance(mode).root(button);
+            int rows = mode == Layout.Appearance.FULL ? 18 : 3;
+            var original = Drawing.layout(builder.build(),scope.locale(),fonts,scope.resolve());
+            var before = LayoutHits.of(original,rows,null);
+            var layout = builder.contentFill(false).build();
+            var drawing = Drawing.layout(layout,scope.locale(),fonts,scope.resolve());
+            var hits = LayoutHits.of(drawing,rows,before);
+            assertThat(hits.stable()).containsExactly(0);
+            var page = renderer.compile(layout,drawing,hits,scope,Component.text("Leave"),s -> fail(s));
+            assertThat(GsonComponentSerializer.gson().serialize(page.body())).contains(hits.tokens().get(0));
+        }
+    }
 
     @Test void fullPageGradientSkipsPixelsHiddenByBorder() {
         for (boolean horizontal : List.of(false,true)) {

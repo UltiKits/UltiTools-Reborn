@@ -111,8 +111,38 @@ class TreeCanvasTest {
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[33][1], 1, NAME));
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[1][33], 1, NAME));
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{1}, {}}, 1, NAME));
-        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{-1}}, 1, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{PixelArt.TRANSPARENT, -2}}, 1, NAME));
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{0x01000000}}, 1, NAME));
+    }
+
+    @Test void transparentMarkerDoesNotSwallowArgbWhiteOrHalfBlack() {
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{-1}}, 1, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{0x80000000}}, 1, NAME));
+        var rgb = new PixelArt<Integer>(new int[][]{{0xffffff, 0, PixelArt.TRANSPARENT}}, 1, NAME);
+        assertEquals(2, Drawing.record(rgb, SCOPE, 1).commands().size());
+    }
+
+    @Test void transparentCellsKeepTheSlotAndThePlainAlternative() {
+        int hole = PixelArt.TRANSPARENT;
+        var art = new PixelArt<Integer>(new int[][]{{hole,hole,hole},{hole,hole,hole}},4,NAME);
+        var stack = (Node.Stack<?>)art.build(SCOPE);
+        assertEquals(12,stack.width());
+        assertEquals(8,stack.height());
+        assertTrue(Drawing.record(art,SCOPE,8).commands().isEmpty());
+        assertEquals(Node.text(NAME),art.buildPlain(SCOPE));
+        var solid = new PixelArt<Integer>(new int[][]{{0,0,hole,0},{0,0,hole,0}},2,NAME);
+        assertEquals(2,Drawing.record(solid,SCOPE,4).commands().size());
+        assertThrows(IllegalArgumentException.class,() -> new PixelArt<>(new int[][]{{hole},{}},1,NAME));
+    }
+
+    @Test void transparentArtCountsOnlyVisibleRunsAgainstTheLimit() {
+        int[][] cells = new int[32][32];
+        for (int i=0; i<1024; i++) cells[i/32][i%32] = i<513 ? i : PixelArt.TRANSPARENT;
+        assertEquals(513,Drawing.record(new PixelArt<>(cells,1,NAME),SCOPE,32).commands().size());
+        cells[16][1] = 513;
+        var error = assertThrows(IllegalArgumentException.class,() -> new PixelArt<>(cells,1,NAME));
+        assertTrue(error.getMessage().contains("514"));
+        assertTrue(error.getMessage().contains("513"));
     }
 
     @Test void mergesOnlyConsecutiveRunsAndRetainsRgb() {

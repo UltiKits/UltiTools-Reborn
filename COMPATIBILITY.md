@@ -1002,6 +1002,19 @@ As of 7.15.0, module authors and external plugin developers can opt into experim
 settings are unchanged. Supply unique tree IDs, reserve 14 pixels per row and provide
 a plain text alternative for RGB images (up to 32 by 32 cells and 513 merged boxes).
 
+As of 7.15.0, module authors and connected external plugins can leave cells unpainted
+with `PixelArt.TRANSPARENT`. Use 24-bit RGB for visible cells. Convert a binary-alpha
+`getRGB()` result with `(argb >>> 24) == 0 ? PixelArt.TRANSPARENT : argb & 0xffffff`.
+Raw ARGB white (-1) is rejected. Transparent images keep their size and text alternative.
+They skip the solid base, so complex patterns can reach the 513-box limit sooner.
+Use larger areas of one color or a smaller grid. The content plate remains on by default.
+Set `Layout.Builder.contentFill(false)` to show the background image through gaps in
+FULL or PANEL mode. This also removes the panel border and fade. FULL keeps the screen
+color behind the image. A one-pixel line outside the content hides the native focus outline
+and stays visible even without focus. Set the theme's `background` close to the image
+color to make the line less noticeable.
+Form pages require the plate and reject this setting at build time.
+
 As of 7.15.0, module authors and connected external plugins can use experimental
 `Shape` builders for layout decorations and `BuildScope.prefix` for styled text.
 No migration is required. Provide a text alternative in the enclosing component

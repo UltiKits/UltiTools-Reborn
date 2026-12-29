@@ -213,7 +213,7 @@ public final class DialogBackend implements UiBackend {
         var root = layout.root() instanceof FormPage<A> form ? form : null;
         if (root != null && retry != null && retry.error() != null) {
             layout = new Layout<>(layout.title(), root.withError(retry.error()), layout.footer(), layout.theme(),
-                    layout.appearance(), layout.fallback(), layout.backgroundImage(), layout.fadeIn());
+                    layout.appearance(), layout.fallback(), layout.backgroundImage(), layout.fadeIn(), layout.contentFill());
         }
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;

@@ -22,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Replay the two generated packs in client line order. A translation key alone cannot prove visibility. */
 class ImageLayerTest {
@@ -77,6 +78,47 @@ class ImageLayerTest {
         }
     }
 
+    @Test void transparentStarPreservesEveryOtherPixelOfTheScreenOrLoadedBackground() throws IOException {
+        var image = new BufferedImage(108, 72, BufferedImage.TYPE_INT_RGB);
+        for (int y=0; y<72; y++) for (int x=0; x<108; x++) image.setRGB(x,y,(x<<16)+(y<<8)+15);
+        var path = Files.createDirectories(dir.resolve("dialog-images/background")).resolve("bay.png");
+        ImageIO.write(image, "png", path.toFile());
+        var pack = ImagePack.generate("plugin:Bay", PluginCodeSource.fromPath(dir));
+        unpack(PanelPack.generate().bytes());
+        unpack(pack.zip().bytes());
+        var entry = new ImageRegistry.Entry("plugin:Bay", (level, message) -> {});
+        entry.load(pack, null, null, false);
+        int t = PixelArt.TRANSPARENT, gold = 0xffcc00;
+        int[][] star = {{t,t,gold,t,t},{gold,gold,gold,gold,gold},{t,gold,gold,gold,t},
+                {t,gold,t,gold,t},{gold,t,t,t,gold}};
+        for (int base : new int[]{0x195669,0x813966,-1}) {
+            var theme = Theme.LIGHT.toBuilder().background(base<0 ? 0x123456 : base).build();
+            var local = new BuildScope(theme,288,scope.locale(),scope.measure(),scope.resolve());
+            var builder = Layout.<String>builder(Text.plain("Bay")).appearance(Layout.Appearance.FULL)
+                    .theme(theme).contentFill(false);
+            if (base<0) builder.backgroundImage("bay");
+            var root = Canvas.<String>builder(288,162);
+            var results = new ArrayList<BufferedImage>();
+            for (boolean show : List.of(false,true)) {
+                if (show) root.at(134,71,new PixelArt<>(star,4,Text.plain("Star")));
+                var model = builder.root(root.build()).build();
+                var drawing = Drawing.layout(model,local.locale(),local.measure(),local.resolve());
+                var page = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,new ImageFrame(entry))
+                        .compile(model,drawing,LayoutHits.of(drawing,18,null),local,Component.text("Leave"),m -> {});
+                var canvas = new BufferedImage(320,200,BufferedImage.TYPE_INT_ARGB);
+                paint(canvas,Component.empty().append(page.title()),true);
+                paint(canvas,page.body(),false);
+                results.add(canvas);
+            }
+            for (int y=0; y<162; y++) for (int x=0; x<288; x++) {
+                int under = base<0 ? image.getRGB((x+18)/3,(y+10)/3) : 0xff000000 | base;
+                boolean ink = x>=134 && x<154 && y>=71 && y<91 && star[(y-71)/4][(x-134)/4]==gold;
+                assertEquals(under,results.getFirst().getRGB(x+16,y+10));
+                assertEquals(ink ? 0xff000000 | gold : under,results.getLast().getRGB(x+16,y+10));
+            }
+        }
+    }
+
     private Component render(int size, Node<String> node) throws IOException {
         var page = Layout.<String>builder(Text.plain("Badge")).root(Node.column(0, new Node.Space<>(1, 5), node)).build();
         return render(size, page, Drawing.layout(page, scope.locale(), LayoutFonts.INSTANCE, scope.resolve()));
@@ -104,6 +146,11 @@ class ImageLayerTest {
 
     private BufferedImage raster(Component body) {
         var canvas = new BufferedImage(320, 200, BufferedImage.TYPE_INT_ARGB);
+        paint(canvas,body,false);
+        return canvas;
+    }
+
+    private void paint(BufferedImage canvas, Component body, boolean title) {
         var brush = canvas.createGraphics();
         try {
             int row = 0;
@@ -112,13 +159,23 @@ class ImageLayerTest {
                     row++;
                     continue;
                 }
-                float x = 160 - (row == 0 ? 136 : 146);
+                // The first move centers the line. Title and body have separate origins.
+                var start = (TranslatableComponent)line.children().getFirst();
+                float x = 160 - Integer.parseInt(start.key().substring(start.key().lastIndexOf('.')+1))/4f;
                 for (var run : line.children()) if (run instanceof TranslatableComponent t) {
                     var glyphs = fonts.computeIfAbsent(t.font(), this::readFont);
                     for (int cp : translations.get(t.key()).codePoints().toArray()) {
                         var g = glyphs.get(cp);
-                        if (g.image != null) brush.drawImage(g.image, Math.round(x), 10 + row * 9 + 7 - g.ascent,
-                                g.width, g.height, null);
+                        if (g.image != null) {
+                            int top = (title ? 20 : 17 + row*9) - g.ascent;
+                            var bitmap = g.image;
+                            if (t.color()!=null && t.color().value()!=0xffffff) {
+                                bitmap = new BufferedImage(g.image.getWidth(),g.image.getHeight(),BufferedImage.TYPE_INT_ARGB);
+                                for (int j=0; j<bitmap.getHeight(); j++) for (int i=0; i<bitmap.getWidth(); i++)
+                                    bitmap.setRGB(i,j,(g.image.getRGB(i,j)&0xff000000) | t.color().value());
+                            }
+                            brush.drawImage(bitmap,Math.round(x),top,g.width,g.height,null);
+                        }
                         x += g.advance;
                     }
                 }
@@ -126,7 +183,6 @@ class ImageLayerTest {
         } finally {
             brush.dispose();
         }
-        return canvas;
     }
 
     private void unpack(byte[] zip) throws IOException {

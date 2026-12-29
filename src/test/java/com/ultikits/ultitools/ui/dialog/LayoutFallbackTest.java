@@ -18,6 +18,15 @@ class LayoutFallbackTest {
     private final BuildScope scope = new BuildScope(Theme.LIGHT, 288, Locale.CHINESE,
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
 
+    @Test void transparentImageKeepsItsAlternativeWithoutAPlate() {
+        var label = Text.plain("Star");
+        var art = new PixelArt<String>(new int[][]{{PixelArt.TRANSPARENT}},4,label);
+        var layout = Layout.<String>builder(title).appearance(Layout.Appearance.FULL)
+                .contentFill(false).backgroundImage("bay").root(art).build();
+        var page = (Choice<?>) LayoutFallback.pages(layout, scope).getFirst();
+        assertEquals(List.of(label), page.body());
+    }
+
     @Test void plainPageIgnoresBoxDecorationAndConstraints() {
         var style = Style.builder().minWidth(288).margin(4).paddingLeft(5)
                 .verticalGradient(1,2).border(4).borderWidth(3).shadowColor(5).topRightRadius(4).build();

@@ -113,7 +113,9 @@ public final class LayoutRenderer {
         }
         rows = new LayoutRow[count];
         // A centered narrow line can reach the focus outline. Keep a full-width line for reflow.
-        Arrays.setAll(rows, i -> new LayoutRow(sprites,i == 0 ? 136 : 146,false));
+        // The last focus pixel at height 18 is beyond the first row's maximum offset (161).
+        int bottomRow = !layout.contentFill() && count == 18 ? 1 : 0;
+        Arrays.setAll(rows, i -> new LayoutRow(sprites,i <= bottomRow ? 136 : 146,false));
         hits.regions().forEach((hit, area) -> {
             var style = Style.style();
             if (hit.actionId() != null) style.clickEvent(ClickEvent.custom(LayoutHits.KEY,
@@ -122,7 +124,8 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
-        plate(rows[0],layout,hits.rows());
+        if (layout.contentFill()) plate(rows[0],layout,hits.rows());
+        else coverFocusOutline(bottomRow,layout.theme().background());
         boolean panelForm = form && layout.appearance()==Layout.Appearance.PANEL;
         if (panelForm) {
             // Replace the rounded rim with straight sides through the 10px gap before Submit.
@@ -249,6 +252,19 @@ public final class LayoutRenderer {
             var tile = dy>=0 && dy<9 ? sprites.tile("solid/"+width+"x"+height,dy) : sprites.under(width,height,dy);
             row.paint(x*4,tile,TextColor.color(color));
             x += width;
+        }
+    }
+
+    // The client draws a white outline before the message. Cover only that pixel,
+    // outside the 288-wide content area, without painting over the title's image.
+    private void coverFocusOutline(int bottomRow, int color) {
+        int bottom = rows.length*9+3;
+        band(rows[0],-150,150,-4,1,color);
+        band(rows[bottomRow],-150,150,bottom-9*bottomRow,1,color);
+        for (int y=-4; y<=bottom; y+=16) {
+            int dy = Math.min(y,bottom-15);
+            band(rows[0],-150,-149,dy,16,color);
+            band(rows[0],149,150,dy,16,color);
         }
     }
 
