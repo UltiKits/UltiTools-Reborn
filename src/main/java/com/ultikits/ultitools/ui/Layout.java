@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.ui;
 
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.layout.FormPage;
+import com.ultikits.ultitools.ui.layout.*;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
 import java.time.Duration;
@@ -11,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** A component tree for a single {@link UiPage} view. Keep state in the page and supply immutable actions.
  * A one-line panel title takes 10 pixels plus a 4-pixel gap, leaving 148 for the body and footer.
- * A shortened panel title shows its full text on hover. Full pages draw the title separately.
+ * A shortened panel title shows its full text on hover. Use noTitle() to recover all 14 pixels.
  * The footer follows the body with a four-pixel gap. A vertical fill consumes the remaining height.
  * <pre>{@code
  * Layout<String> friends = Layout.<String>builder(Text.plain("Friends"))
@@ -23,12 +25,13 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Experimental
 public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Theme theme,
                         Appearance appearance, @Nullable UiIntent<? extends A> fallback,
-                        @Nullable String backgroundImage, Duration fadeIn, boolean contentFill) implements UiIntent<A> {
+                        @Nullable String backgroundImage, Duration fadeIn, boolean contentFill,
+                        boolean noTitle, PageParts<A,LayoutPart,Text> parts) implements UiIntent<A> {
     /** Width of the content area in interface pixels.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static final int CONTENT_WIDTH = 288;
-    /** Includes the footer in both modes and the title in PANEL mode only.
+    /** Includes the footer in both modes and the optional title.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static final int CONTENT_HEIGHT = 162;
@@ -44,11 +47,23 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         if (fadeIn.isNegative() || fadeIn.compareTo(Duration.ofMillis(400)) > 0) {
             throw new IllegalArgumentException("fadeIn must be between 0 and 400 ms");
         }
-        if (!contentFill) {
-            if (root instanceof FormPage<?>) throw new IllegalArgumentException("FormPage requires contentFill(true)");
-            // The fade uses an opaque copy of the plate color.
-            fadeIn = Duration.ZERO;
-        }
+        if (!fadeIn.isZero() && (!contentFill || root instanceof FormPage<?>))
+            throw new IllegalArgumentException("fadeIn needs an opaque plate and adds 11 pixels before native fields. Use fadeIn(Duration.ZERO)");
+        if (root instanceof FormPage<?> && footer != null)
+            throw new IllegalArgumentException("FormPage footer would precede native fields. Use below(key, button) or header");
+        if (noTitle && parts.has(LayoutPart.TITLE))
+            throw new IllegalArgumentException("noTitle hides TITLE. Remove the title customization");
+        if (!contentFill && parts.has(LayoutPart.PLATE))
+            throw new IllegalArgumentException("contentFill(false) hides PLATE. Enable contentFill");
+        if (contentFill) PageParts.plate(parts.style(theme,LayoutPart.PLATE,title));
+    }
+
+    /** Use the same fill for native masks and the fade veil as for the surrounding plate. */
+    @ApiStatus.Internal
+    public Theme controlTheme() {
+        if (!contentFill || !parts.custom(theme,LayoutPart.PLATE)) return theme;
+        Integer fill = parts.style(theme,LayoutPart.PLATE,title).fill();
+        return fill == null ? theme : theme.toBuilder().background(fill).build();
     }
 
     /** Future releases may add values. Include a {@code default} branch in switches.
@@ -72,7 +87,30 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         private UiIntent<? extends A> fallback;
         private String backgroundImage;
         private boolean contentFill = true;
-        private Duration fadeIn = Duration.ofMillis(300);
+        private Duration fadeIn;
+        private boolean noTitle;
+        private final PageParts.Builder<A,LayoutPart,Text> parts = new PageParts.Builder<>();
+
+        /** Hides the drawn title. The plain fallback retains it.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> noTitle() { noTitle = true; return this; }
+
+        /** Style a page slot. PLATE takes fill, border, borderWidth, radii and shadow.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> style(LayoutPart part, BiFunction<Style.Builder,Text,Style.Builder> change) {
+            parts.style(part,change);
+            return this;
+        }
+
+        /** Replace TITLE or LEAVE. For example
+         * {@code builder.render(LayoutPart.TITLE, c -> new Node.Align<>(Node.Alignment.CENTER, Node.Alignment.START, c.content()))}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> render(LayoutPart part, Function<PartComponent.RenderContext<A,Text>,Node<A>> render) {
+            parts.render(part,render);
+            return this;
+        }
 
         private Builder(Text title) { this.title = title; }
 
@@ -105,8 +143,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
          * A one-pixel line in the theme background color always remains visible outside the
          * content to hide the native focus outline, even without focus. Set the theme's
          * {@code background} close to the image color to make the line less noticeable.
-         * Disabling the plate also disables its fade. A {@link FormPage} needs the plate
-         * behind its native fields and is rejected at build time if this is false.
+         * Without a plate, omit fadeIn or set it to zero. Native fields remain opaque.
          * <pre>{@code
          * var page = Layout.<String>builder(Text.plain("Bay")).appearance(Layout.Appearance.FULL)
          *     .backgroundImage("bay").contentFill(false).root(Node.text(Text.plain("Port"))).build();
@@ -116,7 +153,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         public Builder<A> contentFill(boolean value) { contentFill = value; return this; }
         /** Defaults to 300 ms. Zero disables the fade. The maximum is 400 ms.
          * Fades on first open or when the layout title changes within the session.
-         * Consecutive layouts with equal titles, FULL layouts, layouts without a plate and pages over 17 lines appear immediately.
+         * Consecutive layouts with equal titles, layouts without a plate and pages over 17 lines appear immediately.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> fadeIn(Duration value) { fadeIn = Objects.requireNonNull(value, "fadeIn"); return this; }
@@ -124,7 +161,10 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         @ApiStatus.Experimental
         public Layout<A> build() {
             if (root == null) { throw new IllegalStateException("Layout requires a root"); }
-            return new Layout<>(title, root, footer, theme, appearance, fallback, backgroundImage, fadeIn, contentFill);
+            Duration duration = fadeIn != null ? fadeIn : contentFill && !(root instanceof FormPage<?>)
+                    ? Duration.ofMillis(300) : Duration.ZERO;
+            return new Layout<>(title, root, footer, theme, appearance, fallback, backgroundImage, duration,
+                    contentFill,noTitle,parts.build());
         }
     }
 }

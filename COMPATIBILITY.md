@@ -939,8 +939,8 @@ developers can place `Spinner` and `Skeleton` in a layout with localized text fo
 dialogs. Existing dialogs require no changes. In packed layouts, the 8 px indicators
 snap to a text line (up to 4 px vertically) and continue from the current client frame
 when reopened. Use separate rows for multiple placeholders. Panels fade from the theme background on
-first open and when the layout title changes. Same-title updates in a session, full
-layouts and pages over 17 body lines appear immediately. Low frame rates can skip the first opaque frame.
+first open and when the layout title changes. Same-title updates in a session, forms
+and pages over 17 body lines appear immediately. Low frame rates can skip the first opaque frame.
 
 As of 7.15.0, module authors and connected JavaPlugin authors can opt into dialog images.
 Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/` and call
@@ -1013,7 +1013,11 @@ FULL or PANEL mode. This also removes the panel border and fade. FULL keeps the 
 color behind the image. A one-pixel line outside the content hides the native focus outline
 and stays visible even without focus. Set the theme's `background` close to the image
 color to make the line less noticeable.
-Form pages require the plate and reject this setting at build time.
+Both form appearances support background images and transparent gaps. Native controls,
+including the masks around their corners, remain opaque. A nonzero fade requires a plate.
+Forms reject a nonzero fade because the extra item shifts native fields by 11 pixels.
+Vanilla places all body content before inputs. Use `header` for instructions and
+`below` for actions after Submit. A form footer fails at build time.
 
 As of 7.15.0, module authors and connected external plugins can use experimental
 `Shape` builders for layout decorations and `BuildScope.prefix` for styled text.
@@ -1031,8 +1035,11 @@ at boundaries or for slices too small to draw.
 
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
-The content area is 288 by 162 pixels. A single-line panel title and gap use 14 pixels,
-leaving 148 for the body and optional footer. A full-page title is separate. Oversized
+The content area is 288 by 162 pixels. Both appearances put the left-aligned title
+on the first line and reserve 14 pixels, leaving 148 for the body and optional footer.
+Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
+`LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
+`LayoutPart.PLATE` accepts fill, border, borderWidth, radii and shadow. Oversized
 components report their path and the required and available space. Colors use 0xRRGGBB.
 Labels retain color and bold, ignore other formatting and show truncated lines on hover.
 Keep a default branch in switches over `UiIntent`, `Node` and layout enums as future
@@ -1125,30 +1132,32 @@ may dismiss it.
 As of 7.15.0, module authors and external plugin developers can opt into experimental
 `FormPage` for one column of text, toggles, sliders and single choices. The header and
 validation message share space with the inputs. A page holds up to three labeled single-line fields.
-Panel mode also accepts multiline text at widths 106, 194 and 282. A limit of 2–3 lines
+Both appearances accept multiline text at widths 106, 194 and 282. A limit of 2–3 lines
 uses a 38-pixel box and a higher limit uses 56 pixels. Existing text gets extra wrapping space and
 excess explicit line breaks prompt correction. Scroll manually if the fourth or sixth
-visual line is partly clipped. Full mode rejects multiline
-fields. Without the controls pack, the panel keeps light text on a dark field.
+visual line is partly clipped. Without the controls pack, the panel keeps light text on a dark field.
 Construction reports the first field that exceeds the height limit. Without a
 compatible pack or when rendering exceeds the layout limits, the original form opens
 unless a fallback was supplied for the initial display. If a retry cannot be drawn, the original
-form retains the submitted values and validation error. Hover Leave in panel mode or Submit in full mode for shortened labels.
+form retains the submitted values and validation error. Hover Leave for shortened labels.
 Only Submit validates the form. Each single-action panel button added with `below(key, node)`
 returns current edits. Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
 again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original
 `Form` for instructions needed without the pack. Existing forms and server settings need no changes.
 
-In panel mode Submit sits inside the panel below the fields. Leave stays in the footer and
-Escape leaves without submitting. Full mode keeps both buttons in the footer. Without a
+Submit sits inside the plate below the fields. Leave stays in the footer and
+Escape leaves without submitting. Without a
 header or rules, allow 56 pixels plus 43 per text field and 30 per slider, choice or toggle.
 Three text fields (185 pixels) or four toggles (176 pixels) scroll in a 174-pixel viewport.
 Each extra button below Submit adds another 30 pixels. Plain forms omit these buttons.
 
-Full mode keeps native form fields and buttons. Custom control colors, field widths
-and face nodes apply only in panel mode. The visible `submitFace` slot is 108 by 15
-pixels. A taller face fails layout. The `leaveFace` slot is 108 by 20 pixels with
+Use `style(part, callback)` and `render(part, callback)` on the form builder or theme.
+Pass the field as the first argument on the builder to override a single field.
+INPUT and TRACK renderers decorate the caption while native editing and dragging remain active.
+Use page-wide INPUT textColor and THUMB fill for shader colors.
+The visible `FormPart.SUBMIT` slot is 108 by 15
+pixels. A taller face fails layout. The `LayoutPart.LEAVE` slot is 108 by 20 pixels with
 square corners. Use `render` for 278 by 20 choice and toggle faces. Keep nested
 actions out of these slots. Panel captions support color and bold. Choose text widths of 106, 194 (default) or 282 pixels and slider widths of
 110 (default), 178 or 266. The two wider tracks show the label and value inside the slider.

@@ -1,0 +1,82 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.ui.layout.PartComponent.RenderContext;
+import java.util.*;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import lombok.EqualsAndHashCode;
+import org.jetbrains.annotations.ApiStatus;
+
+/** Frozen callback table shared by page, form and field builders. */
+@ApiStatus.Internal
+@EqualsAndHashCode
+public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
+    static final Style EMPTY = Style.builder().build();
+    private final Map<P,BiFunction<Style.Builder,S,Style.Builder>> styles;
+    private final Map<P,Function<RenderContext<A,S>,Node<A>>> renders;
+
+    private PageParts(Builder<A,P,S> builder) {
+        styles = Map.copyOf(builder.styles);
+        renders = Map.copyOf(builder.renders);
+    }
+
+    @ApiStatus.Internal
+    public static final class Builder<A, P extends Enum<P> & Part<S>, S> {
+        private final Map<P,BiFunction<Style.Builder,S,Style.Builder>> styles = new HashMap<>();
+        private final Map<P,Function<RenderContext<A,S>,Node<A>>> renders = new HashMap<>();
+
+        public void style(P part, BiFunction<Style.Builder,S,Style.Builder> change) {
+            styles.put(part, Objects.requireNonNull(change));
+        }
+
+        public void render(P part, Function<RenderContext<A,S>,Node<A>> render) {
+            checkRender(part);
+            renders.put(part, Objects.requireNonNull(render));
+        }
+
+        public PageParts<A,P,S> build() { return new PageParts<>(this); }
+    }
+
+    static void checkRender(Enum<?> part) {
+        if (part == LayoutPart.PLATE || part == FormPart.THUMB)
+            throw new IllegalArgumentException(part+" uses a fixed mask. Use style(...).fill instead of render");
+    }
+
+    boolean renders(P part) { return renders.containsKey(part); }
+
+    public boolean has(P part) { return styles.containsKey(part) || renders.containsKey(part); }
+
+    Style apply(P part, S state, Style.Builder base) {
+        var change = styles.get(part);
+        return (change == null ? base : change.apply(base,state)).build();
+    }
+
+    public Style style(Theme theme, P part, S state) {
+        return apply(part,state,theme.partStyle(part,Style.builder(),state));
+    }
+
+    public Node<A> node(BuildScope scope, P part, S state, Style style, Node<A> content) {
+        Node<A> styled = style.equals(EMPTY) ? content : Node.box(style,content);
+        var render = renders.get(part);
+        var ctx = new RenderContext<>(scope,state,styled);
+        return render == null ? scope.theme().replace(part,ctx) : Objects.requireNonNull(render.apply(ctx));
+    }
+
+    public boolean custom(Theme theme, P part) { return has(part) || theme.has(part); }
+
+    static void require(Enum<?> part, Style actual, Style.Builder supported, String options) {
+        if (!actual.equals(supported.build()))
+            throw new IllegalArgumentException(part+" has a fixed native slot. Use only "+options+". Received "+actual);
+    }
+
+    public static Style plate(Style s) {
+        require(LayoutPart.PLATE,s,Style.builder().fill(s.fill()).border(s.border()).borderWidth(s.borderWidth())
+                .topLeftRadius(s.topLeftRadius()).topRightRadius(s.topRightRadius())
+                .bottomLeftRadius(s.bottomLeftRadius()).bottomRightRadius(s.bottomRightRadius())
+                .shadowColor(s.shadowColor()).shadowOffsetX(s.shadowOffsetX()).shadowOffsetY(s.shadowOffsetY())
+                .shadow(s.shadow()),"fill, border, borderWidth, corner radii and shadow");
+        if (s.shadow() && (Math.abs(s.shadowOffsetX()) > 4 || Math.abs(s.shadowOffsetY()) > 4))
+            throw new IllegalArgumentException("PLATE shadow exceeds the native gutter. Use offsets within -4..4");
+        return s;
+    }
+}

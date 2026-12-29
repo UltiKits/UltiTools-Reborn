@@ -58,6 +58,8 @@ ui:
   "yes": "Yes"
   "no": "No"
   submit: "Submit"
+  toggle_on: "On"
+  toggle_off: "Off"
   max_lines: "<label>: use at most <n> lines"
   cancel: "Cancel"
   leave: "Leave"

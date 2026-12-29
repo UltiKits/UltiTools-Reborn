@@ -205,7 +205,7 @@ class CurveOrderTest {
                     int x = size.ordinal()*48, y = 2+radius%9;
                     canvas.at(x,y,new Node.Label<>(Text.plain("j中汐gyp"),size,0,radius%2==0,Node.Overflow.ELLIPSIS));
                 }
-                check(Layout.<Integer>builder(title).appearance(Layout.Appearance.FULL).root(canvas.build()).build(),measure);
+                check(Layout.<Integer>builder(title).noTitle().appearance(Layout.Appearance.FULL).root(canvas.build()).build(),measure);
             }
         }
     }
@@ -222,8 +222,9 @@ class CurveOrderTest {
             var page = Layout.<Integer>builder(title).root(label).appearance(Layout.Appearance.FULL).build();
             var drawing = Drawing.layout(page,scope.locale(),measure,scope.resolve());
             var header = new Raster();
-            header.line(renderer.compile(page,drawing,LayoutHits.of(drawing,18,null),scope,Component.text("X"),s -> {}).title(),152,0);
-            assertFalse(header.front.isEmpty());
+            header.line(renderer.compile(page,drawing,LayoutHits.of(drawing,18,null),scope,Component.text("X"),s -> {}).title(),151,0);
+            assertTrue(header.front.isEmpty());
+            check(page,measure);
             header.compare();
         }
     }

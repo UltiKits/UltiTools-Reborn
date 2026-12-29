@@ -149,8 +149,8 @@ class DrawingTest {
         assertEquals(new Rect(0, 0, 50, 70), hits(Drawing.record(layer, scope(50), 70)).get(1).rect());
     }
 
-    @Test void fullTitleAndDecorationUseNoContentSpace() {
-        var builder = Layout.<String>builder(NAME).appearance(Layout.Appearance.FULL)
+    @Test void hiddenTitleAndDecorationUseNoContentSpace() {
+        var builder = Layout.<String>builder(NAME).noTitle().appearance(Layout.Appearance.FULL)
                 .root(target("go", 288, 150)).footer(target("back", 288, 8));
         var page = builder.build();
         assertNull(page.backgroundImage());

@@ -12,7 +12,10 @@ import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.UiIntent;
 import java.util.*;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.BiConsumer;
+import com.ultikits.ultitools.ui.layout.FormPart.State;
+import com.ultikits.ultitools.ui.layout.PartComponent.RenderContext;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jetbrains.annotations.ApiStatus;
@@ -28,14 +31,8 @@ import org.jetbrains.annotations.Nullable;
  * An explicit fallback applies only on first display. If a validation retry cannot be drawn,
  * the original form reopens with the submitted values and error.
  * With no header or rules, both appearances fit three labeled single-line fields (33 pixels each),
- * or four toggles (five in full mode). Both appearances fit four sliders or choices.
- * Panel text fields with 2-3 allowed lines use a 38-pixel box (three visible lines).
- * Four or more use 56 pixels (five visible lines). The client wraps at the chosen width
- * and may clip the fourth or sixth visual line until you scroll manually. Its scrollbar, cursor and input font remain native.
- * Full mode supports single-line fields only.
- * Panel labels retain colors and bold weight. Full mode uses regular weight.
- * In panel mode hover Leave and in full mode hover Submit for the full text of shortened labels. In panel mode Submit follows the
- * fields inside the panel and Leave stays in the footer. Full mode keeps both in the footer.
+ * or four toggles, sliders or choices. Fields of 2-3 lines use 38 pixels and longer fields use 56.
+ * Hover Leave for shortened captions. Submit follows the fields. Both appearances share all controls.
  * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
  * header or validation scrolls when 56 + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
  * toggle exceeds 174. Examples include three text fields, four sliders or choices, four toggles,
@@ -47,7 +44,7 @@ import org.jetbrains.annotations.Nullable;
  *         .required(note, Text.plain("Enter a note")).build();
  * record Save(String note) {}
  * Layout<Save> page = FormPage.of(form, r -> new Save(r.get(note)))
- *         .radius(note, 4).border(note, 0x437dbc).textColor(0x132238)
+ *         .style(FormPart.INPUT, (s, st) -> s.radius(4).border(0x437dbc).textColor(0x132238))
  *         .header(Node.text(Text.plain("Delivery")), 12).build();
  * }</pre>
  * @since 7.15.0
@@ -57,20 +54,11 @@ public final class FormPage<A> implements UiComponent<A> {
     private static final int LINE = 9;
     private static final int GAP = 10;
     private static final int HEIGHT = 20;
-    // Vanilla Checkbox uses a 17px square and four pixels of spacing even with an empty label.
-    private static final int CHECKBOX = 17;
-
     private static final int[] INK = {0x132238,0,0x0c443a,0x552041,0xffffff,0xd5e8ff,0xb8fada,0xffe1b8};
     private static final int[] THUMBS = {0x102a59,0x004236,0x621a34,0x351760};
-    private final Map<Integer,List<Node<A>>> faces;
-    private final Map<Integer,Text> labels;
-    private final Map<Integer,Integer> backgrounds;
-    private final Map<Integer,Integer> borders;
-    private final Map<Integer,Integer> radii;
-    private final Map<Integer,Integer> tracks;
-    private final Map<Integer,Integer> widths;
-    private final Node<A> submitFace;
-    private final Node<A> leaveFace;
+    private final PageParts<A,FormPart,State> parts;
+    private final List<PageParts<A,FormPart,State>> fields;
+    private final List<Style> nativeStyles;
     private final Integer ink;
     private final Integer thumb;
     private final Map<String,Node<A>> controls;
@@ -82,10 +70,67 @@ public final class FormPage<A> implements UiComponent<A> {
     private final boolean discard;
     private final @Nullable Text error;
 
-    @ApiStatus.Internal public Node<A> submitFace() { return submitFace; }
-    @ApiStatus.Internal public Node<A> leaveFace() { return leaveFace; }
-    @ApiStatus.Internal public int width(int index) {
-        return widths.getOrDefault(index, form.inputs().get(index) instanceof SliderInput ? 110 : 194);
+    @ApiStatus.Internal public int width(int index) { return nativeStyles.get(index).width(); }
+
+    private static FormPart kind(FormInput<?> input) {
+        return switch (input) {
+            case TextInput _ -> FormPart.INPUT;
+            case SliderInput _ -> FormPart.TRACK;
+            case ChoiceInput<?> _ -> FormPart.CHOICE;
+            case ToggleInput _ -> FormPart.TOGGLE;
+        };
+    }
+
+    private Style nativeStyle(int index, Theme theme) {
+        var field = form.inputs().get(index);
+        var part = kind(field);
+        if (part != FormPart.INPUT && part != FormPart.TRACK) return PageParts.EMPTY;
+        var state = new State(field,-1,null);
+        var defaults = Style.builder();
+        if (part == FormPart.INPUT) defaults.width(194).radius(4);
+        else defaults.width(110);
+        var base = parts.apply(part,state,theme.partStyle(part,defaults,state));
+        var style = fields.get(index).apply(part,state,base.toBuilder());
+        if (!Objects.equals(style.textColor(),base.textColor()))
+            throw new IllegalArgumentException("Input textColor is shared. Use style(FormPart.INPUT, ...) on the page");
+        var allowed = Style.builder().width(style.width()).fill(style.fill());
+        if (part == FormPart.INPUT) {
+            int radius = style.topLeftRadius();
+            if (radius > 8 || !List.of(106,194,282).contains(style.width()))
+                throw new IllegalArgumentException("INPUT needs a native width of 106, 194 or 282 and radius 0..8");
+            PageParts.require(part,style,allowed.radius(radius).border(style.border()).textColor(style.textColor()),
+                    "width, fill, border, uniform radius and page textColor");
+        } else {
+            if (!List.of(110,178,266).contains(style.width()))
+                throw new IllegalArgumentException("TRACK needs a native width of 110, 178 or 266");
+            PageParts.require(part,style,allowed,"width and fill");
+        }
+        return style;
+    }
+
+    private static Integer shared(boolean seen, Integer previous, Integer next, String name) {
+        if (seen && !Objects.equals(previous,next))
+            throw new IllegalArgumentException(name+" is shared by the page. Choose one color");
+        return next;
+    }
+
+    @ApiStatus.Internal
+    public Node<A> face(BuildScope scope, int index, FormPart part, int option, Node<A> content) {
+        var field = index < 0 ? null : form.inputs().get(index);
+        var local = index < 0 ? null : fields.get(index);
+        if (!parts.custom(scope.theme(),part) && (local == null || !local.has(part))) return null;
+        Object value = option < 0 ? null : field instanceof ChoiceInput<?> choice
+                ? choice.options().get(option).value() : option == 1;
+        var state = new State(field,option,value);
+        if (part == FormPart.INPUT || part == FormPart.TRACK) {
+            if (local.renders(part)) return local.node(scope,part,state,PageParts.EMPTY,content);
+            if (!parts.renders(part) && !scope.theme().renders(part)) return null;
+            return parts.node(scope,part,state,PageParts.EMPTY,content);
+        }
+        Style base = parts.style(scope.theme(),part,state);
+        Style style = local == null ? base : local.apply(part,state,base.toBuilder());
+        var source = local != null && local.renders(part) ? local : parts;
+        return source.node(scope,part,state,style,content);
     }
 
     private static int nearest(int rgb, int[] colors) {
@@ -106,43 +151,55 @@ public final class FormPage<A> implements UiComponent<A> {
                 + nearest(thumb == null ? theme.accent() : thumb, THUMBS);
     }
 
-    @ApiStatus.Internal public List<Node<A>> faces(int i) { return faces.getOrDefault(i, List.of()); }
-    @ApiStatus.Internal public Text label(int i) { return labels.getOrDefault(i, form.inputs().get(i).label()); }
-    @ApiStatus.Internal public int background(int i, int fallback) { return backgrounds.getOrDefault(i, fallback); }
-    @ApiStatus.Internal public int border(int i, int fallback) { return borders.getOrDefault(i, fallback); }
-    @ApiStatus.Internal public int radius(int i) { return radii.getOrDefault(i, 4); }
-    @ApiStatus.Internal public int track(int i, int fallback) { return tracks.getOrDefault(i, fallback); }
+    @ApiStatus.Internal public int background(int i, int fallback) { return Objects.requireNonNullElse(nativeStyles.get(i).fill(),fallback); }
+    @ApiStatus.Internal public int border(int i, int fallback) { return Objects.requireNonNullElse(nativeStyles.get(i).border(),fallback); }
+    @ApiStatus.Internal public int radius(int i) { return nativeStyles.get(i).topLeftRadius(); }
+    @ApiStatus.Internal public int track(int i, int fallback) { return background(i,fallback); }
 
     @ApiStatus.Internal public Map<String,Node<A>> controls() { return controls; }
 
     private FormPage(Builder<A> builder) {
         form = builder.form;
         controls = Collections.unmodifiableMap(new LinkedHashMap<>(builder.controls));
-        if (!controls.isEmpty() && builder.appearance != Layout.Appearance.PANEL)
-            throw new IllegalArgumentException("Buttons below inputs require the panel appearance");
-        faces = Map.copyOf(builder.faces);
-        labels = Map.copyOf(builder.labels);
-        backgrounds = Map.copyOf(builder.backgrounds);
-        borders = Map.copyOf(builder.borders);
-        radii = Map.copyOf(builder.radii);
-        tracks = Map.copyOf(builder.tracks);
-        submitFace = builder.submitFace;
-        leaveFace = builder.leaveFace;
-        widths = Map.copyOf(builder.widths);
-        ink = builder.ink;
-        thumb = builder.thumb;
+        parts = builder.parts.build();
+        fields = form.inputs().stream().map(field -> builder.fields.getOrDefault(field,new PageParts.Builder<>()).build()).toList();
+        var styles = new ArrayList<Style>();
+        Integer text = null;
+        Integer handle = null;
+        boolean hasText = false;
+        boolean hasSlider = false;
+        for (var input : form.inputs()) {
+            var style = nativeStyle(styles.size(),builder.theme);
+            styles.add(style);
+            if (input instanceof TextInput) {
+                text = shared(hasText,text,style.textColor(),"INPUT textColor");
+                hasText = true;
+            }
+            if (input instanceof SliderInput) {
+                var knob = parts.style(builder.theme,FormPart.THUMB,new State(input,-1,null));
+                PageParts.require(FormPart.THUMB,knob,Style.builder().fill(knob.fill()),"page fill");
+                handle = shared(hasSlider,handle,knob.fill(),"THUMB fill");
+                hasSlider = true;
+            }
+        }
+        for (var part : FormPart.values()) {
+            if (parts.has(part) && part != FormPart.LABEL && part != FormPart.SUBMIT
+                    && form.inputs().stream().noneMatch(f -> kind(f) == (part == FormPart.THUMB ? FormPart.TRACK : part)))
+                throw new IllegalArgumentException(part+" has no matching field. Remove the page override or use Theme");
+        }
+        nativeStyles = List.copyOf(styles);
+        ink = text;
+        thumb = handle;
         mapper = builder.mapper;
         header = builder.header;
         headerHeight = builder.height;
         discard = builder.discard;
         error = null;
-        top = builder.appearance == Layout.Appearance.PANEL ? FontSize.TITLE.pixels() + 4 : 0;
+        top = builder.noTitle ? 0 : FontSize.TITLE.pixels() + 4;
         checkHeader(header);
         int y = top + firstRow();
         int row = 0;
         for (var field : form.inputs()) {
-            if (field instanceof TextInput text && text.maxLines() > 1 && builder.appearance == Layout.Appearance.FULL)
-                throw new IllegalArgumentException("Multiline field " + field.key() + " requires the panel appearance");
             row++;
             int height = height(field);
             if (y + height > Layout.CONTENT_HEIGHT) {
@@ -157,15 +214,9 @@ public final class FormPage<A> implements UiComponent<A> {
         top = source.top;
         form = source.form;
         controls = source.controls;
-        faces = source.faces;
-        labels = source.labels;
-        backgrounds = source.backgrounds;
-        borders = source.borders;
-        radii = source.radii;
-        tracks = source.tracks;
-        submitFace = source.submitFace;
-        leaveFace = source.leaveFace;
-        widths = source.widths;
+        parts = source.parts;
+        fields = source.fields;
+        nativeStyles = source.nativeStyles;
         ink = source.ink;
         thumb = source.thumb;
         mapper = source.mapper;
@@ -251,7 +302,7 @@ public final class FormPage<A> implements UiComponent<A> {
 
     private int height(FormInput<?> input) {
         if (input instanceof TextInput text) return LINE + 4 + boxHeight(text.maxLines());
-        return top==0 && input instanceof ToggleInput ? CHECKBOX : HEIGHT;
+        return HEIGHT;
     }
 
     // A whole number of body lines, followed by the native gap. Reserve a line for validation.
@@ -280,7 +331,7 @@ public final class FormPage<A> implements UiComponent<A> {
             var input = form.inputs().get(i);
             int height = height(input);
             int w = width-10;
-            if (top != 0 && (input instanceof SliderInput || input instanceof TextInput)) w = width(i);
+            if (input instanceof SliderInput || input instanceof TextInput) w = width(i);
             layers.add(new Node.At<>((width-w)/2, y, new Node.NativeControl<>(input, w, height)));
             y += height + GAP;
         }
@@ -308,20 +359,12 @@ public final class FormPage<A> implements UiComponent<A> {
         private final Layout.Builder<A> layout;
         private Node<A> header = new Node.Space<>(0, 0);
         private int height;
-        private Layout.Appearance appearance = Layout.Appearance.PANEL;
         private boolean discard;
         private final Map<String,Node<A>> controls = new LinkedHashMap<>();
-        private final Map<Integer,List<Node<A>>> faces = new HashMap<>();
-        private final Map<Integer,Text> labels = new HashMap<>();
-        private Integer ink;
-        private Integer thumb;
-        private Node<A> submitFace;
-        private Node<A> leaveFace;
-        private final Map<Integer,Integer> widths = new HashMap<>();
-        private final Map<Integer,Integer> backgrounds = new HashMap<>();
-        private final Map<Integer,Integer> borders = new HashMap<>();
-        private final Map<Integer,Integer> radii = new HashMap<>();
-        private final Map<Integer,Integer> tracks = new HashMap<>();
+        private final PageParts.Builder<A,FormPart,State> parts = new PageParts.Builder<>();
+        private final Map<FormInput<?>,PageParts.Builder<A,FormPart,State>> fields = new IdentityHashMap<>();
+        private Theme theme = Theme.LIGHT;
+        private boolean noTitle;
 
         /**
          * Adds a single-action component as one native button below the panel inputs and Submit.
@@ -344,127 +387,58 @@ public final class FormPage<A> implements UiComponent<A> {
             return this;
         }
 
-        /** Replace the panel Submit face in a panel-colored 108 by 15 slot. Plain labels are centered.
-         * Taller faces fail layout. Nested actions are unsupported.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> submitFace(Node<A> face) {
-            submitFace = Objects.requireNonNull(face);
-            return this;
+        private PageParts.Builder<A,FormPart,State> field(FormInput<?> input, FormPart part) {
+            if (form.inputs().stream().noneMatch(f -> f == input))
+                throw new IllegalArgumentException("Use the field instance supplied to this form");
+            if (part == FormPart.THUMB)
+                throw new IllegalArgumentException("THUMB fill is shared. Use style(FormPart.THUMB, ...) on the page");
+            if (part != FormPart.LABEL && part != kind(input))
+                throw new IllegalArgumentException(part+" cannot style "+input.key()+". Use "+kind(input)+" or LABEL");
+            return fields.computeIfAbsent(input, _ -> new PageParts.Builder<>());
         }
 
-        /** Replace the panel Leave face in a square-cornered 108 by 20 slot. Nested actions are unsupported.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> leaveFace(Node<A> face) {
-            leaveFace = Objects.requireNonNull(face);
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> style(LayoutPart part, BiFunction<Style.Builder,Text,Style.Builder> fn) {
+            layout.style(part,fn);
             return this;
         }
-
-        /** Panel text field width in pixels, 106, 194 (default) or 282.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> width(TextInput input, int pixels) {
-            if (pixels != 106 && pixels != 194 && pixels != 282)
-                throw new IllegalArgumentException("Text field width must be 106, 194 or 282");
-            widths.put(index(input), pixels);
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> render(LayoutPart part, Function<RenderContext<A,Text>,Node<A>> fn) {
+            layout.render(part,fn);
             return this;
         }
-
-        /** Panel slider width in pixels, 110 (default), 178 or 266. Wider tracks contain the caption and value.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> width(SliderInput input, int pixels) {
-            if (pixels != 110 && pixels != 178 && pixels != 266)
-                throw new IllegalArgumentException("Slider width must be 110, 178 or 266");
-            widths.put(index(input), pixels);
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> style(FormPart part, BiFunction<Style.Builder,State,Style.Builder> fn) {
+            parts.style(part,fn);
             return this;
         }
-
-        private int index(FormInput<?> input) {
-            for (int i = 0; i < form.inputs().size(); i++) if (form.inputs().get(i) == input) return i;
-            throw new IllegalArgumentException("Use the field instance supplied to this form");
-        }
-
-        /** Draw both native toggle states in a 278 by 20 panel slot. Nested actions are unsupported.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> render(ToggleInput input, Function<Boolean,Node<A>> face) {
-            faces.put(index(input), List.of(face.apply(false), face.apply(true)));
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> style(FormInput<?> input, FormPart part, BiFunction<Style.Builder,State,Style.Builder> fn) {
+            field(input,part).style(part,fn);
             return this;
         }
-
-        /** Draw each native choice in a 278 by 20 panel slot, in option order.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public <T> Builder<A> render(ChoiceInput<T> input, Function<T,Node<A>> face) {
-            faces.put(index(input), List.copyOf(input.options().stream().map(o -> face.apply(o.value())).toList()));
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> render(FormPart part, Function<RenderContext<A,State>,Node<A>> fn) {
+            parts.render(part,fn);
             return this;
         }
-
-        /** Override the panel caption. Keep the original form label meaningful for plain clients.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> label(FormInput<?> input, Text label) {
-            labels.put(index(input), Objects.requireNonNull(label));
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> render(FormInput<?> input, FormPart part, Function<RenderContext<A,State>,Node<A>> fn) {
+            field(input,part).render(part,fn);
             return this;
         }
-
-        /** Input corner radius in logical pixels (0 through 8).
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> backgroundImage(String id) { layout.backgroundImage(id); return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> contentFill(boolean enabled) { layout.contentFill(enabled); return this; }
+        /** Nonzero durations would push native inputs down by eleven pixels.
          * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> radius(TextInput input, int radius) {
-            if (radius < 0 || radius > 8) throw new IllegalArgumentException("Input radius must be 0..8");
-            radii.put(index(input), radius);
-            return this;
-        }
-
-        /** Set the panel background color (RGB) with both packs active. The main pack alone applies a tint.
+        @ApiStatus.Experimental public Builder<A> fadeIn(java.time.Duration duration) { layout.fadeIn(duration); return this; }
+        /** Vanilla lays out the entire body before inputs. Use below for a trailing action.
          * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> background(TextInput input, int rgb) {
-            LayoutChecks.rgb(rgb, "background");
-            backgrounds.put(index(input), rgb);
-            return this;
-        }
-
-        /** Set the panel border color (RGB) with both packs active. The main pack alone applies a tint.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> border(TextInput input, int rgb) {
-            LayoutChecks.rgb(rgb, "border");
-            borders.put(index(input), rgb);
-            return this;
-        }
-
-        /** Set the panel track color (RGB) with both packs active. The main pack alone applies a tint.
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> track(SliderInput input, int rgb) {
-            LayoutChecks.rgb(rgb, "track");
-            tracks.put(index(input), rgb);
-            return this;
-        }
-
-        /** Choose the nearest of eight input text colors for this entire panel (optional shader pack).
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> textColor(int rgb) {
-            LayoutChecks.rgb(rgb, "textColor");
-            if (ink != null && ink != rgb) throw new IllegalArgumentException("textColor is shared by all fields on a page");
-            ink = rgb;
-            return this;
-        }
-
-        /** Choose the nearest of four slider handle colors for this entire panel (optional shader pack).
-         * @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Builder<A> thumbColor(int rgb) {
-            LayoutChecks.rgb(rgb, "thumbColor");
-            if (thumb != null && thumb != rgb) throw new IllegalArgumentException("thumbColor is shared by all fields on a page");
-            thumb = rgb;
-            return this;
-        }
+        @ApiStatus.Experimental public Builder<A> footer(Node<A> node) { layout.footer(node); return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> noTitle() { noTitle = true; layout.noTitle(); return this; }
 
         private Builder(Form form, Function<? super FormResponse, ? extends A> mapper) {
             this.form = Objects.requireNonNull(form);
@@ -489,11 +463,11 @@ public final class FormPage<A> implements UiComponent<A> {
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> appearance(Layout.Appearance value) { appearance = Objects.requireNonNull(value); return this; }
+        public Builder<A> appearance(Layout.Appearance value) { layout.appearance(Objects.requireNonNull(value)); return this; }
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> theme(Theme value) { layout.theme(value); return this; }
+        public Builder<A> theme(Theme value) { theme = value; layout.theme(value); return this; }
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental
@@ -501,6 +475,6 @@ public final class FormPage<A> implements UiComponent<A> {
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Layout<A> build() { return layout.appearance(appearance).root(new FormPage<>(this)).build(); }
+        public Layout<A> build() { return layout.root(new FormPage<>(this)).build(); }
     }
 }

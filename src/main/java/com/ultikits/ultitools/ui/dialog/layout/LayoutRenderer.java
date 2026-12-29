@@ -102,9 +102,8 @@ public final class LayoutRenderer {
         boolean form = layout.root() instanceof FormPage<?>;
         int count = rowCount(form, drawing, hits);
         rows = new LayoutRow[count];
-        paintBackground(layout, hits, scope, count);
-        boolean panelForm = form && layout.appearance()==Layout.Appearance.PANEL;
-        if (panelForm) {
+        paintBackground(layout, hits, scope, count, drawing.height());
+        if (form) {
             formBacking(layout, drawing);
         }
         paintCommands(drawing, scope, warn, form);
@@ -115,19 +114,33 @@ public final class LayoutRenderer {
         }
         LayoutRow.verify(rows);
         var title = title(layout,scope);
-        Component exitLabel = panelForm && layout.root() instanceof FormPage<?> root && root.leaveFace() != null
-                ? control(root.leaveFace(),scope,null,108,20,true) : leave(leave,scope);
+        Component exitLabel = exit(layout,scope,leave);
         var message = body.build();
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
         checkSize(title, message, exitLabel, count, warn);
         var action = new PanelLayout.Action(exitLabel,null,new ButtonRole.Cancel(),108);
-        if (panelForm) {
+        if (form) {
             var root = (FormPage<?>)layout.root();
-            var label = submit(root,scope);
+            var label = submit(root,scope,layout,drawing.height());
             var button = new PanelLayout.Action(label,null,new ButtonRole.Submit(),108);
             return new PanelLayout.Page(title,message,300,List.of(button),action,1,true,false);
         }
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
+    }
+
+    private <A> Component exit(Layout<A> layout, BuildScope scope, Component label) {
+        var parts = layout.parts();
+        if (!parts.custom(scope.theme(),LayoutPart.LEAVE)) return leave(label,scope);
+        var text = Text.literal(label);
+        var face = parts.node(scope,LayoutPart.LEAVE,text,parts.style(scope.theme(),LayoutPart.LEAVE,text),
+                new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(text)));
+        return control(face,scope,null,108,20,true);
+    }
+
+    /** A native caption has its anchor at the left edge of the slot. */
+    public Component caption(Node<?> node, BuildScope scope, int width) {
+        return ControlSkin.move(width/2).append(control(node,scope,null,width,20,false))
+                .append(ControlSkin.move(-width/2));
     }
 
     private int rowCount(boolean form, Drawing<?> drawing, LayoutHits hits) {
@@ -145,10 +158,10 @@ public final class LayoutRenderer {
         return count;
     }
 
-    private void paintBackground(Layout<?> layout, LayoutHits hits, BuildScope scope, int count) {
+    private void paintBackground(Layout<?> layout, LayoutHits hits, BuildScope scope, int count, int height) {
         // A centered narrow line can reach the focus outline. Keep a full-width line for reflow.
         // The last focus pixel at height 18 is beyond the first row's maximum offset (161).
-        int bottomRow = !layout.contentFill() && count == 18 ? 1 : 0;
+        int bottomRow = (!layout.contentFill() || styled(layout)) && count == 18 ? 1 : 0;
         Arrays.setAll(rows, i -> new LayoutRow(sprites,i <= bottomRow ? 136 : 146,false));
         hits.regions().forEach((hit, area) -> {
             var style = Style.style();
@@ -158,17 +171,28 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
-        if (layout.contentFill()) plate(rows[0],layout,hits.rows());
-        else coverFocusOutline(bottomRow,layout.theme().background());
+        if (!layout.contentFill()) coverFocusOutline(bottomRow,layout.theme().background());
+        else if (styled(layout)) {
+            var style = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.title());
+            boolean form = layout.root() instanceof FormPage<?>;
+            int total = form ? height+34 : count*9+8;
+            int stop = form ? total-20 : total+4;
+            int split = form ? stop : Math.min(165,stop);
+            new PlatePaint(this,style,layout.theme(),total,-4,split,4,rows[0]).paint();
+            if (stop > split)
+                new PlatePaint(this,style,layout.theme(),total,split,stop,13,rows[1]).paint();
+        } else plate(rows[0],layout,hits.rows());
     }
 
     private void formBacking(Layout<?> layout, Drawing<?> drawing) {
         // Replace the rounded rim with straight sides through the 10px gap before Submit.
         // The plate can overhang the last field by 0..8px. A 16px strip covers every rim.
         int dy = drawing.height()+8+10-16-4;
-        band(rows[0],-154,-153,dy,16,layout.theme().border());
-        band(rows[0],153,154,dy,16,layout.theme().border());
-        band(rows[0],-153,153,dy,16,layout.theme().background());
+        if (layout.contentFill() && !styled(layout)) {
+            band(rows[0],-154,-153,dy,16,layout.theme().border());
+            band(rows[0],153,154,dy,16,layout.theme().border());
+            band(rows[0],-153,153,dy,16,layout.theme().background());
+        }
         var root = (FormPage<?>)layout.root();
         int index = 0;
         for (var command : drawing.commands())
@@ -231,11 +255,43 @@ public final class LayoutRenderer {
 
     // The native 108x20 button starts 6px above the label line. Keep the top and side
     // focus rims, cover the bottom 5px with four rows of padding and the final border.
-    private Component submit(FormPage<?> root, BuildScope scope) {
+    private Component submit(FormPage<?> root, BuildScope scope, Layout<?> layout, int height) {
         var row = new LayoutRow(sprites,0,false);
         var theme = scope.theme();
-        int fill = theme.background();
+        int fill = layout.controlTheme().background();
         int edge = theme.border();
+        boolean standard = layout.contentFill() && !styled(layout);
+        if (layout.contentFill() && !standard) {
+            var style = layout.parts().style(theme,LayoutPart.PLATE,layout.title());
+            int total = height+34;
+            new PlatePaint(this,style,theme,total,total-20,total+4,total-14,row).paint();
+        }
+        if (standard) submitSides(row,edge,fill);
+        Node<?> custom = root.face(scope,-1,FormPart.SUBMIT,-1,
+                new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(root.form().submit())));
+        if (custom != null) {
+            band(row,-54,54,-6,16,fill);
+            // Rows -6 through 8 belong to the face. Padding begins at row 9.
+            Node<?> face = custom;
+            if (face instanceof Node.Label<?>)
+                face = new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
+            row.put(0,control(face,scope,null,108,15,false),0);
+        } else {
+            var tile = sprites.tile("leave/0",0);
+            row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
+            // Restore the native rim only for the default face.
+            band(row,-54,54,8,1,0x000000);
+        }
+        if (standard) {
+            band(row,-150,150,9,4,fill);
+            band(row,-150,150,13,1,edge);
+        }
+        if (custom == null)
+            centered(row,scope.resolve().apply(root.form().submit()),scope,FontSize.BODY,96,theme.surface(),-2);
+        return row.finish();
+    }
+
+    private void submitSides(LayoutRow row, int edge, int fill) {
         for (int side : new int[]{-1,1}) {
             int x = side == -1 ? -154 : 153;
             band(row,x,x+1,-6,16,edge);
@@ -246,27 +302,9 @@ public final class LayoutRenderer {
             band(row,x,x+2,10,2,fill);
             band(row,x,x+2,12,1,edge);
         }
-        if (root.submitFace() != null) {
-            band(row,-54,54,-6,16,fill);
-            // Rows -6 through 8 belong to the face. Padding begins at row 9.
-            Node<?> face = root.submitFace();
-            if (face instanceof Node.Label<?>)
-                face = new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
-            row.put(0,control(face,scope,null,108,15,false),0);
-        } else {
-            var tile = sprites.tile("leave/0",0);
-            row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
-            // Restore the native rim only for the default face.
-            band(row,-54,54,8,1,0x000000);
-        }
-        band(row,-150,150,9,4,fill);
-        band(row,-150,150,13,1,edge);
-        if (root.submitFace() == null)
-            centered(row,scope.resolve().apply(root.form().submit()),scope,FontSize.BODY,96,theme.surface(),-2);
-        return row.finish();
     }
 
-    private void band(LayoutRow row, int left, int right, int dy, int height, int color) {
+    void band(LayoutRow row, int left, int right, int dy, int height, int color) {
         for (int x=left; x<right;) {
             // Four adjacent 16px tiles share one translation and three negative spaces.
             int width = dy>=9 && height==16 && right-x>=64 ? 64 : Integer.highestOneBit(Math.min(16,right-x));
@@ -289,11 +327,15 @@ public final class LayoutRenderer {
         }
     }
 
+    private boolean styled(Layout<?> layout) {
+        return layout.parts().custom(layout.theme(),LayoutPart.PLATE);
+    }
+
     void plate(LayoutRow row, Layout<?> layout, int count) {
         row.kind = "plate";
         // The 300px focus rectangle fits inside the 308px panel even on its shortest scanline.
         // Overlap the rounded halves by 8px so their inner cutouts never expose the center.
-        boolean panel = layout.appearance()==Layout.Appearance.PANEL;
+        boolean panel = layout.appearance()==Layout.Appearance.PANEL || layout.root() instanceof FormPage<?>;
         var plate = sprites.tile(panel ? "plate/"+count : "full/plate",0);
         int half = panel ? 154 : 150;
         int[] offsets = {-half,half-plate.width()};
@@ -375,11 +417,9 @@ public final class LayoutRenderer {
         if (image != null && Component.empty().equals(image.glyph())) image = null;
         boolean panel = layout.appearance() == Layout.Appearance.PANEL;
         if (panel && image == null) return Component.empty();
-        var row = new LayoutRow(sprites,152,true);
+        var row = new LayoutRow(sprites,151,true);
         if (!panel) fullBackground(row, scope);
         if (image != null) row.put(-6*image.width(), image.glyph(), 0);
-        if (panel) return row.finish();
-        centered(row,scope.resolve().apply(layout.title()),scope,FontSize.TITLE,272,scope.theme().text(),0);
         return row.finish();
     }
 
