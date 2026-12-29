@@ -61,6 +61,22 @@ class DataPartsTest {
         check(BAR, BarChart.Piece.values());
     }
 
+    @Test void chartParts() {
+        var entries = List.of(new Chart.Entry(X,1,255), new Chart.Entry(X,3,128));
+        var pie = Chart.<String>pie(entries);
+        var line = Chart.<String>line(entries);
+        var ring = Chart.<String>ring(entries);
+        assertEquals(List.of(-1908184926, -1107147946, 1894361063), List.of(line,pie,ring).stream()
+                .map(c -> Drawing.record(c,S,180).commands().toString().hashCode()).toList());
+        check(pie, Chart.Piece.PLOT, Chart.Piece.MARKER, Chart.Piece.LABEL, Chart.Piece.LEGEND);
+        check(Chart.<String>line(List.of()), Chart.Piece.EMPTY);
+        check(line, Chart.Piece.PLOT, Chart.Piece.MARKER);
+        var custom = ring.style(Chart.Piece.MARKER, (s,x) -> s.textColor(33 + x.row()));
+        assertEquals(Set.of(33,34), Drawing.record(custom,S,180).commands().stream()
+                .filter(DrawCommand.Sprite.class::isInstance).map(c -> ((DrawCommand.Sprite)c).tint())
+                .collect(java.util.stream.Collectors.toSet()));
+    }
+
     @SafeVarargs
     private static <P extends Enum<P> & Part<ItemState<T>>, T> void check(DataComponent<String,P,T> c, P... parts) {
         var base = Drawing.record(c,S,180);

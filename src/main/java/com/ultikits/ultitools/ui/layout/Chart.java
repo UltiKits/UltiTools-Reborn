@@ -24,7 +24,12 @@ import org.jetbrains.annotations.ApiStatus;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public final class Chart<A> implements UiComponent<A> {
+public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry> {
+    /** MARKER textColor sets point and slice tint. PLOT uses the first entry, EMPTY a zero placeholder. Example: {@code Chart.Piece.PLOT}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<Chart.Entry>> { PLOT, LEGEND, MARKER, LABEL, EMPTY }
+
     /** A finite value with a label and a 24-bit RGB marker or slice color.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -92,7 +97,8 @@ public final class Chart<A> implements UiComponent<A> {
         return Text.literal(Component.text().append(label).append(Component.text(" " + figures(entry))).build().compact());
     }
 
-    private Node<A> caption(BuildScope scope, Entry entry, int width, boolean legend) {
+    private Node<A> caption(BuildScope scope, Entry entry, int width, boolean legend,
+                            PartComponent<A, Piece, ItemState<Entry>> parts, int index, Style marker) {
         Text full = detail(scope, entry);
         Text visible = full;
         boolean clipped = scope.width(full, FontSize.SMALL, false) > width;
@@ -102,8 +108,12 @@ public final class Chart<A> implements UiComponent<A> {
                 visible = shorten(scope, full, numbers, width);
             }
         }
-        Node<A> child = small(visible);
-        if (legend) child = Node.row(3, dot(entry), Node.fill(child));
+        var state = state(index);
+        Node<A> child = parts.part(Piece.LABEL, state, true, Style.builder().fontSize(FontSize.SMALL).bold(false).build(),
+                new Node.Label<>(visible, null, null, null, Node.Overflow.ELLIPSIS));
+        if (legend) child = Node.row(0, marker(parts, state, marker), Node.fill(child));
+        child = parts.part(Piece.LEGEND, state, true, Style.builder().fontSize(FontSize.SMALL)
+                .marginBottom(legend && index + 1 < data.size() ? 2 : 0).build(), child);
         // When even the figures overflow, the engine supplies the original styled line on hover.
         if (visible != full || (legend && !clipped)) return hover(full, child);
         return child;
@@ -123,15 +133,27 @@ public final class Chart<A> implements UiComponent<A> {
         return best;
     }
 
-    private Node.Label<A> small(Text text) {
-        return new Node.Label<>(text, FontSize.SMALL, null, false, Node.Overflow.ELLIPSIS);
+    private ItemState<Entry> state(int index) {
+        return ItemState.builder(data.get(index)).row(index).build();
     }
 
-    private Node<A> compact(BuildScope scope) {
+    private Style tint(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts, int i, boolean legend) {
+        return parts.resolve(scope, Piece.MARKER, state(i), Style.builder().marginRight(legend ? 3 : 0)
+                .textColor(data.get(i).color()).build());
+    }
+
+    private Node<A> marker(PartComponent<A, Piece, ItemState<Entry>> parts, ItemState<Entry> state, Style marker) {
+        return parts.resolvedPart(Piece.MARKER, state, true, marker,
+                dot(Objects.requireNonNullElse(marker.textColor(), state.data().color())));
+    }
+
+    private Node<A> compact(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts) {
         int columns = data.size() > 16 ? 2 : 1;
         int width = (scope.width() - (columns - 1) * 2) / columns;
-        return Node.grid(columns, 2, data.stream().map(e ->
-                caption(scope, e, width, false)).toList());
+        var items = new ArrayList<Node<A>>();
+        for (int i = 0; i < data.size(); i++) items.add(caption(scope, data.get(i), width, false, parts, i, null));
+        var list = Node.grid(columns, 2, items);
+        return parts.arrange(scope, true, java.util.Map.of(Piece.LEGEND, list, Piece.LABEL, list), () -> list);
     }
 
     /** Lists labels, original values and, for nonzero circular charts, percentages.
@@ -145,20 +167,35 @@ public final class Chart<A> implements UiComponent<A> {
     /** Uses the textual view when the plot cannot fit horizontally.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    @Override public Node<A> build(BuildScope scope) {
-        if (data.isEmpty()) return buildPlain(scope);
-        if (scope.width() < (kind == Kind.LINE ? 170 : 96)) return compact(scope);
-        if (kind == Kind.LINE) return plot(scope);
-        return total.signum() == 0 ? compact(scope) : circle(scope);
+    @Override
+    public PartComponent<A, Piece, ItemState<Chart.Entry>> parts() {
+        return PartComponent.<A, Piece, ItemState<Chart.Entry>>builder("Chart")
+                .plain(this::buildPlain).packed(this::packed).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Chart.Entry>> parts) {
+        if (data.isEmpty()) {
+            if (!parts.customized(scope, Piece.class)) return buildPlain(scope);
+            var empty = parts.part(Piece.EMPTY, ItemState.builder(new Entry(Text.plain("—"), 0, 0)).build(),
+                    true, Style.builder().build(), buildPlain(scope));
+            return parts.arrange(scope, true, java.util.Map.of(Piece.EMPTY, empty), () -> empty);
+        }
+        if (scope.width() < (kind == Kind.LINE ? 170 : 96)) return compact(scope, parts);
+        if (kind == Kind.LINE) {
+            if (!parts.customized(scope, Piece.class)) return plot(scope, parts);
+            var plot = parts.part(Piece.PLOT, state(0), true, Style.builder().build(), plot(scope, parts));
+            return parts.arrange(scope, true, java.util.Map.of(Piece.PLOT, plot), () -> plot);
+        }
+        return total.signum() == 0 ? compact(scope, parts) : circle(scope, parts);
     }
 
     private Node<A> hover(Text hint, Node<A> child) {
         return new Node.Target<>(hint, null, hint, null, child);
     }
 
-    private Node<A> dot(Entry entry) { return new Node.Sprite<>("chart/dot", 4, 4, entry.color); }
+    private Node<A> dot(int color) { return new Node.Sprite<>("chart/dot", 4, 4, color); }
 
-    private Node<A> plot(BuildScope scope) {
+    private Node<A> plot(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts) {
         var layers = new ArrayList<Node.At<A>>();
         var points = new ArrayList<Node.At<A>>();
         var min = data.stream().map(Entry::number).min(BigDecimal::compareTo).orElseThrow();
@@ -171,7 +208,7 @@ public final class Chart<A> implements UiComponent<A> {
             int y = 2 + (min.compareTo(max) == 0 ? 26 : max.subtract(entry.number()).multiply(BigDecimal.valueOf(52))
                     .divide(max.subtract(min), 0, RoundingMode.HALF_EVEN).intValueExact());
             if (i > 0) connect(layers, lastX, lastY, x-lastX, y-lastY, scope.theme().accent());
-            points.add(new Node.At<>(x-2, y-2, hover(detail(scope, entry), dot(entry))));
+            points.add(new Node.At<>(x-2, y-2, hover(detail(scope, entry), marker(parts, state(i), tint(scope, parts, i, false)))));
             lastX = x;
             lastY = y;
         }
@@ -198,13 +235,14 @@ public final class Chart<A> implements UiComponent<A> {
         }
     }
 
-    private Node<A> circle(BuildScope scope) {
+    private Node<A> circle(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts) {
         var arcs = new ArrayList<Node.Sprite<A>>();
         var legend = new ArrayList<Node<A>>();
         var hints = new Text[360];
         BigDecimal cumulative = BigDecimal.ZERO;
         int start = 0;
         for (Entry entry : data) {
+            var marker = tint(scope, parts, legend.size(), true);
             cumulative = cumulative.add(entry.number());
             int end = cumulative.multiply(BigDecimal.valueOf(360)).divide(total, 0, RoundingMode.HALF_EVEN).intValueExact();
             Text hint = detail(scope, entry);
@@ -212,10 +250,10 @@ public final class Chart<A> implements UiComponent<A> {
             while (start < end) {
                 int n = start % 8 == 0 && end - start >= 8 ? 8 : 1;
                 String id = (kind == Kind.PIE ? "chart/pie/" : "chart/ring/") + start + (n == 1 ? "" : "/" + n);
-                arcs.add(new Node.Sprite<>(id, 64, 64, entry.color));
+                arcs.add(new Node.Sprite<>(id, 64, 64, Objects.requireNonNullElse(marker.textColor(), entry.color)));
                 start += n;
             }
-            legend.add(caption(scope, entry, scope.width() - 77, true));
+            legend.add(caption(scope, entry, scope.width() - 77, true, parts, legend.size(), marker));
         }
         var layers = new ArrayList<Node.At<A>>();
         arcs.sort(Comparator.comparingInt(Node.Sprite::tint));
@@ -232,7 +270,13 @@ public final class Chart<A> implements UiComponent<A> {
                 }
             }
         }
-        return Node.row(6, new Node.Stack<>(64, 64, layers), Node.fill(Node.column(2, legend)));
+        if (!parts.customized(scope, Piece.class)) return Node.row(6, new Node.Stack<>(64, 64, layers),
+                Node.fill(Node.column(0, legend)));
+        var plot = parts.part(Piece.PLOT, state(0), true, Style.builder().fontSize(FontSize.SMALL)
+                .marginRight(6).build(), new Node.Stack<>(64, 64, layers));
+        var list = Node.column(0, legend);
+        return parts.arrange(scope, true, java.util.Map.of(Piece.PLOT, plot, Piece.LEGEND, list),
+                () -> Node.row(0, plot, Node.fill(list)));
     }
 
     private Text sample(Text[] hints, double x, double y) {
