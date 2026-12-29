@@ -50,11 +50,16 @@ class LayoutRasterTest {
 
     private record Glyph(int advance, BufferedImage image, int height, int ascent) {
         void paint(BufferedImage page, int left, int baseline, int color) {
+            paint(page,left,baseline,color,1);
+        }
+        void paint(BufferedImage page, int left, int baseline, int color, int scale) {
             if (image == null) return;
             int width = image.getWidth()*height/image.getHeight();
             for (int y=0; y<height; y++) for (int x=0; x<width; x++) {
                 int pixel = image.getRGB(x*image.getHeight()/height, y*image.getHeight()/height);
-                if ((pixel >>> 24) >= 128) page.setRGB(left+x,baseline-ascent+y,color);
+                if ((pixel >>> 24) >= 128)
+                    for (int j=0;j<scale;j++) for (int i=0;i<scale;i++)
+                        page.setRGB((left+x)*scale+i,(baseline-ascent+y)*scale+j,color);
             }
         }
     }
@@ -325,26 +330,80 @@ class LayoutRasterTest {
         }
     }
 
-    @Test void customSubmitKeepsBottomPaddingAndRim() {
+    @Test void oversizedSubmitReportsAvailableHeight() {
+        var error = assertThrows(IllegalArgumentException.class,() -> customFace(1,face(108,20)));
+        assertTrue(error.getMessage().contains("height 20, available 15"),error.getMessage());
+    }
+
+    private Node<Integer> face(int width,int height) {
+        return Node.box(Style.builder().width(width).height(height).radius(4).fill(INK).border(EDGE).build(),
+                new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(Text.plain("Save"))));
+    }
+
+    private BufferedImage customFace(int scale,Node<Integer> submit) {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
-        var face = Node.<Integer>box(Style.builder().width(108).height(20).radius(4).fill(INK).build(),new Node.Space<>(1,1));
-        var panel = FormPage.of(form,r -> 1).submitFace(face).leaveFace(face).build();
-        var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
-        var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
-                LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
-        var image = raster(page.body(),2);
-        paintSubmit(image,page.actions().getFirst().label(),79);
-        paintSubmit(image,page.exit().label(),139);
-        for (int x : new int[]{106,213}) {
-            assertEquals(panel.theme().background(),image.getRGB(x,85)&0xffffff);
-            for (int y : new int[]{145,164}) assertEquals(panel.theme().border(),image.getRGB(x,y)&0xffffff);
+        var panel = FormPage.of(form,r -> 1).submitFace(submit).leaveFace(face(108,20)).build();
+        var local = new BuildScope(panel.theme(),288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
+        var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Leave"),s -> fail(s));
+        var image = new BufferedImage(320*scale,180*scale,BufferedImage.TYPE_INT_RGB);
+        paintSubmit(image,page.actions().getFirst().label(),79,scale);
+        paintSubmit(image,page.exit().label(),139,scale);
+        // Toggle states and choices share this native face under the custom content.
+        var skin = new ControlSkin(local.theme());
+        skin.face();
+        paintSubmit(image,skin.finish().append(renderer.control(face(278,20),local)),0,scale);
+        paintSubmit(image,renderer.control(new Node.Target<>(layout.title(),2,null,null,face(278,20)),local,new ArrayList<>()),30,scale);
+        return image;
+    }
+
+    @Test void plainSubmitLabelIsCenteredOnPanelColor() {
+        var image = customFace(1,Node.text(Text.plain("Save")));
+        int left=108, right=-1, first=15, last=-1;
+        for (int y=0;y<15;y++) for (int x=0;x<108;x++) {
+            int color = image.getRGB(106+x,85+y)&0xffffff;
+            if (color==scope.theme().background()) continue;
+            assertEquals(scope.theme().text(),color);
+            left = Math.min(left,x);
+            right = Math.max(right,x);
+            first = Math.min(first,y);
+            last = y;
         }
-        assertEquals(INK,image.getRGB(160,94)&0xffffff);
-        for (int x=10;x<310;x++) {
-            assertEquals(panel.theme().background(),image.getRGB(x,103)&0xffffff);
-            assertEquals(panel.theme().border(),image.getRGB(x,104)&0xffffff);
+        assertTrue(last>=0);
+        assertEquals(left,107-right,1);
+        assertEquals(first,14-last,1);
+    }
+
+    @Test void customFacesKeepEdgesAndCenteredText() {
+        for (int scale=1;scale<=4;scale++) {
+            var image = customFace(scale,face(108,15));
+            checkFace(image,scale,106,85,108,15,scope.theme().background());
+            checkFace(image,scale,106,145,108,20,scope.theme().border());
+            checkFace(image,scale,21,36,278,20,scope.theme().border());
+            checkFace(image,scale,21,6,278,20,scope.theme().background());
+            for (int x=10*scale;x<310*scale;x++) for (int y=100*scale;y<105*scale;y++)
+                assertEquals(y<104*scale ? scope.theme().background() : scope.theme().border(),image.getRGB(x,y)&0xffffff);
         }
+    }
+
+    private void checkFace(BufferedImage image,int scale,int left,int top,int width,int height,int corner) {
+        int first = height*scale, last = -1;
+        for (int y=0;y<height*scale;y++) for (int x=0;x<width*scale;x++) {
+            int color = image.getRGB(left*scale+x,top*scale+y)&0xffffff;
+            int side = Math.min(x/scale,width-1-x/scale);
+            int edge = Math.min(y/scale,height-1-y/scale);
+            if (side==0 || edge==0) assertEquals(Math.max(side,edge)<2 ? corner : EDGE,color);
+            else if (side<4) assertTrue(color==corner || color==EDGE || color==INK);
+            else if (color!=INK) {
+                assertEquals(scope.theme().text(),color);
+                first = Math.min(first,y);
+                last = y;
+            }
+        }
+        assertTrue(last>=0);
+        assertEquals(first,height*scale-1-last,scale,"vertical padding at "+top+" scale "+scale);
     }
 
     @Test void simpleBelowButtonUsesWholeSlot() {
@@ -475,19 +534,54 @@ class LayoutRasterTest {
         return null;
     }
 
+    private static final java.awt.Font BODY = bodyFont();
+
+    private static java.awt.Font bodyFont() {
+        var inflater = new java.util.zip.Inflater(true);
+        try (var in = new java.util.zip.InflaterInputStream(new ByteArrayInputStream(
+                LayoutSprites.asset("main.ttf.deflate")),inflater)) {
+            return java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT,in).deriveFont(8f);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        } finally { inflater.end(); }
+    }
+
+    // The pack rasterizes body text at 4x. The native label starts 6px below the button top.
+    private void paintLabel(BufferedImage image,TextComponent text,int cursor,int top,int scale) {
+        int shift = Integer.parseInt(text.font().value().split("_")[1]);
+        var ink = new BufferedImage(108*4,20*4,BufferedImage.TYPE_INT_ARGB);
+        var g = ink.createGraphics();
+        var target = image.createGraphics();
+        try {
+            g.scale(4,4);
+            g.setFont(BODY);
+            g.setColor(new java.awt.Color(text.color().value()));
+            g.drawString(text.content(),0,6+4+shift+8*0.38f);
+            target.drawImage(ink,cursor*scale/4,(top+6)*scale,108*scale,20*scale,null);
+        } finally {
+            g.dispose();
+            target.dispose();
+        }
+    }
+
     private void paintSubmit(BufferedImage image, Component label, int top) {
+        paintSubmit(image,label,top,1);
+    }
+
+    private void paintSubmit(BufferedImage image, Component label, int top, int scale) {
         int cursor = 160*4;
         for (var child : label.children()) {
-            if (!child.children().isEmpty()) { paintSubmit(image,child,top); continue; }
+            if (!child.children().isEmpty()) { paintSubmit(image,child,top,scale); continue; }
             if (child instanceof TranslatableComponent t) {
                 var face = fonts.computeIfAbsent(t.font().value(),this::font);
                 for (int cp : translations.get(t.key()).codePoints().toArray()) {
                     var glyph = face.get(cp);
-                    glyph.paint(image,cursor/4,top+19,t.color()==null ? PAPER : t.color().value());
+                    glyph.paint(image,cursor/4,top+19,t.color()==null ? PAPER : t.color().value(),scale);
                     cursor += glyph.advance();
                 }
             } else {
                 var text = (TextComponent)child;
+                if (text.content().equals("Save")) paintLabel(image,text,cursor,top,scale);
                 cursor += LayoutFonts.INSTANCE.runs(text.content(),FontSize.BODY,false,0).getFirst().advance4();
             }
         }
