@@ -100,8 +100,8 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
         var rows = new ArrayList<Node<A>>();
         for (int i = 0; i < steps.size(); i++) {
             var state = ItemState.builder(steps.get(i)).column(i).current(i == current).build();
-            var frame = parts.resolve(scope, StepBarPart.STEP, state, Style.builder().build());
-            var label = parts.part(StepBarPart.LABEL, state, true, PartComponent.inherit(Style.builder(), frame).build(),
+            var frame = DataLabels.compactStyle(scope, parts.resolve(scope, StepBarPart.STEP, state, Style.builder().build()));
+            var label = DataLabels.compactPart(parts, StepBarPart.LABEL, state, true, PartComponent.inherit(Style.builder(), frame).build(),
                     Node.text(marked(scope, i)));
             rows.add(parts.resolvedPart(StepBarPart.STEP, state, true, frame, label));
         }
