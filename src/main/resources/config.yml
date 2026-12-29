@@ -249,6 +249,14 @@ dialog-panel:
   # Direct HTTP(S) link for custom mode. Players can see it. Do not include secrets.
   # custom 模式的 HTTP(S) 直链，玩家可见，请勿带密钥。
   url: ""
+  # Images load after the panel ZIP and cause another client resource reload.
+  # Clients contact each author's host directly. Use exact log keys, e.g. ["plugin:Harbor"].
+  # Copy the generated assets/uti_… directory into your own pack before listing an owner as merged.
+  # 图片在面板包加载后追加，客户端会再次重载资源，并直接连接作者的下载站。
+  # 按日志填写全名，例如 ["module:Harbor"]。合并前先把生成的 assets/uti_… 目录复制到自己的包。
+  images:
+    disabled: []  # Takes precedence over merged. / 优先于合并。
+    merged: []
   # Quote hex colors or YAML treats # as a comment. Example: colors: {panel: "#203040"}
   # 十六进制颜色必须加引号，否则 YAML 会把 # 后的内容当成注释。例如 colors: {panel: "#203040"}。默认值如下。
   # The six tones affect only the left stripe. / 六种操作色仅用于按钮左侧色条。

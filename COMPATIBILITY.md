@@ -939,6 +939,19 @@ Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/
 and switch to `offer(httpsUrl, sha1)`. A missing or mismatched download leaves only local assets.
 Earlier versions had no image registration. Existing plugins and server owners need no changes.
 
+As of 7.15.0, eligible players who load the framework pack can receive up to eight additional
+image packs (16,000,000 bytes total) in one optional request. This adds a client resource reload.
+Clients connect directly to the download sites chosen by module and connected plugin authors.
+Server owners can block a source with `dialog-panel.images.disabled` or copy its generated
+`assets/uti_…` directory into their own pack and list it in `dialog-panel.images.merged`.
+Use the exact logged key, such as `module:Harbor` or `plugin:Harbor`. Disabled wins.
+Global merged mode sends nothing. Copy `assets/ultitools` as well and list each merged owner.
+Reload settings and reconnect for new downloads. Both kinds of author can use
+`backgroundImage("bay")` with `dialog-images/background/bay.png`. Backgrounds render
+at triple scale, centered at the top. Keep essential text and controls in the layout.
+A failed pack leaves its placeholder. Discarded companions are retried once after a failure.
+Three distinct consecutive download failures pause that source until restart or a source change.
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and record its commands and typed actions with `Drawing`.
 Earlier versions had no pixel layout API. The content area is 288 by 162 pixels. A panel

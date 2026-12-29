@@ -1,0 +1,182 @@
+package com.ultikits.ultitools.ui.dialog.panel;
+
+import com.ultikits.ultitools.ui.dialog.panel.ImageRegistry.Entry;
+import java.util.*;
+import java.util.function.Consumer;
+import net.kyori.adventure.resource.ResourcePackInfo;
+import net.kyori.adventure.resource.ResourcePackRequest;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
+
+/** One optional batch per connection, after the framework pack has actually loaded. */
+final class ImageDelivery {
+    final ImageRegistry registry = new ImageRegistry();
+    private final Map<Player, Batch> connections = new IdentityHashMap<>();
+    private final Map<Entry, Set<UUID>> failures = new IdentityHashMap<>();
+    private Set<String> disabled = Set.of(), merged = Set.of();
+    private boolean enabled, send;
+
+    ImageDelivery() { registry.removed = this::forget; }
+
+    void reload(ConfigurationSection config, PanelSettings next, boolean reset, Consumer<String> warn) {
+        var before = disabled;
+        var oldMerged = merged;
+        try {
+            String root = "dialog-panel.images";
+            if (config.isSet(root) && !config.isConfigurationSection(root)) throw new IllegalArgumentException();
+            disabled = keys(config, root + ".disabled");
+            merged = keys(config, root + ".merged");
+            send = next.url() != null;
+            enabled = send || next.mode().equals("merged");
+        } catch (IllegalArgumentException invalid) {
+            warn.accept("Invalid dialog-panel.images. Use lists of module:Name or plugin:Name. Images disabled.");
+            enabled = send = false;
+        }
+        if (reset || !enabled) clear();
+        else for (var entry : registry.entries.values()) {
+            if (before.contains(entry.key) != disabled.contains(entry.key)
+                    || oldMerged.contains(entry.key) != merged.contains(entry.key)) forget(entry);
+        }
+    }
+
+    private static Set<String> keys(ConfigurationSection config, String path) {
+        Object value = config.get(path);
+        if (value == null) return Set.of();
+        if (!(value instanceof List<?> list)) throw new IllegalArgumentException();
+        var result = new HashSet<String>();
+        for (Object item : list) {
+            if (!(item instanceof String key) || !key.matches("(module|plugin):\\S+")) throw new IllegalArgumentException();
+            result.add(key);
+        }
+        return result;
+    }
+
+    private void forget(Entry entry) {
+        failures.remove(entry);
+        for (var batch : connections.values()) {
+            batch.loaded.remove(entry);
+            batch.discarded.remove(entry);
+            batch.pending.replace(entry.id, entry, null); // Keep only the ID until the batch settles.
+        }
+    }
+
+    void clear() { connections.clear(); failures.clear(); }
+    void quit(Player p) { connections.remove(p); }
+
+    private boolean eligible(Entry entry, Player p) {
+        if (entry.namespace == null || disabled.contains(entry.key)) return false;
+        if (merged.contains(entry.key)) return true;
+        var failed = failures.getOrDefault(entry, Set.of());
+        return send && entry.uri != null && failed.size() < 3 && !failed.contains(p.getUniqueId());
+    }
+
+    private List<Entry> selected(Player p) {
+        var candidates = new TreeMap<String, Entry>();
+        var conflicts = new HashSet<String>();
+        for (var entry : registry.entries.values()) {
+            if (eligible(entry, p) && candidates.putIfAbsent(entry.key, entry) != null) conflicts.add(entry.key);
+        }
+        var chosen = new ArrayList<Entry>();
+        int total = 0;
+        for (Entry entry : candidates.values()) {
+            if (conflicts.contains(entry.key)) entry.once("Multiple active registrations. Images paused.");
+            else if (chosen.size() >= 8 || total + entry.bytes > 16_000_000) entry.once("Connection image limit reached.");
+            else {
+                chosen.add(entry);
+                total += entry.bytes;
+            }
+        }
+        return chosen;
+    }
+
+    Entry available(Player p, Object owner) {
+        Entry entry = registry.entries.get(owner);
+        if (!enabled || entry == null || disabled.contains(entry.key)) return null;
+        var batch = connections.get(p);
+        if (merged.contains(entry.key)) {
+            boolean admitted = batch == null ? selected(p).contains(entry) : batch.admitted.contains(entry.id);
+            return admitted ? entry : null;
+        }
+        return batch != null && batch.loaded.contains(entry) ? entry : null;
+    }
+
+    void offer(Player p) {
+        if (!send || !p.isOnline() || connections.containsKey(p)) return;
+        var batch = new Batch();
+        connections.put(p, batch);
+        var entries = selected(p);
+        entries.forEach(e -> batch.admitted.add(e.id));
+        batch.submit(p, entries);
+    }
+
+    void status(PlayerResourcePackStatusEvent event) {
+        var batch = connections.get(event.getPlayer());
+        if (batch != null) batch.receive(event.getPlayer(), event.getID(), event.getStatus());
+    }
+
+    private final class Batch {
+        final Set<UUID> admitted = new HashSet<>();
+        final Map<UUID, Entry> pending = new LinkedHashMap<>();
+        final Set<Entry> loaded = new HashSet<>();
+        final List<Entry> discarded = new ArrayList<>();
+        boolean failed, retried, declined;
+
+        void submit(Player p, List<Entry> entries) {
+            if (entries.isEmpty()) return;
+            try {
+                var server = p.getServer();
+                var existing = server.getServerResourcePack();
+                if (server.isResourcePackRequired() || !p.isOnline()) return;
+                for (var entry : entries) {
+                    if (merged.contains(entry.key) || !eligible(entry, p)) continue;
+                    if (entry.id.equals(PanelPack.ID) || (existing != null && entry.id.equals(existing.getId()))) {
+                        entry.once("Image pack ID already in use. Merge this pack instead.");
+                    } else pending.put(entry.id, entry);
+                }
+                if (pending.isEmpty()) return;
+                var packs = pending.values().stream()
+                        .map(e -> ResourcePackInfo.resourcePackInfo(e.id, e.uri, e.hash)).toList();
+                p.sendResourcePacks(ResourcePackRequest.resourcePackRequest()
+                        .packs(packs).replace(false).required(false).build());
+            } catch (RuntimeException | LinkageError failure) {
+                entries.forEach(e -> e.once("Cannot send image pack."));
+                pending.clear();
+            }
+        }
+
+        void receive(Player p, UUID id, Status status) {
+            if (status == Status.ACCEPTED || status == Status.DOWNLOADED) return;
+            if (!pending.containsKey(id)) {
+                if (status != Status.SUCCESSFULLY_LOADED) loaded.removeIf(e -> e.id.equals(id));
+                return;
+            }
+            var entry = pending.remove(id);
+            if (entry == null) {
+                if (status == Status.DECLINED) declined = true;
+                else if (status != Status.SUCCESSFULLY_LOADED && status != Status.DISCARDED) failed = true;
+            } else switch (status) {
+                case SUCCESSFULLY_LOADED -> {
+                    loaded.add(entry);
+                    if (failures.getOrDefault(entry, Set.of()).size() < 3) failures.remove(entry);
+                }
+                case DECLINED -> declined = true;
+                case DISCARDED -> discarded.add(entry);
+                default -> {
+                    failed = true;
+                    entry.once("Image pack failed. Check the hosted ZIP and SHA-1.");
+                    if (status == Status.FAILED_DOWNLOAD) {
+                        var ids = failures.computeIfAbsent(entry, ignored -> new HashSet<>());
+                        if (ids.size() < 3 && ids.add(p.getUniqueId()) && ids.size() == 3)
+                            entry.once("Downloads paused after three players failed. Restart or change the source.");
+                    }
+                }
+            }
+            if (!pending.isEmpty() || !failed || declined || retried || discarded.isEmpty()) return;
+            retried = true;
+            discarded.sort(Comparator.comparing(e -> e.key));
+            submit(p, discarded);
+        }
+    }
+}

@@ -5,6 +5,7 @@ import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.ui.dialog.panel.ImageRegistry;
+import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.layout.DialogImages;
 import com.ultikits.ultitools.listeners.UiDialogInterruptListener;
 import com.ultikits.ultitools.listeners.UiQuitListener;
@@ -36,7 +37,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class UiManager implements AutoCloseable {
     private final UiRuntime runtime;
-    private final ImageRegistry images = new ImageRegistry();
+    private ImageRegistry images = new ImageRegistry();
     private final ChestListener chestListener;
     private final UiQuitListener quitListener;
     private final UiDialogInterruptListener interruptListener;
@@ -59,7 +60,9 @@ public final class UiManager implements AutoCloseable {
         DialogBackend dialogs = new DialogBackend(frameworkMessages, presenter, logger, runtime::ownerName);
         runtime.register(dialogs);
         runtime.register(new ChestBackend(runtime, items, frameworkMessages, frameworkScheduler));
-        return new UiManager(runtime, dialogs);
+        var manager = new UiManager(runtime, dialogs);
+        if (presenter instanceof PanelDelivery panels) manager.images = panels.imageRegistry();
+        return manager;
     }
 
     /** Issues exactly one service per module instance; names do not identify a module copy. */

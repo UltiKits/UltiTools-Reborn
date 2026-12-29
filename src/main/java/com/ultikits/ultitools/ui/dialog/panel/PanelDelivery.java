@@ -41,6 +41,11 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Map<Player, State> connections = new IdentityHashMap<>();
     private final Set<UUID> failedDownloads = new HashSet<>();
     private final Set<String> warnings = new HashSet<>();
+    final ImageDelivery images = new ImageDelivery();
+    public ImageRegistry imageRegistry() { return images.registry; }
+    public ImageFrame imageFrame(Player player, Object owner) {
+        return new ImageFrame(images.available(player, owner));
+    }
     private final Path marker;
     private final String version;
     private final Consumer<String> warn;
@@ -87,7 +92,9 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                         if (!config.isSet(key)) warn.accept("Missing value for " + key + ". Use a quoted '#RRGGBB'.");
                     });
             PanelPresenter nextPanel = renderer.apply(next.theme());
-            if (settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url())) {
+            boolean changed = settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url());
+            images.reload(config, next, changed, this::once);
+            if (changed) {
                 connections.replaceAll((player, state) -> State.STOPPED);
                 failedDownloads.clear();
                 downloadFailures = 0;
@@ -95,6 +102,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             settings = next;
             panel = nextPanel;
         } catch (RuntimeException | LinkageError unavailable) {
+            images.clear();
             panel = null;
             connections.replaceAll((player, state) -> State.STOPPED);
             warn.accept(diagnostic("Dialog panel settings could not be applied. Using plain dialogs.", unavailable));
@@ -134,7 +142,10 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void status(PlayerResourcePackStatusEvent event) {
-        if (!PanelPack.ID.equals(event.getID())) return;
+        if (!PanelPack.ID.equals(event.getID())) {
+            images.status(event);
+            return;
+        }
         Player player = event.getPlayer();
         State state = connections.get(player);
         if (state == null || state == State.STOPPED) return;
@@ -145,11 +156,13 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         switch (event.getStatus()) {
             case ACCEPTED, DOWNLOADED -> { }
             case SUCCESSFULLY_LOADED -> {
-                if (connections.replace(player, State.WAITING, State.LOADED) && downloadFailures < LIMIT) {
-                    downloadFailures = 0;
+                if (connections.replace(player, State.WAITING, State.LOADED)) {
+                    if (downloadFailures < LIMIT) downloadFailures = 0;
+                    images.offer(player);
                 }
             }
             case FAILED_DOWNLOAD -> {
+                images.quit(player);
                 connections.put(player, State.STOPPED);
                 if (!failedDownloads.add(player.getUniqueId()) || downloadFailures >= LIMIT) return;
                 downloadFailures++;
@@ -158,12 +171,16 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                             + "Change dialog-panel.mode or the custom URL, reload and reconnect.");
                 }
             }
-            default -> connections.put(player, State.STOPPED);
+            default -> {
+                images.quit(player);
+                connections.put(player, State.STOPPED);
+            }
         }
     }
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        images.quit(event.getPlayer());
         connections.remove(event.getPlayer());
     }
 
@@ -231,6 +248,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     @Override
     public void close() {
         HandlerList.unregisterAll(this);
+        images.clear();
+        images.registry.clear();
         connections.clear();
         failedDownloads.clear();
         panel = null;
