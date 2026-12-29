@@ -13,6 +13,11 @@ import org.jetbrains.annotations.ApiStatus;
 public final class LayoutFonts implements TextMeasure {
     public static final LayoutFonts INSTANCE = new LayoutFonts();
 
+    public static final TextMeasure.Curves CURVES = new TextMeasure.Curves() {
+        @Override public int width(List<DrawCommand.Run> line, FontSize size) { return INSTANCE.width(line, size); }
+        @Override public Cursor cursor(FontSize size) { return INSTANCE.cursor(size); }
+    };
+
     // Overprint the whole bold span a quarter pixel to the right, regardless of color or font changes.
     static final int BOLD_OFFSET4 = 1;
     private final byte[] widths = asset("widths.bin");
@@ -31,17 +36,49 @@ public final class LayoutFonts implements TextMeasure {
         private static final long serialVersionUID = 1L;
     }
 
+    @Override public Cursor cursor(FontSize size) {
+        return new Cursor() {
+            private int advance;
+            private boolean previousBold;
+
+            @Override public void add(int cp, boolean bold) {
+                if (skip(cp)) return;
+                int plane = plane(cp, size.pixels() - 3);
+                int width = advance4(displayCodePoint(cp, plane), plane, size);
+                advance = Math.addExact(advance, width + (bold && !previousBold ? BOLD_OFFSET4 : 0));
+                previousBold = bold;
+            }
+
+            @Override public int width(boolean ellipsis, boolean bold) {
+                int extra = 0;
+                if (ellipsis) {
+                    int plane = plane('…', size.pixels() - 3);
+                    extra = advance4(displayCodePoint('…', plane), plane, size) + (bold && !previousBold ? BOLD_OFFSET4 : 0);
+                }
+                return Math.ceilDiv(Math.addExact(advance, extra), 4);
+            }
+        };
+    }
+
+    private int advance4(int cp, int plane, FontSize size) {
+        return switch (plane) {
+            case 0 -> 4 * Math.abs(widths[cp]);
+            case 9 -> 4 * size.pixels();
+            default -> widths[plane * 65536 + cp];
+        };
+    }
+
     @Override public int width(List<DrawCommand.Run> line, FontSize size) {
-        int advance = 0;
-        boolean bold = false;
+        var cursor = cursor(size);
         for (var part : line) {
-            var glyphs = runs(part.text(),size,false,0);
-            if (glyphs.isEmpty()) continue;
-            if (part.bold() && !bold) advance = Math.addExact(advance,BOLD_OFFSET4);
-            bold = part.bold();
-            for (var run : glyphs) advance = Math.addExact(advance,run.advance4());
+            String text = part.text();
+            for (int i = 0; i < text.length();) {
+                int cp = text.codePointAt(i);
+                i += Character.charCount(cp);
+                cursor.add(cp, part.bold());
+            }
         }
-        return Math.ceilDiv(advance,4);
+        return cursor.width(false, false);
     }
 
     public int width(String line, FontSize size, boolean bold) {
@@ -61,7 +98,7 @@ public final class LayoutFonts implements TextMeasure {
             if (skip(cp)) continue;
             int plane = plane(cp, size.pixels()-3);
             cp = displayCodePoint(cp, plane);
-            int width = switch (plane) { case 0 -> 4*Math.abs(widths[cp]); case 9 -> 4*size.pixels(); default -> widths[plane*65536+cp]; };
+            int width = advance4(cp, plane, size);
             if (plane != current && !text.isEmpty()) {
                 result.add(run(text, current, advance, dy));
                 text.setLength(0);

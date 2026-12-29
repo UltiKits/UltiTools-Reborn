@@ -24,7 +24,9 @@ import org.jetbrains.annotations.ApiStatus;
  * another session can submit it again. Deduplicate charges and similar operations by business ID.
  * The first page accepts answers immediately. For 300 ms after sending each subsequent page,
  * even after a waiting screen, the server ignores answers except for unique, unchanged
- * layout keys with the same visible bounds and page position. Change the key when an operation changes. Players can retry on the same page.
+ * layout keys with the same visible bounds and page position after an immediate action.
+ * An unfinished action discards queued repeats and resets the guard even for unchanged keys.
+ * Change the key when an operation changes. Players can retry on the same page.
  * Escape and Leave work immediately. An action that throws or completes with a
  * {@link com.ultikits.ultitools.exceptions.Refusal} interrupts the session and sends its text.
  * Any other action or view error closes the page, warns the player and logs the owner.

@@ -7,6 +7,7 @@ import com.ultikits.ultitools.ui.UiIcon;
 import java.security.SecureRandom;
 import java.util.*;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import org.jetbrains.annotations.ApiStatus;
 
 import static com.ultikits.ultitools.ui.Layout.*;
@@ -17,6 +18,18 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
                          Map<String,List<Rect>> positions, Set<Integer> stable, int rows, int shift) {
     public static final Key KEY = Key.key("ultitools:layout");
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    /** A fresh wire name, independent of the viewer, action and input values. */
+    public static String nonce() {
+        byte[] nonce = new byte[16];
+        RANDOM.nextBytes(nonce);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(nonce);
+    }
+
+    /** Only server-generated URL-safe tokens and numeric suffixes are encoded here. */
+    public static BinaryTagHolder payload(String token) {
+        return BinaryTagHolder.binaryTagHolder("{u:\"" + token + "\"}");
+    }
 
     public static LayoutHits of(Drawing<?> drawing, int minimumRows, LayoutHits previous) {
         return of(drawing,minimumRows,previous,LayoutSprites.INSTANCE);
@@ -34,9 +47,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         var tokens = new HashMap<Integer,String>();
         var positions = new HashMap<String,List<Rect>>();
         var stable = new HashSet<Integer>();
-        byte[] nonce = new byte[16];
-        RANDOM.nextBytes(nonce);
-        String prefix = "1." + Base64.getUrlEncoder().withoutPadding().encodeToString(nonce) + ".";
+        String prefix = "1." + nonce() + ".";
         for (var hit : regions.keySet()) {
             if (hit.actionId() == null) continue;
             String token = prefix + actions.size();

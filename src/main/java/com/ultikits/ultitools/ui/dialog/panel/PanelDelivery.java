@@ -67,7 +67,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private int downloadFailures;
     private int drawFailures;
 
-    public boolean curves(Player player) { return controls.ready(player, this::once); }
+    public boolean curves(Player player) { return controls.ready(player); }
 
     public Runnable controls(Player player, int band) { return controls.open(player, band, this::once); }
 
@@ -85,7 +85,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public static @Nullable PanelDelivery install(Plugin plugin) {
         try {
             var delivery = new PanelDelivery(plugin.getDataFolder().toPath(), plugin.getPluginMeta().getVersion(),
-                    plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new);
+                    plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new, PanelWarmup::run);
             delivery.announceFirstUse = () -> plugin.getLogger().info(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_FIRST_USE));
             delivery.controls.plugin = plugin;
             delivery.reload(plugin.getConfig());

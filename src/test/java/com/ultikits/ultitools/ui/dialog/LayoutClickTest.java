@@ -89,6 +89,108 @@ class LayoutClickTest {
         return event;
     }
 
+    @Test void nativeSubmitKeepsInputsAndRejectsStaleForeignAndForgedTokens() {
+        var note = TextInput.builder("note", title).build();
+        var form = Form.builder(title).input(note).build();
+        var received = new ArrayList<String>();
+        var tokens = new ArrayList<String>();
+        doAnswer(call -> {
+            DialogTicket ticket = call.getArgument(2);
+            tokens.add(ticket.token(new ButtonRole.Submit()));
+            return null;
+        }).when(capture).present(eq(viewer), any(), any(), eq(form));
+        for (int i = 0; i < 2; i++)
+            backend.page(session, form, exit, values -> received.add(values.get(note)), callbacks, null);
+        assertThat(tokens).hasSize(2).doesNotHaveDuplicates();
+        String current = tokens.getLast();
+        backend.click(packet(tokens.getFirst()));
+        backend.click(packet(current + ".1"));
+        var other = mock(PlayerGameConnection.class);
+        when(other.getPlayer()).thenReturn(viewer);
+        var foreign = packet(current);
+        when(foreign.getCommonConnection()).thenReturn(other);
+        backend.click(foreign);
+        assertThat(received).isEmpty();
+        verify(callbacks, never()).closed(any());
+        var ok = packet(current);
+        when(ok.getDialogResponseView().getText("i0")).thenReturn("draft");
+        backend.click(ok);
+        backend.click(ok);
+        assertThat(received).containsExactly("draft");
+    }
+
+    @Test void singleChoiceSpendsOnlyTheOwnersCurrentToken() {
+        UiSession<Integer> single = mock(UiSession.class);
+        UiBackend.BackendCallbacks<Integer> result = mock(UiBackend.BackendCallbacks.class);
+        when(single.viewer()).thenReturn(viewer);
+        when(single.isOpen()).thenReturn(true);
+        when(viewer.isOnline()).thenReturn(true);
+        when(viewer.getOpenInventory()).thenReturn(mock(org.bukkit.inventory.InventoryView.class));
+        var choice = Choice.<Integer>builder(title).option(42, title).build();
+        when(single.intent()).thenReturn(choice);
+        var pick = new AtomicReference<String>();
+        doAnswer(call -> {
+            DialogTicket ticket = call.getArgument(2);
+            pick.set(ticket.token(new ButtonRole.Pick(0)));
+            return null;
+        }).when(capture).present(eq(viewer), any(), any(), eq(choice));
+        backend.open(single, result);
+        var foreign = mock(Player.class);
+        when(foreign.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(connection.getPlayer()).thenReturn(foreign);
+        backend.click(packet(pick.get()));
+        verify(result, never()).completed(any());
+        when(connection.getPlayer()).thenReturn(viewer);
+        backend.click(packet(pick.get()));
+        backend.click(packet(pick.get()));
+        verify(result).completed(42);
+        assertThat(pick.get()).startsWith("b.").hasSize(24);
+    }
+
+    @Test void nativeFormControlRetainsInputAndStopsWhenPending() {
+        var note = TextInput.builder("note", title).build();
+        var form = Form.builder(title).input(note).build();
+        var layout = FormPage.of(form, values -> 0)
+                .below("buy", com.ultikits.ultitools.ui.layout.Controls.button(title, 7)).build();
+        var frame = backend.prepare(session, layout, UiPage.Labels.DEFAULT);
+        var buy = new AtomicReference<String>();
+        var retained = new ArrayList<String>();
+        doAnswer(call -> {
+            DialogTicket ticket = call.getArgument(2);
+            buy.set(ticket.token(frame.model().buttons().get(1).role()));
+            return null;
+        }).when(capture).presentLayout(eq(viewer), any(), any(), any(), any(), any());
+        backend.layout(session, frame, exit, answers::add, callbacks,
+                values -> fail("Unexpected submit"), values -> retained.add(values.get(note)));
+        var event = packet(buy.get());
+        when(event.getDialogResponseView().getText("i0")).thenReturn("draft");
+        backend.click(event);
+        backend.pending(session);
+        backend.click(event);
+        assertThat(retained).containsExactly("draft");
+        assertThat(answers).containsExactly(7);
+    }
+
+    @ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void pendingFrameStillAllowsOneNativeExit(boolean redraw) {
+        var leave = new AtomicReference<String>();
+        doAnswer(call -> {
+            DialogTicket ticket = call.getArgument(2);
+            leave.set(ticket.token(new ButtonRole.Cancel()));
+            return null;
+        }).when(capture).presentLayout(eq(viewer), any(), any(), any(), any(), any());
+        String pick = show("buy", 0, 7);
+        backend.click(packet(pick));
+        backend.pending(session);
+        backend.click(packet(pick));
+        String inFlight = leave.get();
+        if (redraw) show("buy", 0, 8);
+        assertThat(leave.get()).isEqualTo(inFlight);
+        backend.click(packet(inFlight));
+        backend.click(packet(inFlight));
+        assertThat(answers).containsExactly(7, -1);
+    }
+
     @Test void scopeTracksTheMessageLocaleInBothPresentations() {
         var language = new AtomicReference<>("zh");
         var logger = mock(Logger.class);

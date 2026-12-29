@@ -95,12 +95,48 @@ record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit,
                 ? previous : end;
     }
 
+    // Pixel limits alone never stop a string of zero-width characters.
+    private static final int MAX_CLUSTERS = 1024;
+
     private int prefix(BreakIterator chars, int offset, int start, boolean ellipsis) {
+        var cursor = scope.measure().cursor(label.size());
+        if (cursor == null) {
+            return search(chars, start, end -> width(runs(offset + start, offset + end, ellipsis)) <= limit);
+        }
         int end = start;
-        for (int next = chars.following(start); next != BreakIterator.DONE; next = chars.next()) {
-            if (width(runs(offset + start, offset + next, ellipsis)) > limit) { break; }
+        int spanIndex = 0;
+        int count = 0;
+        boolean bold = label.bold();
+        for (int next = chars.following(start); next != BreakIterator.DONE && count < MAX_CLUSTERS; next = chars.next()) {
+            for (int i = offset + end; i < offset + next;) {
+                while (text.spans().get(spanIndex).end() <= i) spanIndex++;
+                var span = text.spans().get(spanIndex);
+                bold = span.bold(label.bold());
+                int cp = i + 1 < span.end() ? text.text().codePointAt(i) : text.text().charAt(i);
+                cursor.add(cp, bold);
+                i += Character.charCount(cp);
+            }
+            if (cursor.width(ellipsis, bold) > limit) break;
             end = next;
+            count++;
         }
         return end;
+    }
+
+    /** Whole-line measures round only once. Probe at most eleven bounded prefixes. */
+    private static int search(BreakIterator chars, int start, java.util.function.IntPredicate fits) {
+        int[] ends = new int[MAX_CLUSTERS + 1];
+        ends[0] = start;
+        int high = 0;
+        for (int next = chars.following(start); next != BreakIterator.DONE && high < MAX_CLUSTERS; next = chars.next()) {
+            ends[++high] = next;
+        }
+        int low = 0;
+        while (low < high) {
+            int mid = (low + high + 1) / 2;
+            if (fits.test(ends[mid])) low = mid;
+            else high = mid - 1;
+        }
+        return ends[low];
     }
 }

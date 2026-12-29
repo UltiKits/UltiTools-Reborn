@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
@@ -17,13 +18,19 @@ final class ControlDelivery {
     private final Map<Player, ControlClock> active = new IdentityHashMap<>();
     private final Map<Player, UUID> other = new IdentityHashMap<>();
     private final Map<Player, Boolean> offered = new IdentityHashMap<>();
-    private final Set<UUID> warned = new HashSet<>();
+    private static final AtomicBoolean UNKNOWN_PACK_WARNED = new AtomicBoolean();
+    private final AtomicBoolean warned;
+
     private final Set<UUID> failed = new HashSet<>();
     private Consumer<String> warning;
     private String mode = "auto";
     private String url;
     private byte[] hash;
     Plugin plugin;
+
+    ControlDelivery() { this(UNKNOWN_PACK_WARNED); }
+
+    ControlDelivery(AtomicBoolean warned) { this.warned = warned; }
 
     static PanelPack pack() throws IOException {
         var files = new TreeMap<String,byte[]>();
@@ -56,13 +63,14 @@ final class ControlDelivery {
         url = next;
     }
 
-    private boolean eligible(Player player, Consumer<String> warn) {
+    private boolean eligible(Player player) {
         if (url == null || plugin == null) return false;
         if ("on".equals(mode)) return true;
         if (!"auto".equals(mode)) return false;
         UUID id = other.get(player);
         if (id == null) return true;
-        if (warned.add(id)) warn.accept("Unknown server pack " + id + ". Using dark controls. "
+        // Use the direct sink so PanelDelivery never caches a client-supplied ID in a log key.
+        if (warned.compareAndSet(false, true)) warning.accept("Unknown server pack " + id + ". Using dark controls. "
                 + "Check assets/minecraft/shaders/core/ for text, position_tex_color and gui (including overlays). If absent set dialog-panel.controls to 'on' and reconnect.");
         return false;
     }
@@ -72,7 +80,7 @@ final class ControlDelivery {
         if (failed.size() >= 3 || failed.contains(player.getUniqueId())) return;
         var serverPack = player.getServer().getServerResourcePack();
         if (serverPack != null) other.put(player, serverPack.getId());
-        if (!eligible(player, warn) || player.getServer().isResourcePackRequired()
+        if (!eligible(player) || player.getServer().isResourcePackRequired()
                 || ID.equals(other.get(player)) || offered.containsKey(player)) return;
         sendPack(player, warn);
     }
@@ -104,13 +112,13 @@ final class ControlDelivery {
         }
     }
 
-    boolean ready(Player player, Consumer<String> warn) {
-        return "merged".equals(mode) || Boolean.TRUE.equals(offered.get(player)) && eligible(player, warn);
+    boolean ready(Player player) {
+        return "merged".equals(mode) || Boolean.TRUE.equals(offered.get(player)) && eligible(player);
     }
 
     Runnable open(Player player, int band, Consumer<String> warn) {
         stop(player);
-        if (ready(player, warn)) {
+        if (ready(player)) {
             try {
                 var clock = new ControlClock(player, band);
                 clock.start(plugin);

@@ -21,12 +21,14 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
-/** Invalidatable lifetime boundary for server-retained button callbacks. */
+/** Owns the callbacks and opaque native button names for one visible frame. */
 @ApiStatus.Internal
 public final class DialogTicket {
     private static final long TRANSITION_NANOS = Duration.ofMillis(300).toNanos();
     private final @Nullable LongSupplier transitionClock;
     private long shownAt;
+    private final Map<String, ButtonRole> buttons = new HashMap<>();
+    private String exitToken;
     private volatile LayoutHits hits;
     private boolean layout;
     private Runnable release;
@@ -46,7 +48,7 @@ public final class DialogTicket {
     private final AtomicBoolean claimed = new AtomicBoolean();
     private final @Nullable AtomicReference<Runnable> exit;
 
-    // Old Paper callbacks retain only an opaque identity and a shared, detachable mailbox.
+    // Queued clicks carry only an opaque identity in a shared, detachable mailbox.
     // A redraw carries identities forward only for unchanged keys at the same position.
     private static final class Mailbox {
         DialogTicket active;
@@ -74,6 +76,14 @@ public final class DialogTicket {
                 if (claimed.compareAndSet(false, true)) handler.get().answer().accept(entry.getKey(), mailbox.latest);
                 return;
             }
+        }
+    }
+
+    void stopRepeats() {
+        acceptingControls = false;
+        if (mailbox != null) {
+            mailbox.clicks.clear();
+            mailbox.latest = null;
         }
     }
 
@@ -121,7 +131,20 @@ public final class DialogTicket {
     public boolean showing() { return showing.get(); }
     boolean isPage() { return exit != null; }
 
-    boolean guardsAnswers() { return transitionClock != null; }
+    // Escape is a session action. A packet in flight during a redraw must still close it.
+    void inheritExit(@Nullable DialogTicket previous) {
+        if (previous != null && exit != null && exit == previous.exit) exitToken = previous.exitToken;
+    }
+
+    String token(ButtonRole role) {
+        boolean leave = isPage() && role instanceof ButtonRole.Cancel;
+        String token = leave && exitToken != null ? exitToken : "b." + LayoutHits.nonce();
+        if (leave) exitToken = token;
+        buttons.put(token, role);
+        return token;
+    }
+
+    @Nullable ButtonRole button(String token) { return buttons.get(token); }
 
     /**
      * Forwards only the value type validated against this same intent.
@@ -208,7 +231,7 @@ public final class DialogTicket {
             return;
         }
         if (claimed.compareAndSet(false, true)) {
-            acceptingControls = false;
+            stopRepeats();
             current.answer().accept(role, response);
         }
     }
@@ -241,6 +264,7 @@ public final class DialogTicket {
             mailbox.latest = null;
             mailbox.clicks.clear();
         }
+        buttons.clear();
         hits = null;
         handler.set(null);
         return showing.getAndSet(false);

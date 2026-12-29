@@ -3,7 +3,7 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.*;
 import io.papermc.paper.registry.data.dialog.*;
-import io.papermc.paper.registry.data.dialog.action.DialogActionCallback;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import io.papermc.paper.registry.data.dialog.type.MultiActionType;
 import static org.mockito.Mockito.*;
 import java.io.*;
@@ -354,7 +354,7 @@ class PanelTest {
         verify(provider).confirmation(any(),any());
     }
 
-    @Test void paperCallbacksKeepOriginalTicketAndRoles() {
+    @Test void panelButtonsUseTheLayoutEvent() {
         var model = new DialogModel(text("Pick"), List.of(), List.of(), List.of(
                 new DialogModel.Button(text("Choice"),null,new ButtonRole.Pick(0))),
                 new DialogModel.Button(text("Exit"),null,new ButtonRole.Cancel()),
@@ -389,12 +389,8 @@ class PanelTest {
         verify(player).showDialog(dialog);
         verify(base).canCloseWithEscape(model.escapeCloses());
         verify(base).afterAction(DialogBase.DialogAfterAction.CLOSE);
-        var captor = org.mockito.ArgumentCaptor.forClass(DialogActionCallback.class);
-        verify(provider,times(model.buttons().size() + (model.exit() == null ? 0 : 1))).register(captor.capture(), any());
-        var response = mock(io.papermc.paper.dialog.DialogResponseView.class);
-        captor.getAllValues().forEach(c -> c.accept(response, player));
-        var calls = inOrder(ticket);
-        for (var action : model.buttons()) calls.verify(ticket).accept(action.role(),response,player);
-        if (model.exit() != null) calls.verify(ticket).accept(model.exit().role(),response,player);
+        verify(provider, never()).register(any(), any());
+        verify(provider, times(model.buttons().size() + (model.exit() == null ? 0 : 1)))
+                .customClick(eq(LayoutHits.KEY), any());
     }
 }

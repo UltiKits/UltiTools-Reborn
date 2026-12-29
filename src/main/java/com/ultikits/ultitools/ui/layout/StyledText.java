@@ -15,7 +15,11 @@ import static net.kyori.adventure.text.format.TextDecoration.BOLD;
 /** Offsets refer to the combined string, so changing color never introduces a word boundary. */
 record StyledText(String text, List<Span> spans) {
     static final Pattern BREAK = Pattern.compile("\\R");
-    record Span(int start, int end, Style style) {}
+    record Span(int start, int end, Style style) {
+        boolean bold(boolean fallback) {
+            return style.decoration(BOLD) == TextDecoration.State.NOT_SET ? fallback : style.hasDecoration(BOLD);
+        }
+    }
 
     static StyledText read(Component component) {
         var text = new StringBuilder();
@@ -71,8 +75,7 @@ record StyledText(String text, List<Span> spans) {
             int to = Math.min(end, span.end);
             String value = text.substring(Math.max(start, span.start), to);
             var ink = span.style.color();
-            boolean weight = span.style.decoration(BOLD) == TextDecoration.State.NOT_SET
-                    ? bold : span.style.hasDecoration(BOLD);
+            boolean weight = span.bold(bold);
             result.add(new DrawCommand.Run(ellipsis && to == end ? value + "\u2026" : value,
                     ink == null ? color : ink.value(), weight));
         }

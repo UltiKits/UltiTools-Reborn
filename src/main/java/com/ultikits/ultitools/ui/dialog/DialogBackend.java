@@ -49,7 +49,7 @@ public final class DialogBackend implements UiBackend {
     private final DialogAnswers answers;
     private final Logger logger;
     private final Function<? super UiSession<?>, String> ownerNames;
-    private final Map<UUID, Active> layouts = new ConcurrentHashMap<>();
+    private final Map<UUID, Active> activeFrames = new ConcurrentHashMap<>();
     private final Set<Warning> reported = ConcurrentHashMap.newKeySet();
     private final Map<UiSession<?>, DialogTicket> tickets = new ConcurrentHashMap<>();
 
@@ -171,11 +171,8 @@ public final class DialogBackend implements UiBackend {
         var panel = formPanel(owner, session.intent(), viewer, model, null);
         DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, owner,
                 panel == null ? null : panel.model());
-        tickets.put(session, ticket);
         PlayerInventoryPreparation.beforeShow(viewer);
-        present(viewer, model, ticket, session.intent(), panel);
-        ticket.shown();
-        callbacks.shown();
+        install(session, ticket, callbacks, null, () -> present(viewer, model, ticket, session.intent(), panel));
     }
 
     /** Presents another frame without clearing the previous one.
@@ -227,23 +224,37 @@ public final class DialogBackend implements UiBackend {
     private void install(UiSession<?> session, DialogTicket ticket, BackendCallbacks<?> callbacks,
                          Prepared<?> frame, Runnable sendDialog) {
         if (!session.isOpen()) { ticket.invalidate(); return; }
+        ticket.inheritExit(tickets.get(session));
         try {
             sendDialog.run();
         } catch (Throwable failure) {
             ticket.invalidate();
             throw failure;
         }
-        if (!session.isOpen()) { ticket.invalidate(); return; }
         DialogTicket previous = tickets.put(session, ticket);
         if (previous != null) { previous.transferTo(ticket); retire(session, previous); }
-        if (frame != null) layouts.put(session.viewer().getUniqueId(),
-                new Active(session, ticket, frame.hits, frame.layout.title()));
+        activeFrames.put(session.viewer().getUniqueId(), frame == null
+                ? new Active(session, ticket, null, null)
+                : new Active(session, ticket, frame.hits, frame.layout.title()));
         ticket.shown();
+        // A close can win while the presenter is sending the first frame. Retire the
+        // installed frame here so the queued close cannot dismiss it a second time.
+        if (!session.isOpen()) { close(session); return; }
         callbacks.shown();
     }
 
+    /** End the repeat chain before a pending action can produce another page. */
+    public void pending(UiSession<?> session) {
+        DialogTicket ticket = tickets.get(session);
+        if (ticket == null) return;
+        ticket.stopRepeats();
+        // Leave remains available while the action is pending. No target inherits stability.
+        activeFrames.computeIfPresent(session.viewer().getUniqueId(), (id, active) ->
+                active.ticket == ticket ? new Active(session, ticket, null, null) : active);
+    }
+
     private boolean retire(UiSession<?> session, DialogTicket ticket) {
-        layouts.computeIfPresent(session.viewer().getUniqueId(), (id, active) -> active.ticket == ticket ? null : active);
+        activeFrames.computeIfPresent(session.viewer().getUniqueId(), (id, active) -> active.ticket == ticket ? null : active);
         return ticket.invalidate();
     }
 
@@ -338,7 +349,7 @@ public final class DialogBackend implements UiBackend {
 
     private BuildScope layoutScope(Theme theme, Player viewer, boolean smooth) {
         TextMeasure measure = smooth && presenter instanceof PanelDelivery panels && panels.curves(viewer)
-                ? (TextMeasure.Curves) LayoutFonts.INSTANCE::width : LayoutFonts.INSTANCE;
+                ? LayoutFonts.CURVES : LayoutFonts.INSTANCE;
         var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
         Function<Text,Component> resolve = messages instanceof ModuleMessages
                 ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);
@@ -414,7 +425,7 @@ public final class DialogBackend implements UiBackend {
     }
 
     private LayoutHits hitMap(UiSession<?> session, Player viewer, Layout<?> layout, Drawing<?> drawing) {
-        var prior = layouts.get(viewer.getUniqueId());
+        var prior = activeFrames.get(viewer.getUniqueId());
         int rows = Math.max(1,(drawing.height()+8)/9);
         return LayoutHits.of(drawing, rows, prior != null && prior.session == session ? prior.hits : null);
     }
@@ -495,8 +506,8 @@ public final class DialogBackend implements UiBackend {
         else if (form && frame.layout.root() instanceof FormPage<?> root)
             presentForm(viewer, frame.model, ticket, root.band(frame.layout.theme()));
         else if (presenter instanceof PanelDelivery delivery) {
-            var prior = layouts.get(viewer.getUniqueId());
-            boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());
+            var prior = activeFrames.get(viewer.getUniqueId());
+            boolean same = prior != null && prior.session == session && Objects.equals(prior.title, frame.layout.title());
             new PaperDialogPresenter().showPanel(viewer, frame.page, ticket, delivery.motion(),
                     frame.layout.veil(frame.hits.rows()) ? frame.hits.rows() : 0, same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.controlTheme().background());
         } else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
@@ -507,13 +518,18 @@ public final class DialogBackend implements UiBackend {
         if (!LayoutHits.KEY.equals(event.getIdentifier())
                 || !(event.getCommonConnection() instanceof PlayerGameConnection connection)) return;
         Player player = connection.getPlayer();
-        var active = layouts.get(player.getUniqueId());
+        var active = activeFrames.get(player.getUniqueId());
         if (stale(active, player, connection)) return;
         var response = event.getDialogResponseView();
         String token = response == null ? null : response.getText("u");
         if (token == null || token.length() > 30) return;
-        Integer id = active.hits.actions().get(token);
-        if (id != null) active.ticket.accept(new ButtonRole.Pick(id), null, player);
+        ButtonRole role = active.ticket.button(token);
+        if (role != null) {
+            active.ticket.accept(role, response, player);
+        } else if (active.hits != null) {
+            Integer id = active.hits.actions().get(token);
+            if (id != null) active.ticket.accept(new ButtonRole.Pick(id), null, player);
+        }
     }
 
     private boolean stale(Active active, Player player, PlayerGameConnection connection) {

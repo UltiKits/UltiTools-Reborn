@@ -33,6 +33,18 @@ class StyledLabelTest {
                 .map(Line.class::cast).toList().get(index).runs();
     }
 
+    @Test void zeroWidthPrefixesHaveBoundedMeasurementWork() {
+        var units = new java.util.concurrent.atomic.AtomicLong();
+        var scope = BuildScope.of(Theme.LIGHT, 50, Locale.ROOT, (line, size) -> {
+            for (var run : line) units.addAndGet(run.text().length());
+            return 0;
+        }, t -> ((Text.Literal) t).component());
+        var label = Node.text(Text.plain("\u200b".repeat(8192))).overflow(Node.Overflow.ELLIPSIS);
+        var drawing = Drawing.record(label, scope, 10);
+        assertFalse(drawing.commands().isEmpty());
+        assertTrue(units.get() < 8192 * 8, "characters measured: " + units);
+    }
+
     @Test void mixesColorsAndInheritsBoldUnlessExplicitlyDisabled() {
         Text value = Text.literal(Component.text("A", RED).append(Component.text("B", BLUE).decoration(BOLD, false))
                 .append(Component.text("C")));

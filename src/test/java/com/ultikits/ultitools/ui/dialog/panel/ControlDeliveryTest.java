@@ -12,6 +12,28 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ControlDeliveryTest {
+    @Test void unknownPackWarningsAreBoundedAcrossReconnectsAndReloads() {
+        var delivery = new ControlDelivery(new java.util.concurrent.atomic.AtomicBoolean());
+        delivery.plugin = mock(Plugin.class);
+        var warnings = new ArrayList<String>();
+        var registry = new ImageRegistry();
+        for (int i = 0; i < 10; i++) {
+            var player = mock(Player.class);
+            when(player.getServer()).thenReturn(mock(Server.class));
+            var event = mock(PlayerResourcePackStatusEvent.class);
+            when(event.getPlayer()).thenReturn(player);
+            delivery.reload(new YamlConfiguration(), "7.15.0", warnings::add);
+            for (int j = 0; j < 50; j++) {
+                when(event.getID()).thenReturn(UUID.randomUUID());
+                delivery.status(event, registry);
+                delivery.offer(player, warnings::add);
+            }
+            verify(player, never()).addResourcePack(any(), anyString(), any(), isNull(String.class), anyBoolean());
+            delivery.quit(player);
+        }
+        assertEquals(1, warnings.size());
+    }
+
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
         assertEquals("0b56c20424b24649480245411ecd346f9c70c7dc",pack.sha1());
@@ -21,7 +43,7 @@ class ControlDeliveryTest {
     }
 
     @Test void unknownPackWarnsOnceUnlessAdministratorConfirmsCompatibility() {
-        var delivery = new ControlDelivery();
+        var delivery = new ControlDelivery(new java.util.concurrent.atomic.AtomicBoolean());
         delivery.plugin = mock(Plugin.class);
         var player = mock(Player.class);
         when(player.getServer()).thenReturn(mock(Server.class));
@@ -46,14 +68,14 @@ class ControlDeliveryTest {
         delivery.reload(config, "7.15.0", warnings::add);
         delivery.offer(player,warnings::add);
         verify(player).addResourcePack(eq(ControlDelivery.ID),eq(ControlDelivery.URL),any(),isNull(String.class),eq(false));
-        assertFalse(delivery.ready(player,warnings::add));
+        assertFalse(delivery.ready(player));
         when(event.getID()).thenReturn(ControlDelivery.ID);
         when(event.getStatus()).thenReturn(PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED);
         delivery.status(event,new ImageRegistry());
-        assertTrue(delivery.ready(player,warnings::add));
+        assertTrue(delivery.ready(player));
         when(event.getStatus()).thenReturn(PlayerResourcePackStatusEvent.Status.DISCARDED);
         delivery.status(event,new ImageRegistry());
-        assertFalse(delivery.ready(player,warnings::add));
+        assertFalse(delivery.ready(player));
     }
     @Test void mergedSkipsDeliveryEvenOnRequiredServersAndOffDisablesIt() throws Exception {
         var config = new YamlConfiguration();
@@ -67,7 +89,7 @@ class ControlDeliveryTest {
             config.loadFromString("dialog-panel:\n  controls: " + value + "\n  controls-url: invalid");
             delivery.reload(config, "7.15.0-SNAPSHOT", warnings::add);
             delivery.offer(player, warnings::add);
-            assertEquals(value.equals("merged"), delivery.ready(player, warnings::add));
+            assertEquals(value.equals("merged"), delivery.ready(player));
         }
         verify(player, never()).addResourcePack(any(), anyString(), any(), isNull(String.class), anyBoolean());
         assertTrue(warnings.isEmpty());
@@ -94,7 +116,7 @@ class ControlDeliveryTest {
     @Test void snapshotNeedsMirrorAndInvalidSettingsWarnWithoutEchoingUrl() {
         var config = new YamlConfiguration();
         var warnings = new ArrayList<String>();
-        var delivery = new ControlDelivery();
+        var delivery = new ControlDelivery(new java.util.concurrent.atomic.AtomicBoolean());
         delivery.plugin = mock(Plugin.class);
         var player = mock(Player.class);
         when(player.getServer()).thenReturn(mock(Server.class));

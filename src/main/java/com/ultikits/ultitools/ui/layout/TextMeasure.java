@@ -14,6 +14,16 @@ public interface TextMeasure {
     @ApiStatus.Internal
     interface Curves extends TextMeasure {}
 
+    /** Advances a line without rounding the previous prefix. */
+    @ApiStatus.Internal
+    interface Cursor {
+        void add(int codePoint, boolean bold);
+        int width(boolean ellipsis, boolean bold);
+    }
+
+    /** Whole-line measures can instead use bounded searches at character boundaries. */
+    default @org.jetbrains.annotations.Nullable Cursor cursor(FontSize size) { return null; }
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @ApiStatus.Internal

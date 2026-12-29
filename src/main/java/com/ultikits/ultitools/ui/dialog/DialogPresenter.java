@@ -37,7 +37,7 @@ public interface DialogPresenter {
             present(viewer, model, ticket, layout);
         }
     }
-    /** Shows the model, retaining only the invalidatable ticket in button callbacks. */
+    /** Shows the model, using the ticket to route button clicks. */
     void show(Player viewer, DialogModel model, DialogTicket ticket);
     /** Dismisses the viewer's currently showing dialog. */
     void dismiss(Player viewer);

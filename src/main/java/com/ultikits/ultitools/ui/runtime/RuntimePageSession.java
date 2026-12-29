@@ -137,7 +137,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         }
         advance();
         long current = generation;
-        Consumer<V> answer = value -> dispatch(() -> runIfCurrent(current,
+        Consumer<V> answer = value -> dispatchFrame(() -> runIfCurrent(current,
                 () -> validateAnswer(content, accepted, value, retry)));
         if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels, pageTheme.get());
         else if (root == null && prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
@@ -224,10 +224,16 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         })));
         // An unfinished stage must not keep the viewer or the owner's class loader alive after close.
         var target = receiver;
+        // Only a completion delivered inline can carry rapid repeats across this transition.
+        // A CompletionStage need not expose a CompletableFuture.
+        long caller = Thread.currentThread().threadId();
+        var inline = new java.util.concurrent.atomic.AtomicBoolean();
         stage.whenComplete((value, failure) -> {
+            if (Thread.currentThread().threadId() == caller) inline.set(true);
             var receive = target.getAndSet(null);
             if (receive != null) { receive.accept(value, failure); }
         });
+        if (!inline.get()) dialogs.pending(this);
     }
 
     private boolean expired(long started) {
