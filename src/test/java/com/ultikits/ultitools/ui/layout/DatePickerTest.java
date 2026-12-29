@@ -4,6 +4,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import java.time.*;
 import java.util.*;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -12,13 +13,15 @@ class DatePickerTest {
     private static final LocalDate FIRST = LocalDate.of(2024, 9, 1);
     private static final BuildScope EN = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH,
             (runs, size) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
-            t -> ((Text.Literal) t).component());
+            t -> t instanceof Text.Translated tr ? Component.text(tr.key().translationKey())
+                    : ((Text.Literal) t).component());
 
     private static String content(DrawCommand.Line line) {
         return line.runs().stream().map(DrawCommand.Run::text).collect(java.util.stream.Collectors.joining());
     }
 
     private static String read(Text text) {
+        if (text instanceof Text.Translated) return "";
         return PlainTextComponentSerializer.plainText().serialize(((Text.Literal) text).component());
     }
 
@@ -53,16 +56,58 @@ class DatePickerTest {
         List<String> picks = new ArrayList<>();
         for (int week = 0; week < 6; week++) {
             var page = actions(picker(cursor, DayOfWeek.MONDAY).buildPlain(EN));
-            assertTrue(page.size() <= 9);
-            assertEquals("move " + cursor.minusDays(1), page.getFirst());
+            int back = page.indexOf("move " + cursor.minusDays(1));
+            assertTrue(back > 0 && back <= 7);
             picks.addAll(page.stream().filter(s -> s.startsWith("pick")).toList());
-            cursor = LocalDate.parse(page.getLast().substring(5));
+            cursor = LocalDate.parse(page.get(back + 1).substring(5));
         }
         assertEquals(FIRST.plusMonths(1), cursor);
         assertEquals(FIRST.datesUntil(cursor).filter(d -> !d.equals(FIRST.plusDays(2)))
                 .map(d -> "pick " + d).toList(), picks);
-        assertEquals(List.of("move 2024-09-30", "pick 2024-10-01"),
+        assertEquals(List.of("pick 2024-10-01", "move 2024-09-30", "move 2024-09-01", "move 2023-10-01"),
                 actions(picker(cursor, DayOfWeek.MONDAY).buildPlain(EN)));
+    }
+
+    @Test void plainJumpsFollowDatesAndClampToBounds() {
+        var page = actions(picker(FIRST, DayOfWeek.MONDAY).buildPlain(EN));
+        assertEquals(List.of("pick 2024-09-01", "move 2024-08-31", "move 2024-09-02",
+                "move 2024-08-01", "move 2024-10-01", "move 2023-09-01", "move 2024-10-01"), page);
+    }
+
+    @Test void customButtonWinsAndMissingKeyUsesEnglish() {
+        var scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, EN.measure(),
+                t -> t instanceof Text.Translated tr && tr.key().path().endsWith(".next_month")
+                        ? Component.text("Forward") : EN.resolve().apply(t));
+        var drawing = Drawing.record(picker(FIRST, DayOfWeek.MONDAY), scope, 120);
+        assertEquals("Forward", read(hit(drawing, "move 2024-10-01").name()));
+        assertEquals("Previous month", read(hit(drawing, "move 2024-08-31").name()));
+    }
+
+    @Test void plainMonthAndYearRoundTripKeepsSelection() {
+        LocalDate selected = FIRST.plusDays(1);
+        LocalDate cursor = selected;
+        for (String label : List.of("Next month", "Next year", "Previous year", "Previous month")) {
+            var picker = DatePicker.builder(cursor, d -> "pick " + d, d -> "move " + d).selected(selected).build();
+            var page = (Node.Flow<String>) picker.buildPlain(EN);
+            var jump = page.children().stream().filter(n -> n instanceof Node.Target<String> t
+                    && read(t.name()).startsWith(label + " ")).map(n -> (Node.Target<String>) n).findFirst().orElseThrow();
+            int months = label.endsWith("year") ? 12 : 1;
+            cursor = cursor.plusMonths(label.startsWith("Next") ? months : -months);
+            assertEquals("move " + cursor, jump.action());
+        }
+        assertEquals(selected, cursor);
+        var page = (Node.Flow<String>) picker(cursor, DayOfWeek.MONDAY).buildPlain(EN);
+        assertTrue(page.children().stream().anyMatch(n -> n instanceof Node.Target<String> t
+                && t.action().equals("pick " + selected) && read(t.name()).endsWith(" Selected")));
+    }
+
+    @Test void viewerLocaleAndBlankTranslation() {
+        var scope = new BuildScope(Theme.LIGHT, 288, Locale.JAPAN, EN.measure(),
+                t -> t instanceof Text.Translated ? Component.text(" ") : EN.resolve().apply(t));
+        var drawing = Drawing.record(picker(FIRST, DayOfWeek.MONDAY), scope, 120);
+        assertEquals("2024-09-01 日 Today", read(hit(drawing, "pick 2024-09-01").name()));
+        assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Line l
+                && content(l).equals("2024年9月")));
     }
 
     @Test void rangeAndWidthAreChecked() {
@@ -93,7 +138,11 @@ class DatePickerTest {
     @Test void minimumWidthKeepsLocalizedLabelsAndAllThirtyDates() {
         for (Locale locale : List.of(Locale.CHINA, Locale.ENGLISH)) {
             boolean zh = locale.equals(Locale.CHINA);
-            var scope = new BuildScope(Theme.DARK, 112, locale, EN.measure(), EN.resolve());
+            var messages = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
+                    new java.io.File("src/main/resources/messages/" + locale.getLanguage() + ".yml"));
+            var scope = new BuildScope(Theme.DARK, 112, locale, EN.measure(),
+                    t -> t instanceof Text.Translated tr ? Component.text(messages.getString(tr.key().path()))
+                            : EN.resolve().apply(t));
             var drawing = Drawing.record(picker(FIRST, DayOfWeek.MONDAY), scope, 120);
             assertEquals(120, drawing.height());
             inside(drawing, 112, 120);
