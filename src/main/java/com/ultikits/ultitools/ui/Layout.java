@@ -11,7 +11,8 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Theme theme,
-                        Appearance appearance, @Nullable UiIntent<? extends A> fallback) implements UiIntent<A> {
+                        Appearance appearance, @Nullable UiIntent<? extends A> fallback,
+                        @Nullable String backgroundImage) implements UiIntent<A> {
     /** Width of the content area in interface pixels.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -48,6 +49,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         private Theme theme = Theme.LIGHT;
         private Appearance appearance = Appearance.PANEL;
         private UiIntent<? extends A> fallback;
+        private String backgroundImage;
 
         private Builder(Text title) { this.title = title; }
 
@@ -68,6 +70,11 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         public Builder<A> fallback(UiIntent<? extends A> value) { fallback = value; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Layout<A> build() { return new Layout<>(title, root, footer, theme, appearance, fallback); }
+        public Builder<A> backgroundImage(String id) { backgroundImage = id; return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Layout<A> build() {
+            return new Layout<>(title, root, footer, theme, appearance, fallback, backgroundImage);
+        }
     }
 }
