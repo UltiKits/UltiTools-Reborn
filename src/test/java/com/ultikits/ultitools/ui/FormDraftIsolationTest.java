@@ -37,7 +37,7 @@ class FormDraftIsolationTest implements DialogPresenter.Capture {
         UiPage.of(0).view(i -> {
             var note = shared ? common : TextInput.builder("note", Text.plain("Note")).maxLines(lines).build();
             var form = Form.builder(Text.plain("Record " + i)).input(note).build();
-            return FormPage.of(form, r -> r.get(note)).below("next", Node.button(Text.plain("Next"), "next")).build();
+            return FormPage.of(form, r -> r.get(note)).below("next", Controls.button(Text.plain("Next"), "next")).build();
         }).on((i, a) -> UiPage.next(i + 1)).show(service, viewer);
         fixture.advanceTicks(2);
         var response = mock(DialogResponseView.class);

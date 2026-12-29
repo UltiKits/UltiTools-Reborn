@@ -171,6 +171,14 @@ class ImageDeliveryTest {
         assertThat(batch(p, 1)).hasSize(2);
     }
 
+    @Test void disabledSourceDoesNotSuggestRepairingTheDownload() {
+        config.set("dialog-panel.images.disabled", List.of(a.key));
+        panels.reload(config);
+        var frame = panels.imageFrame(mock(Player.class), first);
+        assertThat(frame.image("badge", new Rect(0, 0, 20, 10), 0)).isNull();
+        assertThat(warnings).noneMatch(message -> message.contains("Check pack delivery"));
+    }
+
     @Test void mergedDisabledMalformedAndReload() {
         var p = loaded();
         report(p, a.id, SUCCESSFULLY_LOADED);
@@ -349,12 +357,12 @@ class ImageDeliveryTest {
         var p = loaded();
         report(p, a.id, SUCCESSFULLY_LOADED);
         var fonts = LayoutFonts.INSTANCE;
-        var scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, fonts, text -> Component.text("Harbor"));
+        var scope = BuildScope.of(Theme.LIGHT, 288, Locale.ENGLISH, fonts, text -> Component.text("Harbor"));
         var json = GsonComponentSerializer.gson();
         for (var mode : Layout.Appearance.values()) {
             var page = Layout.<String>builder(Text.plain("Harbor")).appearance(mode).backgroundImage("bay")
-                    .root(Node.column(4, Images.image("badge", 20, 10, Text.plain("Badge")),
-                            Node.button(Text.plain("Go"), "go"))).build();
+                    .root(Node.column(4, Node.image("badge", 20, 10, Text.plain("Badge")),
+                            Controls.button(Text.plain("Go"), "go"))).build();
             var drawing = Drawing.layout(page, scope.locale(), fonts, scope.resolve());
             var hits = LayoutHits.of(drawing, 18, null);
             var renderer = new LayoutRenderer(fonts, LayoutSprites.INSTANCE, panels.imageFrame(p, first));

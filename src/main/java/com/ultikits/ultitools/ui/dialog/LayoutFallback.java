@@ -120,7 +120,9 @@ public final class LayoutFallback<A> {
             case Node.Space<A> ignored -> { }
             case Node.Icon<A> ignored -> { }
             case Node.Sprite<A> ignored -> { }
-            case Node.Image<A> ignored -> { }
+            case Node.Image<A> image -> {
+                if (!scope.plain(image.alt()).isEmpty()) entries.add(new Entry<>(image.alt(), null, null, null));
+            }
         }
         path.removeLast();
     }

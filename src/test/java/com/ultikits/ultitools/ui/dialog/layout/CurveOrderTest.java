@@ -169,7 +169,7 @@ class CurveOrderTest {
     }
 
     private void check(Layout<Integer> layout, TextMeasure measure) {
-        var scope = new BuildScope(layout.theme(),288,Locale.ENGLISH,measure,
+        var scope = BuildScope.of(layout.theme(),288,Locale.ENGLISH,measure,
                 t -> t instanceof Text.Literal l ? l.component() : Component.text("Label"));
         var drawing = Drawing.layout(layout,scope.locale(),measure,scope.resolve());
         int rows = layout.appearance()==Layout.Appearance.FULL ? 18 : Math.ceilDiv(drawing.height(),9);
@@ -185,7 +185,7 @@ class CurveOrderTest {
     }
 
     @Test void descendersOnButtonsAndTabs() {
-        var node = Node.column(5,List.of(Controls.primaryButton(Text.plain("Buy gypsy apples"),1),
+        var node = Node.column(5,List.of(Controls.button(Text.plain("Buy gypsy apples"),1, com.ultikits.ultitools.ui.Tone.PRIMARY),
                 Controls.tabs(List.of(Text.plain("Inventory"),Text.plain("Shop"),Text.plain("Bank")),1,i->i)));
         check(Layout.<Integer>builder(title).root(node).appearance(Layout.Appearance.FULL).build(),
                 (TextMeasure.Curves)fonts::width);
@@ -200,10 +200,10 @@ class CurveOrderTest {
                 if (radius<=24 && radius%4==1) style.verticalGradient(0,0xffffff);
                 else if (radius<=24 && radius%4==2) style.horizontalGradient(0,0xffffff);
                 else style.fill(1);
-                var canvas = Canvas.<Integer>builder(202,side).at(0,0,Node.box(style.build(),new Node.Space<>(0,0)));
+                var canvas = Canvas.<Integer>builder(202,side).at(0,0,Node.box(style.build(),Node.space(0,0)));
                 for (var size : FontSize.values()) {
                     int x = size.ordinal()*48, y = 2+radius%9;
-                    canvas.at(x,y,new Node.Label<>(Text.plain("j中汐gyp"),size,0,radius%2==0,Node.Overflow.ELLIPSIS));
+                    canvas.at(x,y,Node.<Integer>text(Text.plain("j中汐gyp")).size(size).color(0).bold(radius%2==0).overflow(Node.Overflow.ELLIPSIS));
                 }
                 check(Layout.<Integer>builder(title).appearance(Layout.Appearance.FULL).root(canvas.build()).build(),measure);
             }
@@ -212,7 +212,7 @@ class CurveOrderTest {
 
     @Test void nativeAndTitle() {
         for (TextMeasure measure : List.<TextMeasure>of(fonts,(TextMeasure.Curves)fonts::width)) {
-            var scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,measure,t -> Component.text("gypsy 中汐"));
+            var scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,measure,t -> Component.text("gypsy 中汐"));
             var renderer = new LayoutRenderer(fonts,sprites);
             var label = Node.<Integer>box(Style.builder().fill(1).padding(3).radius(7).build(),Node.text(title));
             var nativeInk = new Raster();
@@ -230,29 +230,29 @@ class CurveOrderTest {
 
     @Test void noLaterRowPaintsAcrossForeground() {
         var names = List.of(title,Text.plain("Two"),Text.plain("Three"));
-        var data = List.of(new Chart.Entry(title,2,1),new Chart.Entry(title,3,2));
+        var data = List.of(Chart.Entry.of(title,2,1),Chart.Entry.of(title,3,2));
         var date = java.time.LocalDate.of(2026,12,20);
         var cards = List.of(SelectCard.of(title,1).detail(title),SelectCard.of(title,2).selected(true));
         var style = Style.builder().padding(3).radius(4).fill(0xffffff).border(0).build();
         var nodes = new ArrayList<>(List.<Node<Integer>>of(
-                Controls.button(title,1),Controls.primaryButton(title,1),Controls.tabs(names,1,i->i),
+                Controls.button(title,1),Controls.button(title,1, com.ultikits.ultitools.ui.Tone.PRIMARY),Controls.tabs(names,1,i->i),
                 Controls.radio(names,1,i->i),Controls.pages(2,9,i->i),Controls.stepper(title,2,1,5,i->i),
                 Controls.quantityBar(title,2,1,5,i->i),Controls.toggle(title,true,b->1),Controls.checkbox(title,true,b->1),
                 SelectCard.list(cards),PopupMenu.builder(title,cards).open(true).openAction(8).dismiss(title,9).build(),
-                DatePicker.builder(date,d->1,d->2).selected(date).build(),new StepBar<>(names,1),new ProgressBar<>(0.4),
-                new BarChart<>(List.of(new BarChart.Bar(title,42))),Chart.line(data),Chart.pie(data),Chart.ring(data),
-                new TreeList<>(List.of(new TreeList.Entry<>("id",title,1,List.of())),Set.of(),"id",1,1),
-                new Table<>(List.of(Table.Column.weighted(title,1)),List.of(new Table.Row<>(title,List.of(title),1,true)),title),
-                new Tooltip<>(title,title,Node.text(title)),new PixelArt<>(new int[][]{{1}},2,title),
-                new Spinner<>(title),new Skeleton<>(title,16),
-                Node.box(style,Node.row(4,new Node.Icon<>(new UiIcon.Item(Material.DIAMOND),16),Node.text(title))),
-                Node.box(style,new Node.Icon<>(new UiIcon.Item(Material.DIAMOND),8)),
-                Node.box(style,new Node.Icon<>(UiIcon.head(new UUID(0,1)),16)),
+                DatePicker.builder(date,d->1,d->2).selected(date).build(),StepBar.of(names,1),ProgressBar.of(0.4),
+                BarChart.of(List.of(BarChart.Bar.of(title,42))),Chart.line(data),Chart.pie(data),Chart.ring(data),
+                TreeList.of(List.of(TreeList.Entry.of("id",title,1,List.of())),Set.of(),"id",1,1),
+                Table.of(List.of(Table.Column.weighted(title,1)),List.of(Table.Row.of(title,List.of(title),1,true)),title),
+                Tooltip.of(title,title,Node.text(title)),new PixelArt<>(new int[][]{{1}},2,title),
+                Spinner.of(title),Skeleton.of(title,16),
+                Node.box(style,Node.row(4,Node.icon(new UiIcon.Item(Material.DIAMOND),16),Node.text(title))),
+                Node.box(style,Node.icon(new UiIcon.Item(Material.DIAMOND),8)),
+                Node.box(style,Node.icon(UiIcon.head(new UUID(0,1)),16)),
                 Node.column(2,Collections.nCopies(5,Controls.button(title,1)))));
         for (int y=0; y<9; y++) {
             nodes.add(Canvas.<Integer>builder(96,48)
                     .at(0,0,Node.box(Style.builder().width(92).height(44).shadow(true).radius(8)
-                            .verticalGradient(0,0xff0000).build(),new Node.Space<>(0,0)))
+                            .verticalGradient(0,0xff0000).build(),Node.space(0,0)))
                     .at(0,0,Shape.circle().size(32).build()).at(40,0,Shape.ring().size(32).innerDiameter(20).build())
                     .at(3,y,Node.text(title)).at(49,y+7,Node.text(Text.plain("12"))).build());
         }

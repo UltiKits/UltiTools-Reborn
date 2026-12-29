@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChartTest {
-    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 288, Locale.US,
+    private static final BuildScope SCOPE = BuildScope.of(Theme.LIGHT, 288, Locale.US,
             (runs, f) -> runs.stream().mapToInt(r -> r.text().length() * 5).sum(), t -> ((Text.Literal)t).component());
 
     private String text(DrawCommand.Line line) {
@@ -21,7 +21,7 @@ class ChartTest {
     }
 
     private Chart.Entry entry(double value) {
-        return new Chart.Entry(Text.plain("周一 Monday".repeat(10)), value, 0x123456);
+        return Chart.Entry.of(Text.plain("周一 Monday".repeat(10)), value, 0x123456);
     }
 
     @Test void linesFitEvenOnSteepReversals() {
@@ -62,7 +62,7 @@ class ChartTest {
     }
 
     @Test void canvasKeepsCommandsInBoundsAndRetainsOneDegreeAndLegendColors() {
-        var small = new Chart.Entry(Text.plain("A"), 1, 0xff3300);
+        var small = Chart.Entry.of(Text.plain("A"), 1, 0xff3300);
         var data = List.of(small, entry(359));
         for (var chart : List.of(Chart.line(data), Chart.pie(data), Chart.ring(data))) {
             var drawing = Drawing.record(chart, SCOPE, 74);
@@ -89,9 +89,9 @@ class ChartTest {
     }
 
     @Test void fallbackPreservesValuesAndPercentagesAndHandlesZeroAndEmpty() {
-        var a = new Chart.Entry(Text.plain("A"), 0, 1);
-        var b = new Chart.Entry(Text.plain("周五"), 3, 2);
-        var narrow = new BuildScope(Theme.LIGHT, 90, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
+        var a = Chart.Entry.of(Text.plain("A"), 0, 1);
+        var b = Chart.Entry.of(Text.plain("周五"), 3, 2);
+        var narrow = BuildScope.of(Theme.LIGHT, 90, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
         var pie = Chart.pie(List.of(a, b));
         assertEquals(Node.column(0, Node.text(Text.plain("A 0 (0%)")), Node.text(Text.plain("周五 3 (100%)"))),
                 pie.buildPlain(SCOPE));
@@ -125,7 +125,7 @@ class ChartTest {
     }
 
     @Test void narrowLegendKeepsFiguresAndTinyShares() {
-        var scope = new BuildScope(Theme.LIGHT, 142, Locale.US, SCOPE.measure(), SCOPE.resolve());
+        var scope = BuildScope.of(Theme.LIGHT, 142, Locale.US, SCOPE.measure(), SCOPE.resolve());
         var pie = Chart.pie(List.of(entry(1), entry(1000000)));
         assertTrue(Drawing.record(pie, scope, 74).commands().stream()
                 .anyMatch(c -> c instanceof DrawCommand.Line l && text(l).endsWith("1 (<0.01%)")));
@@ -157,7 +157,7 @@ class ChartTest {
     @Test void legendPlainViewAndHintsKeepBothColorsAndBold() {
         var label = Text.literal(Component.text("A", NamedTextColor.RED).decorate(TextDecoration.BOLD)
                 .append(Component.text("B", NamedTextColor.BLUE)));
-        var chart = Chart.pie(List.of(new Chart.Entry(label, 5, 1)));
+        var chart = Chart.pie(List.of(Chart.Entry.of(label, 5, 1)));
         var expected = List.of(new DrawCommand.Run("A", NamedTextColor.RED.value(), true),
                 new DrawCommand.Run("B", NamedTextColor.BLUE.value(), true));
         for (var node : List.of(chart, chart.buildPlain(SCOPE))) {
@@ -181,7 +181,7 @@ class ChartTest {
         assertThrows(IllegalArgumentException.class, () -> Chart.pie(List.of(entry(-1))));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> Chart.ring(List.of(entry(1), entry(-3))))
                 .getMessage().contains("2: -3"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> new Chart.Entry(Text.plain("bad"), 1, 0xff112233))
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> Chart.Entry.of(Text.plain("bad"), 1, 0xff112233))
                 .getMessage().contains("ff112233"));
         assertThrows(IllegalArgumentException.class, () -> Chart.line(java.util.Collections.nCopies(31, entry(0))));
     }

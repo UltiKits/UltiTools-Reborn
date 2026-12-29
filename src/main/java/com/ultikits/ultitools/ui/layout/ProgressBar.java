@@ -10,20 +10,34 @@ import org.jetbrains.annotations.ApiStatus;
 /** A fraction in [0, 1]. Positive values occupy at least one pixel.
  * Incomplete progress leaves a pixel empty when the track is at least two pixels wide.
  * Plain percentages use up to two decimals and distinguish both endpoints.
- * Example: {@code new ProgressBar<String>(0.25)}.
+ * Example: {@code ProgressBar.<String>of(0.25)}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record ProgressBar<A>(double fraction) implements DataComponent<A, ProgressBar.Piece, Double> {
-    /** Fill is absent at zero progress. Example: {@code ProgressBar.Piece.TRACK}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public enum Piece implements Part<ItemState<Double>> { TRACK, FILL }
+public final class ProgressBar<A> extends DataComponent<A, ProgressBarPart, Double, ProgressBar<A>> {
+    private final double fraction;
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public ProgressBar {
-        if (!(fraction >= 0 && fraction <= 1)) throw new IllegalArgumentException("ProgressBar requires 0..1");
+    public static <A> ProgressBar<A> of(double fraction) {
+        return new ProgressBar<>(fraction);
     }
+
+    private ProgressBar(ProgressBar<A> source, Edits<A, ProgressBarPart, Double> edits) {
+        super(edits);
+        fraction = source.fraction;
+    }
+
+    @Override protected ProgressBar<A> copy(Edits<A, ProgressBarPart, Double> edits) {
+        return new ProgressBar<>(this, edits);
+    }
+
+    private ProgressBar(double fraction) {
+        if (!(fraction >= 0 && fraction <= 1)) throw new IllegalArgumentException("ProgressBar requires 0..1");
+        this.fraction = fraction;
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public double fraction() { return fraction; }
 
     static int pixels(double fraction, int width) {
         if (width < 1) throw new IllegalArgumentException("ProgressBar needs a pixel");
@@ -34,27 +48,27 @@ public record ProgressBar<A>(double fraction) implements DataComponent<A, Progre
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public PartComponent<A, Piece, ItemState<Double>> parts() {
-        return PartComponent.<A, Piece, ItemState<Double>>builder("ProgressBar")
-                .plain(this::buildPlain).packed(this::packed).build();
+    protected PartComponent<A, ProgressBarPart, ItemState<Double>> defaults() {
+        return PartComponent.<A, ProgressBarPart, ItemState<Double>>builder("ProgressBar")
+                .plain(this::defaultPlain).packed(this::packed).build();
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Double>> parts) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, ProgressBarPart, ItemState<Double>> parts) {
         var state = ItemState.builder(fraction).build();
-        var track = parts.resolve(scope, Piece.TRACK, state, strip(scope.width(), 6, scope.theme().border()));
+        var track = parts.graphic(scope, ProgressBarPart.TRACK, state, strip(scope.width(), 6, scope.theme().border()));
         int filled = pixels(fraction, track.width());
-        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
-        nodes.put(Piece.TRACK, parts.resolvedPart(Piece.TRACK, state, true, track, new Node.Space<>(0, 0)));
+        var nodes = new java.util.EnumMap<ProgressBarPart, Node<A>>(ProgressBarPart.class);
+        nodes.put(ProgressBarPart.TRACK, parts.resolvedPart(ProgressBarPart.TRACK, state, true, track, Node.space(0, 0)));
+        var fill = parts.graphic(scope, ProgressBarPart.FILL, state, strip(filled, track.height(), scope.theme().accent()));
         if (filled > 0) {
-            var fill = parts.resolve(scope, Piece.FILL, state, strip(filled, track.height(), scope.theme().accent()));
             if (fill.width() == filled) fill = fill.toBuilder().width(Math.max(0, filled - fill.marginLeft() - fill.marginRight())).build();
-            nodes.put(Piece.FILL, parts.resolvedPart(Piece.FILL, state, true, fill, new Node.Space<>(0, 0)));
+            nodes.put(ProgressBarPart.FILL, parts.resolvedPart(ProgressBarPart.FILL, state, true, fill, Node.space(0, 0)));
         }
         return parts.arrange(scope, state, true, nodes, () -> {
             List<Node.At<A>> layers = new ArrayList<>();
-            layers.add(new Node.At<>(0, 0, nodes.get(Piece.TRACK)));
-            if (filled > 0) layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), nodes.get(Piece.FILL)));
-            return new Node.Stack<>(track.width() + track.marginLeft() + track.marginRight(),
+            layers.add(Node.at(0, 0, nodes.get(ProgressBarPart.TRACK)));
+            if (filled > 0) layers.add(Node.at(track.marginLeft(), track.marginTop(), nodes.get(ProgressBarPart.FILL)));
+            return Node.stack(track.width() + track.marginLeft() + track.marginRight(),
                     track.height() + track.marginTop() + track.marginBottom(), layers);
         });
     }
@@ -64,7 +78,7 @@ public record ProgressBar<A>(double fraction) implements DataComponent<A, Progre
     }
 
     @Override @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) {
+    protected Node<A> defaultPlain(BuildScope scope) {
         if (fraction > 0 && fraction < .0001) return Node.text(Text.plain("<0.01%"));
         if (fraction > .9999 && fraction < 1) return Node.text(Text.plain(">99.99%"));
         BigDecimal percent = BigDecimal.valueOf(fraction).movePointRight(2).setScale(2, RoundingMode.HALF_UP);

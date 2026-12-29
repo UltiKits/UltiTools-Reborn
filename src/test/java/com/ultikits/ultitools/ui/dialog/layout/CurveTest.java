@@ -28,9 +28,9 @@ class CurveTest {
         }
     }
 
-    private final BuildScope smooth = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,
+    private final BuildScope smooth = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,
             (TextMeasure.Curves) LayoutFonts.INSTANCE::width, t -> Component.text("X"));
-    private final BuildScope original = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,
+    private final BuildScope original = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,
             LayoutFonts.INSTANCE,smooth.resolve());
 
     private Component body(Node<Integer> node, BuildScope scope) {
@@ -41,8 +41,8 @@ class CurveTest {
     }
 
     @Test void onlyLoadedViewersReplaceExistingSprites() {
-        var data = List.of(new Chart.Entry(Text.plain("A"),2,0xe0e0e0),
-                new Chart.Entry(Text.plain("B"),3,0x383838));
+        var data = List.of(Chart.Entry.of(Text.plain("A"),2,0xe0e0e0),
+                Chart.Entry.of(Text.plain("B"),3,0x383838));
         for (Node<Integer> node : List.<Node<Integer>>of(Chart.line(data),Chart.pie(data),Chart.ring(data),
                 Shape.circle().size(4).build(),Shape.check().build(),Shape.arrow().size(13).build(),
                 Shape.ring().start(270).sweep(153).build(),Controls.toggle(Text.plain("a"),true,b -> 1))) {
@@ -65,12 +65,12 @@ class CurveTest {
     @Test void fullSizeAndDensePagesStayWithinBudget() {
         var items = new ArrayList<Node.At<Integer>>();
         for (int y=0; y<5; y++) for (int x=0; x<9; x++)
-            items.add(new Node.At<>(x*32,y*32,Shape.ring().size(32).color(0xe0e0e0).build()));
-        assertTrue(LayoutRenderer.bytes(body(new Node.Stack<>(288,160,items),smooth))<200_000);
+            items.add(Node.at(x*32,y*32,Shape.ring().size(32).fill(0xe0e0e0).build()));
+        assertTrue(LayoutRenderer.bytes(body(Node.stack(288,160,items),smooth))<200_000);
         var ring = Shape.ring().size(162).innerDiameter(96).<Integer>build();
         assertTrue(LayoutRenderer.bytes(body(ring,smooth))<LayoutRenderer.bytes(body(ring,original)));
         var style = Style.builder().width(288).height(162).radius(12).horizontalGradient(0,0xfffffe).build();
-        assertTrue(LayoutRenderer.bytes(body(Node.box(style,new Node.Space<>(0,0)),smooth))<160_000);
+        assertTrue(LayoutRenderer.bytes(body(Node.box(style,Node.space(0,0)),smooth))<160_000);
     }
 
     @Test void nativeLabelCoversAllTwentyScanlinesWithoutChangingAdvance() {
@@ -107,7 +107,7 @@ class CurveTest {
 
     @Test void animationBoundsAndFallback() {
         for (int h : new int[]{9,36,37,72,73,108,109,144,145,162}) {
-            var spinner = Shape.spinner().size(h).color(0xe0e0e0).<Integer>build();
+            var spinner = Shape.spinner().size(h).fill(0xe0e0e0).<Integer>build();
             var bar = Shape.shimmer().width(281).height(h).<Integer>build();
             var large = (DrawCommand.Sprite)Drawing.record(spinner,smooth,162).commands().getFirst();
             assertEquals(new Rect(0,0,h,h),large.rect());

@@ -12,7 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <pre>{@code
  * var canvas = Canvas.<String>builder(96, 40)
  *     .at(4, 2, Node.text(Text.plain("Info")))
- *     .at(4, 16, Node.button(Text.plain("Open"), "open")).build();
+ *     .at(4, 16, Controls.button(Text.plain("Open"), "open")).build();
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
@@ -49,7 +49,7 @@ public final class Canvas {
             if (x < 0 || y < 0 || x >= width || y >= height) {
                 throw new IllegalArgumentException("Canvas origin outside bounds");
             }
-            layers.add(new Node.At<>(x, y, Objects.requireNonNull(child, "child")));
+            layers.add(Node.at(x, y, Objects.requireNonNull(child, "child")));
             return this;
         }
 
@@ -57,7 +57,7 @@ public final class Canvas {
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Node<A> build() {
-            return new Node.Stack<>(width, height, layers);
+            return Node.stack(width, height, layers);
         }
     }
 }

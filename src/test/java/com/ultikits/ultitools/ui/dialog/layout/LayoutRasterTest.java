@@ -42,7 +42,7 @@ class LayoutRasterTest {
         s.registerObject("spinner",new LayoutSprites.ObjectTile(Key.key("minecraft:gui"),Key.key("test:spinner"),32));
     });
     private final Layout<Integer> layout = Layout.<Integer>builder(Text.plain("Page")).root(Node.text(Text.plain("X"))).build();
-    private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("X"));
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("X"));
 
     LayoutRasterTest() {
         sprites.write(files, translations);
@@ -177,7 +177,7 @@ class LayoutRasterTest {
     }
 
     private BufferedImage styled(Style style, int w, int h) {
-        var commands = Drawing.record(Node.box(style, new Node.Space<>(w,h)),scope,162).commands();
+        var commands = Drawing.record(Node.box(style, Node.space(w,h)),scope,162).commands();
         return render(commands);
     }
 
@@ -204,7 +204,7 @@ class LayoutRasterTest {
         assertEquals(Theme.LIGHT.background(),rgb(page,4,6));
         assertEquals(Theme.LIGHT.background(),rgb(page,37,6));
         var padded = Drawing.record(Node.box(style, Node.box(Style.builder().fill(0).build(),
-                new Node.Space<>(25,21))),scope,162);
+                Node.space(25,21))),scope,162);
         var inner = render(padded.commands());
         assertEquals(0,rgb(inner,8,7));
         assertEquals(0,rgb(inner,32,27));
@@ -357,14 +357,14 @@ class LayoutRasterTest {
 
     private Node<Integer> face(int width,int height) {
         return Node.box(Style.builder().width(width).height(height).radius(4).fill(INK).border(EDGE).build(),
-                new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(Text.plain("Save"))));
+                Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(Text.plain("Save"))));
     }
 
     private BufferedImage customFace(int scale,Node<Integer> submit) {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
         var panel = FormPage.of(form,r -> 1).submitFace(submit).leaveFace(face(108,20)).build();
-        var local = new BuildScope(panel.theme(),288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
+        var local = BuildScope.of(panel.theme(),288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
         var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
         var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Leave"),s -> fail(s));
@@ -375,7 +375,7 @@ class LayoutRasterTest {
         var skin = new ControlSkin(local.theme());
         skin.face();
         paintSubmit(image,skin.finish().append(renderer.control(face(278,20),local)),0,scale);
-        paintSubmit(image,renderer.control(new Node.Target<>(layout.title(),2,null,null,face(278,20)),local,new ArrayList<>()),30,scale);
+        paintSubmit(image,renderer.control(Node.target(layout.title(), 2, face(278,20)),local,new ArrayList<>()),30,scale);
         return image;
     }
 
@@ -429,16 +429,17 @@ class LayoutRasterTest {
     @Test void simpleBelowButtonUsesWholeSlot() {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
-        var panel = FormPage.of(form,r -> 1).below("add",Node.button(layout.title(),2)).build();
+        var panel = FormPage.of(form,r -> 1).below("add",Controls.button(layout.title(),2)).build();
         var root = (FormPage<Integer>)panel.root();
         var button = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).control(root.controls().get("add"),scope,new ArrayList<>());
         var pixels = new BufferedImage(320,40,BufferedImage.TYPE_INT_RGB);
         paintSubmit(pixels,button,0);
         for (int x : new int[]{21,298}) for (int y : new int[]{6,25})
             assertEquals(panel.theme().border(),pixels.getRGB(x,y)&0xffffff);
-        var slot = new Node.Stack<Integer>(288,20,List.of(new Node.At<>(5,0,
+        var slot = Node.<Integer>stack(288,20,List.of(Node.at(5,0,
                 Node.box(Style.builder().width(278).height(20).build(),root.controls().get("add")))));
         var drawing = Drawing.record(slot,scope,20);
+        assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof Box b && b.border() != null && b.rect().equals(new Rect(5,0,278,20)) && b.topLeftRadius() == 0));
         assertEquals(List.of(2),drawing.actions());
         assertEquals(new Rect(5,0,278,20),((Box)drawing.commands().stream().filter(Box.class::isInstance).findFirst().orElseThrow()).rect());
         var line = (Line)drawing.commands().stream().filter(Line.class::isInstance).findFirst().orElseThrow();
@@ -491,7 +492,7 @@ class LayoutRasterTest {
     private String firstFormPanelMismatch(Layout<Integer> panel, Drawing<Integer> drawing, int height, String name) {
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
         var hits = LayoutHits.of(drawing,2,null);
-        var local = new BuildScope(panel.theme(),288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("X"));
+        var local = BuildScope.of(panel.theme(),288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("X"));
         var page = renderer.compile(panel,drawing,hits,local,Component.text("Leave"),s -> fail(s));
         assertEquals(3,page.body().children().size());
         assertNotNull(page.exit());
@@ -863,7 +864,7 @@ class LayoutRasterTest {
                     case 1 -> Shape.ring().innerDiameter(hole);
                     default -> Shape.sector().start(315).sweep(135);
                 };
-                var page = render(Drawing.record(builder.size(d).color(INK).build(), scope, 162).commands());
+                var page = render(Drawing.record(builder.size(d).fill(INK).build(), scope, 162).commands());
                 for (int y = 0; y < d; y++) for (int x = 0; x < d; x++) {
                     int dx = 2*x+1-d, dy = 2*y+1-d;
                     int r2 = dx*dx + dy*dy;
@@ -918,7 +919,7 @@ class LayoutRasterTest {
         for (int d : List.of(23,24,48)) {
             int[][] count = new int[d][d];
             for (int[] arc : new int[][]{{270,300},{210,17},{227,43}}) {
-                var shape = Shape.sector().size(d).start(arc[0]).sweep(arc[1]).color(INK).build();
+                var shape = Shape.sector().size(d).start(arc[0]).sweep(arc[1]).fill(INK).build();
                 var page = render(Drawing.record(shape,scope,162).commands());
                 for (int y=0; y<d; y++) for (int x=0; x<d; x++)
                     if (rgb(page,x,y)==INK) count[y][x]++;
@@ -929,7 +930,7 @@ class LayoutRasterTest {
     }
 
     @Test void wrappedRingDoesNotPaintOutsideItsRays() {
-        var arc = Shape.ring().size(24).start(270).sweep(120).color(INK).border(EDGE).build();
+        var arc = Shape.ring().size(24).start(270).sweep(120).fill(INK).border(EDGE).build();
         var page = render(Drawing.record(arc,scope,162).commands());
         assertEquals(Theme.LIGHT.background(),rgb(page,5,18));
         assertEquals(INK,rgb(page,5,5));

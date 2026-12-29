@@ -13,8 +13,8 @@ final class LayoutPaint {
     private final LayoutSprites sprites;
     private final int shift;
     private final boolean nativeLabel;
-    private final int[][] ceiling = new int[CONTENT_HEIGHT+1][CONTENT_WIDTH+1];
-    private final BitSet opaque = new BitSet((CONTENT_WIDTH+1)*(CONTENT_HEIGHT+1));
+    private final int[][] ceiling = new int[contentHeight()+1][contentWidth()+1];
+    private final BitSet opaque = new BitSet((contentWidth()+1)*(contentHeight()+1));
     private final List<Ink> ink = new ArrayList<>();
     private final List<Runnable> layers = new ArrayList<>();
     private final List<Runnable> output = new ArrayList<>();
@@ -220,8 +220,8 @@ final class LayoutPaint {
     // Only shadows can extend outside the page. Preserve the one-pixel right and bottom overhang.
     void band(int x,int y,int width,int height,int tint,boolean covers) {
         if (!covers) {
-            int right = Math.min(x+width,CONTENT_WIDTH+1);
-            int bottom = Math.min(y+height,Math.min(CONTENT_HEIGHT,rows.length*9)+1);
+            int right = Math.min(x+width,contentWidth()+1);
+            int bottom = Math.min(y+height,Math.min(contentHeight(),rows.length*9)+1);
             int left = Math.max(0,x);
             int top = Math.max(0,y);
             tileBand(left,top,right-left,bottom-top,tint,false);
@@ -233,7 +233,7 @@ final class LayoutPaint {
     private void tileBand(int x, int y, int width, int height, int tint, boolean covers) {
         if (width<=0 || height<=0) return;
         // Only shadows extend into the margin. Keep that strip independent of row zero.
-        if (height>1 && y+height>CONTENT_HEIGHT) {
+        if (height>1 && y+height>contentHeight()) {
             band(x,y,width,height-1,tint,covers);
             band(x,y+height-1,width,1,tint,covers);
             return;
@@ -246,7 +246,7 @@ final class LayoutPaint {
                 layers.add(() -> {
                     place(r,tint);
                     if (covers) for (int i=r.y(); i<r.y()+h; i++) {
-                        int start = i*(CONTENT_WIDTH+1)+r.x();
+                        int start = i*(contentWidth()+1)+r.x();
                         opaque.set(start,start+w);
                     }
                 });
@@ -276,7 +276,7 @@ final class LayoutPaint {
     // Only exact fill and stroke spans contribute. Shadows and foreground masks can have holes.
     private boolean hidden(Rect r) {
         for (int y=r.y(); y<r.y()+r.height(); y++) {
-            int start = y*(CONTENT_WIDTH+1)+r.x();
+            int start = y*(contentWidth()+1)+r.x();
             if (opaque.nextClearBit(start)<start+r.width()) return false;
         }
         return true;

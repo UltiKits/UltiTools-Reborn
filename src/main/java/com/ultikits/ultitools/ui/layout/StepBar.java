@@ -7,32 +7,56 @@ import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Read-only steps with a zero-based current index. Each needs at least eight pixels.
- * Example: {@code new StepBar<String>(List.of(Text.plain("Pick"), Text.plain("Pay")), 1)}.
+ * Example: {@code StepBar.<String>of(List.of(Text.plain("Pick"), Text.plain("Pay")), 1)}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record StepBar<A>(List<Text> steps, int current) implements DataComponent<A, StepBar.Piece, Text> {
-    /** Layout runs for each step. Column is its index. Example: {@code StepBar.Piece.TRACK}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public enum Piece implements Part<ItemState<Text>> { TRACK, LABEL, STEP }
+public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBar<A>> {
+    private final List<Text> steps;
+    private final int current;
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public StepBar {
-        steps = List.copyOf(steps);
-        if (current < 0 || current >= steps.size()) throw new IllegalArgumentException("Invalid StepBar index");
+    public static <A> StepBar<A> of(List<Text> steps, int current) {
+        return new StepBar<>(steps, current);
     }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public StepBar<A> current(int index) {
+        return StepBar.<A>of(steps, index).copy(edits);
+    }
+
+    private StepBar(StepBar<A> source, Edits<A, StepBarPart, Text> edits) {
+        super(edits);
+        steps = source.steps;
+        current = source.current;
+    }
+
+    @Override protected StepBar<A> copy(Edits<A, StepBarPart, Text> edits) {
+        return new StepBar<>(this, edits);
+    }
+
+    private StepBar(List<Text> steps, int current) {
+        this.steps = List.copyOf(steps);
+        if (current < 0 || current >= this.steps.size()) throw new IllegalArgumentException("Invalid StepBar index");
+        this.current = current;
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public List<Text> steps() { return steps; }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public int current() { return current; }
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public PartComponent<A, Piece, ItemState<Text>> parts() {
-        return PartComponent.<A, Piece, ItemState<Text>>builder("StepBar").repeated()
-                .plain(this::buildPlain).packed(this::packed).build();
+    protected PartComponent<A, StepBarPart, ItemState<Text>> defaults() {
+        return PartComponent.<A, StepBarPart, ItemState<Text>>builder("StepBar").repeated()
+                .plain(this::defaultPlain).packed(this::packed).build();
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, StepBarPart, ItemState<Text>> parts) {
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.SMALL, true));
-        if (!parts.customized(scope, Piece.class) && scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
+        if (!parts.rearranges() && scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
         List<Node<A>> items = new ArrayList<>();
         List<Node<A>> defaults = new ArrayList<>();
         int remaining = scope.width();
@@ -46,23 +70,25 @@ public record StepBar<A>(List<Text> steps, int current) implements DataComponent
         return parts.arrangeItems(scope, true, items, () -> Node.row(0, defaults));
     }
 
-    private Node<A> step(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int i, int width) {
+    private Node<A> step(BuildScope scope, PartComponent<A, StepBarPart, ItemState<Text>> parts, int i, int width) {
         Theme t = scope.theme();
         int color = i < current ? t.success() : i == current ? t.accent() : t.muted();
         var state = ItemState.builder(steps.get(i)).column(i).current(i == current).build();
-        var track = parts.part(Piece.TRACK, state, true, Style.builder().fill(color).radius(1)
-                .width(width - 2).height(3).marginBottom(2).build(), new Node.Space<>(0, 0));
-        var label = parts.part(Piece.LABEL, state, true, Style.builder().fontSize(FontSize.SMALL)
-                .textColor(color).bold(i == current).build(),
-                new Node.Label<>(scope.singleLine(steps.get(i)), null, null, null, Node.Overflow.ELLIPSIS));
-        var step = parts.part(Piece.STEP, state, true, Style.builder().width(width).build(), Node.column(0, track, label));
-        return parts.arrange(scope, state, true, java.util.Map.of(Piece.TRACK, track, Piece.LABEL, label,
-                Piece.STEP, step), () -> step);
+        var strip = parts.graphic(scope, StepBarPart.TRACK, state, Style.builder().fill(color).radius(1)
+                .width(width - 2).height(3).marginBottom(2).build());
+        var track = parts.resolvedPart(StepBarPart.TRACK, state, true, strip, Node.space(0, 0));
+        var frame = parts.resolve(scope, StepBarPart.STEP, state, Style.builder().width(width).build());
+        var label = parts.part(StepBarPart.LABEL, state, true, PartComponent.inherit(Style.builder().fontSize(FontSize.SMALL)
+                .textColor(color).bold(i == current), frame).build(),
+                Node.<A>text(scope.singleLine(steps.get(i))).overflow(Node.Overflow.ELLIPSIS));
+        var step = parts.resolvedPart(StepBarPart.STEP, state, true, frame, Node.column(0, track, label));
+        return parts.arrange(scope, state, true, java.util.Map.of(StepBarPart.TRACK, track, StepBarPart.LABEL, label,
+                StepBarPart.STEP, step), () -> step);
     }
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) {
+    protected Node<A> defaultPlain(BuildScope scope) {
         List<Node<A>> items = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) {
             String mark = i < current ? "[x] " : i == current ? "> " : "[ ] ";

@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TestLayoutTest {
-    private final BuildScope scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.US,
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), Locale.US,
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum() * 6, text -> ((Text.Literal) text).component());
     private final Drawing<String> drawing = new Drawing<>(List.of(
             new DrawCommand.Line(List.of(new DrawCommand.Run("He", 0, false),
@@ -25,8 +25,8 @@ class TestLayoutTest {
 
     @Test void realPageRecordsLabelsAndPreservesActionIdentity() {
         var page = Layout.<String>builder(Text.plain("Title"))
-                .root(Node.column(1, Node.text(Text.plain("详情")), Node.button(Text.plain("Save"), "save")))
-                .footer(Node.button(Text.plain("Back"), "back")).build();
+                .root(Node.column(1, Node.text(Text.plain("详情")), Controls.button(Text.plain("Save"), "save")))
+                .footer(Controls.button(Text.plain("Back"), "back")).build();
         var recorded = TestLayout.record(page, scope);
         assertThat(recorded.lines()).containsExactly("Title", "详情", "Save", "Back");
         assertThat(recorded.clickName("Save")).isEqualTo("save");
@@ -34,7 +34,7 @@ class TestLayoutTest {
     }
 
     @Test void oversizedContentFailsEvenWithAnExplicitFallback() {
-        var page = Layout.<String>builder(Text.plain("Title")).root(new Node.Space<>(289, 1))
+        var page = Layout.<String>builder(Text.plain("Title")).root(Node.space(289, 1))
                 .fallback(Choice.<String>builder(Text.plain("Alternative")).option("ok", Text.plain("OK")).build())
                 .build();
         assertThatThrownBy(() -> TestLayout.record(page, scope)).isInstanceOf(IllegalArgumentException.class)
@@ -42,8 +42,8 @@ class TestLayoutTest {
     }
 
     @Test void realOverlayBlocksAnchorAndAllowsDismissalByName() {
-        var overlay = new Node.Overlay<>(Node.button(Text.plain("Open"), "open"),
-                Node.button(Text.plain("Pick"), "pick"), Text.plain("Dismiss"), "dismiss");
+        var overlay = Node.overlay(Controls.button(Text.plain("Open"), "open"),
+                Controls.button(Text.plain("Pick"), "pick"), Text.plain("Dismiss"), "dismiss");
         var page = Layout.<String>builder(Text.plain("Title")).root(overlay).build();
         var snapshot = TestLayout.record(page, scope);
         assertThat(snapshot.clickableActionIds()).containsExactlyInAnyOrder(1, 2);
@@ -56,7 +56,7 @@ class TestLayoutTest {
     @Test void twoClickableTargetsWithTheSameNameRemainAmbiguous() {
         var name = Text.plain("Pick");
         var page = Layout.<String>builder(Text.plain("Title"))
-                .root(Node.column(1, Node.button(name, "first"), Node.button(name, "second"))).build();
+                .root(Node.column(1, Controls.button(name, "first"), Controls.button(name, "second"))).build();
         var snapshot = TestLayout.record(page, scope);
         assertThatThrownBy(() -> snapshot.clickName("Pick")).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Ambiguous");
@@ -84,7 +84,7 @@ class TestLayoutTest {
         var ticket = mock(DialogTicket.class);
         when(ticket.showing()).thenReturn(true);
         var title = Text.plain("Hello");
-        var layout = Layout.<String>builder(title).root(Node.button(title, "one")).build();
+        var layout = Layout.<String>builder(title).root(Controls.button(title, "one")).build();
         ((DialogPresenter.Capture) dialogs.presenter()).presentLayout(viewer, mock(DialogModel.class),
                 ticket, layout, drawing, scope);
         assertThat(dialogs.layout(viewer).orElseThrow().targets()).hasSize(4);
@@ -98,7 +98,7 @@ class TestLayoutTest {
     }
 
     @Test void tallSubtreeUsesItsActualBounds() {
-        var node = new Node.Target<>(Text.plain("Tall"), "tall", null, null, new Node.Space<String>(10, 200));
+        var node = Node.target(Text.plain("Tall"), "tall", Node.<String>space(10, 200));
         assertThat(new TestLayout<>(Drawing.record(node, scope, 400), scope).clickName("Tall")).isEqualTo("tall");
     }
 
@@ -115,7 +115,7 @@ class TestLayoutTest {
         var backend = new DialogBackend(messages, dialogs.presenter(), java.util.logging.Logger.getAnonymousLogger(), s -> "test");
         var name = Text.plain("Save");
         var page = Layout.<String>builder(name).root(Node.column(0, Collections.nCopies(8, Node.text(name))))
-                .footer(new Node.Target<>(name, "save", null, "k", Node.text(name))).build();
+                .footer(Node.target(name, "save", Node.text(name)).key("k")).build();
         var answers = new ArrayList<String>();
         var labels = UiPage.Labels.DEFAULT.withNext(Text.plain("More")).withPrevious(Text.plain("Less"))
                 .withOk(Text.plain("Done"));
@@ -137,7 +137,7 @@ class TestLayoutTest {
     }
 
     @Test void publicFactorySupportsBothPresentations() {
-        var layout = Layout.<String>builder(Text.plain("Title")).root(Node.button(Text.plain("Go"),"go")).build();
+        var layout = Layout.<String>builder(Text.plain("Title")).root(Controls.button(Text.plain("Go"),"go")).build();
         var viewer = TestLayout.scope(layout, Locale.US, text -> ((Text.Literal) text).component());
         assertThat(TestLayout.record(layout,viewer).clickName("Go")).isEqualTo("go");
         assertThat(TestLayout.plainPages(layout,viewer)).hasSize(1);

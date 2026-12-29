@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DatePickerTest {
     private static final LocalDate FIRST = LocalDate.of(2024, 9, 1);
-    private static final BuildScope EN = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH,
+    private static final BuildScope EN = BuildScope.of(Theme.LIGHT, 288, Locale.ENGLISH,
             (runs, size) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
             t -> t instanceof Text.Translated tr ? Component.text(tr.key().translationKey())
                     : ((Text.Literal) t).component());
@@ -75,7 +75,7 @@ class DatePickerTest {
     }
 
     @Test void customButtonWinsAndMissingKeyUsesEnglish() {
-        var scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, EN.measure(),
+        var scope = BuildScope.of(Theme.LIGHT, 288, Locale.ENGLISH, EN.measure(),
                 t -> t instanceof Text.Translated tr && tr.key().path().endsWith(".next_month")
                         ? Component.text("Forward") : EN.resolve().apply(t));
         var drawing = Drawing.record(picker(FIRST, DayOfWeek.MONDAY), scope, 120);
@@ -104,7 +104,7 @@ class DatePickerTest {
     @Test void weekdayHeadingsAreDistinctAndFitEveryLocale() {
         var dates = picker(FIRST, DayOfWeek.MONDAY);
         for (Locale locale : Locale.getAvailableLocales()) {
-            var scope = new BuildScope(Theme.LIGHT, 112, locale, EN.measure(), EN.resolve());
+            var scope = BuildScope.of(Theme.LIGHT, 112, locale, EN.measure(), EN.resolve());
             var drawing = Drawing.record(dates, scope, 120);
             var headings = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
                     .map(DrawCommand.Line.class::cast).filter(line -> line.y() == 18).toList();
@@ -119,7 +119,7 @@ class DatePickerTest {
     }
 
     @Test void plainAndHoverKeepFullVietnameseWeekday() {
-        var scope = new BuildScope(Theme.LIGHT, 112, Locale.forLanguageTag("vi-VN"), EN.measure(), EN.resolve());
+        var scope = BuildScope.of(Theme.LIGHT, 112, Locale.forLanguageTag("vi-VN"), EN.measure(), EN.resolve());
         var dates = picker(FIRST.plusDays(1), DayOfWeek.MONDAY);
         String name = "2024-09-02 Th 2 Selected";
         assertEquals(name, read(hit(Drawing.record(dates, scope, 120), "pick 2024-09-02").name()));
@@ -136,7 +136,7 @@ class DatePickerTest {
     }
 
     @Test void viewerLocaleAndBlankTranslation() {
-        var scope = new BuildScope(Theme.LIGHT, 288, Locale.JAPAN, EN.measure(),
+        var scope = BuildScope.of(Theme.LIGHT, 288, Locale.JAPAN, EN.measure(),
                 t -> t instanceof Text.Translated ? Component.text(" ") : EN.resolve().apply(t));
         var drawing = Drawing.record(picker(FIRST, DayOfWeek.MONDAY), scope, 120);
         assertEquals("2024-09-01 日 Today", read(hit(drawing, "pick 2024-09-01").name()));
@@ -146,7 +146,7 @@ class DatePickerTest {
 
     @Test void rangeAndWidthAreChecked() {
         assertThrows(IllegalArgumentException.class, () -> picker(FIRST.plusMonths(2), DayOfWeek.SUNDAY));
-        var tiny = new BuildScope(Theme.DARK, 111, Locale.CHINA, EN.measure(), EN.resolve());
+        var tiny = BuildScope.of(Theme.DARK, 111, Locale.CHINA, EN.measure(), EN.resolve());
         var dates = picker(FIRST, DayOfWeek.SUNDAY);
         assertThrows(IllegalArgumentException.class, () -> dates.build(tiny));
         assertTrue(actions(dates.buildPlain(tiny)).contains("pick 2024-09-01"));
@@ -154,10 +154,10 @@ class DatePickerTest {
 
     @Test void sixRowsAndFooterFitPanel() {
         Layout<String> page = Layout.<String>builder(Text.plain("Booking"))
-                .root(picker(FIRST, DayOfWeek.MONDAY)).footer(Node.button(Text.plain("Done"), "done")).build();
+                .root(picker(FIRST, DayOfWeek.MONDAY)).footer(Controls.button(Text.plain("Done"), "done")).build();
         var drawing = Drawing.layout(page, EN.locale(), EN.measure(), EN.resolve());
         assertTrue(drawing.actions().containsAll(List.of("pick 2024-09-30", "done")));
-        assertEquals(14 + 120 + 4 + 16, drawing.height());
+        assertEquals(14 + 120 + 4 + 14, drawing.height());
         assertEquals(119, hit(drawing, "pick 2024-09-30").rect().y());
         assertEquals(138, hit(drawing, "done").rect().y());
         inside(drawing, 288, 162);
@@ -174,7 +174,7 @@ class DatePickerTest {
             boolean zh = locale.equals(Locale.CHINA);
             var messages = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
                     new java.io.File("src/main/resources/messages/" + locale.getLanguage() + ".yml"));
-            var scope = new BuildScope(Theme.DARK, 112, locale, EN.measure(),
+            var scope = BuildScope.of(Theme.DARK, 112, locale, EN.measure(),
                     t -> t instanceof Text.Translated tr ? Component.text(messages.getString(tr.key().path()))
                             : EN.resolve().apply(t));
             var drawing = Drawing.record(picker(FIRST, DayOfWeek.MONDAY), scope, 120);
@@ -198,7 +198,7 @@ class DatePickerTest {
     @Test void datesStayCenteredUnderWeekdaysAcrossAllRows() {
         for (var start : List.of(DayOfWeek.MONDAY, DayOfWeek.SUNDAY)) {
             boolean monday = start == DayOfWeek.MONDAY;
-            var scope = new BuildScope(Theme.LIGHT, 288, monday ? Locale.ENGLISH : Locale.CHINA,
+            var scope = BuildScope.of(Theme.LIGHT, 288, monday ? Locale.ENGLISH : Locale.CHINA,
                     EN.measure(), EN.resolve());
             var drawing = Drawing.record(picker(FIRST, start), scope, 120);
             inside(drawing, 288, 120);
@@ -231,7 +231,7 @@ class DatePickerTest {
     }
 
     @Test void narrowCalendarWithLongYearStaysInside() {
-        var scope = new BuildScope(Theme.DARK, 112, Locale.ENGLISH, EN.measure(), EN.resolve());
+        var scope = BuildScope.of(Theme.DARK, 112, Locale.ENGLISH, EN.measure(), EN.resolve());
         var date = LocalDate.of(999999999, 9, 1);
         var picker = DatePicker.builder(date, LocalDate::toString, LocalDate::toString).min(date).build();
         var drawing = Drawing.record(picker, scope, 120);

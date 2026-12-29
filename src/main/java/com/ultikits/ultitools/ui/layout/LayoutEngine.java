@@ -23,9 +23,13 @@ final class LayoutEngine<A> {
     private FontSize fontSize = FontSize.BODY;
     private Integer textColor;
     private boolean bold;
+    private Node.Alignment textAlign;
+    private Integer maxLines;
     private static final Style EMPTY = Style.builder().build();
     private final java.util.Set<PartComponent<A, ?, ?>> disabled =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private boolean fallback;
+    private PartComponent.Replacement<A> replacement;
     private boolean nativeControl;
     private boolean overlay;
     private boolean panel;
@@ -43,9 +47,22 @@ final class LayoutEngine<A> {
     }
 
     private interface Paint { void at(int x, int y); }
+    // Resolve the final slot after measuring siblings, without rebuilding components.
+    private interface Resize { Tile to(int width, int height); }
+
     // Layout reserves the margins. Targets use the box inside them, even through a component.
-    private record Tile(int w, int h, @Nullable Rect box, Paint paint) {
-        Tile(int w, int h, Paint paint) { this(w, h, null, paint); }
+    private record Tile(int w, int h, @Nullable Rect box, boolean aligned, boolean alignLines,
+                        @Nullable Resize resize, Paint paint) {
+        Tile(int w, int h, Paint paint) { this(w, h, null, false, false, null, paint); }
+
+        Tile expand(int width, int height) {
+            return resize == null || (w == width && h == height) ? this : resize.to(width, height);
+        }
+
+        // Only text and transparent wrappers can use extra width without an explicit stretch.
+        Tile inSlot(int width, int height, boolean stretchWidth, boolean stretchHeight) {
+            return expand(stretchWidth || alignLines ? width : w, stretchHeight || aligned ? height : h);
+        }
 
         Rect bounds(int x, int y) {
             return box == null ? new Rect(x, y, w, h)
@@ -57,9 +74,10 @@ final class LayoutEngine<A> {
 
     Drawing<A> page(Layout<A> page) {
         int top = 0;
+        fallback = page.fallback() != null;
         panel = page.appearance() == Layout.Appearance.PANEL;
         if (panel) {
-            var title = new Node.Label<A>(page.title(), FontSize.TITLE, null, true, Node.Overflow.ELLIPSIS);
+            var title = Node.<A>text(page.title()).size(FontSize.TITLE).bold(true).overflow(Node.Overflow.ELLIPSIS);
             Tile heading = measure(title, width, height, "title");
             heading.paint.at(0, 0);
             top = fit("title", "height", heading.h + GAP, height);
@@ -67,14 +85,14 @@ final class LayoutEngine<A> {
         Tile footer = page.footer() == null ? null : measure(page.footer(), width, height - top, "footer");
         int reserved = footer == null ? 0 : fit("footer", "height", footer.h + GAP, height - top);
         Tile body = measure(page.root(), width, height - top - reserved, "root");
-        body.paint.at(0, top);
-        if (footer != null) { footer.paint.at(0, top + body.h + GAP); }
+        body.inSlot(width, body.h, false, false).paint.at(0, top);
+        if (footer != null) { footer.inSlot(width, footer.h, false, false).paint.at(0, top + body.h + GAP); }
         return finish(top + body.h + reserved);
     }
 
     Drawing<A> record(Node<A> node) {
         Tile tile = measure(node, width, height, "root", height);
-        tile.paint.at(0, 0);
+        tile.inSlot(width, tile.h, false, false).paint.at(0, 0);
         return finish(tile.h);
     }
 
@@ -91,21 +109,37 @@ final class LayoutEngine<A> {
         automaticHints.clear();
     }
 
+    private Tile measureReplacement(PartComponent.Replacement<A> change, Node<A> node,
+                                    int w, int h, String path, int minHeight) {
+        var previous = replacement;
+        replacement = change;
+        try {
+            return measure(node, w, h, path, minHeight);
+        } finally {
+            replacement = previous;
+        }
+    }
+
     private Tile measure(Node<A> node, int w, int h, String parent) {
         return measure(node, w, h, parent, 0);
     }
 
     private Tile measure(Node<A> node, int w, int h, String parent, int minHeight) {
         if (node == null) { throw new IllegalArgumentException(parent + " returned null from build"); }
+        if (replacement != null && replacement.original(node)) {
+            return measureReplacement(null, node, w, h, parent, minHeight);
+        }
         String path = parent + "/" + name(node);
         if (++depth > 64) { throw new IllegalArgumentException(path + " exceeds nesting depth 64 (recursive component?)"); }
         Tile tile = switch (node) {
+            case PartComponent.Replacement<A> change ->
+                    measureReplacement(change, change.result(), w, h, path, minHeight);
             case PartComponent.Slot<A> slot -> {
                 // A side slot can lift its own card's restriction, never an enclosing control's.
                 var owner = slot.owner();
                 boolean changed = slot.enabled() ? disabled.remove(owner) : disabled.add(owner);
                 try {
-                    var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
+                    var local = scope.withSize(w, h);
                     yield measure(slot.build(local), w, h, path, minHeight);
                 } finally {
                     if (changed && slot.enabled()) disabled.add(owner);
@@ -118,48 +152,26 @@ final class LayoutEngine<A> {
                         r,c.style(),c.hole(),c.start(),c.sweep(),c.thickness(),c.points()));
             }
             case UiComponent<A> component -> {
-                var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
+                var local = scope.withSize(w, h);
                 yield measure(component.build(local), w, h, path, minHeight);
             }
-            case Node.Flow<A> flow -> flow.direction() == Node.Direction.GRID
-                    ? grid(flow, w, h, path) : linear(flow, w, h, path);
+            case Node.Grid<A> grid -> grid(grid, w, h, path);
+            case Node.Flow<A> flow -> linear(flow, w, h, path);
             case Node.Fill<A> _, Node.Flexible<A> _ -> throw new IllegalArgumentException(path + " requires a bounded row or column");
             case Node.Space<A> space -> new Tile(space.width(), space.height(), (x, y) -> {});
             case Node.Align<A> align -> {
                 Tile child = measure(align.child(), w, h, path);
-                int slot = Math.max(minHeight, child.h);
-                yield new Tile(w, slot, child.offset(offset(align.horizontal(), w - child.w),
-                        offset(align.vertical(), slot - child.h)));
+                yield aligned(align, child, w, Math.max(minHeight, child.h));
             }
             case Node.Box<A> box -> box(box, w, h, path);
-            case Node.Label<A> label -> label(new Node.Label<>(label.text(),
-                    label.size() == null ? fontSize : label.size(),
-                    label.color() == null ? textColor : label.color(),
-                    label.bold() == null ? bold : label.bold(), label.overflow()), w, h, path);
+            case Node.Label<A> label -> label(label, w, h, path);
             case Node.Icon<A> icon -> new Tile(icon.size(), icon.size(),
                     (x, y) -> commands.add(new DrawCommand.Icon(icon.icon(), x, y, icon.size())));
             case Node.Target<A> target -> {
                 Tile child = measure(target.child(), w, h, path, minHeight);
                 boolean passive = !disabled.isEmpty();
-                if (passive && target.hint() == null) yield child;
-                yield new Tile(child.w, child.h, child.box, (x, y) -> {
-                    var outer = targetHints;
-                    targetHints = new ArrayList<>();
-                    int index = commands.size();
-                    Integer id = passive ? null : register(target.action());
-                    child.paint.at(x, y);
-                    Text hint = target.hint();
-                    if (!targetHints.isEmpty()) {
-                        if (hint != null) {
-                            var authored = StyledText.read(scope.resolve().apply(hint));
-                            targetHints.add(authored.component(0, authored.text().length()));
-                        }
-                        hint = Text.literal(Component.join(JoinConfiguration.newlines(), targetHints).compact());
-                    }
-                    targetHints = outer;
-                    commands.add(index, new DrawCommand.Hit(child.bounds(x, y),
-                            id, target.name(), hint, passive ? null : target.key()));
-                });
+                if (!fallback && !passive && target.action() != null && replacement != null) replacement.warn();
+                yield passive && target.hint() == null ? child : target(target, child, passive);
             }
             case Node.Stack<A> stack -> stack(stack, w, h, path);
             case Node.Sprite<A> sprite -> leaf(sprite.width(), sprite.height(),
@@ -170,13 +182,43 @@ final class LayoutEngine<A> {
                 nativeControl = true;
                 yield leaf(control.width(), control.height(), r -> new DrawCommand.NativeControl(control.input(), r));
             }
-            case Node.Overlay<A> layer -> overlay(layer, w, h, path);
+            case Node.Overlay<A> layer -> overlay(layer, w, h, path, minHeight);
         };
         if (nativeControl && overlay) { throw new IllegalArgumentException(path + " cannot mix Overlay and NativeControl"); }
         fit(path, "width", tile.w, w);
         fit(path, "height", tile.h, h);
         depth--;
         return tile;
+    }
+
+    private static Tile aligned(Node.Align<?> align, Tile child, int width, int height) {
+        Tile content = child.expand(align.horizontal() == Node.Alignment.STRETCH ? width : child.w,
+                align.vertical() == Node.Alignment.STRETCH ? height : child.h);
+        return new Tile(width, height, null, true, false, (w, h) -> aligned(align, child, w, h),
+                content.offset(offset(align.horizontal(), width - content.w),
+                        offset(align.vertical(), height - content.h)));
+    }
+
+    private Tile target(Node.Target<A> target, Tile child, boolean passive) {
+        Resize resize = child.resize == null ? null : (w, h) -> target(target, child.expand(w, h), passive);
+        return new Tile(child.w, child.h, child.box, child.aligned, child.alignLines, resize, (x, y) -> {
+            var outer = targetHints;
+            targetHints = new ArrayList<>();
+            int index = commands.size();
+            Integer id = passive ? null : register(target.action());
+            child.paint.at(x, y);
+            Text hint = target.hint();
+            if (!targetHints.isEmpty()) {
+                if (hint != null) {
+                    var authored = StyledText.read(scope.resolve().apply(hint));
+                    targetHints.add(authored.component(0, authored.text().length()));
+                }
+                hint = Text.literal(Component.join(JoinConfiguration.newlines(), targetHints).compact());
+            }
+            targetHints = outer;
+            commands.add(index, new DrawCommand.Hit(child.bounds(x, y),
+                    id, target.name(), hint, passive ? null : target.key()));
+        });
     }
 
     private static String name(Node<?> node) {
@@ -199,13 +241,19 @@ final class LayoutEngine<A> {
         return actions.size() - 1;
     }
 
-    private Tile overlay(Node.Overlay<A> layer, int w, int h, String path) {
-        if (!disabled.isEmpty()) return measure(layer.anchor(), w, h, path + ".anchor");
+    private Tile overlay(Node.Overlay<A> layer, int w, int h, String path, int minHeight) {
+        if (!disabled.isEmpty()) return measure(layer.anchor(), w, h, path + ".anchor", minHeight);
         if (overlay) { throw new IllegalArgumentException(path + " allows only one Overlay per drawing"); }
         overlay = true;
-        Tile anchor = measure(layer.anchor(), w, h, path + ".anchor");
+        Tile anchor = measure(layer.anchor(), w, h, path + ".anchor", minHeight);
         Tile menu = measure(layer.popup(), width, height, path + ".popup");
-        return new Tile(anchor.w, anchor.h, (x, y) -> {
+        return anchored(layer, anchor, menu, path);
+    }
+
+    private Tile anchored(Node.Overlay<A> layer, Tile anchor, Tile menu, String path) {
+        Resize resize = anchor.resize == null ? null :
+                (w, h) -> anchored(layer, anchor.expand(w, h), menu, path);
+        return new Tile(anchor.w, anchor.h, anchor.box, anchor.aligned, anchor.alignLines, resize, (x, y) -> {
             anchor.paint.at(x, y);
             int right = width - x;
             int below = height - y - anchor.h;
@@ -234,8 +282,9 @@ final class LayoutEngine<A> {
             fit(child, "x", at.x(), sw);
             fit(child, "y", at.y(), sh);
             int availableHeight = sh - at.y();
-            layers.add(measure(at.child(), sw - at.x(), availableHeight, child, availableHeight)
-                    .offset(at.x(), at.y()));
+            int availableWidth = sw - at.x();
+            Tile layer = measure(at.child(), availableWidth, availableHeight, child, availableHeight);
+            layers.add(layer.inSlot(availableWidth, availableHeight, false, false).offset(at.x(), at.y()));
         }
         return group(sw, sh, layers);
     }
@@ -248,23 +297,52 @@ final class LayoutEngine<A> {
         int outerH = limit(path, "height", s.height(), s.minHeight(), s.maxHeight(), h - my);
         int px = fit(path, "paddingLeft + paddingRight", (long) s.paddingLeft() + s.paddingRight(), outerW);
         int py = fit(path, "paddingTop + paddingBottom", (long) s.paddingTop() + s.paddingBottom(), outerH);
-        Tile child = measureBoxContent(box, path, outerW, outerH, px, py);
-        if ((s.textColor() != null || s.fontSize() != null || s.bold() != null)
-                && s.toBuilder().textColor(null).fontSize(null).bold(null).build().equals(EMPTY)) return child;
+        Tile child = measureBoxContent(box, path, outerW - px, outerH - py, py);
+        if (hasTextStyle(s) && s.toBuilder().textColor(null).fontSize(null).bold(null)
+                .textAlign(null).maxLines(null).margin(0).build().equals(EMPTY)) {
+            return mx == 0 && my == 0 ? child : inset(s, child, mx, my);
+        }
         int bw = s.width() == 0 ? Math.max(s.minWidth(), child.w + px) : outerW;
         int bh = s.height() == 0 ? Math.max(s.minHeight(), child.h + py) : outerH;
-        return new Tile(bw + mx, bh + my, new Rect(s.marginLeft(), s.marginTop(), bw, bh), (x, y) -> {
+        return sizedBox(s, child, bw, bh, outerW, outerH);
+    }
+
+    private static Tile inset(Style s, Tile child, int mx, int my) {
+        Resize resize = child.resize == null ? null :
+                (w, h) -> inset(s, child.expand(w - mx, h - my), mx, my);
+        return new Tile(child.w + mx, child.h + my, child.bounds(s.marginLeft(), s.marginTop()),
+                child.aligned, child.alignLines, resize, child.offset(s.marginLeft(), s.marginTop()));
+    }
+
+    private static boolean hasTextStyle(Style s) {
+        return s.textColor() != null || s.fontSize() != null || s.bold() != null
+                || s.textAlign() != null || s.maxLines() != null;
+    }
+
+    private Tile sizedBox(Style s, Tile child, int bw, int bh, int maxWidth, int maxHeight) {
+        int mx = s.marginLeft() + s.marginRight();
+        int my = s.marginTop() + s.marginBottom();
+        Resize resize = (w, h) -> sizedBox(s, child,
+                s.width() == 0 ? Math.min(maxWidth, w - mx) : bw,
+                s.height() == 0 ? Math.min(maxHeight, h - my) : bh, maxWidth, maxHeight);
+        var bounds = new Rect(s.marginLeft(), s.marginTop(), bw, bh);
+        return new Tile(bw + mx, bh + my, bounds, false, false, resize, (x, y) -> {
             var rect = new Rect(x + s.marginLeft(), y + s.marginTop(), bw, bh);
-            if (s.fill() != null || s.border() != null || s.shadow()
-                    || (s.textColor() == null && s.fontSize() == null && s.bold() == null)) {
+            if (s.fill() != null || s.border() != null || s.shadow() || !hasTextStyle(s)) {
                 commands.add(new DrawCommand.Box(rect, s));
             }
-            child.paint.at(rect.x() + s.paddingLeft(), rect.y() + s.paddingTop());
+            Tile content = child.inSlot(bw - s.paddingLeft() - s.paddingRight(),
+                    bh - s.paddingTop() - s.paddingBottom(), false, false);
+            content.paint.at(rect.x() + s.paddingLeft(), rect.y() + s.paddingTop());
         });
     }
 
-    private Tile measureBoxContent(Node.Box<A> box, String path, int outerW, int outerH, int px, int py) {
+    private Tile measureBoxContent(Node.Box<A> box, String path, int w, int h, int py) {
         Style s = box.style();
+        Node.Alignment priorAlign = textAlign;
+        Integer priorLines = maxLines;
+        if (s.textAlign() != null) textAlign = s.textAlign();
+        if (s.maxLines() != null) maxLines = s.maxLines();
         FontSize priorSize = fontSize;
         Integer priorColor = textColor;
         boolean priorBold = bold;
@@ -272,7 +350,9 @@ final class LayoutEngine<A> {
         if (s.textColor() != null) textColor = s.textColor();
         if (s.bold() != null) bold = s.bold();
         int minContentHeight = Math.max(0, Math.max(s.height(), s.minHeight()) - py);
-        Tile child = measure(box.child(), outerW - px, outerH - py, path, minContentHeight);
+        Tile child = measure(box.child(), w, h, path, minContentHeight);
+        textAlign = priorAlign;
+        maxLines = priorLines;
         fontSize = priorSize;
         textColor = priorColor;
         bold = priorBold;
@@ -287,7 +367,7 @@ final class LayoutEngine<A> {
 
     private static int offset(Node.Alignment align, int slack) {
         return switch (align) {
-            case START -> 0;
+            case START, STRETCH -> 0;
             case CENTER -> slack / 2;
             case END -> slack;
         };
@@ -327,25 +407,39 @@ final class LayoutEngine<A> {
         if (weights != 0) {
             main += distribute(nodes, parts, row, limit - main, weights, w, h, path);
         }
-        return arrangeLinear(flow, parts, row, main);
+        int cross = 0;
+        boolean alignLines = false;
+        for (Tile part : parts) {
+            cross = Math.max(cross, row ? part.h : part.w);
+            alignLines |= part.alignLines;
+        }
+        return arrangeLinear(flow, parts, row, main, cross, !row && alignLines);
     }
 
-    private Tile arrangeLinear(Node.Flow<A> flow, Tile[] parts, boolean row, int main) {
-        int cross = 0;
-        for (Tile part : parts) { cross = Math.max(cross, row ? part.h : part.w); }
-        int start = 0;
-        List<Paint> paints = new ArrayList<>();
-        for (Tile part : parts) {
-            int shift = offset(flow.crossAxis(), cross - (row ? part.h : part.w));
-            paints.add(row ? part.offset(start, shift) : part.offset(shift, start));
-            start += (row ? part.w : part.h) + flow.gap();
-        }
-        return group(row ? main : cross, row ? cross : main, paints);
+    private Tile arrangeLinear(Node.Flow<A> flow, Tile[] parts, boolean row, int main, int cross, boolean alignLines) {
+        boolean stretch = flow.crossAxis() == Node.Alignment.STRETCH;
+        Resize resize = alignLines || stretch
+                ? (w, h) -> arrangeLinear(flow, parts, row, main, row ? h : w, alignLines) : null;
+        return new Tile(row ? main : cross, row ? cross : main, null, false, alignLines, resize, (x, y) -> {
+            int start = 0;
+            for (Tile measured : parts) {
+                Tile part = row ? measured.inSlot(measured.w, cross, false, stretch)
+                        : measured.inSlot(cross, measured.h, stretch, false);
+                int shift = offset(flow.crossAxis(), cross - (row ? part.h : part.w));
+                part.paint.at(x + (row ? start : shift), y + (row ? shift : start));
+                start += (row ? part.w : part.h) + flow.gap();
+            }
+        });
     }
 
     private Tile measureFill(Node.Fill<A> fill, boolean row, int share, int w, int h, String path) {
         Tile child = measure(fill.child(), row ? share : w, row ? h : share, path, row ? 0 : share);
-        return new Tile(row ? share : child.w, row ? child.h : share, child.paint);
+        return filled(child, row ? share : child.w, row ? child.h : share);
+    }
+
+    private static Tile filled(Tile child, int w, int h) {
+        Tile expanded = child.expand(w, h);
+        return new Tile(w, h, null, child.aligned, child.alignLines, (width, height) -> filled(child, width, height), expanded.paint);
     }
 
     private int distribute(List<Node<A>> nodes, Tile[] parts, boolean row, int remaining, long weights,
@@ -375,7 +469,7 @@ final class LayoutEngine<A> {
         return used;
     }
 
-    private Tile grid(Node.Flow<A> grid, int w, int h, String path) {
+    private Tile grid(Node.Grid<A> grid, int w, int h, String path) {
         int columns = grid.columns();
         int room = w - fit(path, "width", (columns - 1L) * grid.gap(), w);
         List<Paint> paints = new ArrayList<>();
@@ -383,36 +477,51 @@ final class LayoutEngine<A> {
         for (int start = 0; start < grid.children().size();) {
             if (start > 0) { y = fit(path, "height", (long) y + grid.gap(), h); }
             int rowHeight = 0;
-            int x = 0;
             int count = Math.min(columns, grid.children().size() - start);
+            Tile[] cells = new Tile[count];
             for (int i = 0; i < count; i++) {
                 int cell = room / columns + (i < room % columns ? 1 : 0);
-                Tile child = measure(grid.children().get(start), cell, h - y, path + "[" + start + "]");
-                paints.add(child.offset(x + offset(grid.crossAxis(), cell - child.w), y));
-                rowHeight = Math.max(rowHeight, child.h);
-                x += cell + grid.gap();
+                cells[i] = measure(grid.children().get(start), cell, h - y, path + "[" + start + "]");
+                rowHeight = Math.max(rowHeight, cells[i].h);
                 start++;
+            }
+            int x = 0;
+            for (int i = 0; i < count; i++) {
+                int cell = room / columns + (i < room % columns ? 1 : 0);
+                Tile child = cells[i].inSlot(cell, rowHeight, grid.crossAxis() == Node.Alignment.STRETCH, false);
+                paints.add(child.offset(x + offset(grid.crossAxis(), cell - child.w), y));
+                x += cell + grid.gap();
             }
             y += rowHeight;
         }
         return group(w, y, paints);
     }
 
-    private Tile label(Node.Label<A> label, int w, int h, String path) {
-        var text = new LabelLines(label, scope, path, w, h, StyledText.read(scope.resolve().apply(label.text())));
-        var lines = text.split();
-        int step = label.size().pixels();
-        return new Tile(lines.stream().mapToInt(LabelLines.Line::width).max().orElse(0), lines.size() * step, (x, y) -> {
+    private Tile label(Node.Label<A> source, int w, int h, String path) {
+        var label = source.size(source.size() == null ? fontSize : source.size())
+                .color(source.color() == null ? textColor : source.color())
+                .bold(source.bold() == null ? bold : source.bold());
+        var text = StyledText.read(scope.resolve().apply(label.text()));
+        var lines = new LabelLines(label, scope, path, w, h, text, maxLines).split();
+        int natural = lines.stream().mapToInt(LabelLines.Line::width).max().orElse(0);
+        return lines(lines, label.size(), textAlign, natural);
+    }
+
+    private Tile lines(List<LabelLines.Line> lines, FontSize size, @Nullable Node.Alignment alignment, int span) {
+        int step = size.pixels();
+        Resize resize = alignment == null ? null : (w, h) -> lines(lines, size, alignment, w);
+        return new Tile(span, lines.size() * step, null, false, alignment != null, resize, (x, y) -> {
             for (int i = 0; i < lines.size(); i++) {
                 var line = lines.get(i);
+                int left = alignment == null ? x : x + offset(alignment, span - line.width());
                 int top = y + i * step;
-                commands.add(new DrawCommand.Line(line.runs(), x, top, label.size()));
+                commands.add(new DrawCommand.Line(line.runs(), left, top, size));
                 if (line.original() == null) { continue; }
                 if (targetHints != null) {
                     targetHints.add(line.original());
                 } else {
                     Text hint = Text.literal(line.original());
-                    var rect = new Rect(x, top, line.width(), step);
+                    var rect = new Rect(left, top, line.width(), step);
                     automaticHints.add(new DrawCommand.Hit(rect, null, hint, hint, null));
                 }
             }

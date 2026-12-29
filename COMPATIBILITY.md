@@ -964,7 +964,12 @@ Global merged mode skips the main and image downloads. Set `dialog-panel.control
 Reload settings and reconnect for new downloads. Both kinds of author can use
 `backgroundImage("bay")` with `dialog-images/background/bay.png`. Backgrounds render
 at triple scale, centered at the top. Keep essential text and controls in the layout.
-A failed pack leaves its placeholder. The same player can try again on reconnect. Failures
+For inline images use `Node.image("badge", 24, 24, Text.plain("Badge"))` with the original
+PNG dimensions and a localized alternative for the plain dialog. An empty alternative skips
+a decorative image without consuming a plain dialog entry. Both image methods validate
+the file stem against `[a-z0-9_-]{1,48}` immediately. Use `Node.box` for a border or fill.
+Missing images leave the allocated space transparent. The server warns per image and reports
+requested and registered dimensions for mismatches. Players can retry on reconnect. Failures
 from three distinct players without an intervening success pause downloads for that source
 until restart or a source change. Repeated failures from one player count once.
 
@@ -987,6 +992,31 @@ The build scope uses the message language, including a server language override.
 Server owners need no new setting. Above 160 KiB of component JSON the server warns
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
+
+As of 7.15.0, data views use top-level part enums in `ui.layout`, just like controls.
+For example, use `TablePart.CELL` for table cells and `ChartPart.MARKER` for chart markers.
+Both module authors and connected plugins can import these types directly.
+Data views are immutable. Use factories such as `Table.of` and `TreeList.Entry.of`.
+The methods `style`, `render`, `items`, `layout` and `plain` keep the concrete view type.
+A styled card can be passed directly to a list or menu. To arrange cells or weekday
+headings use `items(TablePart.CELL, ...)` or `items(DatePickerPart.WEEKDAY, ...)`.
+Labels inherit the frame's text color, size and weight unless overridden. A standalone
+card rejects direct edits to undeclared parts. A nullable setter declares a part
+even when its value is absent. List styles skip missing content. A renderer can
+supply either card side. Line chart labels and legends apply in compact layouts.
+For new actions in `render`, `layout` or `items`, supply `plain(scope -> ...)` or a
+page fallback. Otherwise the framework warns once per callback class and part.
+
+Use `Controls.button(name, action, Tone.PRIMARY)` for a primary button. Set
+`ButtonPart.BODY` width to zero for a natural width. Use `key` and `hint` to name
+action targets and provide hover text. Pages, steppers and quantity bars assign
+stable keys using the control type and displayed name. Explicit keys replace that
+prefix. Pages and steppers append the direction and quantity bars append the value.
+Tabs and radio append the zero-based index to an explicit key, so change the key
+when reordering options. Use unique prefixes for controls with identical names.
+Buttons passed directly to `FormPage.below` default to a centered, square-cornered
+20-pixel face. Null date selection and browsing actions independently disable
+those operations. These changes affect only the experimental 7.15.0 API.
 
 As of 7.15.0, module authors and connected external plugins can opt into experimental
 `ui.layout.Controls` for tabs, pagination, steppers, discrete quantity bars, switches,
@@ -1017,6 +1047,9 @@ Form pages require the plate and reject this setting at build time.
 
 As of 7.15.0, module authors and connected external plugins can use experimental
 `Shape` builders for layout decorations and `BuildScope.prefix` for styled text.
+Use `color(rgb)` for polylines, checks and arrows, and `fill(rgb)` for areas and animated tiles.
+Prefer `Node.box` for rectangles with gradients, shadows or independent corner radii.
+Both rectangle APIs cap the radius at half the shorter side.
 No migration is required. Provide a text alternative in the enclosing component
 for clients without the panel pack.
 
@@ -1031,10 +1064,20 @@ at boundaries or for slices too small to draw.
 
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
-The content area is 288 by 162 pixels. A single-line panel title and gap use 14 pixels,
+Use `Layout.<String>builder(title)` and immutable node factories such as `Node.<String>text(name).bold(true)`
+and `Node.target(name, action, child)`. Only grids take a column count.
+`Layout.contentWidth()` and `Layout.contentHeight()` return 288 and 162 pixels.
+Components receive their available width and height through `BuildScope`.
+A single-line panel title and gap use 14 pixels,
 leaving 148 for the body and optional footer. A full-page title is separate. Oversized
 components report their path and the required and available space. Colors use 0xRRGGBB.
 Labels retain color and bold, ignore other formatting and show truncated lines on hover.
+For a 2 to 1 split use `Node.row(0, Node.fill(Node.<String>text(name)).weight(2), Node.fill(Node.<String>text(detail)))`.
+Specify the page action type on a factory when chaining options, as above.
+Automatic boxes expand within their size limits. Set `crossAxis(Node.Alignment.STRETCH)`
+for equal heights in a row or equal widths in a column. Vertical alignment uses the tallest
+cell in each row, including grid rows. Box styles pass `textAlign` and `maxLines` to nested
+labels. Each line aligns separately. Excess lines become an ellipsis with a hover hint.
 Keep a default branch in switches over `UiIntent`, `Node` and layout enums as future
 versions may add cases. The same applies to the renderer's internal `DrawCommand`.
 The framework supplies the build scope, text metrics and drawing commands.

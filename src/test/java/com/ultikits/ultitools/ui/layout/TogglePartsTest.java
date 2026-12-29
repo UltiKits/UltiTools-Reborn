@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TogglePartsTest {
     private static final Text NAME = Text.plain("数量 Count");
-    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
+    private static final BuildScope SCOPE = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), Locale.ENGLISH,
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length() * 6).sum(),
             text -> text instanceof Text.Translated t ? Component.text(t.key().path().substring(3))
                     : ((Text.Literal) text).component());
@@ -46,7 +46,7 @@ class TogglePartsTest {
     void themeThenLocalAndOriginalUnchanged() {
         var theme = Theme.LIGHT.toBuilder().style(TogglePart.TRACK,
                 (s, st) -> s.radius(0).fill(st.on() ? 1 : 2)).build().toBuilder().build();
-        var scope = new BuildScope(theme, SCOPE.width(), SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
+        var scope = BuildScope.of(theme, SCOPE.width(), SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
         var base = Controls.toggle(NAME, true, b -> b);
         var custom = base.style(TogglePart.TRACK, (s, st) -> s.fill(st.enabled() ? 3 : 4))
                 .style(TogglePart.THUMB, (s, st) -> s.radius(0))
@@ -63,12 +63,12 @@ class TogglePartsTest {
     void replacementAndBounds() {
         var base = Controls.toggle(NAME, false, b -> b);
         for (var part : TogglePart.values()) {
-            var custom = base.render(part, st -> new Node.Space<>(2, 2));
+            var custom = base.render(part, st -> Node.space(2, 2));
             var drawing = Drawing.record(custom, SCOPE, 40);
             assertEquals(List.of(true), drawing.actions());
             assertEquals(3, drawing.commands().size());
             assertEquals(base.buildPlain(SCOPE), custom.buildPlain(SCOPE));
-            var bad = base.render(part, st -> new Node.Space<>(switch (part) {
+            var bad = base.render(part, st -> Node.space(switch (part) {
                 case TRACK -> 21;
                 case THUMB -> 9;
                 case LABEL -> SCOPE.width();
@@ -82,8 +82,7 @@ class TogglePartsTest {
     void innerTargetWinsOnlyWhenEnabled() {
         for (boolean enabled : List.of(false, true)) {
             var custom = Controls.<String>toggle(NAME, true, enabled ? b -> "outer" : null)
-                    .render(TogglePart.THUMB, st -> new Node.Target<>(NAME, "inner", null, null,
-                            new Node.Space<>(8, 8)));
+                    .render(TogglePart.THUMB, st -> Node.target(NAME, "inner", Node.space(8, 8)));
             var drawing = Drawing.record(custom, SCOPE, 40);
             if (!enabled) {
                 assertTrue(drawing.actions().isEmpty());
@@ -127,7 +126,7 @@ class TogglePartsTest {
         var inner = Style.builder().textColor(12).bold(false).build();
         var outer = Style.builder().textColor(11).bold(true).fontSize(FontSize.SMALL).build();
         var body = Node.box(outer, Node.column(1, Node.box(inner, Node.text(NAME)), Node.text(NAME),
-                new Node.Label<>(NAME, FontSize.TITLE, 13, false, Node.Overflow.WRAP)));
+                Node.<String>text(NAME).size(FontSize.TITLE).color(13).bold(false)));
         var lines = Drawing.record(body, SCOPE, 40).commands().stream()
                 .filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast).toList();
         assertEquals(List.of(FontSize.SMALL, FontSize.SMALL, FontSize.TITLE),

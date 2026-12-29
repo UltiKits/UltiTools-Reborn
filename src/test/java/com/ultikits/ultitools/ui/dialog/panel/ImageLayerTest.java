@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /** Replay the two generated packs in client line order. A translation key alone cannot prove visibility. */
 class ImageLayerTest {
     private static final int RED = 0xffff0001;
-    private final BuildScope scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, LayoutFonts.INSTANCE,
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT, 288, Locale.ENGLISH, LayoutFonts.INSTANCE,
             t -> ((Text.Literal) t).component());
     @TempDir Path dir;
     private final Map<String, byte[]> files = new HashMap<>();
@@ -36,19 +36,19 @@ class ImageLayerTest {
 
     @ParameterizedTest @ValueSource(ints = {10, 16, 24, 48, 100})
     void imageOverItsFrame(int size) throws IOException {
-        assertVisible(size, Images.image("badge", size, size, Text.plain("Badge")));
+        assertVisible(size, Node.image("badge", size, size, Text.plain("Badge")));
     }
 
     @ParameterizedTest @ValueSource(ints = {10, 16, 24, 48, 100})
     void imageInFilledCard(int size) throws IOException {
         assertVisible(size, Node.box(Style.builder().fill(0x3355aa).padding(3).build(),
-                new Node.Image<>("badge", size, size)));
+                Node.image("badge", size, size, Text.plain("badge"))));
     }
 
     @Test void textOverImage() throws IOException {
-        var stack = new Node.Stack<String>(24, 24, List.of(
-                new Node.At<>(0, 0, Images.image("badge", 24, 24, Text.plain("Badge"))),
-                new Node.At<>(2, 2, Node.text(Text.plain("X")))));
+        var stack = Node.<String>stack(24, 24, List.of(
+                Node.at(0, 0, Node.image("badge", 24, 24, Text.plain("Badge"))),
+                Node.at(2, 2, Node.text(Text.plain("X")))));
         var order = new ArrayList<String>();
         for (var line : render(24, stack).children()) for (var run : line.children()) {
             if (run instanceof TranslatableComponent t && t.key().contains(".badge.")) order.add("image");
@@ -58,10 +58,10 @@ class ImageLayerTest {
     }
 
     @Test void badgesAtContentExtremesPreserveAllFourRoundedCorners() throws IOException {
-        var badge = new Node.Image<String>("badge", 16, 16);
-        var stack = new Node.Stack<String>(288, 36, List.of(
-                new Node.At<>(0, 0, badge), new Node.At<>(272, 0, badge),
-                new Node.At<>(0, 20, badge), new Node.At<>(272, 20, badge)));
+        var badge = Node.<String>image("badge", 16, 16, Text.plain("badge"));
+        var stack = Node.<String>stack(288, 36, List.of(
+                Node.at(0, 0, badge), Node.at(272, 0, badge),
+                Node.at(0, 20, badge), Node.at(272, 20, badge)));
         var page = Layout.<String>builder(Text.plain("Badge")).root(stack).build();
         // Record at the origin to exercise even the top edge normally reserved for the title.
         var canvas = raster(render(16, page, Drawing.record(stack, scope, 36)));
@@ -93,7 +93,7 @@ class ImageLayerTest {
                 {t,gold,t,gold,t},{gold,t,t,t,gold}};
         for (int base : new int[]{0x195669,0x813966,-1}) {
             var theme = Theme.LIGHT.toBuilder().background(base<0 ? 0x123456 : base).build();
-            var local = new BuildScope(theme,288,scope.locale(),scope.measure(),scope.resolve());
+            var local = BuildScope.of(theme,288,scope.locale(),scope.measure(),scope.resolve());
             var builder = Layout.<String>builder(Text.plain("Bay")).appearance(Layout.Appearance.FULL)
                     .theme(theme).contentFill(false);
             if (base<0) builder.backgroundImage("bay");
@@ -120,7 +120,7 @@ class ImageLayerTest {
     }
 
     private Component render(int size, Node<String> node) throws IOException {
-        var page = Layout.<String>builder(Text.plain("Badge")).root(Node.column(0, new Node.Space<>(1, 5), node)).build();
+        var page = Layout.<String>builder(Text.plain("Badge")).root(Node.column(0, Node.space(1, 5), node)).build();
         return render(size, page, Drawing.layout(page, scope.locale(), LayoutFonts.INSTANCE, scope.resolve()));
     }
 
