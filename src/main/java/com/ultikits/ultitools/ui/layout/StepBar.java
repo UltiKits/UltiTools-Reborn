@@ -7,6 +7,7 @@ import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Read-only steps with a clamped zero-based current index, or -1 for an empty list.
+ * In narrow lists STEP and LABEL remain available, but there is no TRACK.
  * Example: {@code StepBar.<String>of(List.of(Text.plain("Pick"), Text.plain("Pay")), 1)}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
@@ -56,7 +57,7 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
     private Node<A> packed(BuildScope scope, PartComponent<A, StepBarPart, ItemState<Text>> parts) {
         if (steps.isEmpty()) return DataLabels.empty(scope, parts, StepBarPart.EMPTY, ItemState.builder(DataLabels.EMPTY).build());
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.SMALL, true));
-        if (!parts.rearranges() && scope.width() / steps.size() < minimum) return buildPlain(scope);
+        if (!parts.rearranges() && scope.width() / steps.size() < minimum) return compact(scope, parts);
         List<Node<A>> items = new ArrayList<>();
         List<Node<A>> defaults = new ArrayList<>();
         int remaining = scope.defaultWidth();
@@ -94,14 +95,31 @@ public final class StepBar<A> extends DataComponent<A, StepBarPart, Text, StepBa
                 StepBarPart.STEP, step), () -> step);
     }
 
+    private Node<A> compact(BuildScope scope, PartComponent<A, StepBarPart, ItemState<Text>> parts) {
+        if (!parts.customized(scope, StepBarPart.class)) return buildPlain(scope);
+        var rows = new ArrayList<Node<A>>();
+        for (int i = 0; i < steps.size(); i++) {
+            var state = ItemState.builder(steps.get(i)).column(i).current(i == current).build();
+            var frame = parts.resolve(scope, StepBarPart.STEP, state, Style.builder().build());
+            var label = parts.part(StepBarPart.LABEL, state, true, PartComponent.inherit(Style.builder(), frame).build(),
+                    Node.text(marked(scope, i)));
+            rows.add(parts.resolvedPart(StepBarPart.STEP, state, true, frame, label));
+        }
+        return Node.column(1, rows);
+    }
+
+    private Text marked(BuildScope scope, int i) {
+        String mark = i < current ? "[x] " : i == current ? "> " : "[ ] ";
+        return Text.literal(Component.text(mark).append(DataLabels.resolve(scope, DataLabels.name(scope, steps.get(i)))));
+    }
+
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     protected Node<A> defaultPlain(BuildScope scope) {
         if (steps.isEmpty()) return Node.text(DataLabels.EMPTY);
         List<Node<A>> items = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) {
-            String mark = i < current ? "[x] " : i == current ? "> " : "[ ] ";
-            items.add(Node.text(Text.literal(Component.text(mark).append(DataLabels.resolve(scope, DataLabels.name(scope, steps.get(i)))))));
+            items.add(Node.text(marked(scope, i)));
         }
         return Node.column(1, items);
     }

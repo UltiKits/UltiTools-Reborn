@@ -12,6 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
  * Negative counts become zero. Counts up to Long.MAX_VALUE retain exact labels,
  * with ratios computed before pixel scaling to avoid integer overflow.
  * Long names use ellipsis. Narrow views list values as text.
+ * LABEL and VALUE remain available in the list. TRACK and BAR require a plot.
  * Example: {@code BarChart.<String>of(List.of(BarChart.Bar.of(Text.plain("Oak"), 42)))}.
  * @since 7.15.0
  */
@@ -93,7 +94,7 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
         for (Bar bar : bars) {
             Text number = Text.plain(Long.toString(bar.value));
             int reserved = scope.width(number, FontSize.BODY, false) + 4;
-            if (!parts.rearranges() && scope.width() - reserved < minimum) return buildPlain(scope);
+            if (!parts.rearranges() && scope.width() - reserved < minimum) return compact(scope, parts);
             var state = ItemState.builder(bar).row(rows.size()).build();
             rows.add((UiComponent<A>) local -> {
                 int width = local.defaultWidth() == 0 ? Math.min(local.width(), natural) : local.defaultWidth();
@@ -128,6 +129,20 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
             });
         }
         return parts.arrangeItems(scope, true, rows, () -> Node.column(4, rows));
+    }
+
+    private Node<A> compact(BuildScope scope, PartComponent<A, BarChartPart, ItemState<Bar>> parts) {
+        if (!parts.customized(scope, BarChartPart.class)) return buildPlain(scope);
+        var rows = new ArrayList<Node<A>>();
+        for (Bar bar : bars) {
+            var state = ItemState.builder(bar).row(rows.size()).build();
+            var label = parts.part(BarChartPart.LABEL, state, true, Style.builder().build(),
+                    Node.text(DataLabels.name(scope, bar.label)));
+            var value = parts.part(BarChartPart.VALUE, state, true, Style.builder().build(),
+                    Node.text(Text.plain(Long.toString(bar.value))));
+            rows.add(Node.column(0, label, value));
+        }
+        return Node.column(1, rows);
     }
 
     /** @since 7.15.0 */

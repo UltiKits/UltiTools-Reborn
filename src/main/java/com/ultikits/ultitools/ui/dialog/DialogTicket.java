@@ -134,7 +134,7 @@ public final class DialogTicket {
 
     // Escape is a session action. A packet in flight during a redraw must still close it.
     void inheritExit(@Nullable DialogTicket previous) {
-        if (previous != null && exit != null && exit == previous.exit) exitToken = previous.exitToken;
+        if (previous != null && exit != null && exit == previous.exit) exitToken = previous.exitToken; // NOPMD - only the same session callback instance may reuse the token
     }
 
     String token(ButtonRole role) {

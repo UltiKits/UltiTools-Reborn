@@ -1037,7 +1037,8 @@ Use `Node.fill` to share the remaining space. Setting `ButtonPart.BODY` width to
 zero still requests content width even in a column. Use `key` and `hint` to name
 action targets and provide hover text. Pages, steppers and quantity bars assign
 stable keys using the control type and displayed name. Explicit keys replace that
-prefix. Pages and steppers append the direction and quantity bars append the value.
+prefix. Pages and steppers append the direction. Quantity bars append the value
+for numbered segments and the direction for compact controls.
 Tabs and radio append the zero-based index to an explicit key, so change the key
 when reordering options. Use unique prefixes for controls with identical names.
 Buttons passed directly to `FormPage.below` default to a centered, square-cornered
@@ -1049,9 +1050,9 @@ As of 7.15.0, module authors and connected external plugins can opt into experim
 checkboxes and radio choices. Pass the current value from page state and map available
 values to actions. A null action factory disables the whole control. Selected choices
 and steps outside the bounds have no action. Page numbers clamp to the available
-range starting at one, with at least one page. Choice indices start at zero. Radio
-also accepts -1 for no selection. Invalid indices and out-of-range quantities throw
-`IllegalArgumentException`.
+range starting at one, with at least one page. Choice indices start at zero. Invalid indices
+(including -1) leave all choices unselected. Quantities clamp to the given bounds.
+Only reversed bounds throw `IllegalArgumentException` for the range.
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
 `TreeList`, `Canvas` and `PixelArt` in dialog layouts. Existing views and operator
@@ -1154,6 +1155,11 @@ Negative counts become zero. Progress, current steps, date cursors and numeric
 controls clamp to their bounds. Reversed bounds remain invalid. An invalid tab
 or radio index (including -1) leaves every choice unselected. Crowded tabs wrap,
 and quantity ranges too large for a row use decrement and increment actions.
+Wrap crowded `tabs` and tables with weighted columns in `Node.fill` inside a row.
+The compact quantity control keeps the explicit key prefix, hint and label edits,
+with `DECREASE` and `INCREASE` suffixes. It has no `CELL`, `NUMBER` or `TRACK` segments.
+Narrow step lists keep `STEP` and `LABEL` edits. Customized narrow bar charts stack
+`LABEL` and `VALUE` vertically. Neither text list draws tracks or bars.
 Existing pages and operator settings need no changes.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join

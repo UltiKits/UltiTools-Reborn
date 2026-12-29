@@ -9,7 +9,7 @@ import lombok.ToString;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Viewer-specific inputs. Component authors use {@code theme}, {@code locale},
- * {@code height}, {@code resolve}, {@code plain}, {@code singleLine}, {@code prefix} {@code defaultWidth} and both {@code width} methods.
+ * {@code height}, {@code resolve}, {@code plain}, {@code singleLine}, {@code prefix}, {@code defaultWidth} and both {@code width} methods.
  * The renderer supplies the scope. To prefix a localized name while keeping its colors, use
  * {@code Text.literal(Component.text("> ").append(scope.resolve().apply(name)))}.
  * @since 7.15.0 */

@@ -41,7 +41,8 @@ import static com.ultikits.ultitools.ui.Layout.contentWidth;
  * }</pre>
  * Repeat keys use the control type and displayed name. Supply a unique key per instance
  * when names coincide or rapid clicks will be dropped. Pages and steppers append the
- * direction, quantity bars append the value, and tabs and radio append the zero-based
+ * direction, as do compact quantity controls. Numbered segments append the value.
+ * Tabs and radio append the zero-based
  * index to an explicit key. Change that key when reordering choices.
  * @since 7.15.0
  */
@@ -139,6 +140,7 @@ public final class Controls {
     }
 
     /** Horizontal tabs with a zero-based selected index.
+     * Wrap crowded tabs in {@code Node.fill} inside a row so they wrap within the remaining width.
      * Tabs wrap when crowded. An invalid index, including -1, leaves every tab unselected.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -174,8 +176,8 @@ public final class Controls {
             }
             int arrows = widest(scope, left, right);
             if (plain || !p.rearranges()) requireWidth(scope, arrows + (plain ? 0 : 6), "pages");
-            var prev = step(scope, plain, p, PagePart.PREVIOUS, title, left, action != null && current > 1, current - 1, action);
-            var next = step(scope, plain, p, PagePart.NEXT, title, right, action != null && current < last, current + 1, action);
+            var prev = step(scope, plain, p, p, PagePart.PREVIOUS, title, left, action != null && current > 1, current - 1, action);
+            var next = step(scope, plain, p, p, PagePart.NEXT, title, right, action != null && current < last, current + 1, action);
             int ink = action == null ? scope.theme().muted() : scope.theme().text();
             var st = ControlState.builder(title).enabled(action != null).value(current).build();
             Node<A> center = plain ? label(counter, ink) : caption(p, PagePart.COUNTER, st, counter, ink);
@@ -200,6 +202,11 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> PartComponent<A, StepperPart, ControlState> stepper(Text name, int requested, int min, int max,
                                              @Nullable IntFunction<A> action) {
+        return stepper(name, requested, min, max, action, null);
+    }
+
+    private static <A> PartComponent<A, StepperPart, ControlState> stepper(Text name, int requested, int min, int max,
+            @Nullable IntFunction<A> action, @Nullable PartComponent<A, QuantityPart, ControlState> quantity) {
         boolean enabled = action != null;
         int value = Math.clamp(requested, min, max);
         return control("stepper", false, (scope, plain, p) -> {
@@ -213,19 +220,30 @@ public final class Controls {
                         + scope.width(right, FontSize.BODY, false) + scope.width(center, FontSize.BODY, false),
                         "stepper");
             }
-            var dec = step(scope, plain, p, StepperPart.DECREASE, title, left, enabled && value > min, value - 1, action);
-            var inc = step(scope, plain, p, StepperPart.INCREASE, title, right, enabled && value < max, value + 1, action);
+            PartComponent<A, ?, ControlState> targets = quantity == null ? p : quantity;
+            var dec = step(scope, plain, p, targets, StepperPart.DECREASE, title, left, enabled && value > min, value - 1, action);
+            var inc = step(scope, plain, p, targets, StepperPart.INCREASE, title, right, enabled && value < max, value + 1, action);
             int ink = enabled ? scope.theme().text() : scope.theme().muted();
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
             Node<A> numberNode = plain ? label(center, ink) : caption(p, StepperPart.VALUE, st, center, ink);
-            Node<A> heading = plain ? label(title, scope.theme().text()) : caption(p, StepperPart.LABEL, st, title, scope.theme().text());
+            Node<A> heading = stepHeading(scope, plain, p, quantity, st);
             Node<A> result = Node.column(2, heading, Node.row(4, dec, numberNode, inc));
             return plain ? result : p.arrange(scope, st, enabled, Map.of(StepperPart.LABEL, heading,
                     StepperPart.DECREASE, dec, StepperPart.INCREASE, inc, StepperPart.VALUE, numberNode), () -> result);
         });
     }
 
-    /** One numbered segment per integer, including both endpoints. Large ranges fall back to a stepper. Values clamp to the range.
+    private static <A> Node<A> stepHeading(BuildScope scope, boolean plain, PartComponent<A, StepperPart, ControlState> stepper,
+            @Nullable PartComponent<A, QuantityPart, ControlState> quantity, ControlState state) {
+        int ink = scope.theme().text();
+        if (plain) return label(state.name(), ink);
+        return quantity == null ? caption(stepper, StepperPart.LABEL, state, state.name(), ink)
+                : caption(quantity, QuantityPart.LABEL, state, state.name(), ink);
+    }
+
+    /** One numbered segment per integer, including both endpoints. Values clamp to the range.
+     * Large ranges use a stepper retaining the key prefix, hint and LABEL edits. The suffixes
+     * become DECREASE and INCREASE. CELL, NUMBER and TRACK have no corresponding segments.
      * @throws IllegalArgumentException if min exceeds max
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -236,7 +254,7 @@ public final class Controls {
         return control("quantityBar", true, (scope, plain, p) -> {
             long count = (long) max - min + 1;
             if (!quantityFits(scope, plain, p, count, min, max)) {
-                var compact = stepper(name, value, min, max, action);
+                var compact = stepper(name, value, min, max, action, p);
                 if (plain) return compact.buildPlain(scope);
                 return Node.box(Style.builder().width(scope.defaultWidth()).build(), compact.build(scope));
             }
@@ -379,11 +397,8 @@ public final class Controls {
         boolean radio = mark != null;
         boolean enabled = action != null;
         return control(radio ? "radio" : "tabs", true, (scope, plain, p) -> {
-            if (names.isEmpty()) {
-                if (plain) return Node.text(DataLabels.EMPTY);
-                return DataLabels.empty(scope, p, empty, ControlState.builder(DataLabels.EMPTY).build());
-            }
-            if (plain || !p.rearranges()) requireWidth(scope, radio ? 32 : 20, radio ? "radio" : "tabs");
+            if (names.isEmpty()) return emptyChoices(scope, plain, p, empty);
+            checkChoiceWidth(scope, plain, p, radio);
             List<Node<A>> items = new ArrayList<>();
             for (int i = 0; i < names.size(); i++) {
                 boolean current = i == selected;
@@ -404,6 +419,16 @@ public final class Controls {
         });
     }
 
+    private static <A, P extends Enum<P> & Part<ControlState>> Node<A> emptyChoices(
+            BuildScope scope, boolean plain, PartComponent<A, P, ControlState> parts, P empty) {
+        if (plain) return Node.text(DataLabels.EMPTY);
+        return DataLabels.empty(scope, parts, empty, ControlState.builder(DataLabels.EMPTY).build());
+    }
+
+    private static void checkChoiceWidth(BuildScope scope, boolean plain, PartComponent<?, ?, ?> parts, boolean radio) {
+        if (plain || !parts.rearranges()) requireWidth(scope, radio ? 32 : 20, radio ? "radio" : "tabs");
+    }
+
     private static <A> Node<A> itemRow(BuildScope scope, int gap, List<Node<A>> items) {
         return scope.defaultWidth() == 0 ? Node.row(gap, items)
                 : Node.row(gap, items.stream().map(Node::fill).toList());
@@ -422,7 +447,7 @@ public final class Controls {
     }
 
     private static <A, P extends Enum<P> & Part<ControlState>> Node<A> step(BuildScope scope, boolean plain,
-            PartComponent<A, P, ControlState> p, P key, Text title, Text symbol,
+            PartComponent<A, P, ControlState> p, PartComponent<A, ?, ControlState> targets, P key, Text title, Text symbol,
             boolean active, int destination, IntFunction<A> action) {
         boolean stretch = key instanceof PagePart;
         var st = ControlState.builder(title).enabled(action != null).clickable(active).value(destination).build();
@@ -431,7 +456,7 @@ public final class Controls {
         Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)
                 : p.part(key, st, active, style, stretch ? centered(text) : text);
         Text name = active ? numbered(scope, title, destination) : title;
-        return p.target(name, active ? action.apply(destination) : null, button, key.name(), scope.plain(title));
+        return targets.target(name, active ? action.apply(destination) : null, button, key.name(), scope.plain(title));
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {

@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Fixed columns retain their widths. Weighted columns share all remaining pixels.
+ * Wrap a table with weighted columns in {@code Node.fill} inside a row.
  * Each column needs at least 16 pixels including padding. Line breaks become spaces.
  * Long cells end with an ellipsis. Allow 12 pixels for the header and 13 per data row.
  * Paginate larger tables. A PANEL with a one-line title and no other content fits ten rows.
