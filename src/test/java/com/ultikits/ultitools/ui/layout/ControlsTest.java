@@ -239,7 +239,7 @@ class ControlsTest {
     @Test
     void buttonsFillAndCenterEvenWhenTruncated() {
         for (int w : List.of(288, 24)) {
-            for (var button : List.of(Controls.button(NAME, "go"), Controls.primaryButton(NAME, "go"))) {
+            for (var button : List.of(Controls.button(NAME, "go"), Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY))) {
                 var drawing = draw(button, width(w));
                 var box = commands(drawing, DrawCommand.Box.class).getFirst();
                 assertEquals(w, box.rect().width());
@@ -248,7 +248,7 @@ class ControlsTest {
                 assertEquals(List.of("go"), draw(button.buildPlain(width(w)), width(w)).actions());
             }
             assertTrue(draw(Controls.button(NAME, null), width(w)).actions().isEmpty());
-            assertEquals(Theme.LIGHT.accent(), commands(draw(Controls.primaryButton(NAME, "go"), width(w)),
+            assertEquals(Theme.LIGHT.accent(), commands(draw(Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY), width(w)),
                     DrawCommand.Box.class).getFirst().fill());
         }
     }
@@ -296,7 +296,7 @@ class ControlsTest {
 
     @Test void everyPartAcceptsStyleAndReplacement() {
         exercise(Controls.button(NAME, "go"), ButtonPart.values());
-        exercise(Controls.primaryButton(NAME, "go"), ButtonPart.values());
+        exercise(Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY), ButtonPart.values());
         exercise(Controls.checkbox(NAME, true, b -> b), CheckboxPart.values());
         exercise(Controls.tabs(ITEMS, 1, i -> i), TabPart.values());
         exercise(Controls.radio(ITEMS, 1, i -> i), RadioPart.values());
@@ -393,9 +393,9 @@ class ControlsTest {
     @Test void customComponentsCanExposeRepeatedItems() {
         var component = PartComponent.<String, ButtonPart, ControlState>builder("actions").repeated()
                 .packed((scope, parts) -> {
-                    List<Node<String>> buttons = List.of(Node.button(NAME, "first"), Node.button(NAME, "second"));
+                    List<Node<String>> buttons = List.of(Controls.button(NAME, "first"), Controls.button(NAME, "second"));
                     return parts.arrangeItems(scope, true, buttons, () -> Node.column(1, buttons));
-                }).plain(scope -> Node.button(NAME, "plain")).build();
+                }).plain(scope -> Controls.button(NAME, "plain")).build();
         assertEquals(List.of("first", "second"), draw(component).actions());
         var reordered = component.items((scope, items) -> Node.column(4, items.reversed()));
         assertEquals(List.of("second", "first"), draw(reordered).actions());
@@ -410,7 +410,7 @@ class ControlsTest {
             for (boolean enabled : List.of(true, false)) {
                 var list = new java.util.ArrayList<>(controls(enabled));
                 list.add(Controls.button(NAME, enabled ? "go" : null));
-                list.add(Controls.primaryButton(NAME, enabled ? "go" : null));
+                list.add(Controls.button(NAME, enabled ? "go" : null, com.ultikits.ultitools.ui.Tone.PRIMARY));
                 for (var control : list) {
                     assertEquals(expected.get(index++), draw(control).toString());
                     assertEquals(expected.get(index++), draw(control.buildPlain(SCOPE)).toString());
@@ -428,7 +428,7 @@ class ControlsTest {
         var local = new BuildScope(theme, SCOPE.width(), SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
         var list = new java.util.ArrayList<>(controls(true));
         list.add(Controls.button(NAME, "go"));
-        list.add(Controls.primaryButton(NAME, "go"));
+        list.add(Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY));
         var style = Style.builder().fontSize(FontSize.TITLE).bold(true).build();
         for (var c : list) {
             assertEquals(draw(c), draw(c, local));
@@ -485,9 +485,9 @@ class ControlsTest {
 
     @Test void disabledItemsAndHints() {
         var button = Controls.<String>button(NAME, null).render(ButtonPart.BODY,
-                ctx -> new Tooltip<>(NAME, NAME, ctx.content()));
+                ctx -> Tooltip.of(NAME, NAME, ctx.content()));
         assertEquals(NAME, commands(draw(button), DrawCommand.Hit.class).getFirst().hint());
-        var tabs = Controls.<String>tabs(SHORT, 0, null).items((s, list) -> Node.button(NAME, "extra"));
+        var tabs = Controls.<String>tabs(SHORT, 0, null).items((s, list) -> Controls.button(NAME, "extra"));
         assertTrue(draw(tabs).actions().isEmpty());
     }
 

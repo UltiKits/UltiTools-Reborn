@@ -369,8 +369,8 @@ class DrawingTest {
         fails(() -> new Node.Sprite<>("plate/1", 1, 1, argb), "tint", "0xRRGGBB");
         fails(() -> new Node.Label<>(NAME, FontSize.BODY, argb, true, Node.Overflow.WRAP), "color", "0xRRGGBB");
         fails(() -> Theme.builder().info(argb).build(), "info", "0xRRGGBB");
-        assertEquals(Node.button(NAME, "open"), Node.button(NAME, "open"));
-        fails(() -> Drawing.record(Node.button(NAME, "open"), scope(4), 8), "Target/Button/Box");
+        assertEquals(NAME, ((Node.Target<String>) Controls.button(NAME, "open").build(scope(100))).name());
+        fails(() -> Drawing.record(Controls.button(NAME, "open"), scope(4), 8), "button.BODY");
     }
 
     @Test void oneLineTitleLeavesExactly148Pixels() {

@@ -228,8 +228,8 @@ class LayoutClickTest {
         when(delivery.motion()).thenReturn(motion);
         var packed = ClockedDialogs.create(messages,delivery,mock(Logger.class),"Test",() -> now);
         var target = new Node.Target<>(title,42,null,"go",new Node.Space<Integer>(32,12));
-        var layout = Layout.<Integer>builder(title).root(Node.row(0,new Spinner<>(title),
-                new Skeleton<>(title,16),target)).build();
+        var layout = Layout.<Integer>builder(title).root(Node.row(0,Spinner.of(title),
+                Skeleton.of(title,16),target)).build();
         var captured = backend.prepare(session,layout,UiPage.Labels.DEFAULT);
         assertThat(captured.page()).isNull();
         assertThat(captured.drawing()).isNotNull();

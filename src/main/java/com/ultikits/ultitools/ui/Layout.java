@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
  * <pre>{@code
  * Layout<String> friends = Layout.<String>builder(Text.plain("Friends"))
  *     .root(Node.row(4, Node.fill(Node.text(Text.plain("Alex"))),
- *             Node.button(Text.plain("Invite Alex"), "invite-alex")))
+ *             Controls.button(Text.plain("Invite Alex"), "invite-alex").style(ButtonPart.BODY, (s,x) -> s.width(0))))
  *     .build();
  * }</pre>
  * @since 7.15.0 */

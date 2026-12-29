@@ -17,7 +17,7 @@ class MotionAssetsTest {
 
     @Test void drawsOneRowOfTintedTilesInsideTheRequestedBounds() {
         var label = Text.plain("Loading");
-        var row = Node.row(0, new Spinner<>(label), new Skeleton<>(label, 80));
+        var row = Node.row(0, Spinner.of(label), Skeleton.of(label, 80));
         var frame = Drawing.record(row, scope, 8);
         assertEquals(8, frame.height());
         assertEquals(11, frame.commands().size());
@@ -29,19 +29,19 @@ class MotionAssetsTest {
             assertEquals(i == 0 ? Theme.DARK.accent() : Theme.DARK.muted(), tile.tint());
         }
         for (int width : new int[]{-8, 0, 7, 296}) {
-            assertThrows(IllegalArgumentException.class, () -> new Skeleton<>(label, width));
+            assertThrows(IllegalArgumentException.class, () -> Skeleton.of(label, width));
         }
         var narrow = new BuildScope(Theme.LIGHT, 7, scope.locale(), scope.measure(), scope.resolve());
-        assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Spinner<>(label), narrow, 8));
-        assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Skeleton<>(label), narrow, 8));
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(Spinner.of(label), narrow, 8));
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(Skeleton.of(label), narrow, 8));
     }
 
     @Test void scaledPartsUseThePaddedContentArea() {
         var label = Text.plain("Wait");
         var curves = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (_, _) -> 4, _ -> Component.text("x"));
-        var spinner = new Spinner<String>(label).style(SpinnerPart.INDICATOR,
+        var spinner = Spinner.<String>of(label).style(SpinnerPart.INDICATOR,
                 (s, _) -> s.width(27).height(27).padding(2).textColor(123));
-        var strip = new Skeleton<String>(label, 105).style(SkeletonPart.SHIMMER,
+        var strip = Skeleton.<String>of(label, 105).style(SkeletonPart.SHIMMER,
                 (s, _) -> s.height(21).padding(2).textColor(456));
         var row = Node.row(0, spinner, strip);
         var frame = Drawing.record(row, curves, 27);

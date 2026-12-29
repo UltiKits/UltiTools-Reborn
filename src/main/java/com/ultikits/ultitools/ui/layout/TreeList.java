@@ -14,29 +14,83 @@ import org.jetbrains.annotations.Nullable;
 /** A depth-first page of visible entries. Keep expansion, selection and one-based page in page state.
  * Reserve 14 pixels per row and use {@link #page()} and {@link #pageCount()} for navigation.
  * <pre>{@code
- * var file = new TreeList.Entry<>("a", Text.plain("Notes"), "read", List.of());
- * var folder = new TreeList.Entry<>("b", Text.plain("Files"), "toggle", List.of(file));
- * var tree = new TreeList<>(List.of(folder), Set.of("b"), "a", 1, 1);
+ * var file = TreeList.Entry.of("a", Text.plain("Notes"), "read", List.of());
+ * var folder = TreeList.Entry.of("b", Text.plain("Files"), "toggle", List.of(file));
+ * var tree = TreeList.of(List.of(folder), Set.of("b"), "a", 1, 1);
  * Node<String> view = tree.page() < tree.pageCount()
- *     ? Node.column(2, tree, Node.button(Text.plain("Next"), "page:" + (tree.page() + 1))) : tree;
+ *     ? Node.column(2, tree, Controls.button(Text.plain("Next"), "page:" + (tree.page() + 1))) : tree;
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public final class TreeList<A> implements DataComponent<A, TreeListPart, TreeList.Entry<?>> {
+public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.Entry<?>, TreeList<A>> {
     /** IDs must be unique throughout the tree. A null action disables this row.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public record Entry<A>(String id, Text label, @Nullable A action, List<Entry<A>> children) {
+    public static final class Entry<A> {
+        private final String id;
+        private final Text label;
+        private final A action;
+        private final String key;
+        private final Text hint;
+        private final List<Entry<A>> children;
+
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Entry {
+        public static <A> Entry<A> of(String id, Text label, @Nullable A action, List<Entry<A>> children) {
+            return new Entry<>(id, label, action, children);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public static <A> Entry<A> of(String id, Text label, @Nullable A action) {
+            return new Entry<>(id, label, action, List.of());
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Entry<A> children(List<Entry<A>> value) {
+            return new Entry<>(id, label, action, value, key, hint);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Entry<A> key(String value) {
+            return new Entry<>(id, label, action, children, value, hint);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Entry<A> hint(Text value) {
+            return new Entry<>(id, label, action, children, key, value);
+        }
+
+        private Entry(String id, Text label, @Nullable A action, List<Entry<A>> children) {
+            this(id, label, action, children, id, null);
+        }
+
+        private Entry(String id, Text label, @Nullable A action, List<Entry<A>> children, String key, Text hint) {
+            this.key = key;
+            this.hint = hint;
             if (id.isBlank()) { throw new IllegalArgumentException("Blank tree ID"); }
             Objects.requireNonNull(label, "label");
-            children = List.copyOf(children);
+            this.children = List.copyOf(children);
+            this.id = id;
+            this.label = label;
+            this.action = action;
         }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public String id() { return id; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Text label() { return label; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public @Nullable A action() { return action; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public List<Entry<A>> children() { return children; }
     }
 
     private record Row<A>(Entry<A> entry, int depth, boolean visible) {}
+    private final List<Entry<A>> roots;
+    private final int rowsPerPage;
     private final List<Row<A>> rows;
     private final Set<String> expanded;
     private final String selected;
@@ -46,9 +100,51 @@ public final class TreeList<A> implements DataComponent<A, TreeListPart, TreeLis
     /** Pages start at 1. Out-of-range requests clamp to the nearest page. An empty tree has one empty page.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public TreeList(List<Entry<A>> roots, Set<String> expanded, @Nullable String selected,
+    public static <A> TreeList<A> of(List<Entry<A>> roots, Set<String> expanded, @Nullable String selected,
+                    int page, int rowsPerPage) {
+        return new TreeList<>(roots, expanded, selected, page, rowsPerPage);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public static <A> TreeList<A> of(List<Entry<A>> roots, int rowsPerPage) {
+        return of(roots, Set.of(), null, 1, rowsPerPage);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public TreeList<A> expanded(Set<String> ids) {
+        return of(roots, ids, selected, page, rowsPerPage).copy(edits);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public TreeList<A> selected(@Nullable String id) {
+        return of(roots, expanded, id, page, rowsPerPage).copy(edits);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public TreeList<A> page(int value) {
+        return of(roots, expanded, selected, value, rowsPerPage).copy(edits);
+    }
+
+    private TreeList(TreeList<A> source, Edits<A, TreeListPart, TreeList.Entry<?>> edits) {
+        super(edits);
+        roots = source.roots;
+        rowsPerPage = source.rowsPerPage;
+        rows = source.rows;
+        expanded = source.expanded;
+        selected = source.selected;
+        page = source.page;
+        pageCount = source.pageCount;
+    }
+
+    @Override protected TreeList<A> copy(Edits<A, TreeListPart, TreeList.Entry<?>> edits) {
+        return new TreeList<>(this, edits);
+    }
+
+    private TreeList(List<Entry<A>> roots, Set<String> expanded, @Nullable String selected,
                     int page, int rowsPerPage) {
         if (rowsPerPage < 1) { throw new IllegalArgumentException("TreeList needs at least one row per page"); }
+        this.roots = List.copyOf(roots);
+        this.rowsPerPage = rowsPerPage;
         this.expanded = Set.copyOf(expanded);
         this.selected = selected;
         var visible = new ArrayList<Row<A>>();
@@ -84,24 +180,24 @@ public final class TreeList<A> implements DataComponent<A, TreeListPart, TreeLis
      * @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public PartComponent<A, TreeListPart, ItemState<TreeList.Entry<?>>> parts() {
+    protected PartComponent<A, TreeListPart, ItemState<TreeList.Entry<?>>> defaults() {
         return PartComponent.<A, TreeListPart, ItemState<TreeList.Entry<?>>>builder("TreeList").repeated()
-                .plain(this::buildPlain).packed(this::packed).build();
+                .plain(this::defaultPlain).packed(this::packed).build();
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, TreeListPart, ItemState<TreeList.Entry<?>>> parts) {
-        if (!parts.customized(scope, TreeListPart.class) && scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
+        if (!parts.rearranges() && scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
         return render(scope, false, parts);
     }
 
     /** @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) { return render(scope, true, parts()); }
+    protected Node<A> defaultPlain(BuildScope scope) { return render(scope, true, parts()); }
 
     private Node<A> render(BuildScope scope, boolean plain, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts) {
         var nodes = new ArrayList<Node<A>>();
-        boolean custom = !plain && parts.customized(scope, TreeListPart.class);
+        boolean custom = !plain && parts.rearranges();
         for (var row : rows) {
             var entry = row.entry();
             boolean chosen = entry.id().equals(selected);
@@ -115,14 +211,14 @@ public final class TreeList<A> implements DataComponent<A, TreeListPart, TreeLis
                     : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
             if (plain) {
                 Node<A> text = Node.text(name);
-                nodes.add(entry.action() == null ? text : new Node.Target<>(name, entry.action(), null, entry.id(), text));
+                nodes.add(entry.action() == null && entry.hint == null ? text : new Node.Target<>(name, entry.action(), entry.hint, entry.key, text));
             } else {
                 int index = nodes.size();
                 UiComponent<A> item = local -> packedRow(local, parts, row, index, chosen, marker, label, name);
                 nodes.add(custom ? item : item.build(scope));
             }
         }
-        return parts.arrangeItems(scope, true, nodes, () -> Node.column(0, nodes));
+        return plain ? Node.column(0, nodes) : parts.arrangeItems(scope, true, nodes, () -> Node.column(0, nodes));
     }
 
     private Node<A> packedRow(BuildScope scope, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts,
@@ -166,8 +262,9 @@ public final class TreeList<A> implements DataComponent<A, TreeListPart, TreeLis
         nodes.put(TreeListPart.ROW, body);
         var child = parts.arrange(scope, state, state.clickable(), nodes,
                 inner -> parts.resolvedPart(TreeListPart.ROW, state, state.clickable(), frame, inner), () -> body);
-        return !state.enabled() && !clipped ? child
-                : new Node.Target<>(name, row.entry.action(), clipped ? name : null, row.entry.id(), child);
+        Text hint = row.entry.hint != null ? row.entry.hint : clipped ? name : null;
+        return !state.enabled() && hint == null ? child
+                : new Node.Target<>(name, row.entry.action(), hint, row.entry.key, child);
     }
 
     private Style rowStyle(BuildScope scope, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts,

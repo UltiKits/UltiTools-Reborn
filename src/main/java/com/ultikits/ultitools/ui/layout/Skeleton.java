@@ -7,30 +7,62 @@ import org.jetbrains.annotations.ApiStatus;
 /** A non-interactive shimmering placeholder. Supply a localized label for the plain view.
  * Snaps vertically to a text line (up to 4 px away).
  * The client keeps its current frame across page changes and reopens. Replace when ready.
- * <pre>{@code Node<String> pending = new Skeleton<>(Text.plain("Loading orders"));}</pre>
+ * <pre>{@code Node<String> pending = Skeleton.of(Text.plain("Loading orders"));}</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record Skeleton<A>(Text label, int width) implements DataComponent<A, SkeletonPart, Text> {
+public final class Skeleton<A> extends DataComponent<A, SkeletonPart, Text, Skeleton<A>> {
+    private final Text label;
+    private final int width;
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public Skeleton(Text label) { this(label, 64); }
+    public static <A> Skeleton<A> of(Text label) { return of(label, 64); }
 
     /** Defaults to 8 px high. Width ranges from 8 through 288.
      * @since 7.15.0 */
+
+    /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public Skeleton {
-        Objects.requireNonNull(label, "label");
-        if (width < 8 || width > 288)
-            throw new IllegalArgumentException("Skeleton width must be in [8, 288]");
+    public static <A> Skeleton<A> of(Text label, int width) {
+        return new Skeleton<>(label, width);
     }
 
     /** @since 7.15.0 */
+    @ApiStatus.Experimental public Skeleton<A> width(int value) {
+        return Skeleton.<A>of(label, value).copy(edits);
+    }
+
+    private Skeleton(Skeleton<A> source, Edits<A, SkeletonPart, Text> edits) {
+        super(edits);
+        label = source.label;
+        width = source.width;
+    }
+
+    @Override protected Skeleton<A> copy(Edits<A, SkeletonPart, Text> edits) {
+        return new Skeleton<>(this, edits);
+    }
+
+    private Skeleton(Text label, int width) {
+        Objects.requireNonNull(label, "label");
+        if (width < 8 || width > 288)
+            throw new IllegalArgumentException("Skeleton width must be in [8, 288]");
+        this.label = label;
+        this.width = width;
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Text label() { return label; }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public int width() { return width; }
+
+    /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public PartComponent<A, SkeletonPart, ItemState<Text>> parts() {
-        return PartComponent.<A, SkeletonPart, ItemState<Text>>builder("Skeleton").plain(this::buildPlain)
+    protected PartComponent<A, SkeletonPart, ItemState<Text>> defaults() {
+        return PartComponent.<A, SkeletonPart, ItemState<Text>>builder("Skeleton").plain(this::defaultPlain)
                 .packed((scope, parts) -> {
                     var state = ItemState.builder(label).build();
-                    var style = parts.resolve(scope, SkeletonPart.SHIMMER, state, Style.builder()
+                    var style = parts.graphic(scope, SkeletonPart.SHIMMER, state, Style.builder()
                             .width(width).height(8).textColor(scope.theme().muted()).build());
                     UiComponent<A> animation = local -> {
                         int height = style.height() == 0 ? 8 : style.height() - style.paddingTop() - style.paddingBottom();
@@ -47,7 +79,7 @@ public record Skeleton<A>(Text label, int width) implements DataComponent<A, Ske
     }
 
     @Override
-    public Node<A> buildPlain(BuildScope scope) {
+    protected Node<A> defaultPlain(BuildScope scope) {
         return Node.text(label);
     }
 }

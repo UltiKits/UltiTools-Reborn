@@ -13,7 +13,7 @@ class LoadingIndicatorTest {
         var skeleton = Text.plain("Wait");
         var scope = new BuildScope(Theme.LIGHT, 8, Locale.CHINESE, (runs, _) -> runs.stream().mapToInt(r -> r.text().length()).sum() * 4,
                 t -> Component.text(t == spinner ? "加载中" : "Wait"));
-        var root = Node.column(2, new Spinner<>(spinner).buildPlain(scope), new Skeleton<>(skeleton).buildPlain(scope));
+        var root = Node.column(2, Spinner.of(spinner).buildPlain(scope), Skeleton.of(skeleton).buildPlain(scope));
         var drawing = Drawing.record(root, scope, 34);
         assertThat(drawing.height()).isEqualTo(34);
         assertThat(drawing.actions()).isEmpty();
@@ -33,10 +33,10 @@ class LoadingIndicatorTest {
         for (String value : new String[]{"Loading", "加载中", "Long text ".repeat(40)}) {
             var text = Text.plain(value);
             var scope = new BuildScope(Theme.LIGHT, 9, Locale.ENGLISH, (runs, _) -> runs.stream().mapToInt(r -> r.text().length()).sum() * 6, _ -> Component.text(value));
-            assertThat(new Spinner<>(text).buildPlain(scope)).isEqualTo(Node.text(text));
-            assertThat(new Skeleton<>(text).buildPlain(scope)).isEqualTo(Node.text(text));
+            assertThat(Spinner.of(text).buildPlain(scope)).isEqualTo(Node.text(text));
+            assertThat(Skeleton.of(text).buildPlain(scope)).isEqualTo(Node.text(text));
         }
-        assertThatNullPointerException().isThrownBy(() -> new Spinner<>(null));
-        assertThatNullPointerException().isThrownBy(() -> new Skeleton<>(null));
+        assertThatNullPointerException().isThrownBy(() -> Spinner.of(null));
+        assertThatNullPointerException().isThrownBy(() -> Skeleton.of(null));
     }
 }

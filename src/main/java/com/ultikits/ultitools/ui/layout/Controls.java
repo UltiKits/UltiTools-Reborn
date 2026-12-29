@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.layout;
 
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Tone;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +37,7 @@ import static com.ultikits.ultitools.ui.Layout.CONTENT_WIDTH;
  *     Controls.radio(names, 1, i -> "destination" + i));
  * Node<String> actions = Node.row(4,
  *     Node.fill(Controls.button(Text.plain("Back"), "back")),
- *     Node.fill(Controls.primaryButton(Text.plain("Buy"), "buy")));
+ *     Node.fill(Controls.button(Text.plain("Buy"), "buy", Tone.PRIMARY)));
  * }</pre>
  * @since 7.15.0
  */
@@ -56,26 +57,23 @@ public final class Controls {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action) {
-        return button(name, action, false);
+        return button(name, action, Tone.DEFAULT);
     }
 
-    /** Full-width accent button with a centered name. A null action disables it.
+    /** Themed button with a centered name. Set ButtonPart.BODY width to zero for a natural width. A null action disables it.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> PartComponent<A, ButtonPart, ControlState> primaryButton(Text name, @Nullable A action) {
-        return button(name, action, true);
-    }
-
-    private static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action, boolean primary) {
-        return PartComponent.<A, ButtonPart, ControlState>builder(primary ? "primaryButton" : "button")
-                .plain(scope -> {
+    public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action, Tone tone) {
+        Objects.requireNonNull(tone, "tone");
+        return PartComponent.<A, ButtonPart, ControlState>builder("button")
+                .plain((scope, p) -> {
                     Text title = title(scope, name);
-                    return link(title, action, action != null, cell(scope, true, action != null, false, title, true));
+                    return p.target(title, action, cell(scope, true, action != null, false, name, true), "", false);
                 }).packed((scope, p) -> {
                     Text title = title(scope, name);
-                    var st = ControlState.builder(title).enabled(action != null).primary(primary).build();
-                    return link(title, action, st.enabled(), face(scope, p, st, ButtonPart.BODY, ButtonPart.LABEL,
-                            null, null, primary && st.enabled(), st.enabled()));
+                    var st = ControlState.builder(title).enabled(action != null).clickable(action != null).tone(tone).build();
+                    return p.target(title, action, face(scope, p, st, ButtonPart.BODY, ButtonPart.LABEL,
+                            null, null, tone != Tone.DEFAULT && st.enabled(), st.enabled()), "", false);
                 }).build();
     }
 
@@ -97,9 +95,26 @@ public final class Controls {
         boolean highlighted = selected && (enabled || mark == null);
         int ink = cellInk(theme, enabled, highlighted);
         Map<P, Node<A>> nodes = new java.util.HashMap<>();
-        var text = caption(p, label, st, st.name(), ink);
+        var base = surface(theme, selected, highlighted);
+        if (body == ButtonPart.BODY) {
+            base.width(scope.width());
+            if (highlighted) {
+                int color = switch (st.tone()) {
+                    case SUCCESS -> theme.success();
+                    case DANGER -> theme.danger();
+                    case WARNING -> theme.warning();
+                    case INFO -> theme.info();
+                    default -> theme.accent();
+                };
+                base.fill(color).border(color);
+            }
+        }
+        Style frame = body == null ? Style.builder().build() : p.resolve(scope, body, st, base.build());
+        var type = PartComponent.inherit(Style.builder().textColor(ink), frame).build();
+        var text = p.part(label, st, st.clickable(), type,
+                new Node.Label<>(st.name(), null, null, null, Node.Overflow.ELLIPSIS));
         nodes.put(label, text);
-        Node<A> content = centered(text);
+        Node<A> content = body == ButtonPart.BODY && frame.width() == 0 ? text : centered(text);
         if (mark != null) {
             // At the minimum radio width the separator can crowd out the ellipsis.
             UiComponent<A> marker = local -> {
@@ -107,11 +122,11 @@ public final class Controls {
                 var symbol = Text.plain(needed > local.width() ? prefix.stripTrailing() : prefix);
                 return new Node.Label<>(symbol, null, null, null, Node.Overflow.ELLIPSIS);
             };
-            nodes.put(mark, p.part(mark, st, st.clickable(), Style.builder().textColor(ink).build(), marker));
+            nodes.put(mark, p.part(mark, st, st.clickable(), type, marker));
             content = Node.row(0, nodes.get(mark), Node.flexible(text));
         }
         Function<Node<A>, Node<A>> wrap = child -> body == null ? child :
-                p.part(body, st, st.clickable(), surface(theme, selected, highlighted).build(), child);
+                p.resolvedPart(body, st, st.clickable(), frame, child);
         var result = wrap.apply(content);
         if (body != null) nodes.put(body, result);
         return p.arrange(scope, st, st.clickable(), nodes, wrap, () -> result);
@@ -152,9 +167,9 @@ public final class Controls {
                 right = Text.plain(">");
             }
             int arrows = widest(scope, left, right);
-            if (plain || !p.customized(scope, PagePart.class)) requireWidth(scope, arrows + (plain ? 0 : 6), "pages");
-            var prev = step(scope, p, PagePart.PREVIOUS, title, left, action != null && current > 1, current - 1, action, true);
-            var next = step(scope, p, PagePart.NEXT, title, right, action != null && current < last, current + 1, action, true);
+            if (plain || !p.rearranges()) requireWidth(scope, arrows + (plain ? 0 : 6), "pages");
+            var prev = step(scope, plain, p, PagePart.PREVIOUS, title, left, action != null && current > 1, current - 1, action, true);
+            var next = step(scope, plain, p, PagePart.NEXT, title, right, action != null && current < last, current + 1, action, true);
             int ink = action == null ? scope.theme().muted() : scope.theme().text();
             var st = ControlState.builder(title).enabled(action != null).value(current).build();
             Node<A> center = plain ? label(counter, ink) : caption(p, PagePart.COUNTER, st, counter, ink);
@@ -187,13 +202,13 @@ public final class Controls {
             Text left = Text.plain("-");
             Text right = Text.plain("+");
             Text center = Text.plain(number);
-            if (plain || !p.customized(scope, StepperPart.class)) {
+            if (plain || !p.rearranges()) {
                 requireWidth(scope, 22L + scope.width(left, FontSize.BODY, false)
                         + scope.width(right, FontSize.BODY, false) + scope.width(center, FontSize.BODY, false),
                         "stepper");
             }
-            var dec = step(scope, p, StepperPart.DECREASE, title, left, enabled && value > min, value - 1, action, false);
-            var inc = step(scope, p, StepperPart.INCREASE, title, right, enabled && value < max, value + 1, action, false);
+            var dec = step(scope, plain, p, StepperPart.DECREASE, title, left, enabled && value > min, value - 1, action, false);
+            var inc = step(scope, plain, p, StepperPart.INCREASE, title, right, enabled && value < max, value + 1, action, false);
             int ink = enabled ? scope.theme().text() : scope.theme().muted();
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
             Node<A> numberNode = plain ? label(center, ink) : caption(p, StepperPart.VALUE, st, center, ink);
@@ -231,14 +246,18 @@ public final class Controls {
                 if (plain) cell = cell(scope, true, enabled, selected, Text.plain(caption), false);
                 else {
                     var st = ControlState.builder(title).enabled(enabled).clickable(active).index(i).value(n).selected(selected).build();
-                    var number = caption(p, QuantityPart.NUMBER, st, Text.plain(caption), cellInk(theme, enabled, enabled && selected));
-                    var button = p.part(QuantityPart.CELL, st, active, surface(theme, selected, enabled && selected).build(), number);
+                    var frame = p.resolve(scope, QuantityPart.CELL, st, surface(theme, selected, enabled && selected).build());
+                    int color = cellInk(theme, enabled, enabled && selected);
+                    var number = p.part(QuantityPart.NUMBER, st, active,
+                            PartComponent.inherit(Style.builder().textColor(color), frame).build(),
+                            new Node.Label<>(Text.plain(caption), null, null, null, Node.Overflow.ELLIPSIS));
+                    var button = p.resolvedPart(QuantityPart.CELL, st, active, frame, number);
                     UiComponent<A> mark = quantityMark(p, st, active, theme, enabled && n <= value, selected);
-                    numbers.add(Node.fill(link(target, click, active, number)));
-                    tracks.add(Node.fill(link(target, click, active, mark)));
+                    numbers.add(Node.fill(p.target(target, click, number, Integer.toString(n), true)));
+                    tracks.add(Node.fill(p.target(target, click, mark, Integer.toString(n), true)));
                     cell = Node.column(1, button, mark);
                 }
-                cells.add(link(target, click, active, cell));
+                cells.add(p.target(target, click, cell, Integer.toString(n), true));
             }
             if (plain) return Node.column(2, label(title, theme.text()), Node.row(2, cells.stream().map(Node::fill).toList()));
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
@@ -253,7 +272,7 @@ public final class Controls {
     private static <A> void checkQuantityWidth(BuildScope scope, boolean plain,
                                                PartComponent<A, QuantityPart, ControlState> p, long count, int min, int max) {
         int digits = Math.max(width(scope, min), width(scope, max));
-        boolean custom = !plain && p.customized(scope, QuantityPart.class);
+        boolean custom = !plain && p.rearranges();
         if (custom && count > (long) CONTENT_WIDTH * CONTENT_HEIGHT) {
             throw new IllegalArgumentException("quantityBar.CELL exceeds the number of pixels on a page");
         }
@@ -268,8 +287,8 @@ public final class Controls {
         int color = filled ? theme.accent() : theme.border();
         var markStyle = Style.builder().height(selected ? 4 : 2).radius(selected ? 2 : 1)
                 .marginTop(selected ? 0 : 1).marginBottom(selected ? 0 : 1).fill(color).build();
-        return local -> p.part(QuantityPart.TRACK, st, active,
-                markStyle.toBuilder().width(local.width()).build(), new Node.Space<>(0, 0));
+        return local -> p.resolvedPart(QuantityPart.TRACK, st, active,
+                p.graphic(local, QuantityPart.TRACK, st, markStyle.toBuilder().width(local.width()).build()), new Node.Space<>(0, 0));
     }
 
     /** Two-position switch. The action receives the opposite value.
@@ -278,16 +297,16 @@ public final class Controls {
     public static <A> PartComponent<A, TogglePart, ToggleState> toggle(
             Text name, boolean on, @Nullable Function<Boolean, A> action) {
         return PartComponent.<A, TogglePart, ToggleState>builder("toggle")
-                .plain(scope -> binary(scope, name, on, action, true, true))
+                .plain((scope, p) -> binary(scope, p, name, on, action, true, true))
                 .packed((scope, parts) -> {
                     Theme theme = scope.theme();
                     Text title = title(scope, name);
                     boolean enabled = action != null;
-                    var state = ToggleState.builder(title).on(on).enabled(enabled).build();
+                    var state = ToggleState.builder(title).on(on).enabled(enabled).clickable(enabled).build();
                     int color = enabled && on ? theme.accent() : theme.muted();
-                    var rail = parts.resolve(scope, TogglePart.TRACK, state,
+                    var rail = parts.graphic(scope, TogglePart.TRACK, state,
                             Style.builder().width(20).height(10).fill(color).radius(5).build());
-                    var knob = parts.resolve(scope, TogglePart.THUMB, state,
+                    var knob = parts.graphic(scope, TogglePart.THUMB, state,
                             Style.builder().width(8).height(8).margin(1).fill(theme.surface()).radius(4).build());
                     var track = sized(parts, TogglePart.TRACK, state, rail);
                     var thumb = sized(parts, TogglePart.THUMB, state, knob);
@@ -298,7 +317,7 @@ public final class Controls {
                             TogglePart.THUMB, thumb, TogglePart.LABEL, caption), () -> {
                         int w = rail.width() + rail.marginLeft() + rail.marginRight();
                         int h = rail.height() + rail.marginTop() + rail.marginBottom();
-                        if (!parts.customized(scope, TogglePart.class)) requireWidth(scope, w + 16L, "toggle.TRACK");
+                        if (!parts.rearranges()) requireWidth(scope, w + 16L, "toggle.TRACK");
                         int dx = rail.width() - knob.width() - knob.marginLeft() - knob.marginRight();
                         int dy = rail.height() - knob.height() - knob.marginTop() - knob.marginBottom();
                         if (dx < 0 || dy < 0) throw new IllegalArgumentException("toggle.THUMB exceeds toggle.TRACK");
@@ -307,7 +326,7 @@ public final class Controls {
                         return Node.row(4, slider, Node.fill(caption));
                     });
                     Text target = prefix(scope, binaryState(scope, true, on, false) + " ", title);
-                    return link(target, enabled ? action.apply(!on) : null, enabled, body);
+                    return parts.target(target, enabled ? action.apply(!on) : null, body, "", false);
                 }).build();
     }
 
@@ -326,14 +345,14 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> PartComponent<A, CheckboxPart, ControlState> checkbox(Text name, boolean checked, @Nullable Function<Boolean, A> action) {
         return PartComponent.<A, CheckboxPart, ControlState>builder("checkbox")
-                .plain(scope -> binary(scope, name, checked, action, false, true))
+                .plain((scope, p) -> binary(scope, p, name, checked, action, false, true))
                 .packed((scope, p) -> {
-                    if (!p.customized(scope, CheckboxPart.class)) requireWidth(scope, 36, "checkbox");
+                    if (!p.rearranges()) requireWidth(scope, 36, "checkbox");
                     Text title = title(scope, name);
                     String mark = checked ? "[x] " : "[ ] ";
-                    var st = ControlState.builder(title).selected(checked).enabled(action != null).build();
+                    var st = ControlState.builder(title).selected(checked).enabled(action != null).clickable(action != null).build();
                     Node<A> row = face(scope, p, st, null, CheckboxPart.LABEL, CheckboxPart.MARK, mark, false, st.enabled());
-                    return link(prefix(scope, mark, title), action == null ? null : action.apply(!checked), st.enabled(), row);
+                    return p.target(prefix(scope, mark, title), action == null ? null : action.apply(!checked), row, "", false);
                 }).build();
     }
 
@@ -344,7 +363,7 @@ public final class Controls {
     private static <A, P extends Enum<P> & Part<ControlState>> PartComponent<A, P, ControlState> control(
             String name, boolean repeated, Layout<A, P> view) {
         var builder = PartComponent.<A, P, ControlState>builder(name);
-        return (repeated ? builder.repeated() : builder).plain(scope -> view.draw(scope, true, null))
+        return (repeated ? builder.repeated() : builder).plain((scope, p) -> view.draw(scope, true, p))
                 .packed((scope, parts) -> view.draw(scope, false, parts)).build();
     }
 
@@ -365,7 +384,8 @@ public final class Controls {
                 Node<A> item = plain
                         ? cell(scope, plain, enabled, current, caption, !radio)
                         : face(scope, p, st, body, label, mark, choicePrefix(scope, radio, current, false), current, enabled);
-                Node<A> choice = link(caption, active ? action.apply(i) : null, active, item);
+                A click = active ? action.apply(i) : null;
+                Node<A> choice = p.target(caption, click, item, Integer.toString(i), false);
                 items.add(choice);
             }
             Supplier<Node<A>> defaults = () -> radio ? Node.column(2, items)
@@ -376,7 +396,7 @@ public final class Controls {
 
     private static <A, P extends Enum<P> & Part<ControlState>> void checkChoiceWidth(
             BuildScope scope, boolean plain, PartComponent<A, P, ControlState> p, P body, boolean radio, int count) {
-        boolean custom = !plain && p.customized(scope, body.getDeclaringClass());
+        boolean custom = !plain && p.rearranges();
         if (!custom) requireWidth(scope, radio ? 32 : count * 24L - 4, radio ? "radio" : "tabs");
     }
 
@@ -390,16 +410,17 @@ public final class Controls {
         return current ? "(*) " : "( ) ";
     }
 
-    private static <A, P extends Enum<P> & Part<ControlState>> Node<A> step(BuildScope scope,
+    private static <A, P extends Enum<P> & Part<ControlState>> Node<A> step(BuildScope scope, boolean plain,
             PartComponent<A, P, ControlState> p, P key, Text title, Text symbol,
             boolean active, int destination, IntFunction<A> action, boolean stretch) {
         var st = ControlState.builder(title).enabled(action != null).clickable(active).value(destination).build();
         var style = surface(scope.theme(), false, false).textColor(cellInk(scope.theme(), active, false)).build();
         Node<A> text = new Node.Label<>(symbol, null, null, null, Node.Overflow.ELLIPSIS);
-        Node<A> button = p == null ? cell(scope, true, active, false, symbol, stretch)
+        Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)
                 : p.part(key, st, active, style, stretch ? centered(text) : text);
         if (!active) { return button; }
-        return link(numbered(scope, title, destination), action.apply(destination), true, button);
+        Text name = numbered(scope, title, destination);
+        return p.target(name, action.apply(destination), button, key.name(), true);
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {
@@ -408,12 +429,12 @@ public final class Controls {
         return value ? "[x]" : "[ ]";
     }
 
-    private static <A> Node<A> binary(BuildScope scope, Text name, boolean value,
+    private static <A> Node<A> binary(BuildScope scope, PartComponent<A,?,?> parts, Text name, boolean value,
                                        @Nullable Function<Boolean, A> action, boolean toggle, boolean plain) {
         requireWidth(scope, 36, toggle ? "toggle" : "checkbox");
         Text caption = prefix(scope, binaryState(scope, toggle, value, plain) + " ", title(scope, name));
         Node<A> content = label(caption, action != null ? scope.theme().text() : scope.theme().muted());
-        return link(caption, action == null ? null : action.apply(!value), action != null, content);
+        return parts.target(caption, action == null ? null : action.apply(!value), content, "", false);
     }
 
     private static <A> Node<A> cell(BuildScope scope, boolean plain, boolean enabled, boolean selected, Text text, boolean stretch) {
@@ -438,9 +459,6 @@ public final class Controls {
         return new Node.Label<>(text, FontSize.BODY, color, false, Node.Overflow.ELLIPSIS);
     }
 
-    private static <A> Node<A> link(Text name, A action, boolean active, Node<A> child) {
-        return active ? new Node.Target<>(name, Objects.requireNonNull(action, "action"), null, null, child) : child;
-    }
 
     private static String status(BuildScope scope, boolean selected) {
         return scope.plain(translated(scope, selected ? SELECTED : UNSELECTED, selected ? "Selected" : "Unselected"));

@@ -109,7 +109,7 @@ class FormPageTest {
     }
 
     @Test void navigationRequiresConsent() {
-        var builder = FormPage.of(form, r -> "save").header(Node.button(title, "back"), 20);
+        var builder = FormPage.of(form, r -> "save").header(new Node.Target<>(title, "back", null, null, Node.text(title)), 20);
         assertThrows(IllegalArgumentException.class, builder::build);
         assertDoesNotThrow(() -> builder.allowDiscardOnNavigation().build());
     }
@@ -126,7 +126,7 @@ class FormPageTest {
         assertThrows(IllegalArgumentException.class,
                 () -> root.checkDrawing(new Drawing<>(List.of(first), List.of(), 69)));
         assertThrows(IllegalArgumentException.class, () -> FormPage.of(form, r -> "save")
-                .header(Node.column(0, Node.button(title, "link")), 24).build());
+                .header(Node.column(0, new Node.Target<>(title, "link", null, null, Node.text(title))), 24).build());
     }
 
     @Test void narrowCanvasAndLongLabel() {

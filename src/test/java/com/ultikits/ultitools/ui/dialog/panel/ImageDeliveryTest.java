@@ -354,7 +354,7 @@ class ImageDeliveryTest {
         for (var mode : Layout.Appearance.values()) {
             var page = Layout.<String>builder(Text.plain("Harbor")).appearance(mode).backgroundImage("bay")
                     .root(Node.column(4, Images.image("badge", 20, 10, Text.plain("Badge")),
-                            Node.button(Text.plain("Go"), "go"))).build();
+                            Controls.button(Text.plain("Go"), "go"))).build();
             var drawing = Drawing.layout(page, scope.locale(), fonts, scope.resolve());
             var hits = LayoutHits.of(drawing, 18, null);
             var renderer = new LayoutRenderer(fonts, LayoutSprites.INSTANCE, panels.imageFrame(p, first));

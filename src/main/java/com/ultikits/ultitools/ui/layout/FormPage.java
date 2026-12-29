@@ -325,8 +325,8 @@ public final class FormPage<A> implements UiComponent<A> {
 
         /**
          * Adds a single-action component as one native button below the panel inputs and Submit.
-         * For example {@code builder.below("add", Node.button(Text.plain("+"), "add"))}.
-         * A direct Node.button fills the square-cornered 278 by 20 slot with its label centered.
+         * For example {@code builder.below("add", Controls.button(Text.plain("+"), "add"))}.
+         * The component must fit the 278 by 20 slot.
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.
          * Build a fresh form for each record, even when sharing field constants. Only Submit validates the form.
@@ -335,11 +335,7 @@ public final class FormPage<A> implements UiComponent<A> {
          */
         @ApiStatus.Experimental
         public Builder<A> below(String key, Node<A> node) {
-            Node<A> face = node;
-            if (node instanceof Node.Target<A> target && target.child() instanceof Button<A> button)
-                face = new Node.Target<>(target.name(),target.action(),target.hint(),target.key(),
-                        new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(button.name())));
-            if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(face)) != null)
+            if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(node)) != null)
                 throw new IllegalArgumentException("Expected a unique nonblank control key");
             return this;
         }

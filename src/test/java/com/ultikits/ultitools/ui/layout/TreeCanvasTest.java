@@ -17,19 +17,19 @@ class TreeCanvasTest {
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length() * 6).sum(),
             t -> ((Text.Literal) t).component());
     private static final Text NAME = Text.plain("文件");
-    private static final TreeList.Entry<String> LEAF = new TreeList.Entry<>("child", NAME, "pick", List.of());
-    private static final TreeList.Entry<String> ROOT = new TreeList.Entry<>("root", NAME, "toggle", List.of(LEAF));
+    private static final TreeList.Entry<String> LEAF = TreeList.Entry.of("child", NAME, "pick", List.of());
+    private static final TreeList.Entry<String> ROOT = TreeList.Entry.of("root", NAME, "toggle", List.of(LEAF));
 
     @Test void hiddenDuplicatesAreRejected() {
         assertThrows(IllegalArgumentException.class,
-                () -> new TreeList<>(List.of(ROOT, LEAF), Set.of(), null, 1, 2));
+                () -> TreeList.of(List.of(ROOT, LEAF), Set.of(), null, 1, 2));
     }
 
     @Test void pageClampsAfterCollapseAndNamesNeedNotBeUnique() {
-        var tree = new TreeList<>(List.of(ROOT), Set.of("root"), "child", 2, 1);
+        var tree = TreeList.of(List.of(ROOT), Set.of("root"), "child", 2, 1);
         assertEquals(2, tree.pageCount());
         assertEquals(2, tree.page());
-        var closed = new TreeList<>(List.of(ROOT), Set.of(), null, tree.page(), 1);
+        var closed = TreeList.of(List.of(ROOT), Set.of(), null, tree.page(), 1);
         assertEquals(1, closed.page());
         assertEquals(1, closed.pageCount());
         var plain = (Node.Flow<String>) tree.buildPlain(SCOPE);
@@ -41,11 +41,11 @@ class TreeCanvasTest {
 
     @Test void pagesStartAtOneAndClampAtBothEnds() {
         for (int request : new int[]{Integer.MIN_VALUE, 0, 1, 2, Integer.MAX_VALUE}) {
-            var tree = new TreeList<>(List.of(ROOT), Set.of("root"), null, request, 1);
+            var tree = TreeList.of(List.of(ROOT), Set.of("root"), null, request, 1);
             assertEquals(request <= 1 ? 1 : 2, tree.page());
             assertEquals(List.of(request <= 1 ? "toggle" : "pick"), Drawing.record(tree, SCOPE, 14).actions());
         }
-        var empty = new TreeList<>(List.of(), Set.of(), null, 7, 1);
+        var empty = TreeList.of(List.of(), Set.of(), null, 7, 1);
         assertEquals(1, empty.page());
         assertEquals(1, empty.pageCount());
     }
@@ -60,10 +60,10 @@ class TreeCanvasTest {
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[1][1], 0, NAME));
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[1][32], 10, NAME));
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[32][1], 6, NAME));
-        assertThrows(IllegalArgumentException.class, () -> new TreeList<>(List.of(ROOT), Set.of(), null, 1, 0));
-        assertThrows(IllegalArgumentException.class, () -> new TreeList.Entry<>(" ", NAME, "pick", List.of()));
-        var blank = new TreeList.Entry<>("blank", Text.plain(" "), "pick", List.of());
-        var tree = new TreeList<>(List.of(blank), Set.of(), null, 1, 1);
+        assertThrows(IllegalArgumentException.class, () -> TreeList.of(List.of(ROOT), Set.of(), null, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> TreeList.Entry.of(" ", NAME, "pick", List.of()));
+        var blank = TreeList.Entry.of("blank", Text.plain(" "), "pick", List.of());
+        var tree = TreeList.of(List.of(blank), Set.of(), null, 1, 1);
         assertThrows(IllegalArgumentException.class, () -> tree.build(SCOPE));
         assertThrows(IllegalArgumentException.class, () -> tree.buildPlain(SCOPE));
     }
@@ -81,9 +81,9 @@ class TreeCanvasTest {
         var entry = LEAF;
         for (int i = 0; i < 10000; i++) {
             ids.add("id" + i);
-            entry = new TreeList.Entry<>("id" + i, NAME, "toggle", List.of(entry));
+            entry = TreeList.Entry.of("id" + i, NAME, "toggle", List.of(entry));
         }
-        var tree = new TreeList<>(List.of(entry), ids, null, 10001, 1);
+        var tree = TreeList.of(List.of(entry), ids, null, 10001, 1);
         var column = (Node.Flow<String>) tree.build(SCOPE);
         var target = (Node.Target<String>) column.children().getFirst();
         assertEquals("child", target.key());
@@ -165,8 +165,8 @@ class TreeCanvasTest {
     @Test void bothViewsRetainColorsAndBoldAcrossLineBreaks() {
         var label = Text.literal(Component.text("Red\n", TextColor.color(0xff0000)).decorate(TextDecoration.BOLD)
                 .append(Component.text("蓝", TextColor.color(0x0000ff)).decoration(TextDecoration.BOLD, false)));
-        var entry = new TreeList.Entry<>("id", label, "pick", List.of());
-        var tree = new TreeList<>(List.of(entry), Set.of(), "id", 1, 1);
+        var entry = TreeList.Entry.of("id", label, "pick", List.of());
+        var tree = TreeList.of(List.of(entry), Set.of(), "id", 1, 1);
         for (var node : List.of(tree.build(SCOPE), tree.buildPlain(SCOPE))) {
             var drawing = Drawing.record(node, SCOPE, 14);
             inside(drawing, 80, 14);
@@ -179,8 +179,8 @@ class TreeCanvasTest {
     }
 
     @Test void recordsTreeWithFullHitNamesAndDisabledRows() {
-        var disabled = new TreeList.Entry<String>("other", Text.plain("disabled".repeat(100)), null, List.of());
-        var tree = new TreeList<>(List.of(ROOT, disabled), Set.of("root"), "child", 1, 3);
+        var disabled = TreeList.Entry.<String>of("other", Text.plain("disabled".repeat(100)), null, List.of());
+        var tree = TreeList.of(List.of(ROOT, disabled), Set.of("root"), "child", 1, 3);
         var drawing = Drawing.record(tree, SCOPE, 42);
         inside(drawing, 80, 42);
         assertEquals(List.of("toggle", "pick"), drawing.actions());
@@ -236,8 +236,8 @@ class TreeCanvasTest {
     @Test void narrowTreeEllipsizesBilingualLabelsButKeepsFullActionNames() {
         var narrow = new BuildScope(Theme.LIGHT, 24, Locale.CHINESE, SCOPE.measure(), SCOPE.resolve());
         for (String label : List.of("目录", "File", "文件".repeat(500), "File".repeat(500))) {
-            var entry = new TreeList.Entry<>("id", Text.plain(label), "open", List.of());
-            var tree = new TreeList<>(List.of(entry), Set.of(), null, 1, 1);
+            var entry = TreeList.Entry.of("id", Text.plain(label), "open", List.of());
+            var tree = TreeList.of(List.of(entry), Set.of(), null, 1, 1);
             var drawing = Drawing.record(tree, narrow, 14);
             inside(drawing, 24, 14);
             var hit = assertInstanceOf(DrawCommand.Hit.class, drawing.commands().getFirst());
@@ -250,7 +250,7 @@ class TreeCanvasTest {
             assertEquals("[0] " + label, narrow.plain(target.name()));
         }
         var tooNarrow = new BuildScope(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
-        var tree = new TreeList<>(List.of(ROOT), Set.of(), null, 1, 1);
+        var tree = TreeList.of(List.of(ROOT), Set.of(), null, 1, 1);
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(tree, tooNarrow, 14));
     }
 

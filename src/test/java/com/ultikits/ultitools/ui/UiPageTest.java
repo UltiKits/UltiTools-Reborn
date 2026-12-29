@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.layout.Node;
@@ -668,7 +669,7 @@ class UiPageTest implements DialogPresenter {
 
     @Test void plainLayoutUsesButtonAndExit() {
         var layout = Layout.<Integer>builder(Text.plain("Title"))
-                .root(Node.button(Text.plain("Go"), 7)).build();
+                .root(Controls.button(Text.plain("Go"), 7)).build();
         var session = UiPage.of(1).view(n -> layout).on((n, value) -> {
             actions = value;
             return UiPage.end();

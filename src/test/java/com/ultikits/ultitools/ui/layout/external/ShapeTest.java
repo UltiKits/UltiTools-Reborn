@@ -16,7 +16,7 @@ class ShapeTest {
     }
 
     @Test void externalPlotsMatchBuiltInGraphics() {
-        var data = List.of(new Chart.Entry(Text.plain("A"), 1, 123), new Chart.Entry(Text.plain("B"), 3, 42));
+        var data = List.of(Chart.Entry.of(Text.plain("A"), 1, 123), Chart.Entry.of(Text.plain("B"), 3, 42));
         Node<Object> line = new Node.Stack<>(170, 74, List.of(
                 new Node.At<>(0, 0, Shape.polyline().width(170).height(74).color(SCOPE.theme().accent())
                         .point(2, 54).point(150, 2).build()),
@@ -35,8 +35,8 @@ class ShapeTest {
 
     @Test void loading() {
         var name = Text.plain("Loading");
-        assertEquals(draw(new Spinner<>(name)), draw(Shape.spinner().color(SCOPE.theme().accent()).build()));
-        assertEquals(draw(new Skeleton<>(name)), draw(Shape.shimmer().width(64).color(SCOPE.theme().muted()).build()));
+        assertEquals(draw(Spinner.of(name)), draw(Shape.spinner().color(SCOPE.theme().accent()).build()));
+        assertEquals(draw(Skeleton.of(name)), draw(Shape.shimmer().width(64).color(SCOPE.theme().muted()).build()));
     }
 
     @Test void shapesAndBounds() {

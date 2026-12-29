@@ -41,8 +41,8 @@ class CurveTest {
     }
 
     @Test void onlyLoadedViewersReplaceExistingSprites() {
-        var data = List.of(new Chart.Entry(Text.plain("A"),2,0xe0e0e0),
-                new Chart.Entry(Text.plain("B"),3,0x383838));
+        var data = List.of(Chart.Entry.of(Text.plain("A"),2,0xe0e0e0),
+                Chart.Entry.of(Text.plain("B"),3,0x383838));
         for (Node<Integer> node : List.<Node<Integer>>of(Chart.line(data),Chart.pie(data),Chart.ring(data),
                 Shape.circle().size(4).build(),Shape.check().build(),Shape.arrow().size(13).build(),
                 Shape.ring().start(270).sweep(153).build(),Controls.toggle(Text.plain("a"),true,b -> 1))) {

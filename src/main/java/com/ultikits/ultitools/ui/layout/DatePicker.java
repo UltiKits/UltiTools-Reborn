@@ -30,8 +30,10 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public final class DatePicker<A> implements DataComponent<A, DatePickerPart, LocalDate> {
+public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalDate, DatePicker<A>> {
     private static final int GAP = 2;
+    private final String key;
+    private final Text hint;
     private final LocalDate cursor;
     private final LocalDate today;
     private final LocalDate selected;
@@ -42,10 +44,10 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
     private final Function<LocalDate, A> pick;
     private final Function<LocalDate, A> browse;
 
-    /** Defaults to Monday, all dates enabled, no today marker and no selection.
+    /** A null pick or browse action disables that operation. Weeks start on Monday by default.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> Builder<A> builder(LocalDate cursor, Function<LocalDate, A> pick, Function<LocalDate, A> browse) {
+    public static <A> Builder<A> builder(LocalDate cursor, @Nullable Function<LocalDate, A> pick, @Nullable Function<LocalDate, A> browse) {
         return new Builder<>(cursor, pick, browse);
     }
 
@@ -55,6 +57,8 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
         private final LocalDate cursor;
         private final Function<LocalDate, A> pick;
         private final Function<LocalDate, A> browse;
+        private String key;
+        private Text hint;
         private LocalDate today;
         private LocalDate selected;
         private LocalDate min = LocalDate.MIN;
@@ -62,10 +66,15 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
         private DayOfWeek weekStart = DayOfWeek.MONDAY;
         private Set<LocalDate> disabled = Set.of();
 
-        private Builder(LocalDate cursor, Function<LocalDate, A> pick, Function<LocalDate, A> browse) {
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> key(String value) { key = value; return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A> hint(Text value) { hint = value; return this; }
+
+        private Builder(LocalDate cursor, @Nullable Function<LocalDate, A> pick, @Nullable Function<LocalDate, A> browse) {
             this.cursor = Objects.requireNonNull(cursor);
-            this.pick = Objects.requireNonNull(pick);
-            this.browse = Objects.requireNonNull(browse);
+            this.pick = pick;
+            this.browse = browse;
         }
 
         /** @since 7.15.0 */
@@ -92,7 +101,28 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
         public DatePicker<A> build() { return new DatePicker<>(this); }
     }
 
+    private DatePicker(DatePicker<A> source, Edits<A, DatePickerPart, LocalDate> edits) {
+        super(edits);
+        key = source.key;
+        hint = source.hint;
+        cursor = source.cursor;
+        today = source.today;
+        selected = source.selected;
+        min = source.min;
+        max = source.max;
+        weekStart = source.weekStart;
+        disabled = source.disabled;
+        pick = source.pick;
+        browse = source.browse;
+    }
+
+    @Override protected DatePicker<A> copy(Edits<A, DatePickerPart, LocalDate> edits) {
+        return new DatePicker<>(this, edits);
+    }
+
     private DatePicker(Builder<A> b) {
+        key = b.key;
+        hint = b.hint;
         cursor = b.cursor;
         today = b.today;
         selected = b.selected;
@@ -112,7 +142,7 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
     }
 
     private boolean enabled(LocalDate date) {
-        return !date.isBefore(min) && !date.isAfter(max) && !disabled.contains(date);
+        return pick != null && !date.isBefore(min) && !date.isAfter(max) && !disabled.contains(date);
     }
 
     private String title(BuildScope scope) {
@@ -163,24 +193,15 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
      * @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public PartComponent<A, DatePickerPart, ItemState<LocalDate>> parts() {
-        return weekdayLayout(null);
-    }
-
-    /** Arranges weekday labels in week-start order. Use items for the days of the month.
-     * Example: {@code picker.weekdayLayout((s,n) -> Node.row(2,n))}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public PartComponent<A, DatePickerPart, ItemState<LocalDate>> weekdayLayout(
-            BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
-        return PartComponent.<A, DatePickerPart, ItemState<LocalDate>>builder("DatePicker").repeated()
-                .plain(this::buildPlain).packed((scope, parts) -> packed(scope, parts, change)).build();
+    protected PartComponent<A, DatePickerPart, ItemState<LocalDate>> defaults() {
+        return PartComponent.<A, DatePickerPart, ItemState<LocalDate>>builder("DatePicker").repeated().group(DatePickerPart.WEEKDAY)
+                .plain(this::defaultPlain).packed((scope, parts) -> packed(scope, parts, parts.group(DatePickerPart.WEEKDAY))).build();
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, DatePickerPart, ItemState<LocalDate>> parts,
                            BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
         int pitch = Math.max(16, scope.width() / 7);
-        if (change == null && !parts.customized(scope, DatePickerPart.class) && scope.width() < 112) throw new IllegalArgumentException("DatePicker needs at least 112 pixels");
+        if (change == null && !parts.rearranges() && scope.width() < 112) throw new IllegalArgumentException("DatePicker needs at least 112 pixels");
         var theme = scope.theme();
         LocalDate first = cursor.withDayOfMonth(1);
         LocalDate last = cursor.withDayOfMonth(cursor.lengthOfMonth());
@@ -225,7 +246,7 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
         if (state.current()) style.border(theme.info());
         if (custom) style.margin(0);
         var day = cell(scope, parts, DatePickerPart.DAY, state, Integer.toString(i + 1), style);
-        return state.enabled() ? day.with(target(describe(date, scope), pick.apply(date), day.node)) : day;
+        return state.enabled() ? day.with(target(describe(date, scope), pick.apply(date), day.node, date.toString())) : day;
     }
 
     private static Style.Builder defaults(int pitch, int color) {
@@ -268,26 +289,26 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
 
     private Cell<A> arrow(BuildScope scope, PartComponent<A, DatePickerPart, ItemState<LocalDate>> parts,
                           int pitch, LocalDate edge, boolean back) {
-        boolean active = back ? edge.isAfter(min) : edge.isBefore(max);
+        boolean active = browse != null && (back ? edge.isAfter(min) : edge.isBefore(max));
         var theme = scope.theme();
         var style = defaults(pitch, active ? theme.accent() : theme.muted()).bold(true);
         if (active) style.fill(theme.surface()).border(theme.border());
         var date = active ? edge.plusDays(back ? -1 : 1) : edge;
         var arrow = cell(scope, parts, back ? DatePickerPart.PREVIOUS : DatePickerPart.NEXT,
                 ItemState.builder(date).clickable(true).enabled(active).build(), back ? "<" : ">", style);
-        return active ? arrow.with(target(monthName(scope, back), browse.apply(date), arrow.node)) : arrow;
+        return active ? arrow.with(target(monthName(scope, back), browse.apply(date), arrow.node, back ? "previous" : "next")) : arrow;
     }
 
-    private Node<A> target(String name, A action, Node<A> child) {
+    private Node<A> target(String name, A action, Node<A> child, String suffix) {
         Text text = Text.plain(name);
-        return new Node.Target<>(text, Objects.requireNonNull(action), text, null, child);
+        return new Node.Target<>(text, Objects.requireNonNull(action), hint == null ? text : hint, key == null ? null : key + "." + suffix, child);
     }
 
     /** Show one week clipped to the month, with links across both week and month boundaries.
      * @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) {
+    protected Node<A> defaultPlain(BuildScope scope) {
         int start = Math.max(1, cursor.getDayOfMonth() - column(cursor));
         int end = Math.min(cursor.lengthOfMonth(), cursor.getDayOfMonth() + 6 - column(cursor));
         LocalDate first = cursor.withDayOfMonth(start);
@@ -298,8 +319,9 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
             LocalDate date = cursor.withDayOfMonth(n);
             String name = describe(date, scope);
             Node<A> label = Node.text(Text.plain(name));
-            rows.add(enabled(date) ? target(name, pick.apply(date), label) : label);
+            rows.add(enabled(date) ? target(name, pick.apply(date), label, date.toString()) : label);
         }
+        if (browse == null) return Node.column(1, rows);
         if (first.isAfter(min)) rows.add(link(first.minusDays(1), "<"));
         if (last.isBefore(max)) rows.add(link(last.plusDays(1), ">"));
         jumps(rows, scope, 1);
@@ -325,6 +347,6 @@ public final class DatePicker<A> implements DataComponent<A, DatePickerPart, Loc
     private Node<A> link(LocalDate destination, String label) {
         LocalDate date = destination.isBefore(min) ? min : destination.isAfter(max) ? max : destination;
         String name = label + " " + date;
-        return target(name, browse.apply(date), Node.text(Text.plain(name)));
+        return target(name, browse.apply(date), Node.text(Text.plain(name)), label);
     }
 }

@@ -12,7 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <pre>{@code
  * var canvas = Canvas.<String>builder(96, 40)
  *     .at(4, 2, Node.text(Text.plain("Info")))
- *     .at(4, 16, Node.button(Text.plain("Open"), "open")).build();
+ *     .at(4, 16, Controls.button(Text.plain("Open"), "open")).build();
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental

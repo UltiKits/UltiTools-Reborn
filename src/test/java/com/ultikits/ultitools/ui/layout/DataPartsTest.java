@@ -15,19 +15,19 @@ class DataPartsTest {
     static final LocalDate DAY = LocalDate.of(2024, 2, 29);
     static final DatePicker<String> DATE = DatePicker.builder(DAY, LocalDate::toString, d -> "move")
             .today(DAY).selected(DAY).disabled(Set.of(DAY.minusDays(1))).build();
-    static final Table<String> TABLE = new Table<>(List.of(Table.Column.fixed(X, 44)),
-            List.of(new Table.Row<>(X, List.of(X), "go", true), new Table.Row<>(X, List.of(X), null, false)), X);
+    static final Table<String> TABLE = Table.of(List.of(Table.Column.fixed(X, 44)),
+            List.of(Table.Row.of(X, List.of(X), "go", true), Table.Row.of(X, List.of(X), null, false)), X);
     static final SelectCard<String> CARD = SelectCard.of(X, "go").detail(X).selected(true)
             .leading(Node.text(X)).trailing(Node.text(X));
     static final PopupMenu<String> MENU = PopupMenu.builder(X,List.of(CARD)).openAction("go").dismiss(X,"close").open(true).build();
-    static final TreeList<String> TREE = new TreeList<>(List.of(new TreeList.Entry<>("a", X, "go",
-            List.of(new TreeList.Entry<>("b", X, null, List.of())))), Set.of("a"), "a", 1, 4);
-    static final BarChart<String> BAR = new BarChart<>(List.of(new BarChart.Bar(X,2), new BarChart.Bar(X,1)));
-    static final StepBar<String> STEP = new StepBar<>(List.of(X,X,X),1);
-    static final Tooltip<String> TIP = new Tooltip<>(X,X,Node.text(X));
-    static final ProgressBar<String> PROGRESS = new ProgressBar<>(.5);
+    static final TreeList<String> TREE = TreeList.of(List.of(TreeList.Entry.of("a", X, "go",
+            List.of(TreeList.Entry.of("b", X, null, List.of())))), Set.of("a"), "a", 1, 4);
+    static final BarChart<String> BAR = BarChart.of(List.of(BarChart.Bar.of(X,2), BarChart.Bar.of(X,1)));
+    static final StepBar<String> STEP = StepBar.of(List.of(X,X,X),1);
+    static final Tooltip<String> TIP = Tooltip.of(X,X,Node.text(X));
+    static final ProgressBar<String> PROGRESS = ProgressBar.of(.5);
     @Test void independentSideActions() {
-        var card = SelectCard.<String>of(X,null).leading(Node.button(X,"left")).trailing(Node.button(X,"right"));
+        var card = SelectCard.<String>of(X,null).leading(Controls.button(X,"left").style(ButtonPart.BODY,(b,v) -> b.width(0))).trailing(Controls.button(X,"right").style(ButtonPart.BODY,(b,v) -> b.width(0)));
         var menu = PopupMenu.builder(X,List.of(card)).openAction("go").dismiss(X,"close").open(true).build();
         for (var view : List.of(card.parts(), card.style(SelectCardPart.CARD,(s,x) -> s.radius(1)),
                 card.render(SelectCardPart.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
@@ -35,7 +35,7 @@ class DataPartsTest {
                 SelectCard.list(List.of(card)), menu.parts())) {
             var expected = Drawing.record(view.buildPlain(S), S,180).actions();
             assertTrue(expected.containsAll(List.of("left","right")));
-            assertEquals(view.name().equals("PopupMenu") ? List.of("close","left","right") : expected,
+            assertEquals(view instanceof PartComponent<?,?,?> v && v.name().equals("PopupMenu") ? List.of("close","left","right") : expected,
                     Drawing.record(view,S,180).actions());
         }
         for (var part : List.of(SelectCardPart.CARD,SelectCardPart.LABEL))
@@ -50,8 +50,8 @@ class DataPartsTest {
 
     @Test void dividedItems() {
         var menu = PopupMenu.builder(X,List.of(CARD,CARD)).openAction("go").dismiss(X,"close").open(true).build();
-        var pie = Chart.<String>pie(List.of(new Chart.Entry(X,1,1),new Chart.Entry(X,1,2)));
-        var table = new Table<String>(List.of(Table.Column.weighted(X,1)), TABLE.rows(), X);
+        var pie = Chart.<String>pie(List.of(Chart.Entry.of(X,1,1),Chart.Entry.of(X,1,2)));
+        var table = Table.<String>of(List.of(Table.Column.weighted(X,1)), TABLE.rows(), X);
         for (var v : List.<PartComponent<String,?,?>>of(SelectCard.list(List.of(CARD,CARD)), BAR.parts(),
                 TREE.parts(),table.parts(),DATE.parts(),menu.parts(),pie.parts(),STEP.parts())) {
             for (boolean grid : List.of(true,false)) {
@@ -73,7 +73,7 @@ class DataPartsTest {
 
     @Test void textOnlyWrapperPreservesInnerBounds() {
         var child = Node.<String>box(Style.builder().margin(3).build(),new Node.Space<>(10,10));
-        var tip = new Tooltip<>(X,X,child);
+        var tip = Tooltip.of(X,X,child);
         unchanged(tip.parts(),TooltipPart.CONTENT,S);
         for (boolean fill : List.of(true,false)) {
             var view = tip.style(TooltipPart.CONTENT,(s,x) -> fill ? s.fill(1) : s.padding(1));
@@ -83,17 +83,17 @@ class DataPartsTest {
     }
 
     @Test void paddedPlotsAndShimmer() {
-        var data = List.of(new Chart.Entry(X,1,1),new Chart.Entry(X,1,2));
+        var data = List.of(Chart.Entry.of(X,1,1),Chart.Entry.of(X,1,2));
         for (var chart : List.of(Chart.<String>line(data),Chart.<String>pie(data),Chart.<String>ring(data)))
             Drawing.record(chart.style(ChartPart.PLOT,(s,x) -> s.padding(4)),S,180);
-        var skeleton = new Skeleton<String>(X);
+        var skeleton = Skeleton.<String>of(X);
         Drawing.record(skeleton.style(SkeletonPart.SHIMMER,(s,x) -> s.padding(4).height(16)),S,180);
         for (var view : List.of(skeleton.style(SkeletonPart.SHIMMER,(s,x) -> s.width(7)),
                 Chart.<String>line(data).style(ChartPart.PLOT,(s,x) -> s.width(0)))) {
             var error = assertThrows(IllegalArgumentException.class, () -> Drawing.record(view,S,180));
-            assertTrue(error.getMessage().contains(view.name().equals("Chart") ? "ChartPart.PLOT" : "SkeletonPart.SHIMMER"));
+            assertTrue(error.getMessage().contains(view instanceof Chart<?> ? "ChartPart.PLOT" : "SkeletonPart.SHIMMER"));
         }
-        Drawing.record(new ProgressBar<String>(1).style(ProgressBarPart.FILL,
+        Drawing.record(ProgressBar.<String>of(1).style(ProgressBarPart.FILL,
                 (s,x) -> s.height(4).marginTop(1).marginLeft(1)),S,180);
     }
     @Test void layoutStateAndErrors() {
@@ -113,7 +113,7 @@ class DataPartsTest {
         assertTrue(states.getFirst().enabled());
         assertEquals(List.of(false,true,false), states.stream().map(ItemState::clickable).toList());
         assertTrue(states.get(1).selected());
-        var nested = SelectCard.<String>of(X,null).layout(c -> c.wrapBody(Node.button(X,"nested")));
+        var nested = SelectCard.<String>of(X,null).layout(c -> c.wrapBody(Controls.button(X,"nested")));
         assertTrue(Drawing.record(nested,S,180).actions().isEmpty());
     }
 
@@ -128,7 +128,7 @@ class DataPartsTest {
     @Test void calendarAndTable() {
         check(DATE, DatePickerPart.values());
         check(TABLE, TablePart.HEADER, TablePart.ROW, TablePart.CELL);
-        check(new Table<String>(TABLE.columns(), List.of(), X), TablePart.EMPTY);
+        check(Table.<String>of(TABLE.columns(), List.of(), X), TablePart.EMPTY);
         var states = new ArrayList<ItemState<LocalDate>>();
         Drawing.record(DATE.style(DatePickerPart.DAY, (s,x) -> { states.add(x); return s; }), S, 180);
         assertEquals(29, states.size());
@@ -153,7 +153,7 @@ class DataPartsTest {
     }
 
     @Test void chartParts() {
-        var entries = List.of(new Chart.Entry(X,1,255), new Chart.Entry(X,3,128));
+        var entries = List.of(Chart.Entry.of(X,1,255), Chart.Entry.of(X,3,128));
         var pie = Chart.<String>pie(entries);
         var line = Chart.<String>line(entries);
         var ring = Chart.<String>ring(entries);
@@ -179,10 +179,10 @@ class DataPartsTest {
 
     @Test void collectionsKeepActionsAndCanDiscardDefaultGeometry() {
         var narrow = new BuildScope(S.theme(),20,S.locale(),S.measure(),S.resolve());
-        var table = new Table<String>(List.of(Table.Column.fixed(X,16),Table.Column.fixed(X,16)),
-                List.of(new Table.Row<>(X,List.of(X,X),"open",false)), X);
+        var table = Table.<String>of(List.of(Table.Column.fixed(X,16),Table.Column.fixed(X,16)),
+                List.of(Table.Row.of(X,List.of(X,X),"open",false)), X);
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(table,narrow,180));
-        assertEquals(List.of("open"), Drawing.record(table.columnLayout((s,n) -> Node.column(2,n))
+        assertEquals(List.of("open"), Drawing.record(table.items(TablePart.CELL,(s,n) -> Node.column(2,n))
                 .items((s,n) -> Node.column(3,n)), narrow,180).actions());
         assertEquals(List.of(DAY.toString()), Drawing.record(DATE.items((s,n) -> n.getLast())
                 .layout(p -> p.get(DatePickerPart.DAY)),narrow,180).actions());
@@ -194,26 +194,25 @@ class DataPartsTest {
                 .layout(p -> p.get(BarChartPart.VALUE)),narrow,180));
         var counts = new ArrayList<Integer>();
         Drawing.record(MENU.items((s,n) -> { counts.add(n.size()); return n.getFirst(); }),S,180);
-        Drawing.record(Chart.<String>pie(List.of(new Chart.Entry(X,1,3),new Chart.Entry(X,2,4)))
+        Drawing.record(Chart.<String>pie(List.of(Chart.Entry.of(X,1,3),Chart.Entry.of(X,2,4)))
                 .items((s,n) -> { counts.add(n.size()); return n.getLast(); }),S,180);
         assertTrue(counts.containsAll(List.of(1,2)));
     }
 
     @Test void weekdayAndOptionParts() {
-        var dates = DATE.weekdayLayout((s,n) -> Node.column(1,n))
+        var dates = DATE.items(DatePickerPart.WEEKDAY,(s,n) -> Node.column(1,n))
                 .layout(p -> p.get(DatePickerPart.WEEKDAY));
         assertEquals(List.of(), Drawing.record(dates,S,180).actions());
-        var menu = PopupMenu.builder(X,List.of(CARD)).openAction("go").dismiss(X,"close").open(true)
-                .optionParts(card -> card.style(SelectCardPart.DETAIL,(style,state) -> style.fill(12345))).build();
+        var menu = PopupMenu.builder(X,List.of(CARD.style(SelectCardPart.DETAIL,(style,state) -> style.fill(12345)))).openAction("go").dismiss(X,"close").open(true).build();
         var result = Drawing.record(menu,S,180);
         assertEquals(Drawing.record(MENU,S,180).actions(), result.actions());
         assertTrue(result.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b && Objects.equals(b.fill(),12345)));
     }
 
     @Test void shapeParts() {
-        check(new Spinner<String>(X), SpinnerPart.INDICATOR);
-        check(new Skeleton<String>(X), SkeletonPart.SHIMMER);
-        var entries = List.of(new Chart.Entry(X,1,255), new Chart.Entry(X,3,128));
+        check(Spinner.<String>of(X), SpinnerPart.INDICATOR);
+        check(Skeleton.<String>of(X), SkeletonPart.SHIMMER);
+        var entries = List.of(Chart.Entry.of(X,1,255), Chart.Entry.of(X,3,128));
         var narrow = new BuildScope(S.theme(),80,S.locale(),S.measure(),S.resolve());
         var line = Chart.<String>line(entries).style(ChartPart.PLOT,(b,x) -> b.width(72).height(48).textColor(456));
         assertEquals(48, Drawing.record(line,narrow,180).height());
@@ -233,6 +232,8 @@ class DataPartsTest {
                 .anyMatch(c -> c instanceof DrawCommand.Box b && Objects.equals(b.fill(),123)));
     }
 
+    private static Drawing<String> drawProgress(ProgressBar<String> bar) { return Drawing.record(bar,S,180); }
+
     @Test void colorAndIdentityKeepGeometry() {
         unchanged(TABLE.parts(),TablePart.CELL,S);
         unchanged(DATE.parts(),DatePickerPart.DAY,S);
@@ -242,11 +243,12 @@ class DataPartsTest {
         unchanged(STEP.parts(),StepBarPart.LABEL,S);
         unchanged(TIP.parts(),TooltipPart.CONTENT,S);
         unchanged(BAR.parts(),BarChartPart.LABEL,S);
-        unchanged(PROGRESS.parts(),ProgressBarPart.FILL,S);
-        unchanged(new Spinner<String>(X).parts(),SpinnerPart.INDICATOR,S);
-        unchanged(new Skeleton<String>(X).parts(),SkeletonPart.SHIMMER,S);
+        assertEquals(drawProgress(PROGRESS), drawProgress(PROGRESS.style(ProgressBarPart.FILL,(b,x) -> b)));
+        assertThrows(IllegalArgumentException.class, () -> drawProgress(PROGRESS.style(ProgressBarPart.FILL,(b,x) -> b.textColor(42))));
+        unchanged(Spinner.<String>of(X).parts(),SpinnerPart.INDICATOR,S);
+        unchanged(Skeleton.<String>of(X).parts(),SkeletonPart.SHIMMER,S);
         var narrow = new BuildScope(S.theme(),75,S.locale(),S.measure(),S.resolve());
-        var data = List.of(new Chart.Entry(X,1,255),new Chart.Entry(X,2,127));
+        var data = List.of(Chart.Entry.of(X,1,255),Chart.Entry.of(X,2,127));
         for (var chart : List.of(Chart.<String>line(data),Chart.<String>ring(data),Chart.<String>pie(data))) {
             unchanged(chart.parts(),ChartPart.MARKER,S);
             unchanged(chart.parts(),ChartPart.LABEL,narrow);
@@ -276,7 +278,7 @@ class DataPartsTest {
     }
 
     @Test void strokeAndHoleAreImmutableAndKeepHoverInSync() {
-        var data = List.of(new Chart.Entry(X,1,255),new Chart.Entry(X,2,127));
+        var data = List.of(Chart.Entry.of(X,1,255),Chart.Entry.of(X,2,127));
         var line = Chart.<String>line(data);
         var ring = Chart.<String>ring(data);
         var before = Drawing.record(line,S,180);
@@ -334,9 +336,9 @@ class DataPartsTest {
     }
 
     @Test void treeRoundingCostsAtMostOneCharacterAndPreservesTheFullHint() {
-        var root = new TreeList.Entry<>("a",Text.plain("XXXXXXXXXX"),"go",
-                List.of(new TreeList.Entry<>("b",X,null,List.of())));
-        var tree = new TreeList<>(List.of(root),Set.of("a"),"a",1,1);
+        var root = TreeList.Entry.of("a",Text.plain("XXXXXXXXXX"),"go",
+                List.of(TreeList.Entry.of("b",X,null,List.of())));
+        var tree = TreeList.of(List.of(root),Set.of("a"),"a",1,1);
         var name = Text.plain("* - XXXXXXXXXX");
         for (int w=24; w<=64; w++) {
             var scope = new BuildScope(S.theme(),w,S.locale(),
@@ -360,7 +362,7 @@ class DataPartsTest {
     }
 
     @SafeVarargs
-    private static <P extends Enum<P> & Part<ItemState<T>>, T> void check(DataComponent<String,P,T> c, P... parts) {
+    private static <P extends Enum<P> & Part<ItemState<T>>, T> void check(DataComponent<String,P,T,?> c, P... parts) {
         var base = Drawing.record(c,S,180);
         for (var p : parts) {
             var styled = c.style(p, (s,x) -> s.fill(0x123456));

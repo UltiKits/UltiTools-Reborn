@@ -26,6 +26,7 @@ final class LayoutEngine<A> {
     private static final Style EMPTY = Style.builder().build();
     private final java.util.Set<PartComponent<A, ?, ?>> disabled =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private PartComponent.Replacement<A> replacement;
     private boolean nativeControl;
     private boolean overlay;
     private boolean panel;
@@ -91,15 +92,31 @@ final class LayoutEngine<A> {
         automaticHints.clear();
     }
 
+    private Tile measureReplacement(PartComponent.Replacement<A> change, Node<A> node,
+                                    int w, int h, String path, int minHeight) {
+        var previous = replacement;
+        replacement = change;
+        try {
+            return measure(node, w, h, path, minHeight);
+        } finally {
+            replacement = previous;
+        }
+    }
+
     private Tile measure(Node<A> node, int w, int h, String parent) {
         return measure(node, w, h, parent, 0);
     }
 
     private Tile measure(Node<A> node, int w, int h, String parent, int minHeight) {
         if (node == null) { throw new IllegalArgumentException(parent + " returned null from build"); }
+        if (replacement != null && node == replacement.original()) {
+            return measureReplacement(null, node, w, h, parent, minHeight);
+        }
         String path = parent + "/" + name(node);
         if (++depth > 64) { throw new IllegalArgumentException(path + " exceeds nesting depth 64 (recursive component?)"); }
         Tile tile = switch (node) {
+            case PartComponent.Replacement<A> change ->
+                    measureReplacement(change, change.result(), w, h, path, minHeight);
             case PartComponent.Slot<A> slot -> {
                 // A side slot can lift its own card's restriction, never an enclosing control's.
                 var owner = slot.owner();
@@ -141,6 +158,7 @@ final class LayoutEngine<A> {
             case Node.Target<A> target -> {
                 Tile child = measure(target.child(), w, h, path, minHeight);
                 boolean passive = !disabled.isEmpty();
+                if (!passive && target.action() != null && replacement != null) replacement.warn();
                 if (passive && target.hint() == null) yield child;
                 yield new Tile(child.w, child.h, child.box, (x, y) -> {
                     var outer = targetHints;

@@ -16,40 +16,83 @@ import org.jetbrains.annotations.Nullable;
  * Paginate larger tables. A PANEL with a one-line title and no other content fits ten rows.
  * Plain views preserve full values and mark selected rows with an asterisk.
  * <pre>{@code
- * new Table<String>(List.of(Table.Column.weighted(Text.plain("Port"), 1)),
- *     List.of(new Table.Row<>(Text.plain("Oak"), List.of(Text.plain("Oak")), "oak", true)),
+ * Table.<String>of(List.of(Table.Column.weighted(Text.plain("Port"), 1)),
+ *     List.of(Table.Row.of(Text.plain("Oak"), List.of(Text.plain("Oak")), "oak", true)),
  *     Text.plain("No ports"));
  * }</pre>
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) implements DataComponent<A, TablePart, Text> {
+public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> {
+    private final List<Column> columns;
+    private final List<Row<A>> rows;
+    private final Text empty;
+
     private static final int MIN_WIDTH = 16;
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public Table {
-        columns = List.copyOf(columns);
-        rows = List.copyOf(rows);
+    public static <A> Table<A> of(List<Column> columns, List<Row<A>> rows, Text empty) {
+        return new Table<>(columns, rows, empty);
+    }
+
+    private Table(Table<A> source, Edits<A, TablePart, Text> edits) {
+        super(edits);
+        columns = source.columns;
+        rows = source.rows;
+        empty = source.empty;
+    }
+
+    @Override protected Table<A> copy(Edits<A, TablePart, Text> edits) {
+        return new Table<>(this, edits);
+    }
+
+    private Table(List<Column> columns, List<Row<A>> rows, Text empty) {
+        this.columns = List.copyOf(columns);
+        this.rows = List.copyOf(rows);
         Objects.requireNonNull(empty);
         if (columns.isEmpty()) throw new IllegalArgumentException("Table requires columns");
         for (Row<A> row : rows) {
             if (row.cells.size() != columns.size()) throw new IllegalArgumentException("Table row size mismatch");
         }
+        this.empty = empty;
     }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public List<Column> columns() { return columns; }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public List<Row<A>> rows() { return rows; }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Text empty() { return empty; }
 
     /** Exactly one of pixels and weight is positive, the other zero.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public record Column(Text header, int pixels, int weight) {
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Column {
+    public static final class Column {
+        private final Text header;
+        private final int pixels;
+        private final int weight;
+
+        private Column(Text header, int pixels, int weight) {
             Objects.requireNonNull(header);
             if (!(pixels >= MIN_WIDTH && weight == 0 || pixels == 0 && weight > 0)) {
                 throw new IllegalArgumentException("Table column needs a width >= 16 or a positive weight");
             }
+            this.header = header;
+            this.pixels = pixels;
+            this.weight = weight;
         }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Text header() { return header; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public int pixels() { return pixels; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public int weight() { return weight; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public static Column fixed(Text header, int pixels) { return new Column(header, pixels, 0); }
@@ -61,13 +104,68 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
     /** A null action disables the row. Selection belongs to the page.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public record Row<A>(Text name, List<Text> cells, @Nullable A action, boolean selected) {
+    public static final class Row<A> {
+        private final Text name;
+        private final List<Text> cells;
+        private final A action;
+        private final boolean selected;
+        private final String key;
+        private final Text hint;
+
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Row { Objects.requireNonNull(name); cells = List.copyOf(cells); }
+        public static <A> Row<A> of(Text name, List<Text> cells, @Nullable A action, boolean selected) {
+            return new Row<>(name, cells, action, selected);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public static <A> Row<A> of(Text name, List<Text> cells, @Nullable A action) {
+            return new Row<>(name, cells, action, false);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Row<A> selected(boolean value) {
+            return new Row<>(name, cells, action, value, key, hint);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Row<A> key(String value) {
+            return new Row<>(name, cells, action, selected, value, hint);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Row<A> hint(Text value) {
+            return new Row<>(name, cells, action, selected, key, value);
+        }
+
+        private Row(Text name, List<Text> cells, @Nullable A action, boolean selected) {
+            this(name, cells, action, selected, null, null);
+        }
+
+        private Row(Text name, List<Text> cells, @Nullable A action, boolean selected, String key, Text hint) {
+            this.key = key;
+            this.hint = hint;
+            Objects.requireNonNull(name);
+            this.cells = List.copyOf(cells);
+            this.name = name;
+            this.action = action;
+            this.selected = selected;
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Text name() { return name; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public List<Text> cells() { return cells; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public @Nullable A action() { return action; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public boolean selected() { return selected; }
 
         private Node<A> wrap(Node<A> child) {
-            return action == null ? child : new Node.Target<>(name, action, null, null, child);
+            return action == null && hint == null ? child : new Node.Target<>(name, action, hint, key, child);
         }
     }
 
@@ -93,28 +191,15 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public PartComponent<A, TablePart, ItemState<Text>> parts() {
-        return columnLayout((scope, cells) -> Node.row(0, cells), true);
-    }
-
-    /** Arranges the header cells and each row's cells independently, before the row action is bound.
-     * Example: {@code table.columnLayout((scope, cells) -> Node.column(2, cells)).items((s,r) -> Node.column(3,r))}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public PartComponent<A, TablePart, ItemState<Text>> columnLayout(BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
-        return columnLayout(Objects.requireNonNull(change), false);
-    }
-
-    private PartComponent<A, TablePart, ItemState<Text>> columnLayout(
-            BiFunction<BuildScope, List<Node<A>>, Node<A>> change, boolean standard) {
-        return PartComponent.<A, TablePart, ItemState<Text>>builder("Table").repeated()
-                .plain(this::buildPlain).packed((scope, parts) -> packed(scope, parts, change, standard)).build();
+    protected PartComponent<A, TablePart, ItemState<Text>> defaults() {
+        return PartComponent.<A, TablePart, ItemState<Text>>builder("Table").repeated().group(TablePart.CELL)
+                .plain(this::defaultPlain).packed((scope, parts) -> packed(scope, parts, parts.group(TablePart.CELL), parts.group(TablePart.CELL) == null)).build();
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, TablePart, ItemState<Text>> parts,
                            BiFunction<BuildScope, List<Node<A>>, Node<A>> change, boolean standard) {
-        int[] widths = widths(scope.width(), standard && !parts.customized(scope, TablePart.class));
-        var header = line(scope, parts, widths, -1, change);
+        int[] widths = widths(scope.width(), standard && !parts.rearranges());
+        var header = line(scope, parts, widths, -1, change, Style.builder().build());
         List<Node<A>> body = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
@@ -122,7 +207,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
             body.add((UiComponent<A>) local -> {
                 var style = parts.resolve(local, TablePart.ROW, state, Style.builder().build());
                 var content = parts.resolvedPart(TablePart.ROW, state, state.enabled(), style.toBuilder().margin(0).build(),
-                        line(local, parts, widths(local.width(), false), state.row(), change));
+                        line(local, parts, widths(local.width(), false), state.row(), change, style));
                 return Node.box(Style.builder().fontSize(FontSize.BODY).marginTop(style.marginTop()).marginBottom(style.marginBottom())
                         .marginLeft(style.marginLeft()).marginRight(style.marginRight()).build(), row.wrap(content));
             });
@@ -143,7 +228,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
     }
 
     private Node<A> line(BuildScope scope, PartComponent<A, TablePart, ItemState<Text>> parts, int[] widths, int index,
-                         BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
+                         BiFunction<BuildScope, List<Node<A>>, Node<A>> change, Style frame) {
         Theme t = scope.theme();
         boolean header = index < 0;
         Row<A> row = header ? null : rows.get(index);
@@ -159,13 +244,13 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
                     .bold(header || selected).textColor(ink).marginBottom(header ? 1 : 0);
             if (!enabled && selected) style.border(t.accent());
             var piece = header ? TablePart.HEADER : TablePart.CELL;
-            var resolved = parts.resolve(scope, piece, state, style.build());
+            var resolved = parts.resolve(scope, piece, state, PartComponent.inherit(style, frame).build());
             var cell = parts.resolvedPart(piece, state, enabled, resolved,
                     new Node.Label<>(scope.singleLine(text), null, null, null, Node.Overflow.ELLIPSIS));
             nodes.add(Node.box(Style.builder().fontSize(FontSize.BODY)
                     .width(resolved.width() + resolved.marginLeft() + resolved.marginRight()).build(), cell));
         }
-        return change.apply(scope, List.copyOf(nodes));
+        return change == null ? Node.row(0, nodes) : change.apply(scope, List.copyOf(nodes));
     }
 
     private static int rowFill(Theme t, boolean header, boolean enabled, boolean selected) {
@@ -177,7 +262,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
     }
 
     @Override @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) {
+    protected Node<A> defaultPlain(BuildScope scope) {
         List<Node<A>> body = new ArrayList<>();
         body.add(plain(scope, columns.stream().map(Column::header).toList(), false));
         for (Row<A> row : rows) body.add(row.wrap(plain(scope, row.cells, row.selected)));

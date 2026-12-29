@@ -30,7 +30,7 @@ class LayoutFallbackTest {
     @Test void plainPageIgnoresBoxDecorationAndConstraints() {
         var style = Style.builder().minWidth(288).margin(4).paddingLeft(5)
                 .verticalGradient(1,2).border(4).borderWidth(3).shadowColor(5).topRightRadius(4).build();
-        var layout = Layout.<String>builder(title).root(Node.box(style, Node.button(title,"go"))).build();
+        var layout = Layout.<String>builder(title).root(Node.box(style, Controls.button(title,"go"))).build();
         var page = (Choice<?>) LayoutFallback.pages(layout, scope).getFirst();
         assertEquals(title, page.options().getFirst().label());
     }
@@ -44,8 +44,8 @@ class LayoutFallbackTest {
         };
         var longLine = Text.plain("abc".repeat(200));
         var layout = Layout.<String>builder(title).root(Node.column(0, custom, new Node.Image<>("path", 9, 9),
-                Node.row(0, Node.text(longLine), Node.button(Text.plain("保存"), "save"))))
-                .footer(Node.column(0, Node.text(title), Node.button(title, "save"))).build();
+                Node.row(0, Node.text(longLine), Controls.button(Text.plain("保存"), "save"))))
+                .footer(Node.column(0, Node.text(title), Controls.button(title, "save"))).build();
         var page = (Choice<?>) LayoutFallback.pages(layout, scope).getFirst();
         assertEquals(List.of(Text.plain("zh"), longLine, title), page.body());
         assertEquals(List.of(Text.plain("保存"), title), page.options().stream().map(ChoiceOption::label).toList());
@@ -84,7 +84,7 @@ class LayoutFallbackTest {
         var time = new java.util.concurrent.atomic.AtomicLong();
         var backend = new DialogBackend(messages, presenter, Logger.getAnonymousLogger(), ignored -> "Test", time::get);
         var layout = Layout.<String>builder(title).root(Node.column(0, Collections.nCopies(8, Node.text(title))))
-                .footer(Node.button(title, "value")).build();
+                .footer(Controls.button(title, "value")).build();
         var results = new ArrayList<String>();
         LayoutFallback.show(backend, session, layout, new AtomicReference<>(() -> results.add("exit")),
                 results::add, mock(UiBackend.BackendCallbacks.class), null, scope, UiPage.Labels.DEFAULT);
@@ -100,7 +100,7 @@ class LayoutFallbackTest {
     @Test void nestedActionsAndHintsSurvive() {
         var root = Node.<String>column(0,
                 new Node.Target<>(Text.plain("Open Alex"), "open", null, null,
-                        Node.row(0, Node.text(Text.plain("Alex, level 12")), Node.button(Text.plain("Remove"), "remove"))),
+                        Node.row(0, Node.text(Text.plain("Alex, level 12")), Controls.button(Text.plain("Remove"), "remove"))),
                 new Node.Target<>(Text.plain("Buy sword"), "buy", null, null,
                         Node.column(0, Node.text(Text.plain("Iron sword")), Node.text(Text.plain("250 coins")))),
                 new Node.Target<>(Text.plain("Capacity"), null, Text.plain("12 of 20"), null,
@@ -142,7 +142,7 @@ class LayoutFallbackTest {
                 .decorate(net.kyori.adventure.text.format.TextDecoration.BOLD);
         var blue = Component.text(" status".repeat(40), net.kyori.adventure.text.format.NamedTextColor.BLUE);
         var text = Text.literal(red.append(blue));
-        var root = Node.<String>column(0, Node.text(text), Node.button(text, "open"));
+        var root = Node.<String>column(0, Node.text(text), Controls.button(text, "open"));
         var page = (Choice<?>) LayoutFallback.pages(Layout.<String>builder(title).root(root).build(), scope).getFirst();
         assertEquals(List.of(text), page.body());
         assertEquals(text, page.options().getFirst().label());

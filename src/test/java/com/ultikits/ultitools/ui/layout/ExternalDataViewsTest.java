@@ -27,10 +27,10 @@ class ExternalDataViewsTest {
                     var sun = UiIcon.head(new java.util.UUID(0, 1));
                     var moon = UiIcon.head(new java.util.UUID(0, 2));
                     var date = LocalDate.of(2024, 2, 29);
-                    var series = List.of(new Chart.Entry(x,1,255), new Chart.Entry(x,2,128));
+                    var series = List.of(Chart.Entry.of(x,1,255), Chart.Entry.of(x,2,128));
                     return List.of(
-                        Chart.<String>line(series).lineWidth(2), Chart.pie(series), Chart.<String>ring(series).innerDiameter(32), new Skeleton<>(x), new Spinner<>(x),
-                        Controls.button(x, "click"), Controls.primaryButton(x, "click"),
+                        Chart.<String>line(series).lineWidth(2), Chart.pie(series), Chart.<String>ring(series).innerDiameter(32), Skeleton.of(x), Spinner.of(x),
+                        Controls.button(x, "click"), Controls.button(x, "click", com.ultikits.ultitools.ui.Tone.PRIMARY),
                         Controls.tabs(List.of(x,x), 0, Integer::toString),
                         Controls.radio(List.of(x,x), 0, Integer::toString),
                         Controls.pages(1, 2, Integer::toString),
@@ -42,16 +42,16 @@ class ExternalDataViewsTest {
                             .style(TogglePart.THUMB, (s, st) -> s.radius(0)),
                         Controls.toggle(x, false, b -> b.toString())
                             .render(TogglePart.THUMB, ctx -> new Node.Icon<>(ctx.state().on() ? sun : moon, 8)),
-                        SelectCard.<String>of(x,null).trailing(Node.button(x,"view")).render(SelectCardPart.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
+                        SelectCard.<String>of(x,null).trailing(Controls.button(x,"view").style(ButtonPart.BODY,(b,v) -> b.width(0))).render(SelectCardPart.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
                         card.layout(c -> c.wrapBody(c.get(SelectCardPart.LABEL))), SelectCard.list(List.of(card,card)),
                         PopupMenu.builder(x,List.of(card)).openAction("open").open(true).dismiss(x,"close").build(),
                         DatePicker.builder(date, LocalDate::toString, LocalDate::toString).selected(date).build(),
-                        new Table<String>(List.of(Table.Column.weighted(x,1)),
-                            List.of(new Table.Row<>(x,List.of(x),"pick",true)),x),
-                        new TreeList<>(List.of(new TreeList.Entry<>("a",x,"open",List.of())),Set.of(),"a",1,5),
-                        new StepBar<>(List.of(x,x),1), new ProgressBar<>(.75),
-                        new BarChart<>(List.of(new BarChart.Bar(x,3))),
-                        new Tooltip<>(x,x,Node.text(x)), new PixelArt<>(new int[][]{{1}},2,x));
+                        Table.<String>of(List.of(Table.Column.weighted(x,1)),
+                            List.of(Table.Row.of(x,List.of(x),"pick",true)),x),
+                        TreeList.of(List.of(TreeList.Entry.of("a",x,"open",List.of())),Set.of(),"a",1,5),
+                        StepBar.of(List.of(x,x),1), ProgressBar.of(.75),
+                        BarChart.of(List.of(BarChart.Bar.of(x,3))),
+                        Tooltip.of(x,x,Node.text(x)), new PixelArt<>(new int[][]{{1}},2,x));
                 }
             }
             """;

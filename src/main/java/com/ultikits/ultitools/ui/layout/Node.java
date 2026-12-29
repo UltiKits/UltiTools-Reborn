@@ -14,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
  * <pre>{@code
  * sealed interface Action permits Open {}
  * record Open(String name) implements Action {}
- * var buttons = names.stream().map(n -> Node.button(Text.plain(n), new Open(n))).toList();
+ * var buttons = names.stream().map(n -> Controls.button(Text.plain(n), new Open(n))).toList();
  * Node<Action> page = Node.column(4, buttons);
  * }</pre>
  * @since 7.15.0 */
@@ -242,11 +242,6 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             if (action == null && hint == null) { throw new IllegalArgumentException("Missing action or hint"); }
         }
     }
-    /** @since 7.15.0 */
-    @ApiStatus.Experimental
-    static <A> Node<A> button(Text name, A action) {
-        return new Target<>(name, Objects.requireNonNull(action, "action"), null, null, new Button<>(name));
-    }
 
     /** Position relative to the enclosing stack.
      * @since 7.15.0 */
@@ -334,12 +329,5 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             Objects.requireNonNull(dismissName, "dismissName");
             Objects.requireNonNull(dismissAction, "dismissAction");
         }
-    }
-}
-
-record Button<A>(Text name) implements UiComponent<A> {
-    @Override public Node<A> build(BuildScope scope) {
-        return Node.box(Style.builder().padding(4).fill(scope.theme().surface())
-                .border(scope.theme().border()).radius(2).build(), Node.text(name));
     }
 }

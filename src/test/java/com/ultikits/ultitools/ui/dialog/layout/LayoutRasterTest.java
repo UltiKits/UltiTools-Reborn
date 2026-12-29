@@ -429,7 +429,7 @@ class LayoutRasterTest {
     @Test void simpleBelowButtonUsesWholeSlot() {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
-        var panel = FormPage.of(form,r -> 1).below("add",Node.button(layout.title(),2)).build();
+        var panel = FormPage.of(form,r -> 1).below("add",Controls.button(layout.title(),2)).build();
         var root = (FormPage<Integer>)panel.root();
         var button = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).control(root.controls().get("add"),scope,new ArrayList<>());
         var pixels = new BufferedImage(320,40,BufferedImage.TYPE_INT_RGB);

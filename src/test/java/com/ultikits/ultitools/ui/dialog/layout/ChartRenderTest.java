@@ -32,7 +32,7 @@ class ChartRenderTest {
     }
 
     private Chart<Integer> line(int[] values) {
-        return Chart.line(Arrays.stream(values).mapToObj(v -> new Chart.Entry(Text.plain("A"),v,0x127abc)).toList());
+        return Chart.line(Arrays.stream(values).mapToObj(v -> Chart.Entry.of(Text.plain("A"),v,0x127abc)).toList());
     }
 
     private void check(Node<Integer> root) {

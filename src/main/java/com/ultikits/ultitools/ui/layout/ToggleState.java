@@ -8,15 +8,21 @@ import org.jetbrains.annotations.ApiStatus;
  * {@code ToggleState.builder(Text.plain("Music")).on(true).build()}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public final class ToggleState {
+public final class ToggleState implements PartState {
     private final Text name;
     private final boolean on;
     private final boolean enabled;
+    private final boolean clickable;
+
+    @Override public int index() { return -1; }
+    @Override public boolean selected() { return on; }
+    @Override public boolean clickable() { return clickable; }
 
     private ToggleState(Builder b) {
         name = b.name;
         on = b.on;
         enabled = b.enabled;
+        clickable = enabled && b.clickable;
     }
 
     /** Localized single-line caption.
@@ -36,6 +42,10 @@ public final class ToggleState {
         private final Text name;
         private boolean on;
         private boolean enabled = true;
+        private boolean clickable;
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder clickable(boolean value) { clickable = value; return this; }
 
         private Builder(Text name) { this.name = Objects.requireNonNull(name); }
 

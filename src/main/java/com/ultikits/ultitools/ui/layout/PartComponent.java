@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.layout;
 
+import com.ultikits.ultitools.text.Text;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,23 +16,33 @@ import org.jetbrains.annotations.ApiStatus;
  * var dot = PartComponent.<String, Dot, Boolean>builder("dot")
  *     .packed((scope, parts) -> parts.part(Dot.MARK, true, true,
  *         Style.builder().fill(scope.theme().accent()).build(), new Node.Space<>(4, 4)))
- *     .plain(scope -> Node.button(Text.plain("Dot"), "dot")).build();
+ *     .plain(scope -> Controls.button(Text.plain("Dot"), "dot")).build();
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements UiComponent<A> {
     private final Function<LayoutContext<A, P, S>, Node<A>> layout;
+    private final P group;
+    private final BiFunction<BuildScope, List<Node<A>>, Node<A>> secondary;
+    private final String key;
+    private final Text hint;
+    private final boolean customPlain;
     private final boolean repeated;
     private final BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
     private final String name;
     private final BiFunction<BuildScope, PartComponent<A, P, S>, Node<A>> packed;
-    private final Function<BuildScope, Node<A>> plain;
+    private final BiFunction<BuildScope, PartComponent<A,P,S>, Node<A>> plain;
     private final Map<P, BiFunction<Style.Builder, S, Style.Builder>> styles;
     private final Map<P, Function<RenderContext<A, S>, Node<A>>> replacements;
     private static final Style EMPTY = Style.builder().build();
 
     private PartComponent(Builder<A, P, S> b) {
         name = b.name;
+        group = b.group;
+        secondary = b.secondary;
+        key = b.key;
+        hint = b.hint;
+        customPlain = b.customPlain;
         repeated = b.repeated;
         items = b.items;
         layout = b.layout;
@@ -52,10 +63,15 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     @ApiStatus.Experimental
     public static final class Builder<A, P extends Enum<P> & Part<S>, S> {
         private final String name;
+        private P group;
+        private BiFunction<BuildScope, List<Node<A>>, Node<A>> secondary;
+        private String key;
+        private Text hint;
+        private boolean customPlain;
         private boolean repeated;
         private BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
         private BiFunction<BuildScope, PartComponent<A, P, S>, Node<A>> packed;
-        private Function<BuildScope, Node<A>> plain;
+        private BiFunction<BuildScope, PartComponent<A,P,S>, Node<A>> plain;
         private final Map<P, BiFunction<Style.Builder, S, Style.Builder>> styles = new HashMap<>();
         private final Map<P, Function<RenderContext<A, S>, Node<A>>> replacements = new HashMap<>();
 
@@ -64,6 +80,10 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         /** Enables items for components calling arrangeItems from their packed builder.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder<A, P, S> repeated() { repeated = true; return this; }
+
+        /** Declares the secondary collection arranged by items(part, callback).
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A,P,S> group(P part) { group = part; return this; }
 
         private Builder(String name) { this.name = Objects.requireNonNull(name); }
 
@@ -77,6 +97,13 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A, P, S> plain(Function<BuildScope, Node<A>> layout) {
+            return plain((scope, parts) -> layout.apply(scope));
+        }
+
+        /** Plain layout with access to target keys and hints.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A,P,S> plain(BiFunction<BuildScope, PartComponent<A,P,S>, Node<A>> layout) {
             plain = layout;
             return this;
         }
@@ -88,6 +115,11 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     private Builder<A, P, S> copy() {
         var b = PartComponent.<A, P, S>builder(name).packed(packed).plain(plain);
         b.layout = layout;
+        b.group = group;
+        b.secondary = secondary;
+        b.key = key;
+        b.hint = hint;
+        b.customPlain = customPlain;
         b.repeated = repeated;
         b.items = items;
         b.styles.putAll(styles);
@@ -105,7 +137,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     }
 
     /** Replaces a part. Return ctx.content() to retain the styled default. A nested target wins over the outer
-     * target where they overlap. Disabled parts suppress nested actions. Plain layout is unchanged.
+     * target where they overlap. Disabled parts suppress nested actions. Supply plain(scope -> ...) for added actions.
      * Checkbox and radio captions use their measured width. Replacements without an intrinsic
      * width, such as a row with a fill child, occupy the space left after the mark.
      * @since 7.15.0 */
@@ -136,14 +168,39 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         });
     }
 
+    /** A graphic has no label. Some graphics use textColor as their tint.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Style graphic(BuildScope scope, P part, S state, Style defaults) {
+        var style = resolve(scope, part, state, defaults);
+        if (replaces(part)) return style;
+        if (style.fontSize() != defaults.fontSize() || style.bold() != null || defaults.textColor() == null && style.textColor() != null)
+            throw new IllegalArgumentException(name + "." + part
+                    + " has no text. Use fill for the background or render a label before setting typography");
+        return style;
+    }
+
+    /** Applies the parent typography before theme and per-label edits.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static Style.Builder inherit(Style.Builder label, Style parent) {
+        if (parent.textColor() != null) label.textColor(parent.textColor());
+        if (parent.fontSize() != null) label.fontSize(parent.fontSize());
+        if (parent.bold() != null) label.bold(parent.bold());
+        return label;
+    }
+
     /** Builds a part with an already resolved style.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Node<A> resolvedPart(P part, S state, boolean enabled, Style style, Node<A> content) {
         Node<A> styled = style.equals(EMPTY) ? content : Node.box(style, content);
         var replacement = replacements.get(part);
-        return new Slot<>(this, name + "." + part.name(), enabled, scope -> replacement == null ? styled :
-                checked(part.name(), () -> replacement.apply(new RenderContext<>(scope, state, styled))));
+        return new Slot<>(this, name + "." + part.name(), enabled, scope -> {
+            if (replacement == null) return styled;
+            var node = checked(part.name(), () -> replacement.apply(new RenderContext<>(scope, state, styled)));
+            return customPlain || node == styled ? node : new Replacement<>(part, styled, node);
+        });
     }
 
     /** Supplied by the framework to render callbacks.
@@ -257,11 +314,100 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
 
     String name() { return name; }
 
+    /** Supplies a complete plain alternative, including any added actions.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public PartComponent<A,P,S> plain(Function<BuildScope,Node<A>> view) {
+        var b = copy().plain(view);
+        b.customPlain = true;
+        return b.build();
+    }
+
+    /** Sets the stable key prefix for a control's targets.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public PartComponent<A,P,S> key(String value) {
+        if (value.isBlank()) throw new IllegalArgumentException(name + ".key requires a nonblank identifier");
+        var b = copy();
+        b.key = value;
+        return b.build();
+    }
+
+    /** Sets the hover hint for the control's targets.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public PartComponent<A,P,S> hint(Text value) {
+        var b = copy();
+        b.hint = Objects.requireNonNull(value);
+        return b.build();
+    }
+
+    /** Binds a control target. A suffix distinguishes repeated actions within the same control.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Node<A> target(Text title, A action, Node<A> child, String suffix, boolean repeat) {
+        String prefix = key == null && repeat ? name : key;
+        String id = prefix == null || suffix.isEmpty() ? prefix : prefix + "." + suffix;
+        return action == null && hint == null ? child : new Node.Target<>(title, action, hint, id, child);
+    }
+
+    /** Arranges a secondary group of items.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public PartComponent<A,P,S> items(P part, BiFunction<BuildScope,List<Node<A>>,Node<A>> change) {
+        if (part != group || group == null) throw new IllegalArgumentException(name + ".items cannot arrange " + part
+                + "; use items(callback) for the primary collection");
+        var b = copy();
+        b.secondary = Objects.requireNonNull(change);
+        return b.build();
+    }
+
+    /** Returns the custom arrangement of a secondary group, if any.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public BiFunction<BuildScope,List<Node<A>>,Node<A>> group(P part) {
+        return part == group ? secondary : null;
+    }
+
+    /** Reports an explicit content replacement.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public boolean replaces(P part) { return replacements.containsKey(part); }
+
+    /** Rejects explicit overrides for an unavailable part. Theme defaults may be shared across views.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public void unavailable(P part, String reason) {
+        if (styles.containsKey(part) || replaces(part))
+            throw new IllegalArgumentException(name + "." + part + " is unavailable: " + reason);
+    }
+
+    /** Whether the default placement is replaced.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public boolean rearranges() { return items != null || layout != null || secondary != null; }
+
+
     /** True when a callback is registered locally or in the current theme.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public boolean customized(BuildScope scope, Class<P> type) {
-        return items != null || layout != null || !styles.isEmpty() || !replacements.isEmpty() || scope.theme().styles(type);
+        return rearranges() || !styles.isEmpty() || !replacements.isEmpty() || scope.theme().styles(type);
+    }
+
+    // Retain the exact original subtree so wrapping it does not warn about pre-existing actions.
+    record Replacement<A>(Enum<?> part, Node<A> original, Node<A> result) implements UiComponent<A> {
+        private static final ClassValue<java.util.Set<Enum<?>>> WARNED = new ClassValue<>() {
+            @Override protected java.util.Set<Enum<?>> computeValue(Class<?> type) {
+                return java.util.concurrent.ConcurrentHashMap.newKeySet();
+            }
+        };
+
+        @Override public Node<A> build(BuildScope scope) { return result; }
+
+        void warn() {
+            var type = part.getDeclaringClass();
+            if (WARNED.get(type).add(part)) {
+                System.getLogger(PartComponent.class.getName()).log(System.Logger.Level.WARNING,
+                        type.getSimpleName() + "." + part + " adds an action. Supply .plain(scope -> ...) for players without the pack.");
+            }
+        }
     }
 
     record Slot<A>(PartComponent<A, ?, ?> owner, String path, boolean enabled, Function<BuildScope, Node<A>> layout) implements UiComponent<A> {
@@ -271,5 +417,5 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental public Node<A> build(BuildScope scope) { return packed.apply(scope, this); }
     /** @since 7.15.0 */
-    @Override @ApiStatus.Experimental public Node<A> buildPlain(BuildScope scope) { return plain.apply(scope); }
+    @Override @ApiStatus.Experimental public Node<A> buildPlain(BuildScope scope) { return plain.apply(scope, this); }
 }

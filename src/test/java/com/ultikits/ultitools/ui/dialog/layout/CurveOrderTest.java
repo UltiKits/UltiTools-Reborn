@@ -185,7 +185,7 @@ class CurveOrderTest {
     }
 
     @Test void descendersOnButtonsAndTabs() {
-        var node = Node.column(5,List.of(Controls.primaryButton(Text.plain("Buy gypsy apples"),1),
+        var node = Node.column(5,List.of(Controls.button(Text.plain("Buy gypsy apples"),1, com.ultikits.ultitools.ui.Tone.PRIMARY),
                 Controls.tabs(List.of(Text.plain("Inventory"),Text.plain("Shop"),Text.plain("Bank")),1,i->i)));
         check(Layout.<Integer>builder(title).root(node).appearance(Layout.Appearance.FULL).build(),
                 (TextMeasure.Curves)fonts::width);
@@ -230,21 +230,21 @@ class CurveOrderTest {
 
     @Test void noLaterRowPaintsAcrossForeground() {
         var names = List.of(title,Text.plain("Two"),Text.plain("Three"));
-        var data = List.of(new Chart.Entry(title,2,1),new Chart.Entry(title,3,2));
+        var data = List.of(Chart.Entry.of(title,2,1),Chart.Entry.of(title,3,2));
         var date = java.time.LocalDate.of(2026,12,20);
         var cards = List.of(SelectCard.of(title,1).detail(title),SelectCard.of(title,2).selected(true));
         var style = Style.builder().padding(3).radius(4).fill(0xffffff).border(0).build();
         var nodes = new ArrayList<>(List.<Node<Integer>>of(
-                Controls.button(title,1),Controls.primaryButton(title,1),Controls.tabs(names,1,i->i),
+                Controls.button(title,1),Controls.button(title,1, com.ultikits.ultitools.ui.Tone.PRIMARY),Controls.tabs(names,1,i->i),
                 Controls.radio(names,1,i->i),Controls.pages(2,9,i->i),Controls.stepper(title,2,1,5,i->i),
                 Controls.quantityBar(title,2,1,5,i->i),Controls.toggle(title,true,b->1),Controls.checkbox(title,true,b->1),
                 SelectCard.list(cards),PopupMenu.builder(title,cards).open(true).openAction(8).dismiss(title,9).build(),
-                DatePicker.builder(date,d->1,d->2).selected(date).build(),new StepBar<>(names,1),new ProgressBar<>(0.4),
-                new BarChart<>(List.of(new BarChart.Bar(title,42))),Chart.line(data),Chart.pie(data),Chart.ring(data),
-                new TreeList<>(List.of(new TreeList.Entry<>("id",title,1,List.of())),Set.of(),"id",1,1),
-                new Table<>(List.of(Table.Column.weighted(title,1)),List.of(new Table.Row<>(title,List.of(title),1,true)),title),
-                new Tooltip<>(title,title,Node.text(title)),new PixelArt<>(new int[][]{{1}},2,title),
-                new Spinner<>(title),new Skeleton<>(title,16),
+                DatePicker.builder(date,d->1,d->2).selected(date).build(),StepBar.of(names,1),ProgressBar.of(0.4),
+                BarChart.of(List.of(BarChart.Bar.of(title,42))),Chart.line(data),Chart.pie(data),Chart.ring(data),
+                TreeList.of(List.of(TreeList.Entry.of("id",title,1,List.of())),Set.of(),"id",1,1),
+                Table.of(List.of(Table.Column.weighted(title,1)),List.of(Table.Row.of(title,List.of(title),1,true)),title),
+                Tooltip.of(title,title,Node.text(title)),new PixelArt<>(new int[][]{{1}},2,title),
+                Spinner.of(title),Skeleton.of(title,16),
                 Node.box(style,Node.row(4,new Node.Icon<>(new UiIcon.Item(Material.DIAMOND),16),Node.text(title))),
                 Node.box(style,new Node.Icon<>(new UiIcon.Item(Material.DIAMOND),8)),
                 Node.box(style,new Node.Icon<>(UiIcon.head(new UUID(0,1)),16)),

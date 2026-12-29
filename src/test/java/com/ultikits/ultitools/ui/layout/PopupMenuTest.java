@@ -62,7 +62,7 @@ class PopupMenuTest {
 
     @Test
     void trailingTooltipBlocksCardOnlyWithinItsBounds() {
-        var card = SelectCard.of(NAME, "card").trailing(new Tooltip<>(NAME, HINT, Node.text(CLOSE)));
+        var card = SelectCard.of(NAME, "card").trailing(Tooltip.of(NAME, HINT, Node.text(CLOSE)));
         var targets = hits(draw(card));
         assertEquals(0, targets.getFirst().actionId());
         assertEquals(new Rect(99, 4, 25, 8), targets.getLast().rect());
@@ -93,8 +93,8 @@ class PopupMenuTest {
 
     @Test
     void sideButtonsPaintOverCardAndRemainSeparatePlainActions() {
-        var left = Node.button(Text.plain("L"), "left");
-        var right = Node.button(Text.plain("R"), "right");
+        var left = Controls.button(Text.plain("L"), "left").style(ButtonPart.BODY,(b,v) -> b.width(0).padding(4));
+        var right = Controls.button(Text.plain("R"), "right").style(ButtonPart.BODY,(b,v) -> b.width(0).padding(4));
         var card = SelectCard.of(NAME, "card").leading(left).trailing(right);
         var drawing = Drawing.record(card, SCOPE, 162);
         var targets = hits(drawing);
@@ -142,7 +142,7 @@ class PopupMenuTest {
 
     @Test
     void tooltipAndDisabledCardKeepHintsWithoutActions() {
-        assertHintOnly(new Tooltip<>(NAME, HINT, Node.text(NAME)));
+        assertHintOnly(Tooltip.of(NAME, HINT, Node.text(NAME)));
         assertHintOnly(SelectCard.<String>of(NAME, null).hint(HINT));
     }
 
@@ -231,7 +231,7 @@ class PopupMenuTest {
             var closed = draw(menu(trigger, false, "open"));
             assertEquals(List.of("open"), closed.actions());
             var anchor = hits(closed).getFirst().rect();
-            var drawing = draw(Node.column(0, menu(trigger, true, "open"), Node.button(NAME, "behind")));
+            var drawing = draw(Node.column(0, menu(trigger, true, "open"), Controls.button(NAME, "behind")));
             var active = hits(drawing).stream().filter(h -> h.actionId() != null).toList();
             assertEquals(List.of("behind", "close", "zh", "en"),
                     active.stream().map(h -> drawing.actions().get(h.actionId())).toList());
@@ -284,7 +284,7 @@ class PopupMenuTest {
         var cards = draw(SelectCard.list(List.of(card)), 28);
         assertEquals(List.of(expected, expected), lines(cards));
         assertEquals(name, hits(cards).getFirst().name());
-        var tip = draw(new Tooltip<>(name, name, Node.text(name)), 20);
+        var tip = draw(Tooltip.of(name, name, Node.text(name)), 20);
         assertEquals(value, String.join("", lines(tip)));
         assertEquals(name, hits(tip).getFirst().hint());
         for (var trigger : PopupMenu.Trigger.values()) {

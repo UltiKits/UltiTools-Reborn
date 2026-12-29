@@ -154,10 +154,10 @@ class DatePickerTest {
 
     @Test void sixRowsAndFooterFitPanel() {
         Layout<String> page = Layout.<String>builder(Text.plain("Booking"))
-                .root(picker(FIRST, DayOfWeek.MONDAY)).footer(Node.button(Text.plain("Done"), "done")).build();
+                .root(picker(FIRST, DayOfWeek.MONDAY)).footer(Controls.button(Text.plain("Done"), "done")).build();
         var drawing = Drawing.layout(page, EN.locale(), EN.measure(), EN.resolve());
         assertTrue(drawing.actions().containsAll(List.of("pick 2024-09-30", "done")));
-        assertEquals(14 + 120 + 4 + 16, drawing.height());
+        assertEquals(14 + 120 + 4 + 14, drawing.height());
         assertEquals(119, hit(drawing, "pick 2024-09-30").rect().y());
         assertEquals(138, hit(drawing, "done").rect().y());
         inside(drawing, 288, 162);

@@ -16,8 +16,8 @@ import org.jetbrains.annotations.ApiStatus;
 /**
  * Immutable data chart for a layout. Module authors and connected external plugins use the same nodes.
  * <pre>{@code
- * var data = List.of(new Chart.Entry(Text.plain("Mon"), 12, 0x00877B),
- *                    new Chart.Entry(Text.plain("Tue"), 31, 0xF2A326));
+ * var data = List.of(Chart.Entry.of(Text.plain("Mon"), 12, 0x00877B),
+ *                    Chart.Entry.of(Text.plain("Tue"), 31, 0xF2A326));
  * Layout<Void> page = Layout.<Void>builder(Text.plain("Online")).root(Chart.line(data)).build();
  * }</pre>
  * Circular charts round cumulative angles to degrees. Hover regions approximate curves in
@@ -25,14 +25,22 @@ import org.jetbrains.annotations.ApiStatus;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> {
+public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Chart<A>> {
     /** A finite value with a label and a 24-bit RGB marker or slice color.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public record Entry(Text label, double value, int color) {
+    public static final class Entry {
+        private final Text label;
+        private final double value;
+        private final int color;
+
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Entry {
+        public static Entry of(Text label, double value, int color) {
+            return new Entry(label, value, color);
+        }
+
+        private Entry(Text label, double value, int color) {
             Objects.requireNonNull(label, "label");
             if (!Double.isFinite(value)) {
                 throw new IllegalArgumentException("Expected finite value for " + label + ", got " + value);
@@ -40,7 +48,19 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
             if ((color >>> 24) != 0) {
                 throw new IllegalArgumentException("Expected 24-bit RGB for " + label + ", got 0x" + Integer.toHexString(color));
             }
+            this.label = label;
+            this.value = value;
+            this.color = color;
         }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Text label() { return label; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public double value() { return value; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public int color() { return color; }
         private BigDecimal number() { return BigDecimal.valueOf(value); }
     }
 
@@ -51,6 +71,19 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
 
     private final int lineWidth;
     private final Integer innerDiameter;
+
+    private Chart(Chart<A> source, Edits<A, ChartPart, Chart.Entry> edits) {
+        super(edits);
+        kind = source.kind;
+        data = source.data;
+        total = source.total;
+        lineWidth = source.lineWidth;
+        innerDiameter = source.innerDiameter;
+    }
+
+    @Override protected Chart<A> copy(Edits<A, ChartPart, Chart.Entry> edits) {
+        return new Chart<>(this, edits);
+    }
 
     private Chart(Kind kind, List<Entry> entries) {
         this(kind, entries, 1, null);
@@ -96,7 +129,7 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
     public Chart<A> lineWidth(int pixels) {
         if (kind != Kind.LINE || pixels < 1 || pixels > Layout.CONTENT_HEIGHT)
             throw new IllegalArgumentException("Chart.lineWidth requires a line chart and 1.." + Layout.CONTENT_HEIGHT + " pixels");
-        return new Chart<>(kind, data, pixels, null);
+        return new Chart<A>(kind, data, pixels, null).copy(edits);
     }
 
     /** Returns a ring with a fixed hole diameter in pixels, smaller than the styled plot.
@@ -106,7 +139,7 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
     public Chart<A> innerDiameter(int pixels) {
         if (kind != Kind.RING || pixels < 0 || pixels >= Layout.CONTENT_HEIGHT)
             throw new IllegalArgumentException("Chart.innerDiameter requires a ring and 0.." + (Layout.CONTENT_HEIGHT - 1) + " pixels");
-        return new Chart<>(kind, data, 1, pixels);
+        return new Chart<A>(kind, data, 1, pixels).copy(edits);
     }
 
     private String figures(Entry entry) {
@@ -134,11 +167,11 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
             }
         }
         var state = state(index);
-        Node<A> child = parts.part(ChartPart.LABEL, state, true, Style.builder().fontSize(FontSize.SMALL).bold(false).build(),
+        var frame = parts.resolve(scope, ChartPart.LEGEND, state, Style.builder().fontSize(FontSize.SMALL).build());
+        Node<A> child = parts.part(ChartPart.LABEL, state, true, PartComponent.inherit(Style.builder().bold(false), frame).build(),
                 new Node.Label<>(visible, null, null, null, Node.Overflow.ELLIPSIS));
         if (legend) child = Node.row(0, marker(parts, state, marker), Node.fill(child));
-        child = parts.part(ChartPart.LEGEND, state, true, Style.builder().fontSize(FontSize.SMALL)
-                .build(), child);
+        child = parts.resolvedPart(ChartPart.LEGEND, state, true, frame, child);
         // When even the figures overflow, the engine supplies the original styled line on hover.
         if (visible != full || (legend && !clipped)) return hover(full, child);
         return child;
@@ -163,7 +196,7 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
     }
 
     private Style tint(BuildScope scope, PartComponent<A, ChartPart, ItemState<Entry>> parts, int i, boolean legend) {
-        return parts.resolve(scope, ChartPart.MARKER, state(i), Style.builder().marginRight(legend ? 3 : 0)
+        return parts.graphic(scope, ChartPart.MARKER, state(i), Style.builder().marginRight(legend ? 3 : 0)
                 .textColor(data.get(i).color()).build());
     }
 
@@ -186,7 +219,7 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
     /** Lists labels, original values and, for nonzero circular charts, percentages.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    @Override public Node<A> buildPlain(BuildScope scope) {
+    @Override protected Node<A> defaultPlain(BuildScope scope) {
         if (data.isEmpty()) return Node.text(Text.plain("—"));
         return Node.column(0, data.stream().map(e -> Node.<A>text(detail(scope, e))).toList());
     }
@@ -195,9 +228,9 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
      * @since 7.15.0 */
     @ApiStatus.Experimental
     @Override
-    public PartComponent<A, ChartPart, ItemState<Chart.Entry>> parts() {
+    protected PartComponent<A, ChartPart, ItemState<Chart.Entry>> defaults() {
         return PartComponent.<A, ChartPart, ItemState<Chart.Entry>>builder("Chart").repeated()
-                .plain(this::buildPlain).packed(this::packed).build();
+                .plain(this::defaultPlain).packed(this::packed).build();
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, ChartPart, ItemState<Chart.Entry>> parts) {
@@ -208,9 +241,13 @@ public final class Chart<A> implements DataComponent<A, ChartPart, Chart.Entry> 
         if (!line && total.signum() == 0) return compact(scope, parts);
         var defaults = line ? Style.builder().width(170).height(74).textColor(scope.theme().accent())
                 : Style.builder().width(64).height(64).fontSize(FontSize.SMALL).marginRight(6);
-        var style = parts.resolve(scope, ChartPart.PLOT, state(0), defaults.build());
+        var style = parts.graphic(scope, ChartPart.PLOT, state(0), defaults.build());
         if (!parts.customized(scope, ChartPart.class) && scope.width() < (line ? 170 : 96)) return compact(scope, parts);
         if (!line) return circle(scope, parts, style);
+        if (scope.width() >= style.width()) {
+            parts.unavailable(ChartPart.LEGEND, "the line plot has no legend. Use MARKER or PLOT");
+            parts.unavailable(ChartPart.LABEL, "the line plot has no labels. Use MARKER or PLOT");
+        }
         return linePlot(scope, parts, style);
     }
 

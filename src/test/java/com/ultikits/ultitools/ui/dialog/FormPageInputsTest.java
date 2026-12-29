@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.layout.BuildScope;
@@ -94,7 +95,7 @@ class FormPageInputsTest {
             for (var field : test.fields()) builder.input(field);
             var form = builder.build();
             var layout = FormPage.of(form,r -> 1).theme(Theme.LIGHT)
-                    .below("more",Node.button(title,2)).build();
+                    .below("more",Controls.button(title,2)).build();
             var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
             var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
             var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));

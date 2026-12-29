@@ -12,34 +12,67 @@ import org.jetbrains.annotations.ApiStatus;
  * Negative counts are rejected. Counts up to Long.MAX_VALUE retain exact labels,
  * with ratios computed before pixel scaling to avoid integer overflow.
  * Long names use ellipsis. The number must fit alongside the name.
- * Example: {@code new BarChart<String>(List.of(new BarChart.Bar(Text.plain("Oak"), 42)))}.
+ * Example: {@code BarChart.<String>of(List.of(BarChart.Bar.of(Text.plain("Oak"), 42)))}.
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChartPart, BarChart.Bar> {
-    /** @since 7.15.0 */
-    @ApiStatus.Experimental
-    public BarChart {
-        bars = List.copyOf(bars);
-        if (bars.isEmpty()) throw new IllegalArgumentException("BarChart requires data");
-    }
+public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.Bar, BarChart<A>> {
+    private final List<Bar> bars;
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public record Bar(Text label, long value) {
+    public static <A> BarChart<A> of(List<Bar> bars) {
+        return new BarChart<>(bars);
+    }
+
+    private BarChart(BarChart<A> source, Edits<A, BarChartPart, BarChart.Bar> edits) {
+        super(edits);
+        bars = source.bars;
+    }
+
+    @Override protected BarChart<A> copy(Edits<A, BarChartPart, BarChart.Bar> edits) {
+        return new BarChart<>(this, edits);
+    }
+
+    private BarChart(List<Bar> bars) {
+        this.bars = List.copyOf(bars);
+        if (this.bars.isEmpty()) throw new IllegalArgumentException("BarChart requires data");
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public List<Bar> bars() { return bars; }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class Bar {
+        private final Text label;
+        private final long value;
+
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Bar {
+        public static Bar of(Text label, long value) {
+            return new Bar(label, value);
+        }
+
+        private Bar(Text label, long value) {
             Objects.requireNonNull(label);
             if (value < 0) throw new IllegalArgumentException("BarChart requires nonnegative counts");
+            this.label = label;
+            this.value = value;
         }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Text label() { return label; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public long value() { return value; }
     }
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> parts() {
+    protected PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> defaults() {
         return PartComponent.<A, BarChartPart, ItemState<BarChart.Bar>>builder("BarChart").repeated()
-                .plain(this::buildPlain).packed(this::packed).build();
+                .plain(this::defaultPlain).packed(this::packed).build();
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> parts) {
@@ -49,7 +82,7 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChartPa
         for (Bar bar : bars) {
             Text number = Text.plain(Long.toString(bar.value));
             int reserved = scope.width(number, FontSize.BODY, false) + 4;
-            if (!parts.customized(scope, BarChartPart.class) && scope.width() - reserved < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
+            if (!parts.rearranges() && scope.width() - reserved < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
             var state = ItemState.builder(bar).row(rows.size()).build();
             rows.add((UiComponent<A>) local -> {
                 int available = local.width() - reserved;
@@ -61,7 +94,7 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChartPa
                 var value = parts.part(BarChartPart.VALUE, state, true, Style.builder().build(), Node.text(number));
                 nodes.put(BarChartPart.LABEL, label);
                 nodes.put(BarChartPart.VALUE, value);
-                var track = parts.resolve(local, BarChartPart.TRACK, state, Style.builder().width(local.width()).height(6)
+                var track = parts.graphic(local, BarChartPart.TRACK, state, Style.builder().width(local.width()).height(6)
                         .radius(2).fill(local.theme().border()).marginTop(2).build());
                 int pixels = ProgressBar.pixels((double) bar.value / max, track.width());
                 var layers = new ArrayList<Node.At<A>>();
@@ -69,7 +102,7 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChartPa
                 nodes.put(BarChartPart.TRACK, base);
                 layers.add(new Node.At<>(0, 0, base));
                 if (pixels > 0) {
-                    var barStyle = parts.resolve(local, BarChartPart.BAR, state, Style.builder().width(pixels).height(track.height())
+                    var barStyle = parts.graphic(local, BarChartPart.BAR, state, Style.builder().width(pixels).height(track.height())
                             .radius(Math.min(2, pixels / 2)).fill(local.theme().accent()).build());
                     if (barStyle.width() == pixels) barStyle = barStyle.toBuilder()
                             .width(Math.max(0, pixels - barStyle.marginLeft() - barStyle.marginRight())).build();
@@ -87,7 +120,7 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChartPa
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public Node<A> buildPlain(BuildScope scope) {
+    protected Node<A> defaultPlain(BuildScope scope) {
         return Node.column(1, bars.stream().map(bar ->
                 Node.<A>text(Text.literal(Component.empty().append(DataLabels.resolve(scope, bar.label))
                         .append(Component.text(": " + bar.value))))).toList());

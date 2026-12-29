@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.examples;
 
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.UiPage;
@@ -19,7 +20,7 @@ class LayoutExamplesTest {
     record Invite(String friend) implements Action {}
 
     @Test void subtypeListsComposeIntoSealedActionPages() {
-        var buttons = List.of("Sam", "Alex").stream().map(n -> Node.button(Text.plain(n), new Invite(n))).toList();
+        var buttons = List.of("Sam", "Alex").stream().map(n -> Controls.button(Text.plain(n), new Invite(n)).style(com.ultikits.ultitools.ui.layout.ButtonPart.BODY, (s,x) -> s.width(0))).toList();
         Node<Action> column = Node.column(4, buttons);
         Node<Action> row = Node.row(4, buttons);
         Node<Action> grid = Node.grid(2, 4, buttons);
@@ -45,7 +46,7 @@ class LayoutExamplesTest {
                 .view(names -> Layout.<Invite>builder(Text.plain("Friends"))
                         .root(Node.column(4, names.stream().map(name -> Node.row(6,
                                 Node.fill(Node.text(Text.plain(name))),
-                                Node.button(Text.plain("Invite " + name), new Invite(name)))).toList()))
+                                Controls.button(Text.plain("Invite " + name), new Invite(name)).style(com.ultikits.ultitools.ui.layout.ButtonPart.BODY, (s,x) -> s.width(0)))).toList()))
                         .theme(Theme.DARK).build())
                 .on((names, invite) -> UiPage.next(names.stream()
                         .filter(name -> !name.equals(invite.friend())).toList()));
@@ -63,7 +64,7 @@ class LayoutExamplesTest {
 
     @Test
     void nestedCardsPreserveTheActionType() {
-        var inner = new Card<>(2, Node.button(Text.plain("Invite Alex"), new Invite("Alex")));
+        var inner = new Card<>(2, Controls.button(Text.plain("Invite Alex"), new Invite("Alex")));
         var outer = new Card<>(4, inner);
         Layout<Invite> page = Layout.<Invite>builder(Text.plain("Team")).root(outer).build();
         var scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
