@@ -94,11 +94,27 @@ class LayoutRasterTest {
     }
 
     private BufferedImage render(List<DrawCommand> commands) {
-        var drawing = new Drawing<Integer>(commands,List.of(),162);
+        return render(commands,18,layout);
+    }
+
+    private BufferedImage render(List<DrawCommand> commands, int lines, Layout<Integer> model) {
+        var drawing = new Drawing<Integer>(commands,List.of(),lines*9);
+        var hits = LayoutHits.of(drawing,lines,null);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
-        var body = renderer.compile(layout,drawing,LayoutHits.of(drawing,18,null),scope,Component.text("X"),s -> { /* Size warnings are tested separately. */ }).body();
+        var result = renderer.compile(model,drawing,hits,scope,Component.text("X"),s -> { /* Size warnings are tested separately. */ });
+        assertEquals(300,result.width());
+        return raster(result.body(),hits.rows());
+    }
+
+    private BufferedImage raster(Component body, int rows) {
         var page = new BufferedImage(320,200,BufferedImage.TYPE_INT_RGB);
-        for (int row=0; row<18; row++) {
+        // FocusableTextWidget draws its 1px outline before drawing the centered text.
+        int height = rows*9+8;
+        rectangle(page,10,6,300,1,PAPER);
+        rectangle(page,10,6+height-1,300,1,PAPER);
+        rectangle(page,10,6,1,height,PAPER);
+        rectangle(page,309,6,1,height,PAPER);
+        for (int row=0; row<rows; row++) {
             int center = row==0 ? 136 : 146;
             int x = (160-center)*4;
             for (var child : body.children().get(2*row).children()) {
@@ -145,19 +161,41 @@ class LayoutRasterTest {
         return new Box(new Rect(x,y,w,h),color,null,0,false);
     }
 
-    @Test void panelOutlineCoversFocusWithRoundedCornersAndNoSeam() {
-        var page = render(List.of());
-        for (int y=0; y<170; y++) for (int x=0; x<300; x++) {
-            int edge = Math.min(y,169-y);
-            int side = Math.min(x,299-x);
-            boolean frame = switch (edge) {
-                case 0 -> side>=4;
-                case 1 -> side==2 || side==3;
-                case 2,3 -> side==1;
-                default -> side==0;
-            };
-            assertEquals(frame ? Theme.LIGHT.border() : Theme.LIGHT.background(),page.getRGB(x+10,y+6)&0xffffff);
+    @Test void panelOutlineCoversFocusWithTransparentCornersAndNoSeam() {
+        for (var theme : List.of(Theme.LIGHT,Theme.DARK)) {
+            var panel = Layout.<Integer>builder(layout.title()).root(layout.root()).theme(theme).build();
+            for (int n=1; n<=18; n++) {
+                // Real pages have at least two rows. Exercise the spare one-row mask separately.
+                BufferedImage image;
+                if (n==1) {
+                    var row = new LayoutRow(sprites,136,false);
+                    new LayoutRenderer(LayoutFonts.INSTANCE,sprites).plate(row,panel,n);
+                    image = raster(Component.empty().append(row.finish()),n);
+                } else image = render(List.of(),n,panel);
+                int height = n*9+8;
+                for (int y=0; y<height; y++) for (int x=0; x<320; x++) {
+                    int side = Math.min(x,319-x)-6;
+                    int edge = Math.min(y,height-1-y);
+                    int expected = panelPixel(theme,side,edge);
+                    int actual = image.getRGB(x,y+6)&0xffffff;
+                    if (expected != actual) fail("rows="+n+" at "+x+","+y+" expected "+expected+" got "+actual);
+                }
+            }
         }
+    }
+
+    private static int panelPixel(Theme theme, int side, int edge) {
+        int cut = switch (edge) { case 0 -> 4; case 1 -> 2; case 2,3 -> 1; default -> 0; };
+        if (side < cut) return 0;
+        if (edge == 0 || side == cut || edge == 1 && side == 3) return theme.border();
+        return theme.background();
+    }
+
+    @Test void fullKeepsTheSquareFocusCover() {
+        var full = Layout.<Integer>builder(layout.title()).root(layout.root()).appearance(Layout.Appearance.FULL).build();
+        var image = render(List.of(),18,full);
+        for (int y=6; y<176; y++) for (int x=0; x<320; x++)
+            assertEquals(x>=10 && x<310 ? Theme.LIGHT.background() : 0,image.getRGB(x,y)&0xffffff);
     }
 
     @Test void leaveCoversTheEntireNativeFillButKeepsTheHoverRim() {
@@ -277,6 +315,20 @@ class LayoutRasterTest {
                 int expected = distance<2 ? PAPER : distance<4 ? EDGE : INK;
                 int actual = page.getRGB(16+i,10+y-4+j)&0xffffff;
                 if (expected!=actual) fail("trial "+trial+" at "+i+","+j+" in "+commands);
+            }
+        }
+    }
+
+    @Test void everyRoundedOutlineContainsItsEntireFourConnectedBoundary() {
+        for (int radius=1; radius<=12; radius++) {
+            var page = render(List.of(new Box(new Rect(0,0,60,40),PAPER,EDGE,radius,false)));
+            for (int y=0; y<40; y++) for (int x=0; x<60; x++) {
+                int depth = Math.min(y,39-y);
+                int d = Math.min(x,59-x);
+                int pad = LayoutPaint.pad(radius,depth);
+                if (d<pad) continue;
+                boolean edge = depth==0 || d==pad || d<LayoutPaint.pad(radius,depth-1);
+                assertEquals(edge ? EDGE : PAPER,page.getRGB(16+x,10+y)&0xffffff,radius+" at "+x+","+y);
             }
         }
     }

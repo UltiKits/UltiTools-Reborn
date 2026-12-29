@@ -41,14 +41,21 @@ public final class LayoutRenderer {
     @ApiStatus.Internal
     public static final class Failure extends IllegalStateException {
         private static final long serialVersionUID = 1L;
-        Failure(String message) { super(message); }
+        private final String kind;
+        Failure(String kind, String message) {
+            super(message);
+            this.kind = kind;
+        }
+        public String kind() { return kind; }
     }
 
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         shift = hits.shift();
         int count = hits.rows();
-        if (count > 18) throw new Failure("Layout exceeds 18 rows");
+        if (count > 18 && shift>=9) throw new Failure("top",
+                "A short top target cannot extend to 8 pixels without overlapping another region.");
+        if (count > 18) throw new Failure("rows","Layout exceeds 18 rows");
         rows = new LayoutRow[count];
         // A centered narrow line can reach the focus outline. Keep a full-width line for reflow.
         Arrays.setAll(rows, i -> new LayoutRow(sprites,i == 0 ? 136 : 146,false));
@@ -60,23 +67,17 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
-        rows[0].kind = "plate";
-        var plate = sprites.tile("plate/"+count,0);
-        for (int x : new int[]{-150,0})
-            rows[0].put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
-        if (layout.appearance()==Layout.Appearance.PANEL) {
-            for (int x : new int[]{-150,0}) {
-                var edge = sprites.tile((x<0 ? "left/" : "right/")+count,0);
-                rows[0].put(x*4,glyph(edge).color(TextColor.color(layout.theme().border())),edge.advance4());
-            }
-        }
+        plate(rows[0],layout,count);
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
         var commands = drawing.commands();
         for (int i=0; i<commands.size(); i++)
             layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,errors);
         paint.flush();
-        if (errors.length()>0) warn.accept("Icon alignment: "+errors);
+        if (errors.length()>0) warn.accept("Icon alignment: "+errors
+                + ". Space the centers of player heads and 8-pixel icons vertically in multiples of 9 pixels."
+                + " Leave 8 pixels free below the content for alignment."
+                + " At any spacing, 16-pixel item sprites stay within 1 pixel of the requested position.");
         var body = Component.text();
         for (int i=0; i<count; i++) {
             if (i>0) body.appendNewline();
@@ -97,11 +98,29 @@ public final class LayoutRenderer {
         if (bytes > 160 * 1024) {
             String largest = Collections.max(totals.entrySet(),Map.Entry.comparingByValue()).getKey();
             String detail = "Layout size " + bytes + " bytes, largest category " + largest;
-            if (bytes > 262144) throw new Failure(detail);
+            if (bytes > 262144) throw new Failure("size",detail);
             warn.accept(detail + ". Above 256 KiB the page falls back to a plain dialog.");
         }
         var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
+    }
+
+    void plate(LayoutRow row, Layout<?> layout, int count) {
+        row.kind = "plate";
+        // The 300px focus rectangle fits inside the 308px panel even on its shortest scanline.
+        // Overlap the rounded halves by 8px so their inner cutouts never expose the center.
+        boolean panel = layout.appearance()==Layout.Appearance.PANEL;
+        var plate = sprites.tile(panel ? "plate/"+count : "full/plate",0);
+        int half = panel ? 154 : 150;
+        int[] offsets = {-half,half-plate.width()};
+        for (int x : offsets)
+            row.put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
+        if (panel) {
+            for (int x : offsets) {
+                var edge = sprites.tile((x == -half ? "left/" : "right/")+count,0);
+                row.put(x*4,glyph(edge).color(TextColor.color(layout.theme().border())),edge.advance4());
+            }
+        }
     }
 
     private void layer(LayoutPaint paint, DrawCommand command, List<DrawCommand> later, BuildScope scope, StringJoiner errors) {
@@ -121,7 +140,7 @@ public final class LayoutRenderer {
             }
             case Sprite s -> sprite(paint,s);
             case Image image -> paint.box(new Box(image.rect(),scope.theme().surface(),scope.theme().border(),0,false));
-            case NativeControl ignored -> throw new Failure("NativeControl needs a form page");
+            case NativeControl ignored -> throw new Failure("control","NativeControl needs a form page");
         }
     }
 
@@ -213,7 +232,14 @@ public final class LayoutRenderer {
     private void sprite(LayoutPaint paintOrder, Sprite s) {
         int y = s.rect().y()+shift;
         String id = !animations && s.id().startsWith("motion/") ? s.id()+"/static" : s.id();
-        var paint = sprites.paint(id,y%9);
+        LayoutSprites.Paint paint;
+        try {
+            paint = sprites.paint(id,y%9);
+        } catch (IllegalArgumentException unavailable) {
+            String name = id.substring(0,Math.min(id.length(),96)).replaceAll("[^a-zA-Z0-9_./:-]","?");
+            if (!sprites.known(id)) throw new Failure("sprite","Unknown sprite " + name);
+            throw new Failure("offset","Sprite " + name + " does not support offset " + y%9);
+        }
         Component image = switch (paint) {
             case LayoutSprites.Tile tile -> glyph(tile);
             case LayoutSprites.ObjectTile obj -> Component.object(ObjectContents.sprite(obj.atlas(),obj.sprite()));
