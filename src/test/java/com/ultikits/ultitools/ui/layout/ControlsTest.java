@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.layout;
 
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Layout;
 import java.util.List;
 import java.util.Locale;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -11,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ControlsTest {
     private static final Text NAME = Text.plain("数量 Count");
     private static final List<Text> ITEMS = List.of(Text.plain("Home"), Text.plain("中文".repeat(100)));
-    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 180, Locale.ENGLISH,
+    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
             (line, size, bold) -> line.codePointCount(0, line.length()) * 6,
             text -> text instanceof Text.Translated t ? t.key().path().substring(3) : PlainTextComponentSerializer.plainText().serialize(((Text.Literal) text).component()));
 
@@ -73,7 +74,8 @@ class ControlsTest {
                 Integer.MIN_VALUE, Integer.MAX_VALUE, true, n -> fail()).build(SCOPE));
         var narrow = new BuildScope(Theme.DARK, 4, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
         for (var c : controls(true)) {
-            assertThrows(IllegalArgumentException.class, () -> c.build(narrow));
+            assertThrows(IllegalArgumentException.class, () -> Drawing.record(c, narrow, Layout.CONTENT_HEIGHT));
+            assertThrows(IllegalArgumentException.class, () -> c.buildPlain(narrow));
         }
     }
 
@@ -92,24 +94,73 @@ class ControlsTest {
         }
     }
 
+    @Test
+    void bothLanguagesFitTogetherAndLongNamesSurviveEllipsis() {
+        for (var locale : List.of(Locale.CHINA, Locale.ENGLISH)) {
+            boolean zh = locale.equals(Locale.CHINA);
+            String title = zh ? "数量" : "Quantity";
+            BuildScope scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, locale, SCOPE.measure(),
+                    text -> text instanceof Text.Translated t ? translated(t.key().path(), zh)
+                            : SCOPE.resolve().apply(text));
+            for (var name : List.of(title, title.repeat(120))) {
+                Text text = Text.plain(name);
+                var names = List.of(Text.plain(zh ? "首页" : "Home"), text);
+                List<UiComponent<Integer>> all = List.of(Controls.tabs(names, 0, true, n -> n),
+                        Controls.pages(1, 2, true, n -> n),
+                        Controls.stepper(text, 1, 1, 5, true, n -> n),
+                        Controls.quantityBar(text, 1, 1, 5, true, n -> n),
+                        Controls.toggle(text, true, true, b -> 6),
+                        Controls.checkbox(text, false, true, b -> 7),
+                        Controls.radio(names, 0, true, n -> 8));
+                var packed = draw(Node.column(2, all), scope);
+                var plain = draw(Node.column(2, all.stream().map(c -> c.buildPlain(scope)).toList()), scope);
+                assertEquals(List.of(1, 2, 2, 2, 3, 4, 5, 6, 7, 8), packed.actions());
+                assertEquals(packed.actions(), plain.actions());
+                for (var drawing : List.of(packed, plain)) {
+                    var lines = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                            .map(DrawCommand.Line.class::cast).map(DrawCommand.Line::text).toList();
+                    assertTrue(lines.stream().anyMatch(line -> line.contains(title)));
+                    assertEquals(name.length() > 100, lines.stream().anyMatch(line -> line.endsWith("…")));
+                    assertTrue(drawing.commands().stream().anyMatch(command ->
+                            command instanceof DrawCommand.Hit hit && hit.name().equals(text)));
+                }
+            }
+        }
+    }
+
+    private static String translated(String path, boolean zh) {
+        return switch (path) {
+            case "ui.page" -> zh ? "页" : "Page";
+            case "ui.switch_on" -> zh ? "开" : "On";
+            case "ui.selected" -> zh ? "已选" : "Selected";
+            case "ui.unselected" -> zh ? "未选" : "Unselected";
+            default -> throw new AssertionError(path);
+        };
+    }
+
     private static <A> Drawing<A> draw(Node<A> control) {
-        Drawing<A> drawing = Drawing.record(control, SCOPE, 162);
+        return draw(control, SCOPE);
+    }
+
+    private static <A> Drawing<A> draw(Node<A> control, BuildScope scope) {
+        Drawing<A> drawing = Drawing.record(control, scope, Layout.CONTENT_HEIGHT);
+        assertTrue(drawing.height() <= Layout.CONTENT_HEIGHT);
         assertFalse(drawing.commands().isEmpty());
         int hits = 0;
         for (var command : drawing.commands()) {
             Rect rect = switch (command) {
                 case DrawCommand.Box b -> b.rect();
                 case DrawCommand.Line l -> new Rect(l.x(), l.y(),
-                        SCOPE.measure().width(l.text(), l.size(), l.bold()), l.size().pixels());
+                        scope.measure().width(l.text(), l.size(), l.bold()), l.size().pixels());
                 case DrawCommand.Hit h -> {
-                    assertFalse(SCOPE.resolve().apply(h.name()).isBlank());
+                    assertFalse(scope.resolve().apply(h.name()).isBlank());
                     assertEquals(hits++, h.actionId());
                     yield h.rect();
                 }
                 default -> throw new AssertionError(command);
             };
             assertTrue(rect.x() >= 0 && rect.y() >= 0 && rect.width() > 0 && rect.height() > 0
-                    && rect.x() + rect.width() <= SCOPE.width() && rect.y() + rect.height() <= 162, rect::toString);
+                    && rect.x() + rect.width() <= scope.width() && rect.y() + rect.height() <= drawing.height(), rect::toString);
         }
         assertEquals(drawing.actions().size(), hits);
         return drawing;

@@ -125,17 +125,19 @@ public final class Controls {
                 boolean current = i == selected;
                 boolean active = enabled && !current;
                 String title = resolve(scope, names.get(i));
-                String prefix = current ? "> " : "";
-                if (radio) {
-                    prefix = plain ? status(scope, current) + " " : (current ? "(*) " : "( ) ");
-                }
-                Text caption = Text.plain(prefix + title);
+                Text caption = Text.plain(choicePrefix(scope, radio, current, plain) + title);
                 Node<A> item = cell(scope, plain, enabled, current, caption);
                 Node<A> choice = link(caption, active ? action.apply(i) : null, active, item);
                 items.add(radio ? choice : Node.fill(choice));
             }
             return radio ? Node.column(2, items) : Node.row(2, items);
         };
+    }
+
+    private static String choicePrefix(BuildScope scope, boolean radio, boolean current, boolean plain) {
+        if (!radio) { return current ? "> " : ""; }
+        if (plain) { return status(scope, current) + " "; }
+        return current ? "(*) " : "( ) ";
     }
 
     private static <A> View<A> adjust(Text name, int value, int min, int max,
@@ -150,16 +152,25 @@ public final class Controls {
             requireWidth(scope, 22L + scope.width(left, FontSize.BODY, false)
                     + scope.width(right, FontSize.BODY, false) + scope.width(center, FontSize.BODY, false),
                     pages ? "pages" : "stepper");
-            boolean back = enabled && value > min;
-            boolean next = enabled && value < max;
             Node<A> row = Node.row(4,
-                    link(Text.plain(title + " " + ((long) value - 1)), back ? action.apply(value - 1) : null,
-                            back, cell(scope, plain, back, false, left)),
+                    step(scope, plain, title, left, enabled && value > min, value - 1, action),
                     label(center, enabled ? scope.theme().text() : scope.theme().muted()),
-                    link(Text.plain(title + " " + ((long) value + 1)), next ? action.apply(value + 1) : null,
-                            next, cell(scope, plain, next, false, right)));
+                    step(scope, plain, title, right, enabled && value < max, value + 1, action));
             return pages ? row : Node.column(2, label(name, scope.theme().text()), row);
         };
+    }
+
+    private static <A> Node<A> step(BuildScope scope, boolean plain, String title, Text symbol,
+                                     boolean active, int destination, IntFunction<A> action) {
+        Node<A> button = cell(scope, plain, active, false, symbol);
+        if (!active) { return button; }
+        return link(Text.plain(title + " " + destination), action.apply(destination), true, button);
+    }
+
+    private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {
+        if (toggle) { return resolve(scope, message(value ? "switch_on" : "switch_off")); }
+        if (plain) { return status(scope, value); }
+        return value ? "[x]" : "[ ]";
     }
 
     private static <A> View<A> binary(Text name, boolean value, boolean enabled,
@@ -168,8 +179,7 @@ public final class Controls {
             requireWidth(scope, 36, toggle ? "toggle" : "checkbox");
             Theme theme = scope.theme();
             String title = resolve(scope, name);
-            String state = toggle ? resolve(scope, message(value ? "switch_on" : "switch_off"))
-                    : plain ? status(scope, value) : (value ? "[x]" : "[ ]");
+            String state = binaryState(scope, toggle, value, plain);
             Text caption = Text.plain(state + " " + title);
             int ink = enabled ? theme.text() : theme.muted();
             Node<A> content;
