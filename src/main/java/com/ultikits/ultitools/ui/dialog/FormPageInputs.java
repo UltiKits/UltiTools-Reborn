@@ -147,8 +147,9 @@ final class FormPageInputs {
             skin.face();
             var part = field instanceof DialogModel.Toggle ? FormPart.TOGGLE : FormPart.CHOICE;
             var display = PaperDialogPresenter.label(option.display(),option.detail());
-            Text text = part == FormPart.TOGGLE ? Text.of(MessageKey.of("ultitools",
-                    option.id().equals("true") ? "ui.toggle_on" : "ui.toggle_off")) : Text.literal(display);
+            Text text = part == FormPart.TOGGLE ? Text.of(option.id().equals("true")
+                    ? MessageKey.of("ultitools", "ui.toggle_on")
+                    : MessageKey.of("ultitools", "ui.toggle_off")) : Text.literal(display);
             var face = root.face(scope.withSize(WIDTH,20),index,part,result.size(),
                     Node.row(4,caption.content(),Node.flexible(Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS))));
             if (face != null) {
