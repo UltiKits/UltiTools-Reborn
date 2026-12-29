@@ -284,7 +284,7 @@ dialog-panel:
   # secondary #A8B4C6 — summary / 摘要
   # detail #9EAABC — right-hand button detail / 按钮右侧小字
   # button #262C38 — regular button background / 常规按钮底
-  # danger-button #3A222A — danger button background / 危险按钮底
+  # danger-button #3A222A — danger button background only, never a card / 仅危险按钮底，不影响卡片
   # default #5C708C — default stripe / 默认色条
   # primary #4A86FF — primary stripe / 主操作色条
   # success #34BE78 — success stripe / 成功色条

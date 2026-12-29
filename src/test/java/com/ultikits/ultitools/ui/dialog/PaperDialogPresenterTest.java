@@ -99,7 +99,7 @@ class PaperDialogPresenterTest {
         var pick = new DialogModel.Button(title, null, new ButtonRole.Pick(0), Tone.DEFAULT, null, detail);
         var exit = new DialogModel.Button(title, null, new ButtonRole.Cancel(), Tone.DEFAULT, null, null);
         var model = new DialogModel(title, List.of(), List.of(), List.of(pick), exit, DialogModel.Kind.MULTI_ACTION,
-                false, null, summary, status, columns);
+                false, null, summary, status, columns, null);
         var provider = mock(DialogInstancesProvider.class);
         var base = mock(DialogBase.Builder.class, RETURNS_SELF);
         var button = mock(ActionButton.Builder.class, RETURNS_SELF);

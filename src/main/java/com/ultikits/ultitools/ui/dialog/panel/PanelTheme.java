@@ -13,7 +13,7 @@ public record PanelTheme(Map<String, TextColor> colors, Theme components) {
     private record Channel(String key, String alias, ToIntFunction<Theme> get, ObjIntConsumer<Theme.Builder> set) {}
     private static final List<Channel> CHANNELS = List.of(
             new Channel("panel", null, Theme::background, Theme.Builder::background),
-            new Channel("button", "danger-button", Theme::surface, Theme.Builder::surface),
+            new Channel("button", null, Theme::surface, Theme.Builder::surface),
             new Channel("border", "default", Theme::border, Theme.Builder::border),
             new Channel("text", null, Theme::text, Theme.Builder::text),
             new Channel("secondary", "detail", Theme::muted, Theme.Builder::muted),
@@ -49,6 +49,7 @@ public record PanelTheme(Map<String, TextColor> colors, Theme components) {
             palette.put(channel.key, color);
             if (channel.alias != null) palette.put(channel.alias, color);
         }
+        palette.put("danger-button", palette.get("button"));
         return new PanelTheme(palette, theme);
     }
 
@@ -83,7 +84,18 @@ public record PanelTheme(Map<String, TextColor> colors, Theme components) {
                     warning.accept("Low contrast between " + foreground + " and " + background);
             }
         }
-        return new PanelTheme(result, components(overrides));
+        var theme = components(overrides);
+        if (!overrides.isEmpty()) checkComponentContrast(from(theme).colors(), warning);
+        return new PanelTheme(result, theme);
+    }
+
+    private static void checkComponentContrast(Map<String, TextColor> palette, Consumer<String> warning) {
+        for (String background : List.of("panel", "button")) {
+            for (String foreground : List.of("text", "secondary", "primary", "success", "warning", "danger", "info")) {
+                if (contrast(palette.get(foreground), palette.get(background), false) < 3)
+                    warning.accept("Low contrast on component page between " + foreground + " and " + background);
+            }
+        }
     }
 
     private static double contrast(TextColor foreground, TextColor background, boolean translucent) {

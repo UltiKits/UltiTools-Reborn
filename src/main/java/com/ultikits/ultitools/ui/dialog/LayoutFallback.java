@@ -6,6 +6,7 @@ import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.layout.UiComponent;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +22,7 @@ public final class LayoutFallback<A> {
     private static final int PREVIOUS = -1;
     private static final int NEXT = -2;
     private static final int CLOSE = -3;
+    private final Theme declaredTheme;
     private final List<Entry<A>> entries = new ArrayList<>();
     private final List<Choice<Selection<A>>> pages = new ArrayList<>();
 
@@ -38,6 +40,7 @@ public final class LayoutFallback<A> {
     private record Entry<A>(Text text, A action, Text hint, String key) {}
 
     private LayoutFallback(Layout<A> layout, BuildScope scope, UiPage.Labels labels) {
+        declaredTheme = layout.explicitTheme();
         path.add("root");
         visit(layout.root(), scope);
         if (layout.footer() != null) {
@@ -155,6 +158,6 @@ public final class LayoutFallback<A> {
                 case CLOSE -> callbacks.closed(CloseReason.PLAYER);
                 default -> answer.accept(selected.action());
             }
-        }, callbacks, null, labels);
+        }, callbacks, null, labels, declaredTheme == null ? backend.defaultTheme() : declaredTheme);
     }
 }

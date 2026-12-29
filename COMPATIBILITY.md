@@ -1126,7 +1126,7 @@ palette selected at display time. A color set directly on text still wins.
 | Theme color | Dialog key | Additional dialog key |
 |---|---|---|
 | `background` | `panel` | |
-| `surface` | `button` | `danger-button` |
+| `surface` | `button` | |
 | `border` | `border` | `default` |
 | `text` | `text` | |
 | `muted` | `secondary` | `detail` |
@@ -1140,7 +1140,15 @@ An explicit or inherited theme feeds both keys in each row. When reading configu
 for a component page, the additional key applies only if the main key is missing or
 invalid. A standalone dialog keeps both keys independent. Its six tone colors control
 the left stripes, while `danger-button` and `danger-status` control the destructive
-button background and confirmation status.
+button background and confirmation status. A configured `danger-button` never sets
+card backgrounds. An explicit or inherited theme supplies `surface` to both button
+backgrounds. If component text contrast falls below 3:1, the warning identifies
+the foreground and the panel or button background. The configured colors still apply.
+
+On a themed panel with native controls, uncolored body lines, summary, status,
+text labels and toggle labels take the theme text color. Sliders and single-choice
+labels retain the client's default ink on dark buttons. Automatic choice pages
+for layouts that cannot be painted retain the layout's theme.
 
 Only recognized Java 26.3 clients qualify. A translating proxy can hide an older protocol
 behind 777, which can misalign the panel. Choose `"off"` on such networks. Module authors

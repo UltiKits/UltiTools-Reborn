@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui;
 import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -676,6 +677,7 @@ class UiPageTest implements DialogPresenter {
         }).onAsync((n, answer) -> n == 0 ? pending : CompletableFuture.completedFuture(UiPage.next(n + 1)))
                 .show(ui, player);
         tick();
+        assertThat(models.getFirst().theme()).isSameAs(Theme.DARK);
         click(new ButtonRole.Pick(0));
         fixture.advanceTicks(24);
         assertThat(models.getLast().theme()).isSameAs(Theme.DARK);
@@ -702,7 +704,7 @@ class UiPageTest implements DialogPresenter {
     @Test void directFormPageValidatesAndMapsThePlainSubmit() {
         var name = TextInput.builder("name", Text.plain("Name")).build();
         var form = Form.builder(Text.plain("Visit")).input(name).required(name, Text.plain("Required")).build();
-        var layout = com.ultikits.ultitools.ui.layout.FormPage.of(form, r -> "Hello " + r.get(name)).build();
+        var layout = FormPage.of(form, r -> "Hello " + r.get(name)).build();
         var session = ui.show(player, layout);
         tick();
         assertThat(session.wasShown()).isTrue();

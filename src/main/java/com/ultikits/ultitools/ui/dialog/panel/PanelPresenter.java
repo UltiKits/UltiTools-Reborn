@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -18,8 +19,25 @@ public final class PanelPresenter {
     public @Nullable String tryShow(Player player, DialogModel model, DialogTicket ticket) {
         var result = layout.layout(model);
         if (result.reason() != null) return result.reason();
-        if (result.nativeTitle() != null) paper.showNative(player, model, ticket, result.nativeTitle());
+        if (result.nativeTitle() != null) paper.showNative(player, nativeText(model), ticket, result.nativeTitle());
         else paper.showPanel(player, result.page(), ticket);
         return null;
+    }
+
+    private static DialogModel nativeText(DialogModel model) {
+        if (model.theme() == null) return model;
+        var ink = TextColor.color(model.theme().text());
+        var body = model.body().stream().map(line -> line.colorIfAbsent(ink)).toList();
+        var inputs = model.inputs().stream().<DialogModel.Input>map(field -> switch (field) {
+            case DialogModel.Text t -> new DialogModel.Text(t.key(), t.label().colorIfAbsent(ink),
+                    t.initial(), t.maxLength(), t.maxLines(), t.panelWidth());
+            case DialogModel.Toggle t -> new DialogModel.Toggle(t.key(), t.label().colorIfAbsent(ink), t.initial());
+            // The client paints these labels on dark buttons, outside the themed plate.
+            case DialogModel.Single s -> s;
+            case DialogModel.Range r -> r;
+        }).toList();
+        return new DialogModel(model.title(), body, inputs, model.buttons(), model.exit(), model.kind(),
+                model.escapeCloses(), model.icon(), model.summary() == null ? null : model.summary().colorIfAbsent(ink),
+                model.status() == null ? null : model.status().colorIfAbsent(ink), model.columns(), model.theme());
     }
 }
