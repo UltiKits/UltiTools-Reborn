@@ -37,14 +37,15 @@ public record BarChart<A>(List<Bar> bars) implements UiComponent<A> {
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     public Node<A> build(BuildScope scope) {
+        int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.BODY, false));
         long max = Math.max(1, bars.stream().mapToLong(Bar::value).max().orElseThrow());
         List<Node<A>> rows = new ArrayList<>();
         for (Bar bar : bars) {
             Text number = Text.plain(Long.toString(bar.value));
             int available = scope.width() - scope.width(number, FontSize.BODY, false) - 4;
-            if (available < 8) throw new IllegalArgumentException("BarChart too narrow for label and value");
+            if (available < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
             Node<A> label = Node.box(Style.builder().width(available).build(),
-                    new Node.Label<>(bar.label, FontSize.BODY, null, false, Node.Overflow.ELLIPSIS));
+                    new Node.Label<>(DataLabels.singleLine(scope, bar.label), FontSize.BODY, null, false, Node.Overflow.ELLIPSIS));
             rows.add(Node.column(2, Node.row(4, label, Node.text(number)), new ProgressBar<>((double) bar.value / max)));
         }
         return Node.column(4, rows);
@@ -54,6 +55,6 @@ public record BarChart<A>(List<Bar> bars) implements UiComponent<A> {
     @Override @ApiStatus.Experimental
     public Node<A> buildPlain(BuildScope scope) {
         return Node.column(1, bars.stream().map(bar ->
-                Node.<A>text(Text.plain(scope.resolve().apply(bar.label) + ": " + bar.value))).toList());
+                Node.<A>text(Text.plain(DataLabels.resolve(scope, bar.label) + ": " + bar.value))).toList());
     }
 }

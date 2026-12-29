@@ -20,7 +20,8 @@ public record StepBar<A>(List<Text> steps, int current) implements UiComponent<A
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     public Node<A> build(BuildScope scope) {
-        if (scope.width() / steps.size() < 8) throw new IllegalArgumentException("StepBar too narrow");
+        int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.SMALL, true));
+        if (scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
         List<Node<A>> items = new ArrayList<>();
         Theme t = scope.theme();
         int remaining = scope.width();
@@ -29,7 +30,7 @@ public record StepBar<A>(List<Text> steps, int current) implements UiComponent<A
             remaining -= width;
             int color = i < current ? t.success() : i == current ? t.accent() : t.muted();
             Node<A> track = Node.box(Style.builder().fill(color).radius(1).build(), new Node.Space<>(width - 2, 3));
-            Node<A> label = new Node.Label<>(steps.get(i), FontSize.SMALL, color, i == current, Node.Overflow.ELLIPSIS);
+            Node<A> label = new Node.Label<>(DataLabels.singleLine(scope, steps.get(i)), FontSize.SMALL, color, i == current, Node.Overflow.ELLIPSIS);
             items.add(Node.box(Style.builder().width(width).build(), Node.column(2, track, label)));
         }
         return Node.row(0, items);
@@ -41,7 +42,7 @@ public record StepBar<A>(List<Text> steps, int current) implements UiComponent<A
         List<Node<A>> items = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) {
             String mark = i < current ? "[x] " : i == current ? "> " : "[ ] ";
-            items.add(Node.text(Text.plain(mark + scope.resolve().apply(steps.get(i)))));
+            items.add(Node.text(Text.plain(mark + DataLabels.resolve(scope, steps.get(i)))));
         }
         return Node.column(1, items);
     }

@@ -176,4 +176,61 @@ class DataComponentsTest {
         assertEquals(List.of(1, 201), data.children().stream().map(row ->
                 ProgressBar.pixels(((ProgressBar<?>) ((Node.Flow<?>) row).children().getLast()).fraction(), 201)).toList());
     }
+
+    // Quarter-pixel advances from dialog-assets/widths.bin (ff0ff3db0), planes 4 and 5.
+    private BuildScope fontScope(int width) {
+        return new BuildScope(THEME, width, Locale.ENGLISH, (line, size, bold) -> {
+            int quarters = line.chars().map(c -> switch (c) {
+                case '超', '长' -> size == FontSize.SMALL ? 28 : 32;
+                case '…' -> size == FontSize.SMALL ? 28 : 33;
+                case '0', '1' -> size == FontSize.SMALL ? 16 : 18;
+                default -> throw new AssertionError(c);
+            }).sum();
+            return Math.ceilDiv(quarters + (bold ? 4 * line.length() : 0), 4);
+        }, scope(width).resolve());
+    }
+
+    @Test void minimumColumnsFitBoldEllipsisAndTwoDigits() {
+        var table = new Table<>(List.of(Table.Column.fixed(LONG, 16), Table.Column.weighted(LONG, 1)),
+                List.of(new Table.Row<>(NAME, List.of(LONG, Text.plain("10")), null, true)), LONG);
+        var labels = lines(Drawing.record(table, fontScope(32), 25));
+        assertEquals(List.of("…", "…", "…", "10"), labels.stream().map(DrawCommand.Line::text).toList());
+        assertTrue(labels.stream().allMatch(DrawCommand.Line::bold));
+        assertThrows(IllegalArgumentException.class, () -> Table.Column.fixed(NAME, 15));
+        assertThrows(IllegalArgumentException.class, () -> table.build(fontScope(31)));
+    }
+
+    @Test void minimumLabelWidthsFitDialogEllipsis() {
+        var steps = new StepBar<>(List.of(LONG), 0);
+        assertEquals("…", lines(Drawing.record(steps, fontScope(8), 12)).getFirst().text());
+        var chart = new BarChart<>(List.of(new BarChart.Bar(LONG, 1)));
+        assertEquals("…", lines(Drawing.record(chart, fontScope(18), 16)).getFirst().text());
+        assertThrows(IllegalArgumentException.class, () -> chart.build(fontScope(17)));
+    }
+
+    @Test void lineBreaksStayInsideOneRow() {
+        Text label = Text.plain("A\r\nB\nC");
+        var table = new Table<>(List.of(Table.Column.fixed(label, 40)),
+                List.of(new Table.Row<>(NAME, List.of(label), null, false)), label);
+        var steps = new StepBar<>(List.of(label), 0);
+        var chart = new BarChart<>(List.of(new BarChart.Bar(label, 1)));
+        assertEquals(List.of("A B C", "A B C"), lines(draw(table, 40, 25)).stream().map(DrawCommand.Line::text).toList());
+        assertEquals("A B C", lines(draw(steps, 40, 12)).getFirst().text());
+        assertEquals("A B C", lines(draw(chart, 40, 16)).getFirst().text());
+        assertEquals("A B C", literal(((Node.Flow<?>) table.buildPlain(scope(40))).children().getLast()));
+    }
+
+    @Test void partialProgressNeverClaimsCompletion() {
+        assertEquals(List.of(100), fills(new ProgressBar<>(.999), 101));
+        assertEquals(List.of(1), fills(new ProgressBar<>(.999), 1));
+    }
+
+    @Test void plainPercentagesAreShortAndPreserveEndpoints() {
+        var s = scope(101);
+        assertEquals("0%", literal(new ProgressBar<>(0).buildPlain(s)));
+        assertEquals("33.33%", literal(new ProgressBar<>(1d / 3).buildPlain(s)));
+        assertEquals("30%", literal(new ProgressBar<>(.1 + .2).buildPlain(s)));
+        assertEquals("<0.01%", literal(new ProgressBar<>(Double.MIN_VALUE).buildPlain(s)));
+        assertEquals(">99.99%", literal(new ProgressBar<>(Math.nextDown(1d)).buildPlain(s)));
+    }
 }

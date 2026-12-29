@@ -9,7 +9,9 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Fixed columns retain their widths. Weighted columns share all remaining pixels.
- * Cells use one line with ellipsis and require at least eight pixels including padding.
+ * Each column needs at least 16 pixels including padding. Line breaks become spaces.
+ * Long cells end with an ellipsis. Allow 12 pixels for the header and 13 per data row.
+ * Paginate larger tables. A PANEL with a one-line title and no other content fits ten rows.
  * Plain views preserve full values and mark selected rows with an asterisk.
  * <pre>{@code
  * new Table<String>(List.of(Table.Column.weighted(Text.plain("Port"), 1)),
@@ -20,6 +22,8 @@ import org.jetbrains.annotations.Nullable;
  */
 @ApiStatus.Experimental
 public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) implements UiComponent<A> {
+    private static final int MIN_WIDTH = 16;
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public Table {
@@ -40,8 +44,8 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         @ApiStatus.Experimental
         public Column {
             Objects.requireNonNull(header);
-            if (!(pixels >= 8 && weight == 0 || pixels == 0 && weight > 0)) {
-                throw new IllegalArgumentException("Table column needs a width >= 8 or a positive weight");
+            if (!(pixels >= MIN_WIDTH && weight == 0 || pixels == 0 && weight > 0)) {
+                throw new IllegalArgumentException("Table column needs a width >= 16 or a positive weight");
             }
         }
         /** @since 7.15.0 */
@@ -77,7 +81,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
                 remaining -= result[i];
                 weights -= c.weight;
             }
-            if (remaining < 0 || result[i] < 8) throw new IllegalArgumentException("Table too narrow at column " + i);
+            if (remaining < 0 || result[i] < MIN_WIDTH) throw new IllegalArgumentException("Table too narrow at column " + i);
         }
         return result;
     }
@@ -88,20 +92,20 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         int[] widths = widths(scope.width());
         Theme t = scope.theme();
         List<Node<A>> body = new ArrayList<>();
-        body.add(line(columns.stream().map(Column::header).toList(), widths, t.border(), t.text(), true));
+        body.add(line(scope, columns.stream().map(Column::header).toList(), widths, t.border(), t.text(), true));
         for (Row<A> row : rows) {
             int ink = row.action == null ? t.muted() : row.selected ? t.accent() : t.text();
-            body.add(row.wrap(line(row.cells, widths, row.selected ? t.background() : t.surface(), ink, row.selected)));
+            body.add(row.wrap(line(scope, row.cells, widths, row.selected ? t.background() : t.surface(), ink, row.selected)));
         }
-        if (rows.isEmpty()) body.add(new Node.Label<>(empty, FontSize.BODY, t.muted(), false, Node.Overflow.ELLIPSIS));
+        if (rows.isEmpty()) body.add(new Node.Label<>(DataLabels.singleLine(scope, empty), FontSize.BODY, t.muted(), false, Node.Overflow.ELLIPSIS));
         return Node.column(1, body);
     }
 
-    private Node<A> line(List<Text> cells, int[] widths, int fill, int ink, boolean bold) {
+    private Node<A> line(BuildScope scope, List<Text> cells, int[] widths, int fill, int ink, boolean bold) {
         List<Node<A>> nodes = new ArrayList<>();
         for (int i = 0; i < widths.length; i++) {
             nodes.add(Node.box(Style.builder().width(widths[i]).padding(2).fill(fill).build(),
-                    new Node.Label<>(cells.get(i), FontSize.BODY, ink, bold, Node.Overflow.ELLIPSIS)));
+                    new Node.Label<>(DataLabels.singleLine(scope, cells.get(i)), FontSize.BODY, ink, bold, Node.Overflow.ELLIPSIS)));
         }
         return Node.row(0, nodes);
     }
@@ -112,12 +116,12 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         List<Node<A>> body = new ArrayList<>();
         body.add(plain(scope, columns.stream().map(Column::header).toList(), false));
         for (Row<A> row : rows) body.add(row.wrap(plain(scope, row.cells, row.selected)));
-        if (rows.isEmpty()) body.add(Node.text(empty));
+        if (rows.isEmpty()) body.add(Node.text(DataLabels.singleLine(scope, empty)));
         return Node.column(1, body);
     }
 
     private Node<A> plain(BuildScope scope, List<Text> cells, boolean selected) {
         return Node.text(Text.plain((selected ? "* " : "") + String.join(" | ",
-                cells.stream().map(scope.resolve()).toList())));
+                cells.stream().map(cell -> DataLabels.resolve(scope, cell)).toList())));
     }
 }
