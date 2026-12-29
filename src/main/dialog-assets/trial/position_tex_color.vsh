@@ -21,8 +21,7 @@ void main() {
     vertexColor = Color;
     bounds = vec4(0.0);
     row = 0.0;
-    float delta = abs(fract(CameraOffset.y*32.0)-293.0/1024.0);
-    if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || delta>1.0/8192.0) return;
+    if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || !(GameTime<0.0)) return;
     float center = floor(ceil(2.0/ProjMat[0][0]-0.001)*0.5);
     float height = ceil(abs(2.0/ProjMat[1][1])-0.001);
     // GUI blits use TL, BL, BR, TR. Each corner predicts the same top and left.
