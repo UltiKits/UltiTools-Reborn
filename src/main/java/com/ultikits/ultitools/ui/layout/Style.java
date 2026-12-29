@@ -10,6 +10,14 @@ public record Style(int width, int height, int padding, @Nullable Integer fill,
                     @Nullable Integer border, int radius, boolean shadow) {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
+    public Style {
+        LayoutChecks.dimensions(width, height);
+        LayoutChecks.size(padding, "padding");
+        LayoutChecks.size(radius, "radius");
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
     public static Builder builder() { return new Builder(); }
 
     /** @since 7.15.0 */
