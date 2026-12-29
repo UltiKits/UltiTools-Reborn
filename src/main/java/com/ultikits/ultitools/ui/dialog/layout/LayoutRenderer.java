@@ -98,7 +98,13 @@ public final class LayoutRenderer {
     /** A native window can encode a whole flat row with a few pre-baked glyphs. */
     public Component window(Node<Void> node, BuildScope scope, int width,
                             java.util.function.Function<List<DrawCommand>,Component> compact) {
-        var value = control(node,scope,null,width,20,false,compact);
+        return window(node,scope,width,false,compact);
+    }
+
+    /** Replaced exit faces need the same native backing as a page exit. */
+    public Component window(Node<Void> node, BuildScope scope, int width, boolean outside,
+                            java.util.function.Function<List<DrawCommand>,Component> compact) {
+        var value = control(node,scope,null,width,20,outside,compact);
         if (compact == null && (windowBytes += bytes(value)) > 262144)
             throw new Failure("size","Window controls exceed 256 KiB");
         return value;

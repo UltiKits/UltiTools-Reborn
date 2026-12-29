@@ -58,9 +58,9 @@ class WindowShadowTest {
             if (exit!=null) {
                 collect(page.exit().label(),null,shadows);
                 collect(page.exit().tooltip(),null,shadows);
+                assertThat(shadows).containsKeys("Exit","Back");
             }
             assertThat(shadows).containsKeys("Town","Pick","Status","Summary","Yes","Detail","Help");
-            if (exit!=null) assertThat(shadows).containsKeys("Exit","Back");
             if (kind==DialogModel.Kind.CONFIRMATION) assertThat(shadows).containsKey("No");
             assertThat(shadows).allSatisfy((text,shadow) -> assertThat(shadow).as(text).isEqualTo(ShadowColor.none()));
         }

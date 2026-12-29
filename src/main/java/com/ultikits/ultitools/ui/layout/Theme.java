@@ -139,7 +139,10 @@ public final class Theme {
         }
 
 
-        /** Theme-wide content, overridden by instance renderers. Example:
+        /** Theme-wide content, overridden by instance renderers.
+         * For titles, buttons, button labels and exits, return or wrap {@code ctx.content()} to keep
+         * the styled part. Returning a new node replaces the entire part, including its style.
+         * Example:
          * {@code builder.render(LayoutPart.TITLE, c -> c.content())}.
          * @since 7.15.0 */
         @ApiStatus.Experimental
