@@ -28,12 +28,31 @@ class MotionAssetsTest {
             assertEquals(i == 0 ? "motion/spinner" : "motion/bar" + (i - 1) % 8, tile.id());
             assertEquals(i == 0 ? Theme.DARK.accent() : Theme.DARK.muted(), tile.tint());
         }
-        for (int width : new int[]{-8, 0, 9, 296}) {
+        for (int width : new int[]{-8, 0, 7, 296}) {
             assertThrows(IllegalArgumentException.class, () -> new Skeleton<>(label, width));
         }
         var narrow = new BuildScope(Theme.LIGHT, 7, scope.locale(), scope.measure(), scope.resolve());
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Spinner<>(label), narrow, 8));
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Skeleton<>(label), narrow, 8));
+    }
+
+    @Test void scaledPartsUseThePaddedContentArea() {
+        var label = Text.plain("Wait");
+        var curves = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (_, _) -> 4, _ -> Component.text("x"));
+        var spinner = new Spinner<String>(label).style(Spinner.Piece.INDICATOR,
+                (s, _) -> s.width(27).height(27).padding(2).textColor(123));
+        var strip = new Skeleton<String>(label, 105).style(Skeleton.Piece.SHIMMER,
+                (s, _) -> s.height(21).padding(2).textColor(456));
+        var row = Node.row(0, spinner, strip);
+        var frame = Drawing.record(row, curves, 27);
+        var tiles = frame.commands().stream().filter(DrawCommand.Sprite.class::isInstance)
+                .map(DrawCommand.Sprite.class::cast).toList();
+        assertEquals(new Rect(2, 2, 23, 23), tiles.getFirst().rect());
+        assertEquals(123, tiles.getFirst().tint());
+        var bars = tiles.subList(1, tiles.size());
+        assertEquals(101, bars.stream().mapToInt(s -> s.rect().width()).sum());
+        assertTrue(bars.stream().allMatch(s -> s.rect().height() == 17 && s.tint() == 456));
+        assertEquals(27, Drawing.record(row, scope, 27).height());
     }
 
     @Test void generatedFramesAndStaticAlternativesShareDimensionsAndClock() throws Exception {
@@ -112,6 +131,25 @@ class MotionAssetsTest {
             var model = files.get(LayoutSprites.ROOT + "models/item/" + LayoutSprites.BASE + "fade" + i + ".json");
             assertTrue(new String(model, StandardCharsets.UTF_8).contains("\"tintindex\":0"));
             assertEquals(Math.round(255.0 * i / 8), ImageIO.read(new ByteArrayInputStream(png)).getRGB(0, 0) >>> 24);
+        }
+    }
+
+    @Test void scaledSpritesStoreTheFrameInSubThresholdTexels() throws Exception {
+        var files = new TreeMap<String,byte[]>();
+        LayoutSprites.INSTANCE.write(files, new TreeMap<>());
+        for (int kind=0; kind<=5; kind++) {
+            String root = LayoutSprites.ROOT+"textures/gui/sprites/"+LayoutSprites.BASE+"motion/scaled/"
+                    +(kind==0 ? "spinner" : "bar"+(kind-1));
+            for (var suffix : List.of(".png","/static.png")) {
+                var sprite = ImageIO.read(new ByteArrayInputStream(files.get(root+suffix)));
+                assertEquals(16,sprite.getWidth());
+                assertEquals(suffix.equals(".png") ? 256 : 16,sprite.getHeight());
+                for (int y=0; y<sprite.getHeight(); y+=16) {
+                    assertEquals(0x015dad13,sprite.getRGB(0,y));
+                    assertEquals(0x01f17e88,sprite.getRGB(1,y));
+                    assertEquals(0x01ac0000 | kind << 8 | y/16,sprite.getRGB(2,y));
+                }
+            }
         }
     }
 }

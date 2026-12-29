@@ -112,6 +112,11 @@ final class LayoutEngine<A> {
                     if (changed && !slot.enabled()) disabled.remove(owner);
                 }
             }
+            case Shape<A> s when s.curve != null && scope.measure() instanceof TextMeasure.Curves -> {
+                var c = s.curve;
+                yield leaf(c.rect().width(), c.rect().height(), r -> new DrawCommand.Curve(
+                        r,c.style(),c.hole(),c.start(),c.sweep(),c.thickness(),c.points()));
+            }
             case UiComponent<A> component -> {
                 var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
                 yield measure(component.build(local), w, h, path, minHeight);

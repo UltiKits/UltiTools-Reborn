@@ -10,6 +10,10 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 @FunctionalInterface
 public interface TextMeasure {
+    /** The current viewer accepted the optional curve font renderer. */
+    @ApiStatus.Internal
+    interface Curves extends TextMeasure {}
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @ApiStatus.Internal

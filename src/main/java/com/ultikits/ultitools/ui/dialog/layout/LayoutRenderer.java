@@ -58,7 +58,7 @@ public final class LayoutRenderer {
         var commands = drawing.commands();
         for (int i=0; i<commands.size(); i++) {
             if (actions == null && commands.get(i) instanceof Hit) throw new Failure("control","Nested targets in a native option");
-            local.layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,new StringJoiner(", "));
+            i += local.layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,new StringJoiner(", "));
         }
         paint.flush();
         return row.finish();
@@ -137,7 +137,7 @@ public final class LayoutRenderer {
         var commands = drawing.commands();
         for (int i=0; i<commands.size(); i++) {
             if (form && commands.get(i) instanceof NativeControl) continue;
-            layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,errors);
+            i += layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,errors);
         }
         paint.flush();
         if (errors.length()>0) warn.accept("Icon alignment: "+errors
@@ -235,12 +235,18 @@ public final class LayoutRenderer {
         }
     }
 
-    private void layer(LayoutPaint paint, DrawCommand command, List<DrawCommand> later, BuildScope scope, StringJoiner errors) {
+    private int layer(LayoutPaint paint, DrawCommand command, List<DrawCommand> later, BuildScope scope, StringJoiner errors) {
         var bounds = bounds(command);
-        if (bounds != null && covered(bounds,later)) return;
+        if (bounds != null && covered(bounds,later)) return 0;
         switch (command) {
             case Hit _ -> { /* Clicks precede the plate. */ }
-            case Box b -> paint.box(b);
+            case Curve c -> { return new CurvePaint(paint,rows,shift,control).shape(c,later); }
+            case Box b -> {
+                if (scope.measure() instanceof TextMeasure.Curves && (b.topLeftRadius()>0 || b.topRightRadius()>0
+                        || b.bottomLeftRadius()>0 || b.bottomRightRadius()>0)) {
+                    new CurvePaint(paint,rows,shift,control).box(b);
+                } else paint.box(b);
+            }
             case Icon icon -> icon(paint,icon,errors);
             case Line line -> {
                 int center = shift+line.y()+line.size().pixels()/2;
@@ -265,12 +271,14 @@ public final class LayoutRenderer {
             }
             case NativeControl _ -> throw new Failure("control","NativeControl needs a form page");
         }
+        return 0;
     }
 
     private Rect bounds(DrawCommand command) {
         return switch (command) {
             case Line l -> new Rect(l.x(),l.y(),fonts.width(l.runs(),l.size()),l.size().pixels());
             case Icon i -> new Rect(i.x(),i.y(),i.size(),i.size());
+            case Curve c -> c.rect();
             case Sprite sprite -> sprite.rect();
             case Image image -> image.rect();
             default -> null;
@@ -378,6 +386,24 @@ public final class LayoutRenderer {
             case LayoutSprites.Tile tile -> glyph(tile);
             case LayoutSprites.ObjectTile obj -> Component.object(ObjectContents.sprite(obj.atlas(),obj.sprite()));
         };
+        if (id.startsWith("motion/scaled/")) {
+            // Anchor at the bottom so the background on earlier rows is already painted.
+            // 36 heights x 8 tile widths x 14 offsets (including native labels) fit in 12 bits.
+            var rect = s.rect();
+            int bottom = y + rect.height()-1;
+            int line = control ? 0 : bottom/9;
+            int dy = bottom - (control ? 6 : line*9);
+            int size = id.contains("/spinner") ? rect.height()-1 : (rect.height()-1)%36*8+rect.width()-1;
+            int dx = 1+size*14+dy;
+            var value = Component.empty().append(CurveInk.offset(dx))
+                    .append(image.color(TextColor.color(s.tint()))).append(CurveInk.offset(-dx));
+            int left = rect.x()+Math.min(0,rect.width()-8);
+            paintOrder.foreground(new Rect(rect.x(),y,rect.width(),rect.height()),line,() -> {
+                rows[line].kind = "Sprite";
+                rows[line].put((left-144)*4,value,32,36,-4);
+            });
+            return;
+        }
         int row = paint instanceof LayoutSprites.ObjectTile ? (y+4)/9 : bitmapRow;
         int peak = paint instanceof LayoutSprites.Tile t && t.advance4()==0 ? (t.width()+1)*4 : paint.advance4();
         var r = s.rect();

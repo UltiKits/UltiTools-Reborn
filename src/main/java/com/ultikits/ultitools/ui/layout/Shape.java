@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.layout;
 
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.DrawCommand.Point;
 import java.util.ArrayList;
 import java.util.List;
 import org.jetbrains.annotations.ApiStatus;
@@ -23,12 +24,14 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Experimental
 public final class Shape<A> implements UiComponent<A> {
     private enum Kind { RECTANGLE, CIRCLE, RING, SECTOR, POLYLINE, CHECK, ARROW, SPINNER, SHIMMER }
-    private record Point(int x, int y) {}
 
     private final Node<A> node;
     private final int color;
 
-    private Shape(Node<A> node, int color) {
+    final DrawCommand.Curve curve;
+
+    private Shape(Node<A> node, int color, DrawCommand.Curve curve) {
+        this.curve = curve;
         this.node = node;
         this.color = color;
     }
@@ -69,13 +72,13 @@ public final class Shape<A> implements UiComponent<A> {
      * @since 7.15.0 */
     @ApiStatus.Experimental public static Builder arrow() { return new Builder(Kind.ARROW, 8); }
 
-    /** An animated 8 by 8 loading indicator aligned to the nearest text row.
-     * The client draws inline animations in fixed 8 by 8 cells. Defaults to 8 by 8.
+    /** A square loading indicator, 8 to 162 pixels.
+     * Defaults to 8 by 8. Without the overlay, centered 8 by 8 tiles snap to a text row.
      * @since 7.15.0 */
     @ApiStatus.Experimental public static Builder spinner() { return new Builder(Kind.SPINNER, 8); }
 
-    /** An animated strip 8 high and a multiple of 8 wide, aligned to the nearest text row.
-     * The client draws inline animations in fixed 8 by 8 cells. Defaults to 8 by 8.
+    /** An animated strip, 8 to 288 wide and 8 to 162 high.
+     * Defaults to 8 by 8. Without the overlay, centered 8 by 8 tiles snap to a text row.
      * @since 7.15.0 */
     @ApiStatus.Experimental public static Builder shimmer() { return new Builder(Kind.SHIMMER, 8); }
 
@@ -177,7 +180,7 @@ public final class Shape<A> implements UiComponent<A> {
             if (square) {
                 switch (kind) {
                     case CHECK, ARROW -> range("size", width, 4, Layout.CONTENT_HEIGHT);
-                    case SPINNER, SHIMMER -> range("size", width, 8, 8);
+                    case SPINNER, SHIMMER -> range("size", width, 8, Layout.CONTENT_HEIGHT);
                     default -> range("size", width, 1, Layout.CONTENT_HEIGHT);
                 }
             }
@@ -190,14 +193,15 @@ public final class Shape<A> implements UiComponent<A> {
             range("angle", angle, 0, kind == Kind.ARROW ? 270 : 0);
             if (angle % 90 != 0) throw invalid("angle", angle, "0, 90, 180 or 270");
             if (kind != Kind.POLYLINE && !points.isEmpty()) throw invalid("points", points.size(), "0");
+            var vertices = path ? vertices() : List.<Point>of();
+            int hole = kind == Kind.RING ? Math.min(width-1, Math.round(width * 38f / 64)) : 0;
+            if (innerDiameter != null) hole = innerDiameter;
             Node<A> result = switch (kind) {
                 case RECTANGLE -> Node.box(style.toBuilder().width(width).height(height).radius(radius).build(),
                         new Node.Space<>(0, 0));
                 case CIRCLE, SECTOR, RING -> {
                     range("width", width, 1, Layout.CONTENT_HEIGHT);
                     range("height", height, width, width);
-                    int hole = kind == Kind.RING ? Math.min(width-1, Math.round(width * 38f / 64)) : 0;
-                    if (innerDiameter != null) hole = innerDiameter;
                     range("innerDiameter", hole, 0, width-1);
                     if (style.fill() != null && (style.border() == null || style.borderWidth() == 0)) {
                         if (width == 4 && kind == Kind.CIRCLE) yield new Node.Sprite<>("chart/dot", 4, 4, color);
@@ -207,20 +211,31 @@ public final class Shape<A> implements UiComponent<A> {
                     raster.arc(hole, start, sweep, style);
                     yield raster.finish();
                 }
-                case SPINNER, SHIMMER -> {
-                    range("height", height, 8, 8);
-                    if (kind == Kind.SPINNER) {
-                        range("width", width, 8, 8);
-                        yield new Node.Sprite<>("motion/spinner", 8, 8, color);
-                    }
-                    if (width % 8 != 0) throw invalid("width", width, "multiples of 8 in [8, 288]");
-                    var row = new ArrayList<Node<A>>();
-                    for (int i = 0; i < width/8; i++) row.add(new Node.Sprite<>("motion/bar" + i%8, 8, 8, color));
-                    yield Node.row(0, row);
-                }
-                case CHECK, ARROW, POLYLINE -> path();
+                case SPINNER, SHIMMER -> motion();
+                case CHECK, ARROW, POLYLINE -> path(vertices);
             };
-            return new Shape<>(result, style.fill() == null && style.border() != null ? style.border() : color);
+            var curve = path || arc || kind == Kind.CIRCLE ? new DrawCommand.Curve(
+                    new Rect(0,0,width,height),style,hole,start,sweep,lineWidth,vertices) : null;
+            return new Shape<>(result, style.fill() == null && style.border() != null ? style.border() : color, curve);
+        }
+
+        private <A> Node<A> motion() {
+            range("height",height,8,Layout.CONTENT_HEIGHT);
+            boolean spin = kind == Kind.SPINNER;
+            range("width",width,spin ? height : 8,spin ? height : Layout.CONTENT_WIDTH);
+            int cells = spin ? 1 : width/8;
+            var fallback = new ArrayList<Node<A>>();
+            for (int i=0; i<cells; i++)
+                fallback.add(new Node.Sprite<>(spin ? "motion/spinner" : "motion/bar"+i%8,8,8,color));
+            Node<A> old = spin ? fallback.getFirst() : Node.row(0,fallback);
+            if (height==8 && width%8==0) return old;
+            var centered = new Node.Stack<A>(width,height,List.of(
+                    new Node.At<>((width-cells*8)/2,(height-8)/2,old)));
+            var tiles = new ArrayList<Node<A>>();
+            for (int x=0; !spin && x<width; x+=8)
+                tiles.add(new Node.Sprite<>("motion/scaled/bar"+(height-1)/36,Math.min(8,width-x),height,color));
+            Node<A> scaled = spin ? new Node.Sprite<>("motion/scaled/spinner",width,height,color) : Node.row(0,tiles);
+            return (UiComponent<A>) scope -> scope.measure() instanceof TextMeasure.Curves ? scaled : centered;
         }
 
         private IllegalArgumentException invalid(String name, int value, String allowed) {
@@ -254,7 +269,7 @@ public final class Shape<A> implements UiComponent<A> {
             };
         }
 
-        private <A> Node<A> path() {
+        private List<Point> vertices() {
             List<Point> vertices = points;
             if (kind != Kind.POLYLINE) {
                 range("width", width, 4, Layout.CONTENT_HEIGHT);
@@ -264,16 +279,20 @@ public final class Shape<A> implements UiComponent<A> {
                         ? List.of(new Point(0, mid), new Point(end/3, end), new Point(end, 0))
                         : List.of(rotate(0, mid), rotate(mid, 0), rotate(end, mid), rotate(mid, 0), rotate(mid, end));
             }
+            return vertices;
+        }
+
+        private <A> Node<A> path(List<Point> vertices) {
             if (vertices.size() < 2) throw invalid("points", vertices.size(), "at least 2");
             var layers = new ArrayList<Node.At<A>>();
             var raster = lineWidth == 1 ? null : new ShapeRaster(width, height);
             Point previous = null;
             for (var p : vertices) {
-                range("x", p.x, 0, width-1);
-                range("y", p.y, 0, height-1);
+                range("x", p.x(), 0, width-1);
+                range("y", p.y(), 0, height-1);
                 if (previous != null) {
-                    if (lineWidth > 1) raster.stroke(previous.x, previous.y, p.x, p.y, lineWidth, color);
-                    else if (previous.x <= p.x) raster = connect(layers, raster, previous, p);
+                    if (lineWidth > 1) raster.stroke(previous.x(), previous.y(), p.x(), p.y(), lineWidth, color);
+                    else if (previous.x() <= p.x()) raster = connect(layers, raster, previous, p);
                     else raster = connect(layers, raster, p, previous);
                 }
                 previous = p;
@@ -294,10 +313,10 @@ public final class Shape<A> implements UiComponent<A> {
         }
 
         private <A> ShapeRaster connect(List<Node.At<A>> layers, ShapeRaster raster, Point from, Point to) {
-            int dx = to.x - from.x, dy = to.y - from.y;
+            int dx = to.x() - from.x(), dy = to.y() - from.y();
             if (dx < SMOOTH.length && SMOOTH[dx] && Math.abs(dy) <= 52) {
                 int count = layers.size();
-                if (smooth(layers, from.x, from.y, dx, dy)) return raster;
+                if (smooth(layers, from.x(), from.y(), dx, dy)) return raster;
                 layers.subList(count, layers.size()).clear();
             }
             // Tight bounds and arbitrary slopes use the nearest pixel on each major-axis step.
@@ -305,8 +324,8 @@ public final class Shape<A> implements UiComponent<A> {
             if (raster == null) raster = new ShapeRaster(width, height);
             for (int i = 0; i <= steps; i++) {
                 double fraction = (double) i / Math.max(steps, 1);
-                raster.point(from.x + (int) Math.round(dx * fraction),
-                        from.y + (int) Math.round(dy * fraction), color);
+                raster.point(from.x() + (int) Math.round(dx * fraction),
+                        from.y() + (int) Math.round(dy * fraction), color);
             }
             return raster;
         }

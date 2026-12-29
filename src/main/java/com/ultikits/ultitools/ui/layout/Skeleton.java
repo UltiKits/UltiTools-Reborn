@@ -15,13 +15,13 @@ public record Skeleton<A>(Text label, int width) implements DataComponent<A, Ske
     @ApiStatus.Experimental
     public Skeleton(Text label) { this(label, 64); }
 
-    /** One 8 px high row. Width must be a multiple of 8 from 8 through 288.
+    /** Defaults to 8 px high. Width ranges from 8 through 288.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Skeleton {
         Objects.requireNonNull(label, "label");
-        if (width < 8 || width > 288 || width % 8 != 0)
-            throw new IllegalArgumentException("Skeleton width must be a multiple of 8 in [8, 288]");
+        if (width < 8 || width > 288)
+            throw new IllegalArgumentException("Skeleton width must be in [8, 288]");
     }
 
     /** textColor tints the animation. Example: {@code Skeleton.Piece.SHIMMER}.
@@ -38,9 +38,12 @@ public record Skeleton<A>(Text label, int width) implements DataComponent<A, Ske
                     var style = parts.resolve(scope, Piece.SHIMMER, state, Style.builder()
                             .width(width).height(8).textColor(scope.theme().muted()).build());
                     UiComponent<A> animation = local -> {
-                        if (local.width() < 8 || local.width() > 288 || local.width() % 8 != 0)
-                            throw new IllegalArgumentException("Skeleton.SHIMMER content width must be a multiple of 8 in [8, 288]");
-                        return Shape.shimmer().width(local.width())
+                        int height = style.height() == 0 ? 8 : style.height() - style.paddingTop() - style.paddingBottom();
+                        if (height < 8)
+                            throw new IllegalArgumentException("Skeleton.SHIMMER content height must be in [8, 162]");
+                        if (local.width() < 8 || local.width() > 288)
+                            throw new IllegalArgumentException("Skeleton.SHIMMER content width must be in [8, 288]");
+                        return Shape.shimmer().width(local.width()).height(height)
                                 .color(Objects.requireNonNullElse(style.textColor(), scope.theme().muted())).build();
                     };
                     var node = parts.resolvedPart(Piece.SHIMMER, state, true, style, animation);

@@ -36,9 +36,9 @@ class PanelTest {
     @Test void reproducible() throws Exception {
         var pack = PanelPack.generate();
         assertArrayEquals(pack.bytes(), PanelPack.generate().bytes());
-        assertTrue(pack.bytes().length <= 2_000_000); // Includes all registered feature assets.
+        assertTrue(pack.bytes().length <= 2_100_000); // Includes all registered feature assets.
         // Released digests are append-only. Bump VERSION before adding a new one.
-        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1", 2, "4f02abc6d373b0a8e428dc5b96bf5083824f4690").get(PanelPack.VERSION), pack.sha1());
+        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1", 2, "4e49fa31ebd2de7806b5809da76af50064b7cf8b").get(PanelPack.VERSION), pack.sha1());
         java.nio.file.Files.write(java.nio.file.Path.of("target", PanelPack.FILE_NAME), pack.bytes());
     }
 
@@ -47,7 +47,8 @@ class PanelTest {
         try (var zip = new ZipInputStream(new ByteArrayInputStream(PanelPack.generate().bytes()))) {
             for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 assertTrue(entry.getName().equals("pack.mcmeta") || entry.getName().startsWith("assets/ultitools/"));
-                assertEquals(entry.getName().endsWith(".ttf") || entry.getName().matches(".*/i[0-9]+_[147][.]json")
+                assertEquals(entry.getName().endsWith(".ttf") || entry.getName().endsWith("/edges.json")
+                        || entry.getName().matches(".*/i[0-9]+_[147][.]json")
                         ? ZipEntry.DEFLATED : ZipEntry.STORED, entry.getMethod());
                 entries.put(entry.getName(), zip.readAllBytes());
             }

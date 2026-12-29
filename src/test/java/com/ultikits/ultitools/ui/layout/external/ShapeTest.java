@@ -53,7 +53,8 @@ class ShapeTest {
                         .point(7,7).point(0,0).point(0,7))) {
             assertFalse(draw(shape.build()).isEmpty());
         }
-        for (var bad : List.of(Shape.spinner().size(9), Shape.ring().size(0), Shape.shimmer().width(17),
+        for (var bad : List.of(Shape.spinner().size(7), Shape.ring().size(0), Shape.shimmer().width(7),
+                Shape.spinner().width(9), Shape.shimmer().height(7), Shape.spinner().size(163),
                 Shape.arrow().angle(45), Shape.circle().size(163), Shape.sector().sweep(361),
                 Shape.rectangle().width(289), Shape.polyline().point(0,0).point(500,0))) {
             assertThrows(IllegalArgumentException.class, bad::build);

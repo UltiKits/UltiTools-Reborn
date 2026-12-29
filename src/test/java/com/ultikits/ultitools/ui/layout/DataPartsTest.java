@@ -88,7 +88,7 @@ class DataPartsTest {
             Drawing.record(chart.style(Chart.Piece.PLOT,(s,x) -> s.padding(4)),S,180);
         var skeleton = new Skeleton<String>(X);
         Drawing.record(skeleton.style(Skeleton.Piece.SHIMMER,(s,x) -> s.padding(4).height(16)),S,180);
-        for (var view : List.of(skeleton.style(Skeleton.Piece.SHIMMER,(s,x) -> s.width(20)),
+        for (var view : List.of(skeleton.style(Skeleton.Piece.SHIMMER,(s,x) -> s.width(7)),
                 Chart.<String>line(data).style(Chart.Piece.PLOT,(s,x) -> s.width(0)))) {
             var error = assertThrows(IllegalArgumentException.class, () -> Drawing.record(view,S,180));
             assertTrue(error.getMessage().contains(view.name().equals("Chart") ? "Chart.PLOT" : "Skeleton.SHIMMER"));

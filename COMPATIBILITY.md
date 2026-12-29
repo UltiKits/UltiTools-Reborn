@@ -1135,7 +1135,13 @@ color and bold. Choose text widths of 106, 194 (default) or 282 pixels and slide
 Fine steps can exceed the number of mouse positions available.
 
 The optional Java Edition 26.3 controls pack selects one of eight text colors and four
-slider handle colors per panel. Without it, native fields retain their dark base.
+slider handle colors per panel. It also smooths rounded boxes, shapes, toggles and charts at GUI
+scales 1 through 4. Both plugin types can use `Shape.spinner().size(24)` (8 to 162) and
+`Shape.shimmer().width(101).height(17)` (8 to 288 wide and 8 to 162 high).
+Without it, native fields retain their dark base, curves keep their original sprites or
+pixel outlines, and custom loading indicators reserve the requested space but use centered
+8 px tiles. If a later pack replaces both text shader stages, already encoded curves
+show pixel outlines. Replacing just one stage can break linking.
 `dialog-panel.controls` defaults to `auto`, which avoids offering the pack when another
 server pack is known. Check that pack and its overlays for text, position_tex_color and gui
 shaders in `assets/minecraft/shaders/core/` before using `"on"`. Local or unreported packs
