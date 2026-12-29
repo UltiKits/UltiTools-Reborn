@@ -38,14 +38,19 @@ class TestLayoutTest {
         var form = Form.builder(Text.plain("Edit")).input(field).build();
         var oversized = FormPage.of(form, _ -> "saved")
                 .render(FormPart.INPUT, _ -> Node.space(500, 10)).build();
-        var invalid = FormPage.of(form, _ -> "saved").below("extra", Node.text(Text.plain("No action"))).build();
+        var disabled = FormPage.of(form, _ -> "saved")
+                .below("extra", Controls.button(Text.plain("Add"), null)).build();
+        var invalid = FormPage.of(form, _ -> "saved").below("extra", Node.row(2,
+                Controls.button(Text.plain("Add"), "add"), Controls.button(Text.plain("Reset"), "reset"))).build();
         var valid = FormPage.of(form, _ -> "saved").below("extra", Controls.button(Text.plain("Add"), "add")).build();
         var viewer = TestLayout.scope(valid, Locale.US, text -> text instanceof Text.Literal literal
                 ? literal.component() : net.kyori.adventure.text.Component.text("Default"));
         assertThat(TestLayout.record(valid, viewer).lines()).contains("Edit");
         assertThatThrownBy(() -> TestLayout.record(oversized, viewer))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("LABEL").hasMessageContaining("500");
-        assertThatThrownBy(() -> TestLayout.record(invalid, viewer)).hasMessageContaining("Expected one action per form button");
+        assertThat(TestLayout.record(disabled, viewer).lines()).contains("Edit");
+        assertThatThrownBy(() -> TestLayout.record(invalid, viewer))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Expected at most one action per form button");
     }
 
     @Test void oversizedContentFailsEvenWithAnExplicitFallback() {
