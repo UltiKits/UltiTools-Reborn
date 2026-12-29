@@ -1042,7 +1042,7 @@ for numbered segments and the direction for compact controls.
 Tabs and radio append the zero-based index to an explicit key, so change the key
 when reordering options. Use unique prefixes for controls with identical names.
 Buttons passed directly to `FormPage.below` default to a centered, square-cornered
-20-pixel face. Null date selection and browsing actions independently disable
+15-pixel face with a 20-pixel click area. Null date selection and browsing actions independently disable
 those operations. These changes affect only the experimental 7.15.0 API.
 
 As of 7.15.0, module authors and connected external plugins can opt into experimental
@@ -1318,7 +1318,7 @@ The mapper must return a non-null action. Missing or malformed fields do not inv
 Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
 again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Without consent, the native
-fallback shows header actions as text and logs a warning once per owner. Both presentations include
+fallback shows header actions and their hints as text and logs a warning once per owner. Both presentations include
 header text, status, summary and body. A `below` button with a null action keeps its disabled row
 on the panel and appears as text without the pack. Re-enabling it starts a fresh click sequence.
 Existing forms and server settings need no changes.
@@ -1340,7 +1340,8 @@ Use `style(part, callback)` and `render(part, callback)` on the form builder or 
 Pass the field as the first argument on the builder to override a single field.
 INPUT and TRACK renderers decorate the caption while native editing and dragging remain active.
 TRACK accepts fill and width (110, 178 or 266). Only the 110-pixel track has a separate value
-box. Its background follows theme text color except for the original dark theme palette.
+box. Its background uses the theme text color if it provides at least 4.5:1 contrast
+against the white digits. Otherwise it uses dark blue (`#243651`).
 Style TOGGLE and CHOICE to keep their switch and arrows. Replace their content to draw a custom face.
 Use page-wide INPUT textColor and THUMB fill for shader colors.
 The visible `FormPart.SUBMIT` slot is 108 by 15

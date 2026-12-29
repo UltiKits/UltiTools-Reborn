@@ -380,6 +380,8 @@ public final class LayoutRenderer {
         } else {
             var tile = sprites.tile("leave/0",0);
             row.paint(-2*tile.width(),tile,TextColor.color(scope.theme().accent()));
+            // The plate hides the native bottom rim. Close the last visible row.
+            band(row,-53,53,8,1,0);
         }
     }
 

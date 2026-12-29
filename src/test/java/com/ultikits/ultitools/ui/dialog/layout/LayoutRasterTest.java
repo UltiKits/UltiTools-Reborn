@@ -59,9 +59,14 @@ class LayoutRasterTest {
                 int pixel = image.getRGB(x*image.getHeight()/height, y*image.getHeight()/height);
                 if ((pixel >>> 24) >= 128)
                     for (int j=0;j<scale;j++) for (int i=0;i<scale;i++)
-                        page.setRGB((left+x)*scale+i,(baseline-ascent+y)*scale+j,color);
+                        page.setRGB((left+x)*scale+i,(baseline-ascent+y)*scale+j,faceColor(pixel,color));
             }
         }
+    }
+
+    // The 150/255 face mask leaves the black native button rim visible.
+    private static int faceColor(int pixel, int color) {
+        return (pixel >>> 24) == 150 ? LayoutPaint.blend(0,color,150,255) : color;
     }
 
     private Map<Integer,Glyph> font(String name) {
@@ -349,6 +354,10 @@ class LayoutRasterTest {
             var image = raster(page.body(),2);
             int digits = image.getRGB(width == 110 ? 266 : 160,95)&0xffffff;
             assertContrast(0xffffff,digits);
+            var track = drawing.commands().stream().filter(NativeControl.class::isInstance)
+                    .map(NativeControl.class::cast).filter(c -> c.input() instanceof SliderInput).findFirst().orElseThrow().rect();
+            outline(image,1,new Rect(160-width/2,14+track.y(),width,20),image.getRGB(160,95)&0xffffff,0);
+            if (width==110) outline(image,1,new Rect(238,16+track.y(),56,16),digits,0);
             int[] inks = {0x132238,0,0x0c443a,0x552041,0xffffff,0xd5e8ff,0xb8fada,0xffe1b8};
             int band = ((FormPage<?>)panel.root()).band(theme);
             assertContrast(inks[band/4],image.getRGB(160,65)&0xffffff);
@@ -434,6 +443,73 @@ class LayoutRasterTest {
         assertTrue(last>=0);
         assertEquals(left,107-right,1);
         assertEquals(first,14-last,1);
+    }
+
+    @Test void nativeInputRimsJoinTheStraightStrips() {
+        for (int lines : List.of(1,3,5)) for (int width : List.of(106,194,282)) {
+            var field = TextInput.builder("note",layout.title()).maxLines(lines).build();
+            var form = Form.builder(layout.title()).input(field).build();
+            var panel = FormPage.of(form,r -> 1).style(field,FormPart.INPUT,(s,_) -> s.width(width)).build();
+            int height = FormPage.boxHeight(lines);
+            var skin = new ControlSkin(panel.theme());
+            skin.previousText(height+10,0,(FormPage<?>)panel.root(),0,height);
+            var pixels = new BufferedImage(320,120,BufferedImage.TYPE_INT_RGB);
+            paintSubmit(pixels,skin.finish(),height+8);
+            outline(pixels,1,new Rect(160-width/2,10,width,height),panel.theme().border(),4);
+        }
+    }
+
+    @Test void defaultFormOutlinesCloseAtEveryScale() {
+        var custom = Theme.LIGHT.toBuilder().surface(0xffcbaa).accent(0x483480).build();
+        for (var theme : List.of(Theme.LIGHT,Theme.DARK,custom)) {
+            for (int scale=4;scale>=1;scale--) {
+                var image = defaultFaces(theme,scale);
+                int edge = LayoutPaint.blend(0,theme.surface(),150,255);
+                outline(image,scale,new Rect(21,6,278,20),edge,4);
+                outline(image,scale,new Rect(21,36,278,20),edge,4);
+                outline(image,scale,new Rect(106,66,108,15),0,0);
+                outline(image,scale,new Rect(106,96,108,20),0,0);
+                outline(image,scale,new Rect(21,126,278,15),theme.border(),0);
+            }
+        }
+    }
+
+    private BufferedImage defaultFaces(Theme theme,int scale) {
+        var form = Form.builder(layout.title()).input(ToggleInput.of("gift",layout.title(),true)).build();
+        var panel = FormPage.of(form,r -> 1).theme(theme).build();
+        var local = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
+        var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Save"),s -> fail(s));
+        var image = new BufferedImage(320*scale,148*scale,BufferedImage.TYPE_INT_RGB);
+        rectangle(image,0,0,image.getWidth(),image.getHeight(),theme.background());
+        for (int top : List.of(6,36)) {
+            var skin = new ControlSkin(theme);
+            skin.face();
+            if (top==6) skin.toggle(true);
+            paintSubmit(image,skin.finish(),top-6,scale);
+        }
+        for (int top : List.of(66,96)) {
+            rectangle(image,106*scale,top*scale,108*scale,20*scale,0);
+            rectangle(image,107*scale,(top+1)*scale,106*scale,18*scale,INK);
+        }
+        paintSubmit(image,page.actions().getFirst().label(),60,scale);
+        paintSubmit(image,page.exit().label(),90,scale);
+        paintSubmit(image,renderer.control(Controls.button(layout.title(),2),local,new ArrayList<>()),120,scale);
+        return image;
+    }
+
+    private void outline(BufferedImage image,int scale,Rect box,int color,int radius) {
+        for (int y=0;y<box.height()*scale;y++) {
+            int depth = Math.min(y/scale,box.height()-1-y/scale);
+            int pad = LayoutPaint.pad(radius,depth);
+            for (int x=0;x<box.width()*scale;x++) {
+                int side = Math.min(x/scale,box.width()-1-x/scale);
+                if (side==pad || depth==0 && side>pad)
+                    assertEquals(color,image.getRGB(box.x()*scale+x,box.y()*scale+y)&0xffffff,
+                            box+" at "+x+","+y+" scale "+scale);
+            }
+        }
     }
 
     @Test void customFacesKeepEdgesAndCenteredText() {
@@ -582,7 +658,7 @@ class LayoutRasterTest {
                 for (int y=top;y<end-4;y++) assertEquals(EDGE,pixels.getRGB(6,y+6)&0xffffff,"y="+y);
                 assertEquals(INK,pixels.getRGB(160,end+2)&0xffffff);
                 assertEquals(EDGE,pixels.getRGB(160,end+5)&0xffffff);
-                assertEquals(scope.theme().accent(),pixels.getRGB(120,top+20)&0xffffff);
+                assertEquals(0,pixels.getRGB(120,top+20)&0xffffff);
             }
         }
     }
@@ -695,9 +771,13 @@ class LayoutRasterTest {
         int side = Math.min(x,319-x)-6;
         int expected = y==bottom ? 0 : panelPixel(panel.theme(),side,Math.min(y,bottom-1-y));
         if (y>=top && y<top+15 && x>=106 && x<214) {
-            expected = y==top || x==106 || x==213 ? rim : panel.theme().accent();
+            expected = y==top || x==106 || x==213 ? rim : submitFill(panel.theme(),y-top);
         }
         return expected;
+    }
+
+    private int submitFill(Theme theme, int y) {
+        return y == 14 ? 0 : theme.accent();
     }
 
     private static final java.awt.Font BODY = bodyFont();
