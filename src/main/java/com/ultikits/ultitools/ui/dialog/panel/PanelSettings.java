@@ -13,35 +13,44 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolea
 
     static PanelSettings read(ConfigurationSection config, String version, Consumer<String> warn) {
         Object root = config.get("dialog-panel");
-        String mode = config.getString("dialog-panel.mode", "github").toLowerCase(Locale.ROOT);
+        var pack = new Pack("off", null);
         if (root != null && !(root instanceof ConfigurationSection)) {
             warn.accept("Invalid dialog-panel section. Using plain dialogs.");
-            mode = "off";
-        }
-        String url = null;
-        switch (mode) {
-            case "github" -> {
-                if (version.endsWith("-SNAPSHOT")) {
-                    warn.accept("No GitHub panel pack on snapshot builds. Use custom or merged to test panels.");
-                } else {
-                    url = RELEASE + PanelPack.FILE_NAME;
-                }
-            }
-            case "custom" -> {
-                url = mirror(config.getString("dialog-panel.url", ""));
-                if (url == null) warn.accept("Invalid dialog-panel.url. Provide an HTTP(S) link to the panel ZIP.");
-            }
-            case "merged", "off" -> { }
-            case "false" -> mode = "off"; // YAML may interpret an unquoted off as false.
-            default -> {
-                warn.accept("Invalid dialog-panel.mode. Using plain dialogs.");
-                mode = "off";
-            }
+        } else {
+            pack = Pack.read(config, version, false, warn);
         }
         String key = "dialog-panel.animations";
         if (config.contains(key) && !config.isBoolean(key))
             warn.accept("Invalid dialog-panel.animations. Use unquoted true or false. Defaulting to true.");
-        return new PanelSettings(mode, url, readTheme(config, warn), config.getBoolean(key, true));
+        return new PanelSettings(pack.mode(), pack.url(), readTheme(config, warn), config.getBoolean(key, true));
+    }
+
+    record Pack(String mode, @Nullable String url) {
+        static Pack read(ConfigurationSection config, String version, boolean controls, Consumer<String> warn) {
+            String key = controls ? "dialog-panel.controls" : "dialog-panel.mode";
+            Object value = config.get(key, "auto");
+            // YAML reads unquoted on and off as booleans.
+            String mode = value instanceof Boolean flag ? (flag ? "on" : "off")
+                    : String.valueOf(value).toLowerCase(Locale.ROOT);
+            if ("off".equals(mode) || "merged".equals(mode)) return new Pack(mode, null);
+            if (!"auto".equals(mode) && !(controls && "on".equals(mode))) {
+                warn.accept("Invalid " + key + ". Using off.");
+                return new Pack("off", null);
+            }
+            String urlKey = controls ? "dialog-panel.controls-url" : "dialog-panel.url";
+            String official = controls ? ControlDelivery.URL : RELEASE + PanelPack.FILE_NAME;
+            String address = config.getString(urlKey, "");
+            String url = address.isEmpty() ? official : mirror(address);
+            if (url == null) {
+                warn.accept("Invalid " + urlKey + ". Provide an HTTP(S) link to the matching ZIP.");
+                return new Pack("off", null);
+            }
+            if (official.equals(url) && version.endsWith("-SNAPSHOT")) {
+                if (!controls) warn.accept("No GitHub panel pack on snapshot builds. Set dialog-panel.url or use merged.");
+                return new Pack(mode, null);
+            }
+            return new Pack(mode, url);
+        }
     }
 
     private static PanelTheme readTheme(ConfigurationSection config, Consumer<String> warn) {

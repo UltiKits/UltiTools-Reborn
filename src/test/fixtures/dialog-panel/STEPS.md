@@ -13,11 +13,12 @@ bash "$PWD/serve.sh" "$PACK"
 
 Keep the second command in a separate terminal. It runs JDK `jwebserver` on 127.0.0.1:18715. Save its PID, printed paths, SHA-1s and GET log. Check that panel.zip and retry.zip match the supplied digest, wrong.zip differs, and missing.zip is absent. The generated other.zip changes a stick's icon to a diamond. The local merged.zip adds that marker to the supplied pack. Neither test ZIP replaces the candidate on disk.
 
-With Paper stopped put the candidate and HarborExternal.jar in `plugins/` and HarborModule.jar in `plugins/UltiTools/plugins/`. Start Paper. Check `plugins` and `ul list` for HarborExternal and HarborModule. Replace the existing section of `plugins/UltiTools/config.yml` and run `ul reload` after every edit. On snapshots the initial github mode logs `No GitHub panel pack on snapshot builds.`
+With Paper stopped put the candidate and HarborExternal.jar in `plugins/` and HarborModule.jar in `plugins/UltiTools/plugins/`. Start Paper. Check `plugins` and `ul list` for HarborExternal and HarborModule. Replace the existing section of `plugins/UltiTools/config.yml` and run `ul reload` after every edit. On snapshots the initial auto mode with an empty URL logs `No GitHub panel pack on snapshot builds.`
 
 ```yaml
 dialog-panel:
-  mode: "custom"
+  mode: "auto"
+  controls: "off"
   url: "http://127.0.0.1:18715/panel.zip"
   colors: {}
 ```
@@ -119,7 +120,7 @@ Use /wrong.zip, reload and join sequentially with four distinct UUIDs and uncach
 
 ## ultitools.ui.panel-delivery.neg-merged
 
-Set mode to `"merged"` and reload. In one client copy the printed merged.zip to the client's resourcepacks directory and enable it before connecting. Give a stick and verify the diamond icon and a decorated Go. Disconnect and use a second clean profile with no local pack. Verify readable words, no panel art or raw keys and a working Stay. Reconnect the equipped profile. Set mode to `"off"` and reload while online. Select Go immediately and Stay after rejoining. Both are plain and retain the diamond icon. Check no panel offer or GET for either mode. Disable the local pack and restore the custom block.
+Set mode to `"merged"` and reload. In one client copy the printed merged.zip to the client's resourcepacks directory and enable it before connecting. Give a stick and verify the diamond icon and a decorated Go. Disconnect and use a second clean profile with no local pack. Verify readable words, no panel art or raw keys and a working Stay. Reconnect the equipped profile. Set mode to `"off"` and reload while online. Select Go immediately and Stay after rejoining. Both are plain and retain the diamond icon. Check no panel offer or GET for either mode. Disable the local pack and restore the mirror block.
 
 ## ultitools.ui.panel-delivery.neg-required
 

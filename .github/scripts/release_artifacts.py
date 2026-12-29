@@ -99,10 +99,13 @@ CENTRAL_ROLES = ("javadoc", "pom", "primary", "sources")
 # artifactId differs from its coordinate, so that registry gets the flattened POM with only the project
 # artifactId lower-cased (maintainer decision, Phase 21).
 GITHUB_PACKAGES_ROLE = "github-packages-pom"
+# Release downloads only. Maven repositories keep the same coordinates and attachments.
+DIALOG_PACKS = {"dialog-controls": "ultitools-dialog-controls-1.zip",
+                "dialog-panel": "ultitools-dialog-panel-2.zip"}
 
 
 def project_roles(pom):
-    return (GITHUB_PACKAGES_ROLE,) + CENTRAL_ROLES if pom == FRAMEWORK_POM else CENTRAL_ROLES
+    return tuple(sorted((*DIALOG_PACKS, GITHUB_PACKAGES_ROLE, *CENTRAL_ROLES))) if pom == FRAMEWORK_POM else CENTRAL_ROLES
 
 
 def manifest_project(manifest):
@@ -391,11 +394,16 @@ def parse_plugin_yml(text, problems):
     return values
 
 
-def inspect_primary(data, version, problems):
+def inspect_primary(data, version, problems, *, packs=None):
     """Return (main class entry, paper-plugin.yml values) of the shaded Paper plugin JAR."""
     archive, names = open_zip(data, problems, "primary JAR")
     if archive is None:
         return None, {}
+    if packs is not None:
+        for role, name in DIALOG_PACKS.items():
+            digest = "META-INF/" + name + ".sha256"
+            if digest not in names or archive.read(digest) != sha256_bytes(packs[role]).encode("ascii"):
+                problems.add("pack_digest", "%s does not match the primary JAR" % name)
     if "plugin.yml" in names:
         problems.add("legacy_plugin_yml_present", "the primary JAR still contains a legacy root plugin.yml")
     if "paper-plugin.yml" not in names:
@@ -567,6 +575,7 @@ def payload_names(artifact_id, version, pom=FRAMEWORK_POM):
     names = {"primary": base + ".jar", "pom": base + ".pom", "sources": base + "-sources.jar",
              "javadoc": base + "-javadoc.jar"}
     if pom == FRAMEWORK_POM:
+        names.update(DIALOG_PACKS)
         names[GITHUB_PACKAGES_ROLE] = base + "-github-packages.pom"
     return names
 
@@ -616,7 +625,7 @@ def inspect_testkit_jar(data, version, problems):
 def inspect_payloads(contents, version, pom, problems):
     """The framework is a Paper plugin; the test kit is a standalone Maven library."""
     if pom == FRAMEWORK_POM:
-        main_entry, plugin = inspect_primary(contents["primary"], version, problems)
+        main_entry, plugin = inspect_primary(contents["primary"], version, problems, packs=contents)
     else:
         inspect_testkit_jar(contents["primary"], version, problems)
         main_entry, plugin = None, {}
@@ -767,6 +776,12 @@ def load_manifest(path, problems, expected_pom=None):
     return manifest, raw
 
 
+def check_extra_packs(folder, problems):
+    for entry in Path(folder).glob("ultitools-dialog-*.zip"):
+        if entry.name not in DIALOG_PACKS.values():
+            problems.add("unexpected_asset", "%s is not a release pack" % entry.name)
+
+
 def check_retained(manifest, folder, problems):
     """Re-hash every retained payload and re-inspect its content; return role -> bytes."""
     contents = {}
@@ -782,6 +797,8 @@ def check_retained(manifest, folder, problems):
                          % artifact["filename"])
         contents[artifact["role"]] = data
     pom = manifest_project(manifest)
+    if pom == FRAMEWORK_POM:
+        check_extra_packs(folder, problems)
     if len(contents) != len(project_roles(pom)):
         return None
     group, artifact_id, plugin = inspect_payloads(contents, manifest["version"], pom, problems)
@@ -1245,7 +1262,11 @@ def read_build_payloads(checkout, pom, source_pom, version, problems, *, backfil
     names = payload_names(artifact_id, version, pom)
     project = (checkout / pom).parent
     contents, plugin = {}, {}
-    for role in ("primary", "sources", "javadoc"):
+    roles = ("primary", "sources", "javadoc")
+    if pom == FRAMEWORK_POM:
+        roles += tuple(DIALOG_PACKS)
+        check_extra_packs(project / "target", problems)
+    for role in roles:
         data = read_regular(project / "target" / names[role], problems, role)
         if data is not None:
             contents[role] = data

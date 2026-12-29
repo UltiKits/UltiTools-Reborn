@@ -239,24 +239,25 @@ ultipanel:
 
 # Dialog panels add backgrounds and borders. Offer this optional pack on joins after the first non-form dialog.
 # 对话框面板给对话框加上底色和边框。首次打开非表单对话框后，玩家下次进服时可选择下载对话框面板资源包。
-# ZIP: https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-2.zip
 dialog-panel:
-  # Optional Java 26.3 shaders. auto skips unverified packs. Use "on" only after checking compatibility.
-  # Use "off" or an empty controls-url for dark controls. Use a public mirror of the identical ZIP.
-  # Snapshot builds skip the release URL. Three distinct failed downloads pause offers until restart or a URL change.
+  # Both packs accept auto, merged (already in your pack, no offer) and "off". Invalid modes warn and use off.
+  # Empty URLs use the matching GitHub release (skipped on snapshots). Mirrors must serve the identical ZIP.
+  # Players see both HTTP(S) links. Never include secrets. YAML on/off work with or without quotes.
+  # 两个包均支持 auto、merged（已合入自己的包，不再下发）和 "off"。未知模式会警告并关闭该包。
+  # 地址留空使用对应的 GitHub 发布文件（快照版跳过）。镜像须提供原样 ZIP。玩家能看到链接，勿带密钥。
+  # Panel pack: for merged, copy assets/ultitools. Required server packs need merged or "off".
+  # 面板包合包时复制 assets/ultitools。强制资源包的服请用 merged 或 "off"。
+  mode: "auto"
+  url: ""
+  # Java 26.3 controls: auto skips unknown packs. Use "on" only after checking shader compatibility.
+  # For merged, include the controls overlay and its pack.mcmeta entry. Use "off" for dark controls.
+  # 控件包遇到未知资源包会跳过，确认着色器兼容后才可用 "on"。on 和 off 均可省略引号。
+  # 合包时加入 controls 目录及其 pack.mcmeta 覆盖层条目。要使用深色控件请设 "off"。
   controls: "auto"
-  controls-url: "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-controls-1.zip"
-  # github: GitHub release ZIP (skipped on snapshots). custom: mirror the identical ZIP at url.
-  # merged: include assets/ultitools in your pack. "off": plain dialogs. Use merged for required packs.
-  # github 从发布页下载（快照版跳过），custom 从 url 下载原样 ZIP。
-  # merged 表示已把 assets/ultitools 合入自己的包，"off" 关闭对话框面板。强制资源包的服请用 merged。
-  mode: "github"
+  controls-url: ""
   # Use unquoted false to disable fades and loading animations while keeping panels.
   # 设为不带引号的 false 可关闭淡入和加载动画，保留对话框面板。
   animations: true
-  # Direct HTTP(S) link for custom mode. Players can see it. Do not include secrets.
-  # custom 模式的 HTTP(S) 直链，玩家可见，请勿带密钥。
-  url: ""
   # Images load after the panel ZIP and cause another client resource reload.
   # Clients contact each author's host directly. Use exact log keys, e.g. ["plugin:Harbor"].
   # Copy the generated assets/uti_… directory into your own pack before listing an owner as merged.

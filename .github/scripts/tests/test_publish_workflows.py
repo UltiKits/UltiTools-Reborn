@@ -83,7 +83,8 @@ SIGNED = (PAYLOADS["pom"], PAYLOADS["primary"], PAYLOADS["sources"], PAYLOADS["j
 # The POM for GitHub Packages (coordinate com.ultikits:ultitools-api): retained and released, never signed or
 # sent to Central. PAYLOADS stays the four files Central publishes.
 GHP_POM = BASE + "-github-packages.pom"
-RETAINED = list(PAYLOADS.values()) + [GHP_POM]
+PACKS = ("ultitools-dialog-panel-2.zip", "ultitools-dialog-controls-1.zip")
+RETAINED = list(PAYLOADS.values()) + [GHP_POM, *PACKS]
 KIT = "ultitools-testkit"
 KIT_BASE = KIT + "-" + VERSION
 KIT_PAYLOADS = {role: name.replace(BASE, KIT_BASE, 1) for role, name in PAYLOADS.items()}
@@ -1881,7 +1882,12 @@ class ReleaseFixture(object):
         (self.checkout / ".flattened-pom.xml").write_bytes(real_flattened_pom_bytes())
         target = self.checkout / "target"
         target.mkdir()
-        (target / PAYLOADS["primary"]).write_bytes(zip_bytes([
+        digests = []
+        for name in PACKS:
+            data = zip_bytes([("pack.mcmeta", name.encode())])
+            (target / name).write_bytes(data)
+            digests.append(("META-INF/" + name + ".sha256", sha256_bytes(data).encode()))
+        (target / PAYLOADS["primary"]).write_bytes(zip_bytes([*digests,
             ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n"), ("paper-plugin.yml", PLUGIN_YML),
             ("com/ultikits/ultitools/UltiTools.class", b"\xca\xfe\xba\xbe accepted")]))
         (target / PAYLOADS["sources"]).write_bytes(zip_bytes([
@@ -1927,7 +1933,7 @@ class ReleaseFixture(object):
         return proc.stdout.decode("utf-8").strip()
 
     def make_inputs(self, dest, signed=True):
-        """What a publish job downloads from the release: the six retained assets, writable, then signed."""
+        """What a publish job downloads from the release: the retained framework assets, writable, then signed."""
         dest = Path(dest)
         dest.mkdir(parents=True)
         for name in RETAINED + [MANIFEST]:
@@ -3177,7 +3183,7 @@ def assert_private_agent(env):
 
 
 class PublishWorkflowFixture(object):
-    """One release event: the accepted checkout, a release carrying the six retained assets, a fake GitHub
+    """One release event: the accepted checkout, a release carrying the retained framework assets, a fake GitHub
     Packages store and a fake Maven Central, and fresh runner directories for each job."""
 
     def __init__(self, release, root):
@@ -3561,6 +3567,15 @@ class PublishWorkflowTests(unittest.TestCase):
         def remove_sources(assets):
             os.unlink(str(assets / PAYLOADS["sources"]))
 
+        def remove_panel(assets):
+            (assets / PACKS[0]).unlink()
+
+        def mutate_controls(assets):
+            flip_byte(assets / PACKS[1])
+
+        def extra_pack(assets):
+            (assets / "ultitools-dialog-old.zip").write_bytes(b"unexpected")
+
         def mutate_primary(assets):
             flip_byte(assets / PAYLOADS["primary"])
 
@@ -3584,6 +3599,8 @@ class PublishWorkflowTests(unittest.TestCase):
                                                        b'"version": "9.9.9"'))
 
         for label, mutate in (("remove_sources", remove_sources), ("mutate_primary", mutate_primary),
+                              ("remove_panel", remove_panel), ("mutate_controls", mutate_controls),
+                              ("extra_pack", extra_pack),
                               ("mutate_pom", mutate_pom), ("mutate_github_packages_pom", mutate_github_packages_pom),
                               ("mutate_manifest", mutate_manifest), ("missing_testkit_manifest", remove_kit_manifest),
                               ("mismatched_testkit_version", mutate_kit_version)):

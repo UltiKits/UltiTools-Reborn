@@ -1097,12 +1097,11 @@ configuration change to compose layouts.
 
 As of 7.15.0, the optional dialog pack includes the layout fonts, sprites and license
 notices in the same download. Version 7.14.1 had no dialog pack. Operators who tested an
-earlier preview with a custom mirror must serve the exact `ultitools-dialog-panel-2.zip`
+earlier preview with a mirror must serve the exact `ultitools-dialog-panel-2.zip`
 from the matching build. For merged packs, replace the complete `assets/ultitools` tree,
 including the notices. If a texture is missing or corrupt, the client can lose every
-graphic in each font that references it. The GitHub and off modes need no configuration
-changes. Module authors and external plugin developers need no code changes. Other
-resource packs can change the widths of item textures and characters that fall back
+graphic in each font that references it. Module authors and external plugin developers
+need no code changes. Other resource packs can change the widths of item textures and characters that fall back
 to vanilla fonts. Only items with eligible static textures have a 16-pixel variant.
 Player heads use the native 8-pixel sprite.
 
@@ -1120,13 +1119,17 @@ As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players 
 the world. Once a non-form framework dialog has opened, the server remembers that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper
 times out waiting for the client, the prompt can appear while the world is still loading.
-Existing configs default to `dialog-panel.mode: github` (GitHub release asset, skipped on snapshots).
+Both `dialog-panel.mode` (panel) and `dialog-panel.controls` default to `auto`. Empty
+`url` and `controls-url` select the matching GitHub release assets, skipped on snapshots.
+Both modes also accept `merged` and `"off"`. Only controls accept `"on"`. YAML accepts
+`off` and `on` with or without quotes. Each unrecognized mode logs one warning on load
+and disables that pack.
 Players can decline. Until the pack loads, including after a download failure, dialogs stay
 plain. Three distinct download failures without a successful load pause offers until a restart
-or a change of mode or custom URL. Either action also lets players whose download failed
+or a change of mode or mirror URL. Either action also lets players whose download failed
 receive an offer on their next connection.
 
-Server operators can set `custom` and `dialog-panel.url` to serve the identical ZIP from a
+Server operators can set `dialog-panel.url` under `auto` to serve the identical ZIP from a
 public HTTP(S) URL, use `merged` after copying its complete `assets/ultitools` into their pack,
 or set `"off"` for plain dialogs. UltiTools skips offers when the server requires a pack.
 Paper stores only the latest resource pack status for each connection. A plugin that kicks players
@@ -1274,15 +1277,23 @@ show pixel outlines. Replacing just one stage can break linking.
 `dialog-panel.controls` defaults to `auto`, which avoids offering the pack when another
 server pack is known. Check that pack and its overlays for text, position_tex_color and gui
 shaders in `assets/minecraft/shaders/core/` before using `"on"`. Local or unreported packs
-are invisible to the server. A later pack that replaces only `position_tex_color.vsh` may break shader linking because the fragment stage needs matching geometry and palette outputs. Snapshots skip the default release URL. After three distinct player download failures, offers pause until restart or a URL change. Use `controls-url` for an identical mirror or an empty string to
-disable the offer. A temporary viewer-specific game-time offset may cause short animations
-to jump. Extreme network delay can change the selected colors.
+are invisible to the server. A later pack that replaces only `position_tex_color.vsh` may break
+shader linking because the fragment stage needs matching geometry and palette outputs.
+Snapshots skip the default release URL. After three distinct player download failures,
+offers pause until restart or a URL change. Use `controls-url` for an identical mirror
+of `ultitools-dialog-controls-1.zip`.
+To disable controls, set `controls: "off"`. For `controls: merged`, copy the entire `controls/`
+directory and its overlay entry from `pack.mcmeta` into your pack. This enables the controls
+on panels immediately without a separate controls offer. A temporary viewer-specific
+game-time offset may cause short animations to jump. Extreme network delay can change the selected colors.
 
 As of 7.15.0, module authors and external plugin developers can opt into server-side
 validation with `Form.Builder.required`, `range` and `check` (one field or the whole response).
 Previously authors had to validate and reopen the form themselves. A standalone form without
-rules still closes on submission. With rules, both `ui.show` and `UiPage` keep the dialog open
-and offer Cancel and Escape. The first failed rule replaces the status above the summary and
+rules still closes on a valid submission. Even with prefilled multiline fields, Escape keeps
+the standalone form open and preserves edits. Submit and Cancel remain available with
+or without the pack, including after a line-limit error. With rules, both `ui.show` and
+`UiPage` keep the dialog open and offer Cancel and Escape. The first failed rule replaces the status above the summary and
 body. All submitted fields stay filled in. Only a valid answer reaches the result or page action.
 Each retry restarts the idle timeout (ten minutes by default). As on a page change, the
 server ignores submissions for 300 ms after redisplay. Submit works again after that interval.
@@ -1300,7 +1311,10 @@ If that view also fails, the session closes. Direct drawing and test-kit measure
 report the error to the caller. For automatic conversion, components supply
 `buildPlain` (by default `build`). Text and named actions are grouped into pages of eight
 entries, excluding graphics and navigation. Turning a page keeps the original idle deadline.
-The test kit exposes drawn lines and targets through `TestDialogs.layout`. Use
+The test kit exposes drawn lines and targets through `TestDialogs.layout`.
+`Shown.body()` omits the drawn heading. Use `dialogs.layout(player).orElseThrow().lines()`
+to include it. `TestLayout.record` also checks native form fields and buttons and propagates
+rendering errors that would trigger a plain form in a session. Use
 `clickName` or `clickKey` on a unique visible target in either mode. Plain navigation uses its displayed name. Inspect `TestLayout.plainPages`
 separately. Server owners need no configuration change.
 

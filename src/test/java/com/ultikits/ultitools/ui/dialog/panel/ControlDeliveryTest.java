@@ -16,7 +16,7 @@ class ControlDeliveryTest {
         var pack = ControlDelivery.pack();
         assertEquals("0b56c20424b24649480245411ecd346f9c70c7dc",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
-        Files.write(Path.of("target/ultitools-dialog-controls-1.zip"),pack.bytes());
+        assertArrayEquals(pack.bytes(), Files.readAllBytes(Path.of("target/ultitools-dialog-controls-1.zip")));
         assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_100_000);
     }
 
@@ -32,9 +32,8 @@ class ControlDeliveryTest {
         delivery.status(event,new ImageRegistry());
         var config = new YamlConfiguration();
         var warnings = new ArrayList<String>();
-        for (String mode : List.of("auto","auto","off","on")) {
+        for (String mode : List.of("auto","auto","off")) {
             config.set("dialog-panel.controls",mode);
-            if (mode.equals("on")) config.set("dialog-panel.controls-url","");
             delivery.reload(config, "7.15.0", warnings::add);
             delivery.offer(player,warnings::add);
         }
@@ -42,7 +41,8 @@ class ControlDeliveryTest {
         for (String s : List.of(id.toString(),"assets/minecraft/shaders/core/","text","position_tex_color","gui","overlay","'on'"))
             assertTrue(warnings.getFirst().contains(s));
         verify(player,never()).addResourcePack(any(),anyString(),any(),isNull(String.class),anyBoolean());
-        config.set("dialog-panel.controls-url",null);
+        config.set("dialog-panel.controls","on");
+        config.set("dialog-panel.controls-url","");
         delivery.reload(config, "7.15.0", warnings::add);
         delivery.offer(player,warnings::add);
         verify(player).addResourcePack(eq(ControlDelivery.ID),eq(ControlDelivery.URL),any(),isNull(String.class),eq(false));
@@ -55,6 +55,42 @@ class ControlDeliveryTest {
         delivery.status(event,new ImageRegistry());
         assertFalse(delivery.ready(player,warnings::add));
     }
+    @Test void mergedSkipsDeliveryEvenOnRequiredServersAndOffDisablesIt() throws Exception {
+        var config = new YamlConfiguration();
+        var delivery = new ControlDelivery();
+        delivery.plugin = mock(Plugin.class);
+        var player = mock(Player.class);
+        when(player.getServer()).thenReturn(mock(Server.class));
+        when(player.getServer().isResourcePackRequired()).thenReturn(true);
+        var warnings = new ArrayList<String>();
+        for (String value : List.of("merged", "off", "\"off\"")) {
+            config.loadFromString("dialog-panel:\n  controls: " + value + "\n  controls-url: invalid");
+            delivery.reload(config, "7.15.0-SNAPSHOT", warnings::add);
+            delivery.offer(player, warnings::add);
+            assertEquals(value.equals("merged"), delivery.ready(player, warnings::add));
+        }
+        verify(player, never()).addResourcePack(any(), anyString(), any(), isNull(String.class), anyBoolean());
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test void quotedAndUnquotedOnUseDefaultUrlEvenWithAnotherPack() throws Exception {
+        for (String value : List.of("on", "\"on\"")) {
+            var delivery = new ControlDelivery();
+            delivery.plugin = mock(Plugin.class);
+            var player = mock(Player.class);
+            when(player.getServer()).thenReturn(mock(Server.class));
+            var event = mock(PlayerResourcePackStatusEvent.class);
+            when(event.getPlayer()).thenReturn(player);
+            when(event.getID()).thenReturn(UUID.randomUUID());
+            delivery.status(event, new ImageRegistry());
+            var config = new YamlConfiguration();
+            config.loadFromString("dialog-panel:\n  controls: " + value + "\n  controls-url: \"\"");
+            delivery.reload(config, "7.15.0", message -> fail(message));
+            delivery.offer(player, message -> fail(message));
+            verify(player).addResourcePack(eq(ControlDelivery.ID), eq(ControlDelivery.URL), any(), isNull(String.class), eq(false));
+        }
+    }
+
     @Test void snapshotNeedsMirrorAndInvalidSettingsWarnWithoutEchoingUrl() {
         var config = new YamlConfiguration();
         var warnings = new ArrayList<String>();
@@ -69,7 +105,7 @@ class ControlDeliveryTest {
         config.set("dialog-panel.controls", "atuo");
         config.set("dialog-panel.controls-url", "bad address");
         delivery.reload(config, "7.15.0-SNAPSHOT", warnings::add);
-        assertEquals(2, warnings.size());
+        assertEquals(1, warnings.size());
         assertFalse(warnings.toString().contains("bad address"));
         config.set("dialog-panel.controls", "auto");
         config.set("dialog-panel.controls-url", "https://example.org/controls.zip");

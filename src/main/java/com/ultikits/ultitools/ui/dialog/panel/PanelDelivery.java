@@ -220,7 +220,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 downloadFailures++;
                 if (downloadFailures == LIMIT) {
                     warn.accept("Dialog panel downloads failed for three players. Offers paused until restart or a source change. "
-                            + "Change dialog-panel.mode or the custom URL, reload and reconnect.");
+                            + "Change dialog-panel.mode or dialog-panel.url, reload and reconnect.");
                 }
             }
             default -> {

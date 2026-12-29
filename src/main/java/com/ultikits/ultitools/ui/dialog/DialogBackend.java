@@ -220,7 +220,10 @@ public final class DialogBackend implements UiBackend {
         Player viewer = session.viewer();
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
         boolean waiting = content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
-        DialogModel model = mapper.page(content, viewer, waiting, retry, labels).inherit(inherited);
+        // Prefilled multiline inputs need draft validation, but that alone does not opt into page navigation.
+        boolean standalone = content instanceof Form form && !form.hasRules() && content == session.intent(); // NOPMD - identity distinguishes a standalone form
+        DialogModel model = standalone ? mapper.standalone((Form) content, viewer, retry)
+                : mapper.page(content, viewer, waiting, retry, labels).inherit(inherited);
         String owner = ownerNames.apply(session);
         var panel = formPanel(owner, content, viewer, model, retry);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
@@ -356,6 +359,23 @@ public final class DialogBackend implements UiBackend {
             }
         }
         return null;
+    }
+
+    /** Run the initial form preflight without a session or a Paper registry. Used by the test kit.
+     * @since 7.15.0 */
+    @ApiStatus.Internal
+    public static <A> void checkFormLayout(Layout<A> layout, Drawing<A> drawing, BuildScope scope) {
+        if (!(layout.root() instanceof FormPage<A> root)) return;
+        root.checkDrawing(drawing);
+        var hits = LayoutHits.of(drawing, Math.ceilDiv(drawing.height(), 9), null);
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
+        var leave = new DialogModel.Button(scope.resolve().apply(UiPage.Labels.DEFAULT.leave()), null, new ButtonRole.Cancel());
+        var page = renderer.compile(layout, drawing, hits, scope, leave.label(), _ -> {});
+        var form = root.form();
+        var submit = new DialogModel.Button(scope.resolve().apply(form.submit()), null, new ButtonRole.Submit());
+        var plain = new DialogModel(scope.resolve().apply(form.title()), List.of(),
+                DialogMapper.inputs(form, null, scope.resolve()), List.of(submit), leave, DialogModel.Kind.MULTI_ACTION, true);
+        FormPageInputs.packed(plain, page, leave, layout.controlTheme(), root, scope, renderer, new ArrayList<>());
     }
 
     private <A> Prepared<A> compilePage(UiSession<?> session, Player viewer, Prepared<A> frame,

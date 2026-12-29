@@ -49,7 +49,9 @@ JAVADOC = "UltiTools-API-%s-javadoc.jar" % VERSION
 # The POM for GitHub Packages, whose coordinate is the lower-case com.ultikits:ultitools-api.
 GHP_POM = "UltiTools-API-%s-github-packages.pom" % VERSION
 MANIFEST = "UltiTools-API-%s-release-manifest.json" % VERSION
-PAYLOADS = (JAVADOC, SOURCES, PRIMARY, POM, GHP_POM)
+PANEL = "ultitools-dialog-panel-2.zip"
+CONTROLS = "ultitools-dialog-controls-1.zip"
+PAYLOADS = (JAVADOC, SOURCES, PRIMARY, POM, GHP_POM, CONTROLS, PANEL)
 KIT_ARTIFACT = "ultitools-testkit"
 KIT_BASENAME = "%s-%s" % (KIT_ARTIFACT, VERSION)
 KIT_PRIMARY = KIT_BASENAME + ".jar"
@@ -61,7 +63,7 @@ KIT_PAYLOADS = (KIT_JAVADOC, KIT_SOURCES, KIT_PRIMARY, KIT_POM)
 RELEASE_ASSETS = (*sorted(PAYLOADS), MANIFEST, *sorted(KIT_PAYLOADS), KIT_MANIFEST)
 RELEASE_ROLE_LISTING = (
     ("github-packages-pom", GHP_POM), ("javadoc", JAVADOC), ("sources", SOURCES),
-    ("primary", PRIMARY), ("pom", POM),
+    ("primary", PRIMARY), ("pom", POM), ("dialog-controls", CONTROLS), ("dialog-panel", PANEL),
     ("javadoc", KIT_JAVADOC), ("sources", KIT_SOURCES), ("primary", KIT_PRIMARY), ("pom", KIT_POM),
 )
 APPROVAL_QUOTE = "publish these exact framework and test kit files"
@@ -85,7 +87,7 @@ api-version: '26.3'
 """
 
 FAKE_MVN = r'''#!{python} -I
-import json, os, re, shutil, sys, zipfile
+import hashlib, json, os, re, shutil, sys, zipfile
 from pathlib import Path
 argv = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as fh:
@@ -146,6 +148,16 @@ if "verify" in argv:
                             "api-version: '26.3'\n" % plugin_version).encode()),
             ("com/ultikits/ultitools/UltiTools.class", b"\xca\xfe\xba\xbe" + stamp),
             ("com/ultikits/ultitools/Shaded.class", b"\xca\xfe\xba\xbe" + stamp)]
+    for name in ("ultitools-dialog-panel-2.zip", "ultitools-dialog-controls-1.zip"):
+        jar(name, [("pack.mcmeta", name.encode())])
+        digest = hashlib.sha256((target / name).read_bytes()).hexdigest()
+        main.append(("META-INF/" + name + ".sha256", digest.encode()))
+    if variant == "missing-pack":
+        (target / "ultitools-dialog-controls-1.zip").unlink()
+    if variant == "wrong-pack":
+        (target / "ultitools-dialog-panel-2.zip").write_bytes(b"changed")
+    if variant == "extra-pack":
+        jar("ultitools-dialog-extra.zip", [("pack.mcmeta", b"extra")])
     if variant == "no-main-class":
         main = [e for e in main if e[0] != "com/ultikits/ultitools/UltiTools.class"]
     if variant == "no-plugin-yml":
@@ -1095,6 +1107,18 @@ class TracerHandoffTests(HandoffTestCase):
                 self.assertEqual(published.returncode, 0, published.stdout.decode())
         self.assertEqual(self.fx.gh_writes(), [])
 
+    def test_prepare_rejects_missing_dialog_pack(self):
+        self.assert_blocked_without_writes(self.prepare(env={"FAKE_MVN_VARIANT": "missing-pack"}), "file_missing")
+        self.assertFalse(self.retain.exists())
+
+    def test_prepare_rejects_wrong_dialog_pack_digest(self):
+        self.assert_blocked_without_writes(self.prepare(env={"FAKE_MVN_VARIANT": "wrong-pack"}), "pack_digest")
+        self.assertFalse(self.retain.exists())
+
+    def test_prepare_rejects_extra_dialog_pack(self):
+        self.assert_blocked_without_writes(self.prepare(env={"FAKE_MVN_VARIANT": "extra-pack"}), "unexpected_asset")
+        self.assertFalse(self.retain.exists())
+
     def test_prepare_retains_exact_files_and_creates_no_release(self):
         result = self.prepare()
         output = result.stdout.decode()
@@ -1118,6 +1142,8 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertEqual((self.retain / PRIMARY).read_bytes(), (target / PRIMARY).read_bytes())
         self.assertEqual((self.retain / SOURCES).read_bytes(), (target / SOURCES).read_bytes())
         self.assertEqual((self.retain / JAVADOC).read_bytes(), (target / JAVADOC).read_bytes())
+        for name in (PANEL, CONTROLS):
+            self.assertEqual((self.retain / name).read_bytes(), (target / name).read_bytes())
         retained_pom = (self.retain / POM).read_bytes()
         self.assertEqual(retained_pom, (self.fx.work / ".flattened-pom.xml").read_bytes())
         self.assertNotEqual(retained_pom, (self.fx.work / "pom.xml").read_bytes())
@@ -1200,7 +1226,8 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertEqual(manifest["sha256"], sha256_file(self.retain / PRIMARY))
         self.assertEqual(manifest["bytes"], (self.retain / PRIMARY).stat().st_size)
         roles = {a["role"]: a for a in manifest["artifacts"]}
-        self.assertEqual(sorted(roles), ["github-packages-pom", "javadoc", "pom", "primary", "sources"])
+        self.assertEqual(sorted(roles), ["dialog-controls", "dialog-panel", "github-packages-pom",
+                                         "javadoc", "pom", "primary", "sources"])
         self.assertEqual([a["filename"] for a in manifest["artifacts"]], sorted(PAYLOADS))
         for artifact in manifest["artifacts"]:
             path = self.retain / artifact["filename"]
@@ -1225,11 +1252,11 @@ class TracerHandoffTests(HandoffTestCase):
             raw = raw.replace(sha256_bytes(data).encode(), b"<fixture-pom-digest>")
         return raw
 
-    def test_framework_manifest_matches_the_main_golden(self):
+    def test_framework_manifest_matches_the_dialog_pack_golden(self):
         raw = self.prepared().read_bytes()
         golden = self.framework_manifest_golden_bytes(raw, self.fx, self.retain)
-        # Generated using main at 02e5c9a69 on the very same fixture as paired retention.
-        self.assertEqual(sha256_bytes(golden), "69bccc520b98b82bf5fd187f3639746dcb0f8aab8929673f84f0d9be94457af3")
+        # Includes both dialog pack entries and the digests embedded in the fixture JAR.
+        self.assertEqual(sha256_bytes(golden), "38768928ba1c9bc5dd5b00419d47cd02e4060e78f6c8f151d234b64a4c8618a2")
 
     def test_prepare_never_selects_a_wildcard_neighbour(self):
         manifest = json.loads(self.prepared().read_text())
@@ -2356,6 +2383,12 @@ class EdgeHandoffTests(HandoffTestCase):
         self.assertEqual(self.fx.gh_writes(), [])
         self.assertEqual(self.fx.release_assets(), published)
         self.assertIn("already published", again.stdout.decode())
+
+    def test_readback_detects_a_corrupted_dialog_pack(self):
+        manifest, authority, uat = self.approved()
+        result = self.publish(manifest, authority, uat, env={"FAKE_GH_CORRUPT_UPLOAD": CONTROLS})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("readback", result.stdout.decode())
 
     def test_readback_detects_a_corrupted_upload(self):
         manifest, authority, uat = self.approved()

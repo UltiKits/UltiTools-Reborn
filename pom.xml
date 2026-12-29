@@ -144,6 +144,7 @@
                             </compileSourceRoots>
                             <testIncludes>
                                 <include>com/ultikits/ultitools/buildtools/deprecation/**/*.java</include>
+                                <include>com/ultikits/ultitools/ui/dialog/panel/DialogPackGenerator.java</include>
                             </testIncludes>
                             <testExcludes>
                                 <exclude>**/*Test.java</exclude>
@@ -454,6 +455,19 @@
                     </arguments>
                 </configuration>
                 <executions>
+                    <execution>
+                        <id>generate-dialog-packs</id>
+                        <phase>process-classes</phase>
+                        <goals><goal>java</goal></goals>
+                        <configuration>
+                            <skip>false</skip>
+                            <mainClass>com.ultikits.ultitools.ui.dialog.panel.DialogPackGenerator</mainClass>
+                            <arguments combine.self="override">
+                                <argument>${project.build.directory}</argument>
+                                <argument>${project.build.outputDirectory}</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>generate-deprecation-registry</id>
                         <phase>verify</phase>

@@ -278,7 +278,7 @@ class PanelDeliveryTest {
 
     @Test
     void settingsWarningsRepeatOncePerLoad() throws Exception {
-        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.mode", "auto");
         config.set("dialog-panel.url", "ftp://one");
         config.set("dialog-panel.colors.primary", "red");
         start();
@@ -466,7 +466,7 @@ class PanelDeliveryTest {
         enter(blocked);
         noOffer(blocked);
         assertThat(warnings).filteredOn(s -> s.contains("three players")).hasSize(1);
-        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.mode", "auto");
         config.set("dialog-panel.url", "https://example.com/a.zip");
         delivery.reload(config);
         var fresh = player();
@@ -481,7 +481,7 @@ class PanelDeliveryTest {
 
     @Test
     void changingOnlyTheMirrorResumesOffersAndInvalidatesEarlierResponses() {
-        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.mode", "auto");
         config.set("dialog-panel.url", "https://example.org/one");
         delivery.reload(config);
         use();
@@ -578,7 +578,7 @@ class PanelDeliveryTest {
         verify(panel).tryShow(p, notice, ticket);
         delivery.dismiss(p);
         verify(plain).dismiss(p);
-        config.set("dialog-panel.mode", "github");
+        config.set("dialog-panel.mode", "auto");
         delivery.reload(config);
         load(p);
         delivery.show(p, notice, ticket);
