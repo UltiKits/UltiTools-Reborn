@@ -2,6 +2,8 @@ package com.ultikits.ultitools.testkit.ui;
 
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.Drawing;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,7 +26,7 @@ public final class TestDialogs {
     public TestDialogs() {}
 
     private final Map<UUID, Frame> frames = new ConcurrentHashMap<>();
-    private record Frame(DialogTicket ticket, UiIntent<?> content, DialogModel model) {}
+    private record Frame(DialogTicket ticket, UiIntent<?> content, DialogModel model, TestLayout<?> layout) {}
     private static String plain(Component text) { return PlainTextComponentSerializer.plainText().serialize(text); }
 
     /** @since 7.15.0 */
@@ -32,7 +34,11 @@ public final class TestDialogs {
     public DialogPresenter presenter() {
         return new DialogPresenter.Capture() {
             @Override public void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content) {
-                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model));
+                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, null));
+            }
+            @Override public void presentLayout(Player viewer, DialogModel model, DialogTicket ticket,
+                                                Layout<?> layout, Drawing<?> drawing, BuildScope scope) {
+                frames.put(viewer.getUniqueId(), new Frame(ticket, layout, model, new TestLayout<>(drawing, scope)));
             }
             @Override public void show(Player viewer, DialogModel model, DialogTicket ticket) {
                 throw new IllegalStateException("Missing dialog intent");
@@ -73,6 +79,24 @@ public final class TestDialogs {
             throw new IllegalStateException("Button unavailable");
         }
         frame.ticket.accept(role, null, player);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Optional<TestLayout<?>> layout(Player player) { return frame(player).map(Frame::layout); }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void clickName(Player player, String name) { clickLayout(player, name, false); }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public void clickKey(Player player, String key) { clickLayout(player, key, true); }
+
+    private void clickLayout(Player player, String value, boolean byKey) {
+        var current = frame(player).orElseThrow();
+        if (current.layout == null) { throw new IllegalStateException("No layout displayed"); }
+        current.ticket.accept(new ButtonRole.Pick(current.layout.actionId(value, byKey)), null, player);
     }
 
     private static int index(List<? extends ChoiceOption<?>> options, Object value) {

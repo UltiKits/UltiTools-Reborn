@@ -1,0 +1,57 @@
+package com.ultikits.ultitools.testkit.ui;
+
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.layout.*;
+import java.util.*;
+import net.kyori.adventure.text.TextComponent;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class TestLayoutTest {
+    private final BuildScope scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.US,
+            (line, size, bold) -> line.length() * 6, text -> ((TextComponent) ((Text.Literal) text).component()).content());
+    private final Drawing<String> drawing = new Drawing<>(List.of(
+            new DrawCommand.Line("Hello", 0, 0, FontSize.BODY, 0, false),
+            new DrawCommand.Hit(new Rect(0, 0, 20, 10), 0, Text.plain("Below"), null, "a"),
+            new DrawCommand.Hit(new Rect(20, 0, 20, 10), 1, Text.plain("Partial"), null, "b"),
+            new DrawCommand.Hit(new Rect(0, 0, 30, 10), null, Text.plain("Mask"), Text.plain("Hint"), null),
+            new DrawCommand.Hit(new Rect(4, 2, 8, 6), 2, Text.plain("顶层"), null, "c")),
+            List.of("zero", "one", "two"));
+
+    @Test void laterHitsIncludingHoverRegionsBlockEarlierPixels() {
+        var snapshot = TestLayout.from(drawing, scope);
+        assertThat(snapshot.clickableActionIds()).containsExactlyInAnyOrder(1, 2);
+        assertThat(snapshot.lines()).containsExactly("Hello");
+        assertThat(snapshot.targets().get(2).hint()).isEqualTo("Hint");
+        assertThat(snapshot.clickName("Partial")).isEqualTo("one");
+        assertThat(snapshot.clickKey("c")).isEqualTo("two");
+        assertThatThrownBy(() -> snapshot.clickName("Below")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Mask").hasMessageContaining("顶层");
+        assertThatThrownBy(() -> snapshot.clickName("Mask")).hasMessageContaining("hover-only");
+        assertThatThrownBy(() -> snapshot.clickKey("missing")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void capturedClicksUseTheActualTicketAndCanPreviewTheAlternative() {
+        var dialogs = new TestDialogs();
+        var viewer = mock(Player.class);
+        when(viewer.getUniqueId()).thenReturn(UUID.randomUUID());
+        var ticket = mock(DialogTicket.class);
+        when(ticket.showing()).thenReturn(true);
+        var title = Text.plain("Hello");
+        var layout = Layout.<String>builder(title).root(Node.button(title, "one")).build();
+        ((DialogPresenter.Capture) dialogs.presenter()).presentLayout(viewer, mock(DialogModel.class),
+                ticket, layout, drawing, scope);
+        assertThat(dialogs.layout(viewer).orElseThrow().targets()).hasSize(4);
+        dialogs.clickName(viewer, "Partial");
+        dialogs.clickKey(viewer, "c");
+        verify(ticket).accept(new ButtonRole.Pick(1), null, viewer);
+        verify(ticket).accept(new ButtonRole.Pick(2), null, viewer);
+        assertThat(TestLayout.plainPages(layout, scope).getFirst()).isInstanceOf(Choice.class);
+        when(ticket.showing()).thenReturn(false);
+        assertThat(dialogs.layout(viewer)).isEmpty();
+    }
+}
