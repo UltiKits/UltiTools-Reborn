@@ -933,6 +933,10 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can opt into experimental
+`Table`, `ProgressBar`, `StepBar` and `BarChart` layout components. Plain dialogs retain
+values, selection and row actions. Existing pages and operator settings need no changes.
+
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper
