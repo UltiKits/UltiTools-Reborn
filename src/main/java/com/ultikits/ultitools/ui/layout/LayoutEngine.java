@@ -20,6 +20,7 @@ final class LayoutEngine<A> {
     private final int height;
     private final List<DrawCommand> commands = new ArrayList<>();
     private final List<A> actions = new ArrayList<>();
+    private boolean disabledPart;
     private boolean nativeControl;
     private boolean overlay;
     private boolean panel;
@@ -86,6 +87,14 @@ final class LayoutEngine<A> {
         String path = parent + "/" + name(node);
         if (++depth > 64) { throw new IllegalArgumentException(path + " exceeds nesting depth 64 (recursive component?)"); }
         Tile tile = switch (node) {
+            case PartComponent.Slot<A> slot -> {
+                boolean previous = disabledPart;
+                disabledPart |= !slot.enabled();
+                var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
+                Tile child = measure(slot.build(local), w, h, path, fixedHeight);
+                disabledPart = previous;
+                yield child;
+            }
             case UiComponent<A> component -> {
                 var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
                 yield measure(component.build(local), w, h, path, fixedHeight);
@@ -106,6 +115,7 @@ final class LayoutEngine<A> {
                     (x, y) -> commands.add(new DrawCommand.Icon(icon.icon(), x, y, icon.size())));
             case Node.Target<A> target -> {
                 Tile child = measure(target.child(), w, h, path, fixedHeight);
+                if (disabledPart) yield child;
                 yield new Tile(child.w, child.h, (x, y) -> {
                     var outer = targetHints;
                     targetHints = new ArrayList<>();
@@ -144,6 +154,7 @@ final class LayoutEngine<A> {
     }
 
     private static String name(Node<?> node) {
+        if (node instanceof PartComponent.Slot<?> slot) return slot.path();
         if (node instanceof Node.Flow<?> flow) { return flow.direction().name().toLowerCase(Locale.ROOT); }
         String simple = node.getClass().getSimpleName();
         return simple.isEmpty() ? node.getClass().getName() : simple;
@@ -160,6 +171,7 @@ final class LayoutEngine<A> {
     }
 
     private Tile overlay(Node.Overlay<A> layer, int w, int h, String path) {
+        if (disabledPart) return measure(layer.anchor(), w, h, path + ".anchor");
         if (overlay) { throw new IllegalArgumentException(path + " allows only one Overlay per drawing"); }
         overlay = true;
         Tile anchor = measure(layer.anchor(), w, h, path + ".anchor");

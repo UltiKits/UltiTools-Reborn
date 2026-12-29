@@ -182,8 +182,28 @@ public final class Controls {
     /** Two-position switch. The action receives the opposite value.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> UiComponent<A> toggle(Text name, boolean on, @Nullable Function<Boolean, A> action) {
-        return binary(name, on, action, true);
+    public static <A> PartComponent<A, TogglePart, ToggleState> toggle(
+            Text name, boolean on, @Nullable Function<Boolean, A> action) {
+        return PartComponent.<A, TogglePart, ToggleState>builder("toggle")
+                .plain(binary(name, on, action, true)::buildPlain)
+                .packed((scope, parts) -> {
+                    requireWidth(scope, 36, "toggle");
+                    Theme theme = scope.theme();
+                    Text title = title(scope, name);
+                    boolean enabled = action != null;
+                    var state = ToggleState.builder(title).on(on).enabled(enabled).build();
+                    int color = enabled && on ? theme.accent() : theme.muted();
+                    var track = parts.part(TogglePart.TRACK, state, enabled,
+                            Style.builder().fill(color).radius(5).build(), new Node.Space<>(20, 10));
+                    var thumb = parts.part(TogglePart.THUMB, state, enabled,
+                            Style.builder().fill(theme.surface()).radius(4).build(), new Node.Space<>(8, 8));
+                    var caption = parts.part(TogglePart.LABEL, state, enabled, Style.builder().build(),
+                            label(title, enabled ? theme.text() : theme.muted()));
+                    Node<A> slider = new Node.Stack<>(20, 10, List.of(new Node.At<>(0, 0, track),
+                            new Node.At<>(on ? 11 : 1, 1, new Node.Stack<>(8, 8, List.of(new Node.At<>(0, 0, thumb))))));
+                    Text target = prefix(scope, binaryState(scope, true, on, false) + " ", title);
+                    return link(target, enabled ? action.apply(!on) : null, enabled, Node.row(4, slider, Node.fill(caption)));
+                }).build();
     }
 
     /** Independent check mark. The action receives the opposite value.
@@ -254,16 +274,7 @@ public final class Controls {
             String state = binaryState(scope, toggle, value, plain);
             Text caption = prefix(scope, state + " ", title);
             int ink = enabled ? theme.text() : theme.muted();
-            Node<A> content;
-            if (plain || !toggle) {
-                content = label(caption, ink);
-            } else {
-                int track = enabled && value ? theme.accent() : theme.muted();
-                Node<A> slider = new Node.Stack<>(20, 10, List.of(
-                        new Node.At<>(0, 0, block(20, 10, track)),
-                        new Node.At<>(value ? 11 : 1, 1, block(8, 8, theme.surface()))));
-                content = Node.row(4, slider, Node.fill(label(title, ink)));
-            }
+            Node<A> content = label(caption, ink);
             return link(caption, enabled ? action.apply(!value) : null, enabled, content);
         };
     }
