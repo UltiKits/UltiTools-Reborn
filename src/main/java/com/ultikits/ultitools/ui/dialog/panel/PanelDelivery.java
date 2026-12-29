@@ -273,10 +273,9 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
-        motion.stop(viewer);
-        controls.stop(viewer);
+        stopDecorations(viewer);
         boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
-        if (!tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
+        if (!tryPanel(viewer, model, ticket, form)) plain.show(viewer, model, ticket);
         if (!form) markUsed();
     }
 
@@ -310,6 +309,15 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         }
     }
 
+    public void stopDecorations(Player viewer) {
+        motion.stop(viewer);
+        controls.stop(viewer);
+    }
+
+    public Theme formTheme() {
+        return settings.theme().formTheme();
+    }
+
     public Theme componentTheme() {
         return settings == null ? Theme.LIGHT : settings.theme().components();
     }
@@ -319,12 +327,12 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 || connections.get(viewer) == State.LOADED) && PanelClient.supported(viewer);
     }
 
-    private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket) {
+    private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket, boolean form) {
         if (!ready(viewer)) return false;
         try {
             // A later replacement can be silent. Versioned decorations disappear on a missing pack.
             if (panel.tryShow(viewer, model, ticket) != null) {
-                once("Unsupported panel layout. Showing the original plain dialog.");
+                if (!form) once("Unsupported panel layout. Showing the original plain dialog.");
                 return false;
             }
             drawFailures = 0;
@@ -354,8 +362,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void dismiss(Player viewer) {
-        motion.stop(viewer);
-        controls.stop(viewer);
+        stopDecorations(viewer);
         plain.dismiss(viewer);
     }
 

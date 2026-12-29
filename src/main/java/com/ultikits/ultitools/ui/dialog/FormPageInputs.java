@@ -51,7 +51,7 @@ final class FormPageInputs {
         }
         checkSize(inputs, page, buttons, exit);
         return new DialogModel(page.title(), List.of(page.body()), inputs, buttons, exit,
-                DialogModel.Kind.MULTI_ACTION, true);
+                DialogModel.Kind.MULTI_ACTION, plain.escapeCloses());
     }
 
     private static void cover(ControlSkin skin, FormPage<?> root, int index, boolean text, Theme theme) {
@@ -146,8 +146,9 @@ final class FormPageInputs {
             cover(skin,root,index,false,theme);
             skin.face();
             var part = field instanceof DialogModel.Toggle ? FormPart.TOGGLE : FormPart.CHOICE;
+            var display = PaperDialogPresenter.label(option.display(),option.detail());
             Text text = part == FormPart.TOGGLE ? Text.of(MessageKey.of("ultitools",
-                    option.id().equals("true") ? "ui.toggle_on" : "ui.toggle_off")) : Text.literal(option.display());
+                    option.id().equals("true") ? "ui.toggle_on" : "ui.toggle_off")) : Text.literal(display);
             var face = root.face(scope.withSize(WIDTH,20),index,part,result.size(),
                     Node.row(4,caption.content(),Node.flexible(Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS))));
             if (face != null) {
@@ -159,7 +160,7 @@ final class FormPageInputs {
             if (field instanceof DialogModel.Toggle) skin.toggle(option.id().equals("true"));
             else {
                 var color = TextColor.color(theme.accent());
-                var value = caption(PaperDialogPresenter.label(option.display(),option.detail()),76,color,hints);
+                var value = caption(display,76,color,hints);
                 skin.text(78-Math.round(width4(value)/8f),value,width4(value));
                 skin.text(26,caption(Component.text("<"),12,color,hints),advance("<"));
                 skin.text(124,caption(Component.text(">"),12,color,hints),advance(">"));

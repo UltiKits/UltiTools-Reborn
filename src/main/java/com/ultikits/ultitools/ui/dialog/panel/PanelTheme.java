@@ -42,6 +42,11 @@ public record PanelTheme(Map<String, TextColor> colors, Theme components) {
 
     public PanelTheme { colors = Map.copyOf(colors); }
 
+    public Theme formTheme() {
+        return components(colors).toBuilder().warning(colors.get("status").value())
+                .danger(colors.get("danger-status").value()).build();
+    }
+
     static PanelTheme from(Theme theme) {
         var palette = new HashMap<String, TextColor>();
         for (var channel : CHANNELS) {

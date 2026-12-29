@@ -73,8 +73,66 @@ public final class DialogBackend implements UiBackend {
         answers = new DialogAnswers(logger);
     }
 
-    private void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content) {
-        if (presenter instanceof DialogPresenter.Capture capture) { capture.present(viewer, model, ticket, content); }
+    private record FormPanel(DialogModel model, int band) {}
+
+    private FormPanel formPanel(String owner, UiIntent<?> content, Player viewer, DialogModel plain, DialogMapper.Retry retry) {
+        if (!(content instanceof Form form) || !(presenter instanceof PanelDelivery delivery)
+                || retry != null && retry.source() != null || !delivery.ready(viewer)) return null;
+        try {
+            PanelPresenter.checkFormText(plain);
+            var theme = plain.theme() == null ? delivery.formTheme() : PageParts.simpleFormTheme(plain.theme());
+            var scope = layoutScope(theme, viewer, false);
+            var layout = simpleLayout(form, plain, scope, retry != null && retry.error() != null);
+            var root = (FormPage<FormResponse>) layout.root();
+            var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
+            root.checkDrawing(drawing);
+            var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
+            var leave = plain.exit() == null ? plain.buttons().getLast() : plain.exit();
+            var page = renderer.compile(layout, drawing, LayoutHits.of(drawing, 1, null), scope, leave.label(),
+                    message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
+            renderer.collectClippedLabels(drawing,scope);
+            var model = FormPageInputs.packed(plain, page, leave, layout.controlTheme(), root, scope, renderer, new ArrayList<>());
+            if (model.exit().tooltip() == null) return new FormPanel(model, root.band(theme));
+            nativeForm(owner, "clipped label");
+        } catch (PageParts.CallbackFailure failure) {
+            String type = failure.getCause().getClass().getName();
+            report(owner, "theme/"+failure.part()+"/"+type,
+                    "Using native form after "+failure.part()+" callback threw "+type);
+        } catch (IllegalArgumentException | LayoutRenderer.Failure unavailable) {
+            nativeForm(owner, unavailable instanceof LayoutRenderer.Failure known ? known.kind() : "layout or text does not fit ("+unavailable.getClass().getSimpleName()+")");
+        } catch (RuntimeException | LinkageError failure) {
+            String type = failure.getClass().getName();
+            report(owner, "form/"+type, "Using native form after preflight failed with "+type);
+        }
+        return null;
+    }
+
+    private void nativeForm(String owner, String reason) {
+        if (reported.add(owner+"/native/"+reason)) logger.fine("Using native form for "+owner+" due to "+reason);
+    }
+
+    private static Layout<FormResponse> simpleLayout(Form form, DialogModel plain, BuildScope scope, boolean error) {
+        var theme = scope.theme();
+        var builder = FormPage.of(form, Function.<FormResponse>identity()).theme(theme);
+        var lines = new ArrayList<Node<FormResponse>>();
+        if (plain.status() != null)
+            lines.add(Node.<FormResponse>text(Text.literal(plain.status())).color(error ? theme.danger() : theme.warning()));
+        if (plain.summary() != null) lines.add(Node.<FormResponse>text(Text.literal(plain.summary())).color(theme.muted()));
+        for (var line : plain.body()) lines.add(Node.text(Text.literal(line)));
+        if (lines.isEmpty() && plain.icon() == null) return builder.build();
+        Node<FormResponse> header = lines.isEmpty() ? Node.space(0, 0) : Node.column(2, lines);
+        if (plain.icon() != null) {
+            // The header starts at y=14. Native objects sit at y=9n-1 without shifting the fields.
+            var icon = Node.<FormResponse>box(Style.builder().marginTop(3).build(), Node.icon(plain.icon(), 8));
+            header = Node.row(4, icon, Node.flexible(header)).crossAxis(Node.Alignment.START);
+        }
+        builder.header(header, Drawing.record(header, scope, Layout.contentHeight()).height());
+        return builder.build();
+    }
+
+    private void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content, FormPanel panel) {
+        if (panel != null) presentForm(viewer, panel.model(), ticket, panel.band());
+        else if (presenter instanceof DialogPresenter.Capture capture) { capture.present(viewer, model, ticket, content); }
         else { presenter.show(viewer, model, ticket); }
     }
 
@@ -125,10 +183,13 @@ public final class DialogBackend implements UiBackend {
             return;
         }
         DialogModel model = mapper.map(session.intent(), viewer, ESCAPE_CLOSES);
-        DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, ownerNames.apply(session));
+        String owner = ownerNames.apply(session);
+        var panel = formPanel(owner, session.intent(), viewer, model, null);
+        DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, owner,
+                panel == null ? null : panel.model());
         tickets.put(session, ticket);
         PlayerInventoryPreparation.beforeShow(viewer);
-        present(viewer, model, ticket, session.intent());
+        present(viewer, model, ticket, session.intent(), panel);
         ticket.shown();
         callbacks.shown();
     }
@@ -161,9 +222,10 @@ public final class DialogBackend implements UiBackend {
         boolean waiting = content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
         DialogModel model = mapper.page(content, viewer, waiting, retry, labels).inherit(inherited);
         String owner = ownerNames.apply(session);
+        var panel = formPanel(owner, content, viewer, model, retry);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
-            var result = answers.read(content, role, response, owner,model);
+            var result = answers.read(content, role, response, owner, panel == null ? model : panel.model());
             if (result.isCompleted()) {
                 // As in DialogTicket.report, the decoder validates against this exact typed intent.
                 @SuppressWarnings("unchecked") A value = (A) result.value();
@@ -172,7 +234,7 @@ public final class DialogBackend implements UiBackend {
                 callbacks.closed(CloseReason.PLAYER);
             }
         }, callbacks::interrupted, !waiting && session.wasShown() ? clock : null);
-        install(session, ticket, callbacks, null, () -> present(viewer, model, ticket, content));
+        install(session, ticket, callbacks, null, () -> present(viewer, model, ticket, content, panel));
     }
 
     private void install(UiSession<?> session, DialogTicket ticket, BackendCallbacks<?> callbacks,
@@ -227,7 +289,7 @@ public final class DialogBackend implements UiBackend {
                 || presenter instanceof PanelDelivery delivery && delivery.ready(viewer);
         var layout = displayLayout(original, retry, packed);
         var root = layout.root() instanceof FormPage<A> form ? form : null;
-        var scope = layoutScope(layout, viewer, smooth);
+        var scope = layoutScope(layout.theme(), viewer, smooth);
         if (packed) {
             String owner = ownerNames.apply(session);
             try {
@@ -256,13 +318,13 @@ public final class DialogBackend implements UiBackend {
         return layout;
     }
 
-    private BuildScope layoutScope(Layout<?> layout, Player viewer, boolean smooth) {
+    private BuildScope layoutScope(Theme theme, Player viewer, boolean smooth) {
         TextMeasure measure = smooth && presenter instanceof PanelDelivery panels && panels.curves(viewer)
                 ? (TextMeasure.Curves) LayoutFonts.INSTANCE::width : LayoutFonts.INSTANCE;
         var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
         Function<Text,Component> resolve = messages instanceof ModuleMessages
                 ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);
-        return BuildScope.of(layout.theme(), Layout.contentWidth(), locale, measure, resolve);
+        return BuildScope.of(theme, Layout.contentWidth(), locale, measure, resolve);
     }
 
     private <A> Prepared<A> preparePacked(UiSession<?> session, Player viewer, Layout<A> original,
@@ -290,7 +352,7 @@ public final class DialogBackend implements UiBackend {
                 if (scope.measure() instanceof TextMeasure.Curves &&
                         ("curve".equals(known.kind()) || "size".equals(known.kind())))
                     return prepare(session,original,labels,retry,false);
-                report(owner, "renderer/" + known.kind(), "Using plain layout. " + known.getMessage());
+                report(owner, failureSite("renderer/" + known.kind(), known), "Using plain layout. " + known.getMessage());
             } else {
                 String type = failure.getClass().getName();
                 String detail = type + ": " + failure.getMessage();
@@ -379,17 +441,21 @@ public final class DialogBackend implements UiBackend {
         install(session, ticket, callbacks, frame, () -> presentFrame(session, frame, viewer, ticket, submit != null));
     }
 
+    private void presentForm(Player viewer, DialogModel model, DialogTicket ticket, int band) {
+        if (presenter instanceof PanelDelivery delivery) {
+            delivery.stopDecorations(viewer);
+            if (model.inputs().stream().anyMatch(i -> i instanceof DialogModel.Text || i instanceof DialogModel.Range))
+                ticket.releaseOnClose(delivery.controls(viewer, band));
+        }
+        new PaperDialogPresenter().showFormPage(viewer, model, ticket);
+    }
+
     private <A> void presentFrame(UiSession<?> session, Prepared<A> frame, Player viewer,
                                   DialogTicket ticket, boolean form) {
         if (presenter instanceof DialogPresenter.Capture capture)
             capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
-        else if (form) {
-            if (presenter instanceof PanelDelivery delivery
-                    && frame.layout.root() instanceof FormPage<?> root
-                    && frame.model.inputs().stream().anyMatch(i -> i instanceof DialogModel.Text || i instanceof DialogModel.Range))
-                ticket.releaseOnClose(delivery.controls(viewer, root.band(frame.layout.theme())));
-            new PaperDialogPresenter().showFormPage(viewer, frame.model, ticket);
-        }
+        else if (form && frame.layout.root() instanceof FormPage<?> root)
+            presentForm(viewer, frame.model, ticket, root.band(frame.layout.theme()));
         else if (presenter instanceof PanelDelivery delivery) {
             var prior = layouts.get(viewer.getUniqueId());
             boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());

@@ -491,7 +491,7 @@ public final class FormPage<A> implements UiComponent<A> {
             this.form = Objects.requireNonNull(form);
             this.mapper = Objects.requireNonNull(mapper);
             layout = Layout.builder(form.title());
-            if (form.explicitTheme() != null) layout.theme(form.explicitTheme());
+            if (form.explicitTheme() != null) theme(form.explicitTheme());
         }
 
         /** Reserves a fixed number of pixels above the inputs.

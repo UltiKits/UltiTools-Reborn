@@ -165,7 +165,7 @@ class FormPageInputsTest {
         var submit = new DialogModel.Button(title,null,new ButtonRole.Submit());
         var leave = new DialogModel.Button(title,null,new ButtonRole.Cancel());
         var model = new DialogModel(title,List.of(), List.of(new DialogModel.Toggle("i0",title,false),
-                new DialogModel.Single("i1",title,List.of(new DialogModel.Option("0",title,false),
+                new DialogModel.Single("i1",title,List.of(new DialogModel.Option("0",title,false,Component.text("5g")),
                         new DialogModel.Option("1",title,true)))),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
         var action = new PanelLayout.Action(title,null,submit.role(),108);
         var exit = new PanelLayout.Action(title,null,leave.role(),108);
@@ -181,7 +181,8 @@ class FormPageInputsTest {
             var root = (FormPage<Integer>) FormPage.of(form,r -> r.get(size))
                     .render(gift,FormPart.LABEL,_ -> Node.text(Text.plain(text)))
                     .render(gift,FormPart.TOGGLE,c -> Node.text(Text.plain("gift"+c.state().on())))
-                    .render(size,FormPart.CHOICE,c -> Node.text(Text.plain("size"+c.state().value()))).build().root();
+                    .render(size,FormPart.CHOICE,c -> c.state().value().equals(1) ? c.content()
+                            : Node.text(Text.plain("size"+c.state().value()))).build().root();
             var result = FormPageInputs.packed(model,page,leave,Theme.LIGHT,root,scope,renderer,new java.util.ArrayList<>());
             assertNull(result.buttons().getFirst().tooltip());
             assertEquals(text,plain.serialize(result.exit().tooltip()));
@@ -189,6 +190,7 @@ class FormPageInputsTest {
             assertEquals("false",toggle.options().getFirst().id());
             assertTrue(plain.serialize(toggle.options().getLast().display()).contains("gifttrue"));
             var choice = (DialogModel.Single) result.inputs().getLast();
+            assertTrue(plain.serialize(choice.options().getFirst().display()).contains("5g"));
             assertEquals("1",choice.options().getLast().id());
             assertTrue(choice.options().getLast().initial());
             assertTrue(plain.serialize(choice.options().getLast().display()).contains("size2"));

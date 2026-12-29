@@ -1174,7 +1174,9 @@ An explicit or inherited theme feeds both keys in each row. When reading configu
 for a component page, the additional key applies only if the main key is missing or
 invalid. A standalone dialog keeps both keys independent. Its six tone colors control
 the left stripes, while `danger-button` and `danger-status` control the destructive
-button background and confirmation status. A configured `danger-button` never sets
+button background and confirmation status. Short form panels also use `primary` for
+toggles, option values and action buttons, and `danger-status` for validation errors.
+A configured `danger-button` never sets
 card backgrounds. An explicit or inherited theme supplies `surface` to both button
 backgrounds. If component text contrast falls below 3:1, the warning identifies
 the foreground and the panel or button background. The configured colors still apply.
@@ -1190,9 +1192,17 @@ and external plugin developers keep using the same dialog API without code chang
 
 As of 7.15.0, the optional panel renderer assumes the default client font. A player font pack
 can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
-a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers. With the pack
-active, forms and dialogs with unmeasurable body or button text
-use native controls with a decorated title. Unmeasurable or oversized titles use plain dialogs.
+a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers.
+
+With a compatible pack, a short `Form` uses the same controls as a `FormPage`.
+The icon, status, summary and body appear above the fields. An unthemed standalone
+form keeps the dark dialog palette, including any configured status color. Field keys,
+initial values, validation, cancel results and Escape behavior follow the original form.
+The original native controls open if the header or fields do not fit, a title, button,
+field label or option would be shortened, or text is unmeasurable, italic, underlined
+or struck through. The title keeps its decoration when possible. Normal fallback logs
+at `FINE`. A failing theme callback also restores native controls and logs a warning
+once per owner, part and exception type. Without the pack the original dialog opens.
 Server operators, module authors and external plugin developers need no code changes.
 
 As of 7.15.0, module authors and external plugin developers can use the experimental
