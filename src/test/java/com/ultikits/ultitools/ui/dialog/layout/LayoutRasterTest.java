@@ -1,0 +1,249 @@
+package com.ultikits.ultitools.ui.dialog.layout;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiIcon;
+import org.bukkit.Material;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import com.ultikits.ultitools.ui.layout.*;
+import com.ultikits.ultitools.ui.layout.DrawCommand.*;
+import java.awt.image.BufferedImage;
+import java.io.*;
+import java.util.*;
+import javax.imageio.ImageIO;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Decode the emitted translations, bitmap masks, advances and ascents in client paint order. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class LayoutRasterTest {
+    private static final int INK = 0xe05423;
+    private static final int PAPER = 0xffffff;
+    private static final int EDGE = 0x537591;
+    private final Map<String, byte[]> files = new HashMap<>();
+    private final Map<String, String> translations = new HashMap<>();
+    private final Map<String, Map<Integer, Glyph>> fonts = new HashMap<>();
+    private final LayoutSprites sprites = new LayoutSprites(s -> {
+        s.registerAtlas("test/layers.png",2,24,List.of("","","badge"));
+        s.registerObject("spinner",new LayoutSprites.ObjectTile(Key.key("minecraft:gui"),Key.key("test:spinner"),32));
+    });
+    private final Layout<Integer> layout = Layout.<Integer>builder(Text.plain("Page")).root(Node.text(Text.plain("X"))).build();
+    private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("X"));
+
+    LayoutRasterTest() {
+        sprites.write(files, translations);
+    }
+
+    private record Glyph(int advance, BufferedImage image, int height, int ascent) {
+        void paint(BufferedImage page, int left, int baseline, int color) {
+            if (image == null) return;
+            int width = image.getWidth()*height/image.getHeight();
+            for (int y=0; y<height; y++) for (int x=0; x<width; x++) {
+                int pixel = image.getRGB(x*image.getHeight()/height, y*image.getHeight()/height);
+                if ((pixel >>> 24) >= 128) page.setRGB(left+x,baseline-ascent+y,color);
+            }
+        }
+    }
+
+    private Map<Integer,Glyph> font(String name) {
+        var result = new HashMap<Integer,Glyph>();
+        if (name.startsWith(LayoutSprites.BASE+"i")) {
+            // The server references vanilla textures. Model stone as a completely opaque 16px square.
+            var stone = sprites.item16("stone",1).orElseThrow();
+            var mask = new BufferedImage(16,16,BufferedImage.TYPE_INT_RGB);
+            int offset = Integer.parseInt(name.split("_")[1]);
+            result.put(translations.get(stone.translationKey()).codePointAt(0),new Glyph(68,mask,16,7-offset));
+            return result;
+        }
+        var json = files.get(LayoutSprites.ROOT+"font/"+name+".json");
+        assertNotNull(json,name);
+        for (var element : JsonParser.parseString(new String(json, UTF_8)).getAsJsonObject().getAsJsonArray("providers")) {
+            var rule = element.getAsJsonObject();
+            if (rule.has("advances")) rule.getAsJsonObject("advances").asMap().forEach((key,value) ->
+                    result.put(key.codePointAt(0), new Glyph(Math.round(value.getAsFloat()*4),null,0,0)));
+            else bitmap(result,rule);
+        }
+        return result;
+    }
+
+    private void bitmap(Map<Integer,Glyph> result, JsonObject rule) {
+        var path = rule.get("file").getAsString().split(":");
+        var png = files.get("assets/"+path[0]+"/textures/"+path[1]);
+        BufferedImage image = assertDoesNotThrow(() -> ImageIO.read(new ByteArrayInputStream(png)));
+        var chars = rule.getAsJsonArray("chars");
+        int height = rule.get("height").getAsInt();
+        int h = image.getHeight()/chars.size();
+        for (int row=0; row<chars.size(); row++) {
+            int[] codes = chars.get(row).getAsString().codePoints().toArray();
+            int w = image.getWidth()/codes.length;
+            for (int col=0; col<codes.length; col++) {
+                if (codes[col]==0) continue;
+                var cell = image.getSubimage(col*w,row*h,w,h);
+                int right=0;
+                for (int y=0; y<h; y++) for (int x=right; x<w; x++)
+                    if ((cell.getRGB(x,y) >>> 24)!=0) right=x+1;
+                result.put(codes[col],new Glyph(4*(1+Math.round(right*(float)height/h)),cell,height,rule.get("ascent").getAsInt()));
+            }
+        }
+    }
+
+    private BufferedImage render(List<DrawCommand> commands) {
+        var drawing = new Drawing<Integer>(commands,List.of(),162);
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        var body = renderer.compile(layout,drawing,LayoutHits.of(drawing,18,null),scope,Component.text("X"),s -> { /* Size warnings are tested separately. */ }).body();
+        var page = new BufferedImage(320,200,BufferedImage.TYPE_INT_RGB);
+        for (int row=0; row<18; row++) {
+            int center = row==0 ? 136 : 146;
+            int x = (160-center)*4;
+            for (var child : body.children().get(2*row).children()) {
+                int color = child.color()==null ? PAPER : child.color().value();
+                if (child instanceof TranslatableComponent t) {
+                    var glyphs = fonts.computeIfAbsent(t.font().value(),this::font);
+                    for (int cp : translations.get(t.key()).codePoints().toArray()) {
+                        var glyph = glyphs.get(cp);
+                        glyph.paint(page,x/4,row*9+17,color);
+                        x += glyph.advance();
+                    }
+                } else if (child instanceof ObjectComponent) {
+                    rectangle(page,x/4,row*9+9,8,8,color);
+                    x += 32;
+                } else {
+                    // Use the full logical text cell as an ink mask to test every possible overlap.
+                    var text = (TextComponent)child;
+                    String[] parts = text.font().value().split("_");
+                    int size = Integer.parseInt(parts[0].substring(parts[0].length()-1))+3;
+                    var face = Arrays.stream(FontSize.values()).filter(f -> f.pixels()==size).findFirst().orElseThrow();
+                    var run = LayoutFonts.INSTANCE.runs(text.content(),face,false,0).getFirst();
+                    rectangle(page,x/4,row*9+14+Integer.parseInt(parts[1])-size/2,run.advance4()/4,size,color);
+                    x += run.advance4();
+                }
+            }
+            assertEquals((160+center)*4,x);
+        }
+        return page;
+    }
+
+    private void rectangle(BufferedImage page, int x, int y, int w, int h, int color) {
+        for (int i=0; i<w; i++) for (int j=0; j<h; j++) page.setRGB(x+i,y+j,color);
+    }
+
+    private void assertPixels(List<DrawCommand> commands, int x, int y, int w, int h, int color) {
+        var page = render(commands);
+        for (int j=y; j<y+h; j++) for (int i=x; i<x+w; i++) {
+            int actual = page.getRGB(i+16,j+10)&0xffffff;
+            if (color != actual) fail("pixel "+i+","+j+" in "+commands+" expected "+color+" got "+actual);
+        }
+    }
+
+    private Box fill(int x,int y,int w,int h,int color) {
+        return new Box(new Rect(x,y,w,h),color,null,0,false);
+    }
+
+    @Test void transparentTallSpriteKeepsItsInkAndBackground() {
+        var commands = List.<DrawCommand>of(fill(0,5,30,30,PAPER),new Sprite("badge",new Rect(3,8,24,24),INK));
+        assertPixels(commands,15,8,12,24,INK);
+        assertPixels(commands,3,8,12,24,PAPER);
+    }
+
+    @Test void titleKeepsItsBottomRows() {
+        assertPixels(List.of(fill(0,2,24,24,PAPER),new Line(List.of(new Run("中",INK,false)),2,12,FontSize.TITLE)),2,12,6,10,INK);
+    }
+
+    @Test void animationStaysInsideItsPhysicalRow() {
+        assertPixels(List.of(fill(0,1,24,16,PAPER),new Sprite("spinner",new Rect(2,4,8,8),INK)),2,0,8,7,INK);
+    }
+
+    @Test void secondFriendRowHasEveryBorderPixel() {
+        assertButton(36,100,102,43,PAPER,EDGE);
+    }
+
+    @Test void wearButtonHasEveryFillPixel() {
+        assertButton(14,127,117,86,INK,INK);
+    }
+
+    private void assertButton(int outerY,int outerHeight,int y,int w,int fill,int border) {
+        var commands = List.<DrawCommand>of(new Box(new Rect(0,outerY,106,outerHeight),PAPER,EDGE,3,false),
+                new Box(new Rect(10,y,w,14),fill,border,3,false));
+        var page = render(commands);
+        for (int j=0; j<14; j++) for (int i=0; i<w; i++) {
+            boolean side = i==0 || i==w-1;
+            boolean end = j==0 || j==13;
+            int expected = side && end ? PAPER : side || end ? border : fill;
+            assertEquals(expected,page.getRGB(i+26,y+j+10)&0xffffff,"button "+w+" at "+i+","+j);
+        }
+    }
+
+    @Test void badgeCoversTheUpperCornerOfTheHeadEvenAboveTheRowOrigin() {
+        var commands = List.<DrawCommand>of(fill(0,0,30,32,EDGE),
+                new Icon(UiIcon.head(UUID.randomUUID()),3,8,8),fill(8,8,4,4,INK));
+        assertPixels(commands,3,8,5,8,PAPER);
+        assertPixels(commands,8,8,4,4,INK);
+    }
+
+    @Test void quantityOverAnItemAndStandaloneItemOnTheLastRow() {
+        MockBukkit.mock();
+        try {
+            var stone = UiIcon.item(Material.STONE);
+            var commands = List.<DrawCommand>of(fill(0,0,32,162,EDGE),new Icon(stone,2,1,16),
+                    new Line(List.of(new Run("2",INK,false)),10,4,FontSize.BODY),new Icon(stone,2,145,16));
+            assertPixels(commands,2,1,8,16,PAPER);
+            assertPixels(commands,10,4,3,8,INK);
+            assertPixels(commands,2,145,16,16,PAPER);
+        } finally {
+            MockBukkit.unmock();
+        }
+    }
+
+    @Test void textOverTallBitmapWithNestedFills() {
+        var commands = List.<DrawCommand>of(fill(0,0,48,48,EDGE),fill(1,2,40,40,PAPER),
+                new Sprite("badge",new Rect(3,8,24,24),INK),
+                new Line(List.of(new Run("中",EDGE,false)),16,19,FontSize.BODY));
+        assertPixels(commands,16,19,6,8,EDGE);
+        assertPixels(commands,15,27,12,5,INK);
+    }
+
+    @Test void popupAndDialogCoverUnderlyingContentUpToTheRoundedCorners() {
+        for (int height : List.of(38,104)) {
+            var commands = List.<DrawCommand>of(fill(0,0,80,150,PAPER),
+                    new Sprite("solid/64x64",new Rect(4,10,64,64),INK),
+                    new Line(List.of(new Run("中",INK,false)),25,28,FontSize.BODY),
+                    new Icon(UiIcon.head(UUID.randomUUID()),30,35,8),
+                    new Box(new Rect(4,10,64,height),EDGE,null,3,true));
+            assertPixels(commands,5,10,62,height,EDGE);
+            assertPixels(commands,4,11,64,height-2,EDGE);
+            assertPixels(commands,4,10,1,1,INK);
+        }
+    }
+
+    @Test void overlappingShadowsAtTheLowerMarginKeepTheirLastPixel() {
+        var commands = List.<DrawCommand>of(new Box(new Rect(0,0,180,162),PAPER,null,3,true),
+                new Box(new Rect(0,0,180,162),EDGE,null,0,true),
+                fill(0,138,128,16,PAPER),fill(0,123,128,16,PAPER),
+                new Sprite("solid/128x128",new Rect(0,0,128,128),INK));
+        assertPixels(commands,0,0,128,128,INK);
+        assertPixels(commands,1,162,180,1,0x324059);
+    }
+
+    @Test void randomNestedBoxesAndTallForeground() {
+        var random = new Random(2280);
+        for (int trial=0; trial<80; trial++) {
+            int h = 1 << random.nextInt(3,8);
+            int y = random.nextInt(4,157-h);
+            var commands = List.<DrawCommand>of(fill(0,y-4,h+8,h+8,PAPER),fill(2,y-2,h+4,h+4,EDGE),
+                    new Sprite("solid/"+h+"x"+h,new Rect(4,y,h,h),INK));
+            var page = render(commands);
+            for (int j=0; j<h+8; j++) for (int i=0; i<h+8; i++) {
+                int distance = Math.min(Math.min(i,j),h+7-Math.max(i,j));
+                int expected = distance<2 ? PAPER : distance<4 ? EDGE : INK;
+                int actual = page.getRGB(16+i,10+y-4+j)&0xffffff;
+                if (expected!=actual) fail("trial "+trial+" at "+i+","+j+" in "+commands);
+            }
+        }
+    }
+}

@@ -1,5 +1,9 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.ui.dialog.LayoutFallback;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
@@ -109,8 +113,8 @@ class UiPageTest implements DialogPresenter {
     @Test void customizedWaitingScreenRetainsEscape() {
         var page = UiPage.of(1).view(i -> Choice.<Integer>builder(Text.plain("Start"))
                 .option(7, Text.plain("Go")).build()).onAsync((i, answer) -> pending);
-        var session = page.labels(new UiPage.Labels(Text.plain("Back"), Text.plain("Quit"),
-                Text.plain("Busy"), Text.plain("Later"), Text.plain("Failed"))).show(ui, player);
+        var session = page.labels(UiPage.Labels.DEFAULT.withCancel(Text.plain("Back")).withLeave(Text.plain("Quit"))
+                .withProcessing(Text.plain("Busy")).withPending(Text.plain("Later")).withError(Text.plain("Failed"))).show(ui, player);
         assertThat(page.labels()).isEqualTo(UiPage.Labels.DEFAULT);
         tick();
         assertThat(models.getLast().exit().label()).isEqualTo(Component.text("Back"));
@@ -664,7 +668,7 @@ class UiPageTest implements DialogPresenter {
 
     @Test void plainLayoutUsesButtonAndExit() {
         var layout = Layout.<Integer>builder(Text.plain("Title"))
-                .root(com.ultikits.ultitools.ui.layout.Node.button(Text.plain("Go"), 7)).build();
+                .root(Node.button(Text.plain("Go"), 7)).build();
         var session = UiPage.of(1).view(n -> layout).on((n, value) -> {
             actions = value;
             return UiPage.end();
@@ -676,5 +680,22 @@ class UiPageTest implements DialogPresenter {
         tick();
         assertThat(actions).isEqualTo(7);
         assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
+
+    @Test void failedPlainNavigationUsesPageFailureHandling() {
+        var title = Text.plain("Title");
+        var session = UiPage.of(1).view(i -> Confirm.builder(title).build()).onAsync((i, yes) -> pending).show(ui, player);
+        tick();
+        var layout = Layout.<String>builder(title).root(Node.column(0, java.util.Collections.nCopies(9, Node.text(title)))).build();
+        var scope = new BuildScope(Theme.LIGHT, 288, java.util.Locale.US, (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
+        LayoutFallback.show(backend, session, layout, new AtomicReference<>(() -> {}), ignored -> {},
+                mock(UiBackend.BackendCallbacks.class), null, scope, UiPage.Labels.DEFAULT);
+        renderer = mock(DialogPresenter.class);
+        doThrow(new IllegalStateException("render")).when(renderer).show(any(), any(), any());
+        now = 500_000_000;
+        click(new ButtonRole.Pick(0));
+        tick();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        verify(messages).send(player, Text.of(MessageKey.of("ultitools", "ui.error")));
     }
 }

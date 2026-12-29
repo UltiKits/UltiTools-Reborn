@@ -1,9 +1,12 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
+import com.ultikits.ultitools.ui.layout.FontSize;
 import java.io.*;
 import java.security.MessageDigest;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import java.util.*;
 import java.util.zip.*;
 import javax.imageio.ImageIO;
@@ -12,6 +15,18 @@ import static org.junit.jupiter.api.Assertions.*;
 import static com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.*;
 
 class LayoutPackTest {
+    @Test void interfaceSymbolsFollowEveryMainFontShift() {
+        String symbols = "…⋯▲▼◀▶△▽✓✔✕✖×●○■□◆◇★☆♥♡→←↑↓•·—–※№℃￥€©®♪☀+−÷≤≥∞";
+        for (var size : FontSize.values()) for (int dy = -4; dy <= 4; dy++) {
+            var runs = LayoutFonts.INSTANCE.runs("A" + symbols + "中", size, false, dy);
+            assertEquals(1, runs.size(), () -> runs.toString());
+            var run = runs.getFirst();
+            assertEquals("A" + symbols + "中", run.text());
+            assertEquals(0, run.residualY());
+            assertEquals(BASE + "t" + (size.pixels() - 3) + "_" + dy, run.font().value());
+        }
+    }
+
     private static String hash(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
@@ -25,16 +40,18 @@ class LayoutPackTest {
         }
         assertEquals(new ArrayList<>(new TreeSet<>(files.keySet())),new ArrayList<>(files.keySet()));
         String font = ROOT+"font/"+BASE;
-        assertEquals("084716bcbb80bdad6c0235754309693744d628e71d0350d4306cb68c43b4e38f",hash(files.get(font+"main.ttf")));
+        assertEquals("7bcba86d02d4c391e6f30154b79642bba62836b4821fc4ef9fa01027ce434850",hash(files.get(font+"main.ttf")));
         assertEquals("fd51ab2acdcaa5f61ba45f899a79b879fdbd21f61f0020399d5f22286521ea6b",hash(files.get(font+"extra.ttf")));
-        assertEquals("0a04e6cb5aab374a03d44ce7c1c7a733d0b01f22208329512a829aeea0484eb9",hash(asset("widths.bin")));
-        assertTrue(new String(files.get(ROOT+"OFL.txt")).contains("Adobe"));
-        assertTrue(new String(files.get(ROOT+"UNICODE.txt")).contains("Unicode"));
-        var lang = JsonParser.parseString(new String(files.get(ROOT+"lang/en_us.json"))).getAsJsonObject();
-        int main=0, extra=0, icons=0;
+        assertEquals("071213d97910aaa9c28d06a535c44d660da348a9bc18132a7b6130612f5c7e77",hash(asset("widths.bin")));
+        assertTrue(new String(files.get(ROOT+"OFL.txt"),UTF_8).contains("Adobe"));
+        assertTrue(new String(files.get(ROOT+"UNICODE.txt"),UTF_8).contains("Unicode"));
+        var lang = JsonParser.parseString(new String(files.get(ROOT+"lang/en_us.json"),UTF_8)).getAsJsonObject();
+        int main=0;
+        var extra = new TreeSet<String>();
+        int icons=0;
         for (var e : files.entrySet()) {
             if (!e.getKey().startsWith(ROOT+"font/") || !e.getKey().endsWith(".json")) continue;
-            var providers = JsonParser.parseString(new String(e.getValue())).getAsJsonObject().getAsJsonArray("providers");
+            var providers = JsonParser.parseString(new String(e.getValue(),UTF_8)).getAsJsonObject().getAsJsonArray("providers");
             for (var element : providers) {
                 var p = element.getAsJsonObject();
                 if (!p.has("file")) continue;
@@ -43,10 +60,19 @@ class LayoutPackTest {
                     assertEquals(4,p.get("oversample").getAsInt());
                     assertTrue(files.containsKey(ROOT+"font/"+file.substring(10)));
                     if (file.endsWith("main.ttf")) main++;
-                    else { assertEquals(8,p.get("size").getAsInt()); extra++; }
+                    else {
+                        assertEquals("ultitools:"+BASE+"extra.ttf",file);
+                        int size = p.get("size").getAsInt();
+                        double shift = p.getAsJsonArray("shift").get(1).getAsDouble();
+                        int dy = (int) Math.round(shift+3-size*0.38);
+                        assertEquals(dy-3+size*0.38,shift,1e-6);
+                        assertEquals(font+(size == 10 ? "t9_" : "t8_")+dy+".json",e.getKey());
+                        assertTrue(extra.add(size+"_"+dy));
+                    }
                     continue;
                 }
-                int height = p.get("height").getAsInt(), ascent = p.get("ascent").getAsInt();
+                int height = p.get("height").getAsInt();
+                int ascent = p.get("ascent").getAsInt();
                 assertTrue(ascent <= height);
                 if (file.startsWith("minecraft:")) {
                     icons++;
@@ -58,20 +84,18 @@ class LayoutPackTest {
                     assertEquals(lang.get(tile.translationKey()).getAsString(),p.getAsJsonArray("chars").get(0).getAsString());
                     assertTrue(file.matches("minecraft:(item|block)/[a-z0-9_]+[.]png"));
                 } else {
-                    var image = ImageIO.read(new ByteArrayInputStream(files.get(ROOT+"textures/"+file.substring(10))));
-                    var grid = p.getAsJsonArray("chars");
-                    String first = grid.get(0).getAsString();
-                    int cols = first.codePointCount(0,first.length());
-                    assertEquals(0,image.getWidth()%cols,file);
-                    assertEquals(0,image.getHeight()%grid.size(),file);
-                    assertTrue(image.getWidth()/cols <= 256 && image.getHeight()/grid.size() <= 256,file);
-                    if (!file.startsWith("ultitools:"+BASE+"c/") && !file.startsWith("ultitools:"+BASE+"r/")) continue;
-                    assertEquals(file.contains("/c/") ? 1 : 255,image.getRGB(0,0) >>> 24);
-                    double width = (double) image.getWidth()*height/image.getHeight();
-                    assertTrue(width == Math.rint(width) || (file.contains("/c/") && width < 0.5));
+                    checkBitmap(files, file, p.getAsJsonArray("chars"), height);
                 }
             }
         }
+        checkPlates(files);
+        assertEquals(36,main);
+        assertEquals(Set.of("8_-4","8_-2","8_0","8_2","8_4","10_-3","10_0","10_3"),extra);
+        assertEquals(3*1984,icons);
+        assertThrows(IllegalArgumentException.class, () -> INSTANCE.tile("click/1x128",0));
+    }
+
+    private static void checkPlates(Map<String,byte[]> files) throws IOException {
         for (int i=1; i<=18; i++) {
             Tile tile = INSTANCE.tile("plate/"+i,0);
             assertEquals(604,tile.advance4());
@@ -80,10 +104,20 @@ class LayoutPackTest {
             assertEquals(150*image.getHeight(),image.getWidth()*tile.height());
             assertEquals(-1,image.getRGB(0,0));
         }
-        assertEquals(36,main);
-        assertEquals(5,extra);
-        assertEquals(3*1984,icons);
-        assertThrows(IllegalArgumentException.class, () -> INSTANCE.tile("click/1x128",0));
+    }
+
+    private static void checkBitmap(Map<String,byte[]> files, String file, JsonArray grid, int height)
+            throws IOException {
+        var image = ImageIO.read(new ByteArrayInputStream(files.get(ROOT+"textures/"+file.substring(10))));
+        String first = grid.get(0).getAsString();
+        int cols = first.codePointCount(0,first.length());
+        assertEquals(0,image.getWidth()%cols,file);
+        assertEquals(0,image.getHeight()%grid.size(),file);
+        assertTrue(image.getWidth()/cols <= 256 && image.getHeight()/grid.size() <= 256,file);
+        if (!file.startsWith("ultitools:"+BASE+"c/") && !file.startsWith("ultitools:"+BASE+"r/")) return;
+        assertEquals(file.contains("/c/") ? 1 : 255,image.getRGB(0,0) >>> 24);
+        double width = (double) image.getWidth()*height/image.getHeight();
+        assertTrue(width == Math.rint(width) || (file.contains("/c/") && width < 0.5));
     }
 
     @Test void archiveStoresArbitraryPayloadsInOrder() throws Exception {

@@ -7,12 +7,13 @@ import com.ultikits.ultitools.ui.layout.*;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import net.kyori.adventure.text.Component;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MotionAssetsTest {
-    private final BuildScope scope = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (s, size, bold) -> 4, t -> "x");
+    private final BuildScope scope = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (_, _) -> 4, _ -> Component.text("x"));
 
     @Test void drawsOneRowOfTintedTilesInsideTheRequestedBounds() {
         var label = Text.plain("Loading");

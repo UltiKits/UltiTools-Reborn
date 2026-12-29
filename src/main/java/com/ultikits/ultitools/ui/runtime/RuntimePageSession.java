@@ -6,7 +6,6 @@ import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.Layout;
-import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
@@ -19,6 +18,7 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
+import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +31,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 /** Each idle page and each pending action owns a new generation of viewer-lane work. */
 @ApiStatus.Internal
-final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
+final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements LayoutFallback.Navigation {
     private static final Duration IDLE = Duration.ofMinutes(10);
     private static final Duration WAIT = Duration.ofSeconds(1);
     private static final Duration LIMIT = Duration.ofSeconds(10);
@@ -207,6 +207,11 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
         if (!choose(new UiResult.Closed<>(reason))) { return false; }
         closeAndComplete();
         return dialogs != null && runtime.isConnected(viewer);
+    }
+
+    @Override public void navigate(Runnable render) {
+        long expected = generation;
+        dispatch(() -> runIfCurrent(expected, render));
     }
 
     private void runIfCurrent(long expected, Runnable body) {

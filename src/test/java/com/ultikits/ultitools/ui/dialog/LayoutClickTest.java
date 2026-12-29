@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.text.*;
+import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
+import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.layout.Node;
@@ -78,6 +80,23 @@ class LayoutClickTest {
         when(event.getDialogResponseView()).thenReturn(response);
         when(response.getText("u")).thenReturn(token);
         return event;
+    }
+
+    @Test void scopeTracksTheMessageLocaleInBothPresentations() {
+        var language = new AtomicReference<>("zh");
+        var logger = mock(Logger.class);
+        var resolver = new ConfiguredLocaleResolver(language::get, () -> "en", logger);
+        try (var engine = new TextEngine(resolver,logger)) {
+            var messages = engine.messagesFor("ultitools");
+            var layout = Layout.<Integer>builder(title).root(Node.text(title)).build();
+            for (var presenter : List.of(capture,mock(DialogPresenter.class))) {
+                var dialogs = new DialogBackend(messages,presenter,logger,s -> "Test");
+                language.set("zh");
+                assertThat(dialogs.prepare(session,layout,UiPage.Labels.DEFAULT).scope().locale()).isEqualTo(Locale.CHINESE);
+                language.set("auto");
+                assertThat(dialogs.prepare(session,layout,UiPage.Labels.DEFAULT).scope().locale()).isEqualTo(Locale.US);
+            }
+        }
     }
 
     @Test void rejectsSpoofedConnectionsPlayersAndIdsWithoutSpendingTheValidClick() {

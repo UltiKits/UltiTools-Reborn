@@ -9,7 +9,8 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /** A component tree for a single {@link UiPage} view. Keep state in the page and supply immutable actions.
- * The panel title and its gap reserve at least nine pixels. Full pages draw the title separately.
+ * A one-line panel title takes 10 pixels plus a 4-pixel gap, leaving 148 for the body and footer.
+ * A shortened panel title shows its full text on hover. Full pages draw the title separately.
  * The footer follows the body with a four-pixel gap. A vertical fill consumes the remaining height.
  * <pre>{@code
  * Layout<String> friends = Layout.<String>builder(Text.plain("Friends"))
@@ -44,7 +45,8 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         }
     }
 
-    /** @since 7.15.0 */
+    /** Future releases may add values. Include a {@code default} branch in switches.
+     * @since 7.15.0 */
     @ApiStatus.Experimental
     public enum Appearance { PANEL, FULL }
 
@@ -79,10 +81,14 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> appearance(Appearance value) { appearance = value; return this; }
-        /** @since 7.15.0 */
+        /** Without the resource pack this intent takes precedence over automatic conversion
+         * through {@code UiComponent.buildPlain}.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> fallback(UiIntent<? extends A> value) { fallback = value; return this; }
         /** Decorative image behind the page. It takes no layout space.
+         * Use the file stem in {@code dialog-images/background}, e.g. {@code clouds} for
+         * {@code clouds.png}. IDs match {@code [a-z0-9_-]{1,48}}.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> backgroundImage(String id) { backgroundImage = id; return this; }

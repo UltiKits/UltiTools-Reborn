@@ -83,7 +83,8 @@ public record PanelPack(byte[] bytes, String sha1) {
         var out = new ByteArrayOutputStream();
         var directory = new ByteArrayOutputStream();
         for (var file : new TreeMap<>(files).entrySet()) {
-            byte[] name = file.getKey().getBytes(StandardCharsets.UTF_8), data = file.getValue();
+            byte[] name = file.getKey().getBytes(StandardCharsets.UTF_8);
+            byte[] data = file.getValue();
             if (name.length > 65535) throw new IOException("Pack path too long");
             boolean raw = compressed.contains(file.getKey());
             int length = data.length - (raw ? 8 : 0);

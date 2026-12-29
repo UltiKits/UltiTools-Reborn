@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.ModuleMessages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Choice;
@@ -23,7 +24,7 @@ import com.ultikits.ultitools.ui.dialog.panel.*;
 import com.ultikits.ultitools.ui.layout.*;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.text.Component;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -79,13 +80,13 @@ public final class DialogBackend implements UiBackend {
     @Override
     public boolean supports(UiIntent<?> intent, Player viewer) {
         return switch (intent) {
-            case Notice ignored -> true;
-            case Confirm ignored -> true;
-            case Choice<?> ignored -> true;
+            case Notice _ -> true;
+            case Confirm _ -> true;
+            case Choice<?> _ -> true;
             case Form form -> form.inputs().stream().filter(SliderInput.class::isInstance)
                     .map(SliderInput.class::cast).allMatch(DialogBackend::representable);
-            case Grid ignored -> false;
-            case Layout<?> ignored -> false;
+            case Grid _ -> false;
+            case Layout<?> _ -> false;
             default -> false;
         };
     }
@@ -194,9 +195,10 @@ public final class DialogBackend implements UiBackend {
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;
         TextMeasure measure = LayoutFonts.INSTANCE;
-        var resolve = (Function<Text,String>) text ->
-                PlainTextComponentSerializer.plainText().serialize(messages.render(text, viewer));
-        var scope = new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, viewer.locale(), measure, resolve);
+        var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
+        Function<Text,Component> resolve = messages instanceof ModuleMessages
+                ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);
+        var scope = new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, locale, measure, resolve);
         if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
         if (capture || presenter instanceof PanelDelivery delivery && delivery.ready(viewer)) {
             String owner = ownerNames.apply(session);
@@ -211,7 +213,7 @@ public final class DialogBackend implements UiBackend {
                     var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,
                             presenter instanceof PanelDelivery panels && panels.motion().enabled());
                     var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
-                            message -> report(owner, "large", message));
+                            message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
                     return new Prepared<>(layout, scope, drawing, hits, model, page);
                 } catch (RuntimeException | LinkageError failure) {
                     String reason = failure instanceof LayoutRenderer.Failure ? failure.getMessage() : failure.getClass().getName();
@@ -221,9 +223,9 @@ public final class DialogBackend implements UiBackend {
                 report(owner, "text", "Using plain layout for unmeasurable text.");
             }
         }
-        TextMeasure plain = (line, size, bold) -> {
-            try { return measure.width(line,size,bold); }
-            catch (LayoutFonts.Unmeasurable unsupported) { return line.codePointCount(0,line.length()) * (size.pixels()+1); }
+        TextMeasure plain = (line, size) -> {
+            try { return measure.width(line,size); }
+            catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
         };
         return new Prepared<>(layout,new BuildScope(scope.theme(),scope.width(),scope.locale(),plain,resolve),null,null,null,null);
     }

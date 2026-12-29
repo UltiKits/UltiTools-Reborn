@@ -4,7 +4,11 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Function;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
+import org.jetbrains.annotations.Nullable;
 
 import static com.ultikits.ultitools.ui.layout.LayoutChecks.fit;
 
@@ -19,7 +23,9 @@ final class LayoutEngine<A> {
     private boolean nativeControl;
     private boolean overlay;
     private boolean panel;
-    private Runnable popup;
+    private @Nullable Runnable popup;
+    private final List<DrawCommand.Hit> automaticHints = new ArrayList<>();
+    private @Nullable List<Component> targetHints;
     private int used;
     private int depth;
 
@@ -42,7 +48,7 @@ final class LayoutEngine<A> {
             var title = new Node.Label<A>(page.title(), FontSize.TITLE, null, true, Node.Overflow.ELLIPSIS);
             Tile heading = measure(title, width, height, "title");
             heading.paint.at(0, 0);
-            top = fit("title", "height", Math.max(9, heading.h + GAP), height);
+            top = fit("title", "height", heading.h + GAP, height);
         }
         Tile footer = page.footer() == null ? null : measure(page.footer(), width, height - top, "footer");
         int reserved = footer == null ? 0 : fit("footer", "height", footer.h + GAP, height - top);
@@ -60,8 +66,15 @@ final class LayoutEngine<A> {
 
     private Drawing<A> finish(int actualHeight) {
         used = actualHeight;
+        flushHints(0);
         if (popup != null) { popup.run(); }
         return new Drawing<>(commands, actions, used);
+    }
+
+    // Hit testing runs backwards. An automatic hint loses to every explicit target in its layer.
+    private void flushHints(int layerStart) {
+        commands.addAll(layerStart, automaticHints);
+        automaticHints.clear();
     }
 
     private Tile measure(Node<A> node, int w, int h, String parent) {
@@ -79,7 +92,7 @@ final class LayoutEngine<A> {
             }
             case Node.Flow<A> flow -> flow.direction() == Node.Direction.GRID
                     ? grid(flow, w, h, path) : linear(flow, w, h, path);
-            case Node.Fill<A> ignored -> throw new IllegalArgumentException(path + " requires a bounded row or column");
+            case Node.Fill<A> _ -> throw new IllegalArgumentException(path + " requires a bounded row or column");
             case Node.Space<A> space -> new Tile(space.width(), space.height(), (x, y) -> {});
             case Node.Align<A> align -> {
                 Tile child = measure(align.child(), w, h, path);
@@ -94,8 +107,22 @@ final class LayoutEngine<A> {
             case Node.Target<A> target -> {
                 Tile child = measure(target.child(), w, h, path, fixedHeight);
                 yield new Tile(child.w, child.h, (x, y) -> {
-                    hit(new Rect(x, y, child.w, child.h), target.action(), target.name(), target.hint(), target.key());
+                    var outer = targetHints;
+                    targetHints = new ArrayList<>();
+                    int index = commands.size();
+                    Integer id = register(target.action());
                     child.paint.at(x, y);
+                    Text hint = target.hint();
+                    if (!targetHints.isEmpty()) {
+                        if (hint != null) {
+                            var authored = StyledText.read(scope.resolve().apply(hint));
+                            targetHints.add(authored.component(0, authored.text().length()));
+                        }
+                        hint = Text.literal(Component.join(JoinConfiguration.newlines(), targetHints).compact());
+                    }
+                    targetHints = outer;
+                    commands.add(index, new DrawCommand.Hit(new Rect(x, y, child.w, child.h),
+                            id, target.name(), hint, target.key()));
                 });
             }
             case Node.Stack<A> stack -> stack(stack, w, h, path);
@@ -117,6 +144,7 @@ final class LayoutEngine<A> {
     }
 
     private static String name(Node<?> node) {
+        if (node instanceof Node.Flow<?> flow) { return flow.direction().name().toLowerCase(Locale.ROOT); }
         String simple = node.getClass().getSimpleName();
         return simple.isEmpty() ? node.getClass().getName() : simple;
     }
@@ -125,9 +153,10 @@ final class LayoutEngine<A> {
         return new Tile(w, h, (x, y) -> commands.add(draw.apply(new Rect(x, y, w, h))));
     }
 
-    private void hit(Rect rect, A action, Text name, Text hint, String key) {
-        commands.add(new DrawCommand.Hit(rect, action == null ? null : actions.size(), name, hint, key));
-        if (action != null) { actions.add(action); }
+    private @Nullable Integer register(@Nullable A action) {
+        if (action == null) { return null; }
+        actions.add(action);
+        return actions.size() - 1;
     }
 
     private Tile overlay(Node.Overlay<A> layer, int w, int h, String path) {
@@ -145,9 +174,12 @@ final class LayoutEngine<A> {
             int top = menu.h <= below ? y + anchor.h : y - menu.h;
             popup = () -> {
                 used = Math.max(used, top + menu.h);
-                hit(new Rect(0, 0, width, panel ? used : height), layer.dismissAction(), layer.dismissName(), null, null);
-                hit(new Rect(left, top, menu.w, menu.h), null, layer.dismissName(), null, null);
+                commands.add(new DrawCommand.Hit(new Rect(0, 0, width, panel ? used : height),
+                        register(layer.dismissAction()), layer.dismissName(), null, null));
+                commands.add(new DrawCommand.Hit(new Rect(left, top, menu.w, menu.h), null, layer.dismissName(), null, null));
+                int start = commands.size();
                 menu.paint.at(left, top);
+                flushHints(start);
             };
         });
     }
@@ -265,13 +297,22 @@ final class LayoutEngine<A> {
     }
 
     private Tile label(Node.Label<A> label, int w, int h, String path) {
-        var text = new LabelLines(label, scope.measure(), path, w, h);
-        List<String> lines = text.split(scope.resolve().apply(label.text()));
-        int color = label.color() == null ? scope.theme().text() : label.color();
+        var text = new LabelLines(label, scope, path, w, h, StyledText.read(scope.resolve().apply(label.text())));
+        var lines = text.split();
         int step = label.size().pixels();
-        return new Tile(lines.stream().mapToInt(text::width).max().orElse(0), lines.size() * step, (x, y) -> {
+        return new Tile(lines.stream().mapToInt(LabelLines.Line::width).max().orElse(0), lines.size() * step, (x, y) -> {
             for (int i = 0; i < lines.size(); i++) {
-                commands.add(new DrawCommand.Line(lines.get(i), x, y + i * step, label.size(), color, label.bold()));
+                var line = lines.get(i);
+                int top = y + i * step;
+                commands.add(new DrawCommand.Line(line.runs(), x, top, label.size()));
+                if (line.original() == null) { continue; }
+                if (targetHints != null) {
+                    targetHints.add(line.original());
+                } else {
+                    Text hint = Text.literal(line.original());
+                    var rect = new Rect(x, top, line.width(), step);
+                    automaticHints.add(new DrawCommand.Hit(rect, null, hint, hint, null));
+                }
             }
         });
     }
