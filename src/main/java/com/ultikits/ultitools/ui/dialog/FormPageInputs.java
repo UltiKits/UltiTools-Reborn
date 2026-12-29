@@ -40,6 +40,8 @@ final class FormPageInputs {
         var skin = new ControlSkin(theme);
         cover(skin,root,inputs.size(),false,theme);
         submit = new DialogModel.Button(skin.finish().append(page.actions().getFirst().label()), null, submit.role());
+        for (var hint : renderer.takeClippedLabels())
+            if (!hints.contains(hint)) hints.add(hint);
         var exit = new DialogModel.Button(page.exit().label(), hints.isEmpty() ? null : Component.join(net.kyori.adventure.text.JoinConfiguration.newlines(), hints), leave.role());
         var buttons = new ArrayList<DialogModel.Button>();
         buttons.add(submit);
@@ -76,7 +78,7 @@ final class FormPageInputs {
                                            BuildScope scope, LayoutRenderer renderer, List<Component> hints, Theme theme) {
         int width = root.width(index);
         boolean wideSlider = field instanceof DialogModel.Range && width != 110;
-        var caption = fieldCaption(field,index,root,scope,renderer,hints,width,wideSlider);
+        var caption = fieldCaption(field,index,root,scope,renderer,hints,wideSlider);
         var label = caption.display();
         if (field instanceof DialogModel.Text text) {
             var skin = new ControlSkin(theme);
@@ -99,27 +101,36 @@ final class FormPageInputs {
 
     private static <A> Caption<A> fieldCaption(DialogModel.Input field, int index, FormPage<A> root,
                                                BuildScope scope, LayoutRenderer renderer, List<Component> hints,
-                                               int width, boolean wideSlider) {
-        var theme = scope.theme();
-        int slot = wideSlider ? width-80 : field instanceof DialogModel.Range ? 65
-                : field instanceof DialogModel.Text ? width : field instanceof DialogModel.Toggle ? 206 : 152;
+                                               boolean wideSlider) {
+        int slot = root.captionWidth(index);
         Text name = root.form().inputs().get(index).label();
-        Node<A> original = Node.text(name);
+        Node<A> original = Node.<A>text(scope.singleLine(name)).overflow(Node.Overflow.ELLIPSIS);
         Node<A> replacement = root.face(scope.withSize(slot,10),index,FormPart.LABEL,-1,original);
         if (field instanceof DialogModel.Text || field instanceof DialogModel.Range) {
             var part = field instanceof DialogModel.Text ? FormPart.INPUT : FormPart.TRACK;
             var decorated = root.face(scope.withSize(slot,10),index,part,-1,Objects.requireNonNullElse(replacement,original));
             if (decorated != null) replacement = decorated;
         }
-        boolean simple = replacement == null || replacement instanceof Node.Label<?> l
+        return captionBody(scope,renderer,hints,wideSlider,slot,name,replacement);
+    }
+
+    private static boolean simpleCaption(Node<?> node) {
+        return node == null || node instanceof Node.Label<?> l
                 && l.size() == null && l.color() == null && l.bold() == null;
+    }
+
+    private static <A> Caption<A> captionBody(BuildScope scope, LayoutRenderer renderer, List<Component> hints,
+                                               boolean wideSlider, int slot, Text name, Node<A> replacement) {
+        var theme = scope.theme();
+        boolean simple = simpleCaption(replacement);
         Text captionText = replacement instanceof Node.Label<A> l ? l.text() : name;
         var label = simple ? caption(scope.resolve().apply(captionText),slot,
                 wideSlider ? NamedTextColor.WHITE : TextColor.color(theme.text()),hints,true)
                 : renderer.caption(replacement,scope,slot);
         int advance = simple ? width4(label) : 0;
         Component display = wideSlider && !simple ? label.append(ControlSkin.move(slot)) : label;
-        return new Caption<>(display,advance,Objects.requireNonNullElse(replacement,original));
+        Node<A> body = simple ? Node.<A>text(scope.singleLine(captionText)).overflow(Node.Overflow.ELLIPSIS) : replacement;
+        return new Caption<>(display,advance,Node.box(com.ultikits.ultitools.ui.layout.Style.builder().maxWidth(slot).build(),body));
     }
 
     private static <A> DialogModel.Input options(DialogModel.Input field, int index, FormPage<A> root,
@@ -137,10 +148,10 @@ final class FormPageInputs {
             var part = field instanceof DialogModel.Toggle ? FormPart.TOGGLE : FormPart.CHOICE;
             Text text = part == FormPart.TOGGLE ? Text.of(MessageKey.of("ultitools",
                     option.id().equals("true") ? "ui.toggle_on" : "ui.toggle_off")) : Text.literal(option.display());
-            var face = root.face(scope.withSize(WIDTH,20),index,part,result.size(),Node.align(Node.Alignment.CENTER,
-                    Node.Alignment.CENTER,Node.row(4,caption.content(),Node.text(text))));
+            var face = root.face(scope.withSize(WIDTH,20),index,part,result.size(),
+                    Node.row(4,caption.content(),Node.flexible(Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS))));
             if (face != null) {
-                var content = renderer.control(face, scope);
+                var content = renderer.option(face,scope,part);
                 result.add(new DialogModel.Option(option.id(),skin.finish().append(content),option.initial()));
                 continue;
             }

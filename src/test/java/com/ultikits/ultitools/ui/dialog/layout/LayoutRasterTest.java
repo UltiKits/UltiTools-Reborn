@@ -352,6 +352,7 @@ class LayoutRasterTest {
 
     @Test void oversizedSubmitReportsAvailableHeight() {
         var error = assertThrows(IllegalArgumentException.class,() -> customFace(1,face(108,20)));
+        assertTrue(error.getMessage().contains("SUBMIT"));
         assertTrue(error.getMessage().contains("height 20, available 15"),error.getMessage());
     }
 
@@ -990,5 +991,33 @@ class LayoutRasterTest {
         var image = render(Drawing.record(slope,scope,162).commands());
         for (int x=0; x<288; x++) for (int y=0; y<110; y++)
             assertEquals(y==109+Math.round(-109*(x/287.0)),rgb(image,x,y)==INK);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints={0,2,4,6,7})
+    void styledPlateCoversFocusAndJoinsSubmit(int radius) {
+        var form = Form.builder(layout.title()).input(ToggleInput.of("gift",layout.title(),false)).build();
+        for (int border : List.of(1,5,10)) for (int shadow : List.of(-4,0,4)) {
+            var model = FormPage.of(form,_ -> 1).style(LayoutPart.PLATE,(s,_) ->
+                    s.radius(radius).borderWidth(border).shadowOffsetY(shadow).fill(INK).border(EDGE)).build();
+            for (int rows : List.of(3,9,18)) {
+                var image = render(List.of(),rows,layout.toBuilder().style(LayoutPart.PLATE,(s,_) ->
+                        s.radius(radius).borderWidth(border).shadowOffsetY(shadow).fill(INK).border(EDGE)).build());
+                for (int x=10;x<310;x++) {
+                    assertNotEquals(PAPER,image.getRGB(x,6)&0xffffff);
+                    assertNotEquals(PAPER,image.getRGB(x,13+9*rows)&0xffffff);
+                }
+            }
+            for (int height : List.of(48,108,162)) {
+                var field = form.inputs().getFirst();
+                var drawing = new Drawing<Integer>(List.of(new NativeControl(field,new Rect(5,28,278,20))),List.of(),height);
+                var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(model,drawing,
+                        LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
+                var image = raster(page.body(),2);
+                paintSubmit(image,page.actions().getFirst().label(),height+18);
+                for (int x=10;x<310;x++) for (int y=height+19;y<=height+24;y++)
+                    assertNotEquals(0,image.getRGB(x,y)&0xffffff,"join "+x+","+y);
+            }
+        }
     }
 }

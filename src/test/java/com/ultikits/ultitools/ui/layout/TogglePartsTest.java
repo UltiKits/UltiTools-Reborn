@@ -134,4 +134,21 @@ class TogglePartsTest {
         assertEquals(List.of(new DrawCommand.Run("数量 Count", 12, false), new DrawCommand.Run("数量 Count", 11, true),
                 new DrawCommand.Run("数量 Count", 13, false)), lines.stream().flatMap(l -> l.runs().stream()).toList());
     }
+
+    @Test void themeDrawsCheckedMarkUnlessInstanceOverridesIt() {
+        var theme = Theme.LIGHT.toBuilder().render(CheckboxPart.MARK,c -> c.state().selected()
+                ? Node.box(Style.builder().fill(0x123456).build(),Node.space(8,8)) : c.content()).build();
+        var scope = BuildScope.of(theme,288,Locale.ENGLISH,SCOPE.measure(),SCOPE.resolve());
+        for (boolean enabled : List.of(false,true)) {
+            var toggle = Controls.<Boolean>checkbox(NAME,true,enabled ? b -> b : null);
+            var drawing = Drawing.record(Node.column(1,toggle,toggle),scope,40);
+            assertEquals(2,drawing.commands().stream().filter(c -> c instanceof DrawCommand.Box b
+                    && Integer.valueOf(0x123456).equals(b.fill())).count());
+            assertEquals(enabled ? 2 : 0,drawing.actions().size());
+            assertEquals(toggle.buildPlain(SCOPE),toggle.buildPlain(scope));
+            var local = toggle.render(CheckboxPart.MARK,c -> Node.space(8,8));
+            assertTrue(Drawing.record(local,scope,40).commands().stream().noneMatch(c ->
+                    c instanceof DrawCommand.Box b && Integer.valueOf(0x123456).equals(b.fill())));
+        }
+    }
 }

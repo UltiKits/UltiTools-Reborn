@@ -171,6 +171,14 @@ class ImageDeliveryTest {
         assertThat(batch(p, 1)).hasSize(2);
     }
 
+    @Test void disabledSourceDoesNotSuggestRepairingTheDownload() {
+        config.set("dialog-panel.images.disabled", List.of(a.key));
+        panels.reload(config);
+        var frame = panels.imageFrame(mock(Player.class), first);
+        assertThat(frame.image("badge", new Rect(0, 0, 20, 10), 0)).isNull();
+        assertThat(warnings).noneMatch(message -> message.contains("Check pack delivery"));
+    }
+
     @Test void mergedDisabledMalformedAndReload() {
         var p = loaded();
         report(p, a.id, SUCCESSFULLY_LOADED);

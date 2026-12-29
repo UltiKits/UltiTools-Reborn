@@ -98,12 +98,12 @@ public final class FormPage<A> implements UiComponent<A> {
         if (part == FormPart.INPUT) {
             int radius = style.topLeftRadius();
             if (radius > 8 || !List.of(106,194,282).contains(style.width()))
-                throw new IllegalArgumentException("INPUT needs a native width of 106, 194 or 282 and radius 0..8");
+                throw new IllegalArgumentException("INPUT needs a framework-supported width of 106, 194 or 282 and radius 0..8");
             PageParts.require(part,style,allowed.radius(radius).border(style.border()).textColor(style.textColor()),
                     "width, fill, border, uniform radius and page textColor");
         } else {
             if (!List.of(110,178,266).contains(style.width()))
-                throw new IllegalArgumentException("TRACK needs a native width of 110, 178 or 266");
+                throw new IllegalArgumentException("TRACK needs a framework-supported width of 110, 178 or 266");
             PageParts.require(part,style,allowed,"width and fill");
         }
         return style;
@@ -120,18 +120,48 @@ public final class FormPage<A> implements UiComponent<A> {
         var field = index < 0 ? null : form.inputs().get(index);
         var local = index < 0 ? null : fields.get(index);
         if (!parts.custom(scope.theme(),part) && (local == null || !local.has(part))) return null;
-        Object value = option < 0 ? null : field instanceof ChoiceInput<?> choice
-                ? choice.options().get(option).value() : option == 1;
-        var state = new State(field,option,value);
+        var state = optionState(field,option);
         if (part == FormPart.INPUT || part == FormPart.TRACK) {
             if (local.renders(part)) return local.node(scope,part,state,PageParts.EMPTY,content);
             if (!parts.renders(part) && !scope.theme().renders(part)) return null;
             return parts.node(scope,part,state,PageParts.EMPTY,content);
         }
-        Style base = parts.style(scope.theme(),part,state);
-        Style style = local == null ? base : local.apply(part,state,base.toBuilder());
+        Style style = faceStyle(index,part,state);
         var source = local != null && local.renders(part) ? local : parts;
-        return source.node(scope,part,state,style,content);
+        var body = part == FormPart.LABEL ? content : Node.align(
+                Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),Node.Alignment.CENTER,content);
+        return source.node(scope,part,state,style,body);
+    }
+
+    private static State optionState(FormInput<?> field, int option) {
+        Object value = option < 0 ? null : field instanceof ChoiceInput<?> choice
+                ? choice.options().get(option).value() : option == 1;
+        return new State(field,option,value);
+    }
+
+    private Style faceStyle(int index, FormPart part, State state) {
+        Style base = parts.style(theme,part,state);
+        return index < 0 ? base : fields.get(index).apply(part,state,base.toBuilder());
+    }
+
+    @ApiStatus.Internal public int captionWidth(int index) {
+        return switch (form.inputs().get(index)) {
+            case SliderInput _ -> width(index)==110 ? 65 : width(index)-80;
+            case TextInput _ -> width(index);
+            case ToggleInput _ -> 206;
+            case ChoiceInput<?> _ -> 152;
+        };
+    }
+
+    private void validateFaces() {
+        PageParts.slot(FormPart.SUBMIT,faceStyle(-1,FormPart.SUBMIT,new State(null,-1,null)),108,15);
+        for (int i=0;i<form.inputs().size();i++) {
+            var field = form.inputs().get(i);
+            PageParts.slot(FormPart.LABEL,faceStyle(i,FormPart.LABEL,optionState(field,-1)),captionWidth(i),10);
+            int count = field instanceof ChoiceInput<?> c ? c.options().size() : field instanceof ToggleInput ? 2 : 0;
+            for (int j=0;j<count;j++)
+                PageParts.slot(kind(field),faceStyle(i,kind(field),optionState(field,j)),278,20);
+        }
     }
 
     private static int nearest(int rgb, int[] colors) {
@@ -190,6 +220,7 @@ public final class FormPage<A> implements UiComponent<A> {
                 throw new IllegalArgumentException(part+" has no matching field. Remove the page override or use Theme");
         }
         nativeStyles = List.copyOf(styles);
+        validateFaces();
         ink = text;
         thumb = handle;
         mapper = builder.mapper;
@@ -416,12 +447,12 @@ public final class FormPage<A> implements UiComponent<A> {
         }
 
         /** @since 7.15.0 */
-        @ApiStatus.Experimental public Builder<A> style(LayoutPart part, BiFunction<Style.Builder,Text,Style.Builder> fn) {
+        @ApiStatus.Experimental public Builder<A> style(LayoutPart part, BiFunction<Style.Builder,LayoutPart.State,Style.Builder> fn) {
             layout.style(part,fn);
             return this;
         }
         /** @since 7.15.0 */
-        @ApiStatus.Experimental public Builder<A> render(LayoutPart part, Function<RenderContext<A,Text>,Node<A>> fn) {
+        @ApiStatus.Experimental public Builder<A> render(LayoutPart part, Function<RenderContext<A,LayoutPart.State>,Node<A>> fn) {
             layout.render(part,fn);
             return this;
         }

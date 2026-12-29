@@ -233,6 +233,9 @@ class ImagePackTest {
         assertThat(messages).hasSize(2);
         assertThat(messages.getLast()).contains("first call");
         assertThat(registry.entries.get(token).namespace).isNull();
+        var frame = new ImageFrame(registry.entries.get(token));
+        assertThat(frame.image("badge", new Rect(0, 0, 8, 4), 0)).isNull();
+        assertThat(messages.getLast()).contains("badge", "8x4", "failed").doesNotContain("Call DialogImages");
         assertThat(messages.getFirst()).contains(key).doesNotContain(root.toString());
     }
 
@@ -240,12 +243,12 @@ class ImagePackTest {
         var logs = new ArrayList<String>();
         var entry = new ImageRegistry.Entry(key, (level, message) -> logs.add(message));
         entry.sizes = Map.of("badge", new ImagePack.Size(20, 10, 1));
-        var frame = new ImageFrame(entry, false, (name, message) -> logs.add(message));
+        var frame = new ImageFrame(entry, ImageFrame.Status.UNAVAILABLE, (name, message) -> logs.add(message));
         var rect = new Rect(0, 0, 20, 10);
         assertThat(frame.image("badge", rect, 0)).isNull();
         assertThat(frame.image("badge", rect, 0)).isNull();
         assertThat(logs).singleElement().asString().contains("unavailable", "badge", "20x10");
-        var absent = new ImageFrame(null, false, (name, message) -> logs.add(message));
+        var absent = new ImageFrame(null, ImageFrame.Status.UNAVAILABLE, (name, message) -> logs.add(message));
         assertThat(absent.image("shield", rect, 0)).isNull();
         assertThat(logs.getLast()).contains("registration", "shield", "20x10");
         var unregistered = new ImageRegistry.Entry(key, (level, message) -> logs.add(message));
