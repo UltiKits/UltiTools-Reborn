@@ -25,7 +25,8 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Experimental
 public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry> {
-    /** MARKER textColor sets point and slice tint. PLOT uses the first entry, EMPTY a zero placeholder. Example: {@code Chart.Piece.PLOT}.
+    /** MARKER textColor sets point and slice tint. PLOT textColor tints the line.
+     * Set PLOT width and height together for circular charts (equal dimensions). PLOT uses the first entry, EMPTY a zero placeholder. Example: {@code Chart.Piece.PLOT}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public enum Piece implements Part<ItemState<Chart.Entry>> { PLOT, LEGEND, MARKER, LABEL, EMPTY }
@@ -180,13 +181,18 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
                     true, Style.builder().build(), buildPlain(scope));
             return parts.arrange(scope, true, java.util.Map.of(Piece.EMPTY, empty), () -> empty);
         }
-        if (scope.width() < (kind == Kind.LINE ? 170 : 96)) return compact(scope, parts);
-        if (kind == Kind.LINE) {
-            if (!parts.customized(scope, Piece.class)) return plot(scope, parts);
-            var plot = parts.part(Piece.PLOT, state(0), true, Style.builder().build(), plot(scope, parts));
-            return parts.arrange(scope, true, java.util.Map.of(Piece.PLOT, plot), () -> plot);
-        }
-        return total.signum() == 0 ? compact(scope, parts) : circle(scope, parts);
+        boolean line = kind == Kind.LINE;
+        if (!line && total.signum() == 0) return compact(scope, parts);
+        var defaults = line ? Style.builder().width(170).height(74).textColor(scope.theme().accent())
+                : Style.builder().width(64).height(64).fontSize(FontSize.SMALL).marginRight(6);
+        var style = parts.resolve(scope, Piece.PLOT, state(0), defaults.build());
+        if (!parts.customized(scope, Piece.class) && scope.width() < (line ? 170 : 96)) return compact(scope, parts);
+        if (!line) return circle(scope, parts, style);
+        if (!parts.customized(scope, Piece.class)) return plot(scope, parts, style);
+        UiComponent<A> path = local -> plot(scope, parts, style);
+        var plot = parts.resolvedPart(Piece.PLOT, state(0), true, style, path);
+        return parts.arrange(scope, true, java.util.Map.of(Piece.PLOT, plot),
+                () -> scope.width() < style.width() ? compact(scope, parts) : plot);
     }
 
     private Node<A> hover(Text hint, Node<A> child) {
@@ -195,26 +201,33 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
 
     private Node<A> dot(int color) { return Shape.circle().size(4).color(color).build(); }
 
-    private Node<A> plot(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts) {
+    private Node<A> plot(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts, Style style) {
         var layers = new ArrayList<Node.At<A>>();
         var points = new ArrayList<Node.At<A>>();
         var min = data.stream().map(Entry::number).min(BigDecimal::compareTo).orElseThrow();
         var max = data.stream().map(Entry::number).max(BigDecimal::compareTo).orElseThrow();
-        var line = Shape.polyline().width(170).height(74).color(scope.theme().accent());
+        int width = style.width(), height = style.height();
+        var line = Shape.polyline().width(width).height(height)
+                .color(Objects.requireNonNullElse(style.textColor(), scope.theme().accent()));
         for (int i = 0; i < data.size(); i++) {
             Entry entry = data.get(i);
             int x = data.size() == 1 ? 76 : 2 + (int) Math.rint(148.0 * i / (data.size()-1));
             int y = 2 + (min.compareTo(max) == 0 ? 26 : max.subtract(entry.number()).multiply(BigDecimal.valueOf(52))
                     .divide(max.subtract(min), 0, RoundingMode.HALF_EVEN).intValueExact());
+            // Scale the original plot coordinates, leaving room for the point markers.
+            x = 2 + (int) Math.round((x - 2) * (width - 4.0) / 166);
+            y = 2 + (int) Math.round((y - 2) * (height - 4.0) / 70);
             line.point(x, y);
             points.add(new Node.At<>(x-2, y-2, hover(detail(scope, entry), marker(parts, state(i), tint(scope, parts, i, false)))));
         }
         if (points.size() > 1) layers.add(new Node.At<>(0, 0, line.build()));
         layers.addAll(points);
-        return new Node.Stack<>(170, 74, layers);
+        return new Node.Stack<>(width, height, layers);
     }
 
-    private Node<A> circle(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts) {
+    private Node<A> circle(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts, Style style) {
+        int size = style.width();
+        if (size != style.height()) throw new IllegalArgumentException("Chart.PLOT requires a square for pie and ring charts");
         var arcs = new ArrayList<Shape<A>>();
         var legend = new ArrayList<Node<A>>();
         var hints = new Text[360];
@@ -228,38 +241,39 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
             Arrays.fill(hints, start, end, hint);
             if (start < end) {
                 var arc = kind == Kind.PIE ? Shape.sector() : Shape.ring();
-                arcs.add(arc.start(start).sweep(end-start).color(Objects.requireNonNullElse(marker.textColor(), entry.color)).build());
+                arcs.add(arc.size(size).start(start).sweep(end-start).color(Objects.requireNonNullElse(marker.textColor(), entry.color)).build());
                 start = end;
             }
-            legend.add(caption(scope, entry, scope.width() - 77, true, parts, legend.size(), marker));
+            legend.add(caption(scope, entry, scope.width() - size - style.marginRight() - 7, true, parts, legend.size(), marker));
         }
         var layers = new ArrayList<Node.At<A>>();
         arcs.sort(Comparator.comparingInt(Shape::color));
         arcs.forEach(s -> layers.add(new Node.At<>(0, 0, s)));
-        for (int y = 0; y < 64; y += 8) {
+        for (int y = 0; y < size; y += 8) {
+            int band = Math.min(8, size - y);
             int left = 0;
             Text current = null;
-            for (int x = 0; x <= 64; x++) {
-                Text next = sample(hints, x-31.5, y-28);
+            for (int x = 0; x <= size; x++) {
+                Text next = sample(hints, x - (size - 1) / 2.0, y + (band - size) / 2.0, size);
                 if (current != next) {
-                    if (current != null) layers.add(new Node.At<>(left, y, hover(current, new Node.Space<>(x-left, 8))));
+                    if (current != null) layers.add(new Node.At<>(left, y, hover(current, new Node.Space<>(x-left, band))));
                     current = next;
                     left = x;
                 }
             }
         }
-        if (!parts.customized(scope, Piece.class)) return Node.row(6, new Node.Stack<>(64, 64, layers),
+        if (!parts.customized(scope, Piece.class)) return Node.row(style.marginRight(), new Node.Stack<>(size, size, layers),
                 Node.fill(Node.column(0, legend)));
-        var plot = parts.part(Piece.PLOT, state(0), true, Style.builder().fontSize(FontSize.SMALL)
-                .marginRight(6).build(), new Node.Stack<>(64, 64, layers));
+        var plot = parts.resolvedPart(Piece.PLOT, state(0), true, style, new Node.Stack<>(size, size, layers));
         var list = parts.arrangeItems(scope, legend, () -> Node.column(0, legend));
         return parts.arrange(scope, true, java.util.Map.of(Piece.PLOT, plot, Piece.LEGEND, list),
-                () -> Node.row(0, plot, Node.fill(list)));
+                () -> scope.width() < size + style.marginRight() + 26 ? compact(scope, parts)
+                        : Node.row(0, plot, Node.fill(list)));
     }
 
-    private Text sample(Text[] hints, double x, double y) {
+    private Text sample(Text[] hints, double x, double y, int size) {
         double radius = Math.hypot(x, y);
-        if (radius >= 32 || (kind == Kind.RING && radius < 19)) return null;
+        if (radius >= size / 2.0 || (kind == Kind.RING && radius < Math.min(size - 1, Math.round(size * 38f / 64)) / 2.0)) return null;
         return hints[(int) ((Math.toDegrees(Math.atan2(x, -y)) + 360) % 360)];
     }
 }

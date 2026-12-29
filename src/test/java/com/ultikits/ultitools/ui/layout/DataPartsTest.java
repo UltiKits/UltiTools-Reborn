@@ -119,6 +119,29 @@ class DataPartsTest {
         assertTrue(result.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b && Objects.equals(b.fill(),12345)));
     }
 
+    @Test void shapeParts() {
+        check(new Spinner<String>(X), Spinner.Piece.INDICATOR);
+        check(new Skeleton<String>(X), Skeleton.Piece.SHIMMER);
+        var entries = List.of(new Chart.Entry(X,1,255), new Chart.Entry(X,3,128));
+        var narrow = new BuildScope(S.theme(),80,S.locale(),S.measure(),S.resolve());
+        var line = Chart.<String>line(entries).style(Chart.Piece.PLOT,(b,x) -> b.width(72).height(48).textColor(456));
+        assertEquals(48, Drawing.record(line,narrow,180).height());
+        var circle = Chart.<String>ring(entries).style(Chart.Piece.PLOT,(b,x) -> b.width(32).height(32))
+                .layout((s,p) -> p.get(Chart.Piece.PLOT));
+        var result = Drawing.record(circle,narrow,180);
+        assertEquals(32, result.height());
+        var hits = result.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(c -> ((DrawCommand.Hit)c).rect()).toList();
+        assertFalse(hits.isEmpty());
+        for (var r : hits) {
+            assertTrue(r.x() >= 0 && r.x()+r.width() <= 32 && r.y() >= 0 && r.y()+r.height() <= 32);
+            assertFalse(r.x() <= 16 && r.x()+r.width() > 16 && r.y() <= 16 && r.y()+r.height() > 16);
+        }
+        var compact = Chart.<String>line(entries).style(Chart.Piece.LABEL,(s,x) -> s.fill(123));
+        assertTrue(Drawing.record(compact,narrow,180).commands().stream()
+                .anyMatch(c -> c instanceof DrawCommand.Box b && Objects.equals(b.fill(),123)));
+    }
+
     @SafeVarargs
     private static <P extends Enum<P> & Part<ItemState<T>>, T> void check(DataComponent<String,P,T> c, P... parts) {
         var base = Drawing.record(c,S,180);

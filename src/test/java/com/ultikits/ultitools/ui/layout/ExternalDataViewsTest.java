@@ -27,7 +27,9 @@ class ExternalDataViewsTest {
                     var sun = UiIcon.head(new java.util.UUID(0, 1));
                     var moon = UiIcon.head(new java.util.UUID(0, 2));
                     var date = LocalDate.of(2024, 2, 29);
+                    var series = List.of(new Chart.Entry(x,1,255), new Chart.Entry(x,2,128));
                     return List.of(
+                        Chart.line(series), Chart.pie(series), Chart.ring(series), new Skeleton<>(x), new Spinner<>(x),
                         Controls.button(x, "click"), Controls.primaryButton(x, "click"),
                         Controls.tabs(List.of(x,x), 0, Integer::toString),
                         Controls.radio(List.of(x,x), 0, Integer::toString),
@@ -62,7 +64,7 @@ class ExternalDataViewsTest {
             String header = "package " + pkg + ";\nimport " + API + ".*;\n";
             if (!pkg.equals("reference")) {
                 for (String name : List.of("Controls", "DataLabels", "PopupMenu", "SelectCard", "Table", "DatePicker",
-                        "TreeList", "StepBar", "ProgressBar", "BarChart", "Tooltip", "PixelArt")) {
+                        "TreeList", "StepBar", "ProgressBar", "BarChart", "Tooltip", "PixelArt", "Chart", "Skeleton", "Spinner")) {
                     var file = source.resolve(name + ".java");
                     String copy = Files.readString(file).replace("package " + API + ";", header);
                     args.add(Files.writeString(dir.resolve(file.getFileName()), copy).toString());
