@@ -30,6 +30,7 @@ class LayoutRasterTest {
     private final Map<String, String> translations = new HashMap<>();
     private final Map<String, Map<Integer, Glyph>> fonts = new HashMap<>();
     private final LayoutSprites sprites = new LayoutSprites(s -> {
+        s.registerAtlas("test/short.png",2,4,List.of("","","short"));
         s.registerAtlas("test/layers.png",2,24,List.of("","","badge"));
         s.registerObject("spinner",new LayoutSprites.ObjectTile(Key.key("minecraft:gui"),Key.key("test:spinner"),32));
     });
@@ -330,6 +331,91 @@ class LayoutRasterTest {
                 boolean edge = depth==0 || d==pad || d<LayoutPaint.pad(radius,depth-1);
                 assertEquals(edge ? EDGE : PAPER,page.getRGB(16+x,10+y)&0xffffff,radius+" at "+x+","+y);
             }
+        }
+    }
+
+    @Test void shortAtlasAndSolidFollowTheirRectsAtEveryRowRemainder() {
+        for (int y=18; y<27; y++) {
+            var commands = List.<DrawCommand>of(fill(0,y-1,20,6,PAPER),
+                    new Sprite("solid/4x4",new Rect(1,y,4,4),EDGE),
+                    new Sprite("short",new Rect(1,y,4,4),INK),
+                    fill(4,y,1,4,PAPER), LayoutHitsTest.hit(1,y,4,4,0,"short"));
+            var drawing = new Drawing<>(commands,List.of(1),36);
+            var hits = LayoutHits.of(drawing,4,null);
+            assertEquals(List.of(new Rect(1,y,4,4)),hits.positions().get("short"));
+            var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(layout,drawing,hits,scope,
+                    Component.text("X"),s -> fail(s));
+            var image = raster(page.body(),4);
+            for (int j=0; j<4; j++) for (int i=0; i<4; i++)
+                assertEquals(new int[]{EDGE,EDGE,INK,PAPER}[i],image.getRGB(17+i,10+y+j)&0xffffff);
+            var row = page.body().children().get(2*((y-3)/9));
+            assertTrue(row.children().stream().anyMatch(c -> c.clickEvent()!=null));
+        }
+    }
+
+    @Test void topSpriteUsesOnlySparePixelsAndKeepsThePageHeight() {
+        var sprite = new Sprite("short",new Rect(0,0,4,4),INK);
+        for (int h : List.of(15,16,159,160,162)) {
+            var target = LayoutHitsTest.hit(0,0,4,8,0,"top");
+            var drawing = new Drawing<>(List.of(sprite,fill(5,h-1,1,1,EDGE),target),List.of(1),h);
+            var hits = LayoutHits.of(drawing,2,null,sprites);
+            assertEquals(Math.ceilDiv(h,9),hits.rows());
+            var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+            if (h==15 || h==159) {
+                assertEquals(3,hits.shift());
+                var page = renderer.compile(layout,drawing,hits,scope,Component.text("X"),s -> fail(s));
+                var image = raster(page.body(),hits.rows());
+                var click = sprites.tile("click/2x8",3);
+                assertTrue(page.body().children().getFirst().children().stream().anyMatch(c ->
+                        c instanceof TranslatableComponent t && t.clickEvent()!=null &&
+                        t.key().equals(click.translationKey()) && click.font().equals(t.font())));
+                assertEquals(INK,image.getRGB(18,13)&0xffffff);
+                assertEquals(EDGE,image.getRGB(21,10+h+2)&0xffffff);
+            } else {
+                assertEquals(0,hits.shift());
+                assertEquals("offset",assertThrows(LayoutRenderer.Failure.class,() ->
+                        renderer.compile(layout,drawing,hits,scope,Component.text("X"),s -> fail(s))).kind());
+            }
+        }
+    }
+
+    @Test void topSpriteRespectsIconAlignmentAndLeavesOtherPagesUntouched() {
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        var top = new Sprite("short",new Rect(0,0,4,4),INK);
+        for (int y : List.of(5,8)) {
+            var head = new Icon(UiIcon.head(UUID.randomUUID()),20,y,8);
+            var original = new Drawing<Integer>(List.of(head),List.of(),18);
+            var hits = LayoutHits.of(original,3,null);
+            assertEquals(8-y,hits.shift());
+            var expected = new LayoutHits(Map.of(),Map.of(),Map.of(),Map.of(),Set.of(),3,8-y);
+            var json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson();
+            assertEquals(json.serialize(renderer.compile(layout,original,expected,scope,Component.text("X"),s -> fail(s)).body()),
+                    json.serialize(renderer.compile(layout,original,hits,scope,Component.text("X"),s -> fail(s)).body()));
+            var drawing = new Drawing<Integer>(List.of(top,head),List.of(),19);
+            var both = LayoutHits.of(drawing,3,null,sprites);
+            assertEquals(hits.shift(),both.shift());
+            if (y==5) renderer.compile(layout,drawing,both,scope,Component.text("X"),s -> fail(s));
+            else assertEquals("offset",assertThrows(LayoutRenderer.Failure.class,() ->
+                    renderer.compile(layout,drawing,both,scope,Component.text("X"),s -> fail(s))).kind());
+        }
+    }
+
+    @Test void topShiftKeepsItemPixelsAligned() {
+        MockBukkit.mock();
+        try {
+            var item = new Icon(UiIcon.item(Material.STONE),20,1,16);
+            var top = new Sprite("solid/4x2",new Rect(0,0,4,2),INK);
+            var drawing = new Drawing<Integer>(List.of(top,item),List.of(),21);
+            var hits = LayoutHits.of(drawing,3,null);
+            // Offset 5 would move the item off center. The next exact offset fits.
+            assertEquals(6,hits.shift());
+            var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(layout,drawing,hits,scope,
+                    Component.text("X"),s -> fail(s));
+            var image = raster(page.body(),3);
+            assertEquals(PAPER,image.getRGB(36,17)&0xffffff);
+            assertNotEquals(PAPER,image.getRGB(36,16)&0xffffff);
+        } finally {
+            MockBukkit.unmock();
         }
     }
 }

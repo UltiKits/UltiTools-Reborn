@@ -122,6 +122,11 @@ public final class LayoutSprites {
             throw new IllegalArgumentException(path);
     }
 
+    int firstOffset(String id) {
+        Cell cell = cells.get(id);
+        return cell == null ? 0 : cell.start;
+    }
+
     boolean known(String id) {
         return cells.containsKey(id) || objects.containsKey(id) || items.containsKey(id);
     }
@@ -191,8 +196,12 @@ public final class LayoutSprites {
         String id = "item16/"+name;
         Item item = items.get(id);
         if (item == null) return Optional.empty();
-        return Optional.of(new Tile(Key.key("ultitools",BASE+"i"+item.index/128+"_"+ITEM_SHIFTS.get(dy*ITEM_SHIFTS.size()/9)),
+        return Optional.of(new Tile(Key.key("ultitools",BASE+"i"+item.index/128+"_"+itemOffset(dy)),
                 itemKey(item.index),4*item.width,16,16));
+    }
+
+    static int itemOffset(int dy) {
+        return Integer.parseInt(ITEM_SHIFTS.get(dy*ITEM_SHIFTS.size()/9));
     }
 
     static int batches() { return Math.ceilDiv(INSTANCE.items.size(),128); }

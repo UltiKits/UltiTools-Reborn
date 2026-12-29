@@ -232,9 +232,11 @@ public final class LayoutRenderer {
     private void sprite(LayoutPaint paintOrder, Sprite s) {
         int y = s.rect().y()+shift;
         String id = !animations && s.id().startsWith("motion/") ? s.id()+"/static" : s.id();
+        // Short glyphs may start below the baseline. Use the previous row's last offsets.
+        int bitmapRow = Math.max(0,(y-sprites.firstOffset(id))/9);
         LayoutSprites.Paint paint;
         try {
-            paint = sprites.paint(id,y%9);
+            paint = sprites.paint(id,y-9*bitmapRow);
         } catch (IllegalArgumentException unavailable) {
             String name = id.substring(0,Math.min(id.length(),96)).replaceAll("[^a-zA-Z0-9_./:-]","?");
             if (!sprites.known(id)) throw new Failure("sprite","Unknown sprite " + name);
@@ -244,7 +246,7 @@ public final class LayoutRenderer {
             case LayoutSprites.Tile tile -> glyph(tile);
             case LayoutSprites.ObjectTile obj -> Component.object(ObjectContents.sprite(obj.atlas(),obj.sprite()));
         };
-        int row = paint instanceof LayoutSprites.ObjectTile ? (y+4)/9 : y/9;
+        int row = paint instanceof LayoutSprites.ObjectTile ? (y+4)/9 : bitmapRow;
         int peak = paint instanceof LayoutSprites.Tile t && t.advance4()==0 ? (t.width()+1)*4 : paint.advance4();
         var r = s.rect();
         var area = new Rect(r.x(),paint instanceof LayoutSprites.ObjectTile ? row*9-1 : y,r.width(),r.height());
