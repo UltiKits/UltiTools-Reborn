@@ -35,6 +35,7 @@ public final class LayoutRenderer {
     private int shift;
     private final boolean animations;
     private boolean control;
+    private int controlCenter = 10;
 
     private final Set<Component> clipped = new LinkedHashSet<>();
 
@@ -83,6 +84,7 @@ public final class LayoutRenderer {
         }
         var local = new LayoutRenderer(fonts,sprites,animations,images);
         local.control = true;
+        if (height == 10) local.controlCenter = 5;
         var row = new LayoutRow(sprites,0,false);
         local.rows = new LayoutRow[]{row,row,row};
         var paint = new LayoutPaint(local.rows,sprites,0,true);
@@ -168,7 +170,7 @@ public final class LayoutRenderer {
         var style = parts.style(scope.theme(),LayoutPart.LEAVE,layout.partState(),text);
         var face = parts.button(scope.withSize(108,20),LayoutPart.LEAVE,layout.partState(),style,
                 Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS),text);
-        return face(face,scope,108,20,LayoutPart.LEAVE);
+        return face == null ? leave(label,scope) : face(face,scope,108,20,LayoutPart.LEAVE);
     }
 
     /** A native caption has its anchor at the left edge of the slot. */
@@ -206,7 +208,7 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
-        if (!layout.contentFill()) coverFocusOutline(bottomRow,layout.theme().background());
+        if (!layout.contentFill()) coverFocusOutline(bottomRow,layout.controlTheme().background());
         else if (styled(layout)) {
             var style = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
             boolean form = layout.root() instanceof FormPage<?>;
@@ -224,9 +226,9 @@ public final class LayoutRenderer {
         // The plate can overhang the last field by 0..8px. A 16px strip covers every rim.
         int dy = drawing.height()+8+10-16-4;
         if (layout.contentFill() && !styled(layout)) {
-            band(rows[0],-154,-153,dy,16,layout.theme().border());
-            band(rows[0],153,154,dy,16,layout.theme().border());
-            band(rows[0],-153,153,dy,16,layout.theme().background());
+            band(rows[0],-154,-153,dy,16,layout.controlTheme().border());
+            band(rows[0],153,154,dy,16,layout.controlTheme().border());
+            band(rows[0],-153,153,dy,16,layout.controlTheme().background());
         }
         var root = (FormPage<?>)layout.root();
         int index = 0;
@@ -259,7 +261,7 @@ public final class LayoutRenderer {
         for (var row : rows) bytes += row.account(totals,sizes);
         if (bytes > 160 * 1024) {
             String largest = Collections.max(totals.entrySet(),Map.Entry.comparingByValue()).getKey();
-            String detail = "Layout size " + bytes + " bytes, largest category " + largest;
+            String detail = "Layout size " + bytes + " bytes, largest category " + largest + " (" + totals.get(largest) + " bytes), " + totals;
             if (bytes > 262144) throw new Failure("size",detail);
             warn.accept(detail + ". Above 256 KiB the page falls back to a plain dialog.");
         }
@@ -280,7 +282,7 @@ public final class LayoutRenderer {
             if (half==55) {
                 // The count mask paints the first four rows when it overlaps this box.
                 boolean overlap = ControlSkin.countOverlapsValue(root,index);
-                band(row,78,134,r.y()+(overlap ? 8 : 6),16,ControlSkin.VALUE_BACKGROUND);
+                band(row,78,134,r.y()+(overlap ? 8 : 6),16,ControlSkin.valueBackground(theme));
             }
         } else return;
         int end = r.y()+4+r.height();
@@ -294,7 +296,7 @@ public final class LayoutRenderer {
         var row = new LayoutRow(sprites,0,false);
         var theme = scope.theme();
         int fill = layout.controlTheme().background();
-        int edge = theme.border();
+        int edge = layout.controlTheme().border();
         boolean standard = layout.contentFill() && !styled(layout);
         if (layout.contentFill() && !standard) {
             var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
@@ -363,7 +365,10 @@ public final class LayoutRenderer {
     }
 
     private boolean styled(Layout<?> layout) {
-        return layout.parts().custom(layout.theme(),LayoutPart.PLATE);
+        if (!layout.parts().custom(layout.theme(),LayoutPart.PLATE)) return false;
+        var s = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
+        return s.shadow() || s.borderWidth()!=1 || s.topLeftRadius()!=7 || s.topRightRadius()!=7
+                || s.bottomLeftRadius()!=7 || s.bottomRightRadius()!=7;
     }
 
     void plate(LayoutRow row, Layout<?> layout, int count) {
@@ -375,11 +380,11 @@ public final class LayoutRenderer {
         int half = panel ? 154 : 150;
         int[] offsets = {-half,half-plate.width()};
         for (int x : offsets)
-            row.put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
+            row.put(x*4,glyph(plate).color(TextColor.color(layout.controlTheme().background())),plate.advance4());
         if (panel) {
             for (int x : offsets) {
                 var edge = sprites.tile((x == -half ? "left/" : "right/")+count,0);
-                row.put(x*4,glyph(edge).color(TextColor.color(layout.theme().border())),edge.advance4());
+                row.put(x*4,glyph(edge).color(TextColor.color(layout.controlTheme().border())),edge.advance4());
             }
         }
     }
@@ -400,7 +405,7 @@ public final class LayoutRenderer {
             case Line line -> {
                 int center = shift+line.y()+line.size().pixels()/2;
                 var row = rows[center/9];
-                int dy = control ? Math.clamp(center-10,-4,4) : center%9-4;
+                int dy = control ? Math.clamp(center-controlCenter,-4,4) : center%9-4;
                 var ink = fonts.inkBounds(line,bounds.width(),control ? 6 : center/9*9,dy);
                 paint.foreground(ink,center/9,() -> {
                     row.kind = "Line";

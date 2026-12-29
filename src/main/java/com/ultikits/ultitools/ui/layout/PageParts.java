@@ -103,13 +103,17 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
         Enum<?> key = part;
         if (key == LayoutPart.PLATE) defaults.fill(theme.background()).border(theme.border()).radius(7);
         if (button(key)) {
-            defaults.fill(theme.accent())
-                    .textColor(theme.surface()).bold(true).radius(4).border(theme.border()).textAlign(Node.Alignment.CENTER);
+            defaults = buttonDefaults(theme);
             defaults = theme.partStyle(ButtonPart.BODY,defaults,buttonState(label))
                     .width(108).height(key == LayoutPart.LEAVE ? 20 : 15);
         }
         if (key == FormPart.TOGGLE || key == FormPart.CHOICE) defaults.width(278).height(20);
         return apply(part,state,theme.partStyle(part,defaults,state));
+    }
+
+    private static Style.Builder buttonDefaults(Theme theme) {
+        return Style.builder().fill(theme.accent()).textColor(theme.surface()).bold(true)
+                .radius(4).border(theme.border()).textAlign(Node.Alignment.CENTER);
     }
 
     private static boolean button(Enum<?> key) {
@@ -118,6 +122,7 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
 
     public Node<A> button(BuildScope scope, P part, S state, Style style, Node<A> content, Text name) {
         var theme = scope.theme();
+        var original = content;
         var control = buttonState(name);
         if (theme.has(ButtonPart.LABEL)) {
             var type = theme.partStyle(ButtonPart.LABEL,Style.builder(),control).build();
@@ -126,8 +131,12 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
         }
         var aligned = Node.align(Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),
                 Node.Alignment.CENTER,content);
-        var body = theme.replace(ButtonPart.BODY,new RenderContext<>(scope,control,Node.box(style,aligned)));
-        return node(scope,part,state,EMPTY,body);
+        var box = Node.box(style,aligned);
+        var body = theme.replace(ButtonPart.BODY,new RenderContext<>(scope,control,box));
+        var result = node(scope,part,state,EMPTY,body);
+        if (content == original && result == box && style.equals(buttonDefaults(theme)
+                .width(108).height((Enum<?>)part == LayoutPart.LEAVE ? 20 : 15).build())) return null;
+        return result;
     }
 
     public Node<A> node(BuildScope scope, P part, S state, Style style, Node<A> content) {

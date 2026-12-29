@@ -51,6 +51,28 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         assertThat(actions).containsExactly("first\nsecondtrue");
     }
 
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void draftActionReceivesUnvalidatedEdits(boolean packed) {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Note"));
+        DialogPresenter plain = new DialogPresenter() {
+            public void show(Player p, DialogModel m, DialogTicket t) { FormPageSessionTest.this.show(p,m,t); }
+            public void dismiss(Player p) { ticket = null; }
+        };
+        fixture.register(ClockedDialogs.create(messages,packed ? this : plain,mock(Logger.class),service.owner(),() -> now));
+        var form = Form.builder(title).input(note).check(note,_ -> false,title).build();
+        var layout = FormPage.of(form,r -> "submit")
+                .below("check",com.ultikits.ultitools.ui.layout.Controls.button(title,"check"),r -> r.get(note)).build();
+        UiPage.of(0).view(_ -> layout).on((_,a) -> { actions.add(a); return UiPage.end(); }).show(service,viewer);
+        fixture.advanceTicks(2);
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("Edited");
+        ticket.accept(frames.getLast().buttons().getLast().role(),response,viewer);
+        fixture.advanceTicks(4);
+        assertThat(actions).containsExactly("Edited");
+    }
+
     @Test void plainControlsRetainDraftAndHeader() {
         repeat = true;
         open(false,false);

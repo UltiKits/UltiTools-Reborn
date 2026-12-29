@@ -427,12 +427,12 @@ public final class DialogBackend implements UiBackend {
     /** @since 7.15.0 */
     public <A> void layout(UiSession<?> session, Prepared<A> frame, AtomicReference<Runnable> exit,
                            Consumer<? super A> answer, BackendCallbacks<?> callbacks, Consumer<FormResponse> submit) {
-        layout(session, frame, exit, answer, callbacks, submit, _ -> {});
+        layout(session, frame, exit, answer, callbacks, submit, (button,values) -> answer.accept(frame.controls.get(button.index())));
     }
 
     public <A> void layout(UiSession<?> session, Prepared<A> frame, AtomicReference<Runnable> exit,
                            Consumer<? super A> answer, BackendCallbacks<?> callbacks, Consumer<FormResponse> submit,
-                           Consumer<FormResponse> retain) {
+                           java.util.function.BiConsumer<ButtonRole.Control,FormResponse> control) {
         Player viewer = session.viewer();
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
         var ticket = new DialogTicket(viewer.getUniqueId(), ownerNames.apply(session), logger, exit,
@@ -442,8 +442,7 @@ public final class DialogBackend implements UiBackend {
                     else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
                         var result = answers.read(root.form(), new ButtonRole.Submit(), response, ownerNames.apply(session), frame.model);
                         if (result.isCompleted() && role instanceof ButtonRole.Control button) {
-                            retain.accept((FormResponse) result.value());
-                            answer.accept(frame.controls.get(button.index()));
+                            control.accept(button,(FormResponse)result.value());
                         } else if (result.isCompleted()) submit.accept((FormResponse) result.value());
                         else callbacks.closed(CloseReason.PLAYER);
                     }

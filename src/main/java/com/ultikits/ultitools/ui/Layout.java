@@ -103,8 +103,9 @@ public final class Layout<A> implements UiIntent<A> {
     public Theme controlTheme() {
         Theme resolved = theme();
         if (!contentFill || !parts.custom(resolved,LayoutPart.PLATE)) return resolved;
-        Integer fill = parts.style(resolved,LayoutPart.PLATE,partState()).fill();
-        return fill == null ? resolved : resolved.toBuilder().background(fill).build();
+        var plate = parts.style(resolved,LayoutPart.PLATE,partState());
+        return resolved.toBuilder().background(Objects.requireNonNullElse(plate.fill(),resolved.background()))
+                .border(Objects.requireNonNullElse(plate.border(),resolved.border())).build();
     }
 
     /** @since 7.15.0 */

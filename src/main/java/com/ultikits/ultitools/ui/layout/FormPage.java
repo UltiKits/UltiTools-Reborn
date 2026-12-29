@@ -62,6 +62,7 @@ public final class FormPage<A> implements UiComponent<A> {
     private final Integer ink;
     private final Integer thumb;
     private final Map<String,Node<A>> controls;
+    private final Map<String,Function<FormResponse,? extends A>> drafts;
     private final int top;
     private final Theme theme;
     private final Form form;
@@ -131,6 +132,8 @@ public final class FormPage<A> implements UiComponent<A> {
         if (part == FormPart.SUBMIT) return source.button(scope,part,state,style,content,form.submit());
         if (part == FormPart.TOGGLE && scope.theme().styles(TogglePart.class))
             content = themedToggle(scope,index,state,content);
+        if (part == FormPart.CHOICE || part == FormPart.TOGGLE)
+            return source.node(scope,part,state,style,content);
         var body = part == FormPart.LABEL ? content : Node.align(
                 Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),Node.Alignment.CENTER,content);
         return source.node(scope,part,state,style,body);
@@ -145,9 +148,9 @@ public final class FormPage<A> implements UiComponent<A> {
     private Node<A> themedToggle(BuildScope scope, int index, State state, Node<A> content) {
         // The native control owns the action. A null result leaves the themed face unbound.
         var toggle = Controls.<A>toggle(form.inputs().get(index).label(),state.on(),_ -> null);
-        if (content instanceof Node.Flow<A> row &&
+        if (content instanceof Node.Stack<A> row &&
                 (parts.custom(scope.theme(),FormPart.LABEL) || fields.get(index).has(FormPart.LABEL))) {
-            toggle = toggle.render(TogglePart.LABEL,_ -> row.children().getFirst());
+            toggle = toggle.render(TogglePart.LABEL,_ -> row.layers().getFirst().child());
         }
         return toggle.build(scope);
     }
@@ -200,11 +203,18 @@ public final class FormPage<A> implements UiComponent<A> {
     @ApiStatus.Internal public int radius(int i) { return nativeStyles.get(i).topLeftRadius(); }
     @ApiStatus.Internal public int track(int i, int fallback) { return background(i,fallback); }
 
+    @ApiStatus.Internal
+    public A draftAction(String key, A original, FormResponse response) {
+        var fn = drafts.get(key);
+        return fn == null ? original : Objects.requireNonNull(fn.apply(response),"draft action");
+    }
+
     @ApiStatus.Internal public Map<String,Node<A>> controls() { return controls; }
 
     private FormPage(Builder<A> builder, @Nullable Text message) {
         theme = builder.theme;
         form = builder.form;
+        drafts = Map.copyOf(builder.drafts);
         controls = Collections.unmodifiableMap(new LinkedHashMap<>(builder.controls));
         parts = builder.parts.build();
         fields = form.inputs().stream().map(field -> builder.fields.getOrDefault(field,new PageParts.Builder<>()).build()).toList();
@@ -252,6 +262,7 @@ public final class FormPage<A> implements UiComponent<A> {
         top = source.top;
         form = source.form;
         controls = source.controls;
+        drafts = source.drafts;
         parts = source.parts;
         fields = source.fields;
         nativeStyles = source.nativeStyles;
@@ -281,6 +292,7 @@ public final class FormPage<A> implements UiComponent<A> {
         copy.height = headerHeight;
         copy.discard = discard;
         copy.controls.putAll(controls);
+        copy.drafts.putAll(drafts);
         parts.copyTo(copy.parts);
         for (int i=0; i<fields.size(); i++)
             fields.get(i).copyTo(copy.fields.computeIfAbsent(form.inputs().get(i), _ -> new PageParts.Builder<>()));
@@ -369,7 +381,7 @@ public final class FormPage<A> implements UiComponent<A> {
         if (lines.isEmpty() && form.icon() == null) return null;
         Node<A> intro = lines.isEmpty() ? Node.space(0,0) : Node.column(2,lines);
         if (form.icon() == null) return intro;
-        var icon = Node.<A>box(Style.builder().marginTop(3).build(), Node.icon(form.icon(),8));
+        var icon = Node.<A>icon(form.icon(),8);
         return Node.row(4,icon,Node.flexible(intro)).crossAxis(Node.Alignment.START);
     }
 
@@ -440,6 +452,7 @@ public final class FormPage<A> implements UiComponent<A> {
         private Node<A> header = Node.space(0, 0);
         private int height;
         private boolean discard;
+        private final Map<String,Function<FormResponse,? extends A>> drafts = new HashMap<>();
         private final Map<String,Node<A>> controls = new LinkedHashMap<>();
         private final PageParts.Builder<A,FormPart,State> parts = new PageParts.Builder<>();
         private final Map<FormInput<?>,PageParts.Builder<A,FormPart,State>> fields = new IdentityHashMap<>();
@@ -453,7 +466,7 @@ public final class FormPage<A> implements UiComponent<A> {
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.
          * Build a fresh form for each record, even when sharing field constants. Only Submit validates the form.
-         * Both presentations return the current draft with these buttons.
+         * Both presentations retain the draft. Use the three-argument overload to read it.
          * @since 7.15.0
          */
         @ApiStatus.Experimental
@@ -461,6 +474,21 @@ public final class FormPage<A> implements UiComponent<A> {
             Node<A> face = node instanceof PartComponent<A,?,?> parts ? parts.inFormSlot() : node;
             if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(face)) != null)
                 throw new IllegalArgumentException("Expected a unique nonblank control key");
+            return this;
+        }
+
+        /**
+         * Maps current edits to an action instead of sending the component's fixed action.
+         * For example {@code below("check", Controls.button(label, "check"), r -> r.get(name))}.
+         * The response and all values are non-null. Text may be empty and form rules have
+         * not run. Missing or malformed input never reaches the mapper. Return a non-null action.
+         * @since 7.15.0
+         */
+        @ApiStatus.Experimental
+        public Builder<A> below(String key, Node<A> node, Function<FormResponse,? extends A> action) {
+            Objects.requireNonNull(action);
+            below(key,node);
+            drafts.put(key,action);
             return this;
         }
 

@@ -145,7 +145,12 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         else if (root != null) dialogs.layout(this, prepared, exit, answer, callbacks(),
                 values -> dispatch(() -> runIfCurrent(current, () -> validate(root.form(), values,
                         next -> frame(content, accepted, next), () -> accepted.accept(root.submit(values))))),
-                values -> { draftForm = root.form(); draft = values; });
+                (button,values) -> dispatch(() -> runIfCurrent(current, () -> {
+                    draftForm = root.form();
+                    draft = values;
+                    String key = prepared.drawing() == null ? button.key().substring("below/".length()) : button.key();
+                    accepted.accept(root.draftAction(key,prepared.controls().get(button.index()),values));
+                })));
         else dialogs.layout(this, prepared, exit, answer, callbacks());
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
     }

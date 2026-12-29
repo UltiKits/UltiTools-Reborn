@@ -1082,6 +1082,10 @@ Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
 `LayoutPart.PLATE` accepts fill, border, borderWidth, radii of 0 to 7 pixels (to cover the focus outline) and shadow. Oversized
 components report their path and the required and available space. Colors use 0xRRGGBB.
+The default 7-pixel corners and 1-pixel border use the same tiles for a PLATE fill
+as for Theme.background. Custom geometry and shadows cost more. In a blank panel
+with a title, serialized body size rose from 2,000 to 106,827 bytes with shadow enabled.
+The 256 KiB limit includes buttons, tooltips and fields. The error lists their costs.
 Drawn labels retain color and bold and show truncated lines on hover. Pages and forms
 use native presentation for italic, underlined or struck-through text to preserve its meaning.
 This version does not expose arbitrary opacity or replacement of the whole plate.
@@ -1246,7 +1250,10 @@ compatible pack or when rendering exceeds the layout limits, the original form o
 unless a fallback was supplied for first display or a button redraw. If a retry cannot be drawn, the original
 form retains the submitted values and validation error. Hover Leave for shortened labels.
 Only Submit validates the form. Each single-action panel button added with `below(key, node)`
-returns current edits. Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
+retains edits for redraw. Use `below(key, node, response -> action)` to read them directly
+in either presentation. The response and its values are non-null, including potentially empty text.
+The mapper must return a non-null action. Missing or malformed fields do not invoke it.
+Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
 again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Both presentations include header text, status, summary and body. Existing forms and server settings need no changes.
 
@@ -1261,6 +1268,9 @@ Switches inherit `TogglePart`. More specific page and field overrides take prece
 Use `style(part, callback)` and `render(part, callback)` on the form builder or theme.
 Pass the field as the first argument on the builder to override a single field.
 INPUT and TRACK renderers decorate the caption while native editing and dragging remain active.
+TRACK accepts fill and width (110, 178 or 266). Only the 110-pixel track has a separate value
+box. Its background follows theme text color except for the original dark theme palette.
+Style TOGGLE and CHOICE to keep their switch and arrows. Replace their content to draw a custom face.
 Use page-wide INPUT textColor and THUMB fill for shader colors.
 The visible `FormPart.SUBMIT` slot is 108 by 15
 pixels. A taller face fails layout. The `LayoutPart.LEAVE` slot is 108 by 20 pixels with

@@ -207,6 +207,19 @@ class FormPageInputsTest {
         }
     }
 
+    @Test void optionStylingKeepsTheSwitchAndCaptionBaseline() {
+        var label = Component.text("Name");
+        var base = packed(label);
+        var theme = Theme.DARK.toBuilder().style(FormPart.TOGGLE,(s,_) -> s).build();
+        assertEquals(base,packed(label,theme));
+        var color = Theme.DARK.toBuilder().style(FormPart.LABEL,(s,_) -> s.textColor(123))
+                .style(FormPart.TOGGLE,(s,_) -> s.border(456)).build();
+        var result = (DialogModel.Single)packed(label,color).inputs().getFirst();
+        var json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson();
+        assertTrue(json.serialize(result.options().getFirst().display()).contains("u2c60"));
+        assertFalse(json.serialize(result.label()).contains("t5_-4"));
+    }
+
     @Test void captionsContrastWithTheirBackgroundAndRespectExplicitColors() {
         var title = Component.text("Note");
         var label = title.append(Component.text("!", NamedTextColor.RED));
