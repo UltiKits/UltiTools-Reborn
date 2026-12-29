@@ -8,6 +8,8 @@ import java.util.function.Function;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Recorded canvas. Hit instructions reference actions in this drawing only.
+ * Height includes the body, any panel title, footer, gaps and popup extent.
+ * The dismissal region covers the resulting panel or the entire fixed canvas.
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public record Drawing<A>(List<DrawCommand> commands, List<A> actions, int height) {
