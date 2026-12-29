@@ -52,6 +52,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
     private final PanelMotion motion = new PanelMotion();
+    private final Runnable warmup;
+    private Thread worker;
     private PanelSettings settings;
     private PanelPresenter panel;
     private boolean used;
@@ -79,6 +81,12 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     PanelDelivery(Path directory, String version, Consumer<String> warn, DialogPresenter plain,
                   Function<PanelTheme, PanelPresenter> renderer) throws IOException {
+        this(directory, version, warn, plain, renderer, PanelWarmup::compile);
+    }
+
+    PanelDelivery(Path directory, String version, Consumer<String> warn, DialogPresenter plain,
+                  Function<PanelTheme, PanelPresenter> renderer, Runnable warmup) throws IOException {
+        this.warmup = warmup;
         marker = directory.resolve("dialog-used");
         used = Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS);
         this.version = version;
@@ -109,6 +117,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             motion.enabled(next.animations() && !next.mode().equals("off"));
             settings = next;
             panel = nextPanel;
+            warmIfNeeded();
         } catch (RuntimeException | LinkageError unavailable) {
             images.clear();
             panel = null;
@@ -230,11 +239,30 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public void markUsed() {
         if (!used) {
             used = true;
+            warmIfNeeded();
             try {
                 Files.createFile(marker);
             } catch (IOException | RuntimeException failure) {
                 once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog.", failure);
             }
+        }
+    }
+
+    private void warmIfNeeded() {
+        // Merged packs are explicitly enabled. Automatic offers require a previous dialog.
+        if (worker != null || panel == null) return;
+        if (!settings.mode().equals("merged") && !(used && canOffer())) return;
+        try {
+            worker = Thread.ofPlatform().daemon().name("UltiTools panel warmup").unstarted(() -> {
+                try {
+                    warmup.run();
+                } catch (RuntimeException | LinkageError failure) {
+                    warn.accept(diagnostic("Panel warmup failed. Layouts will compile on demand.", failure));
+                }
+            });
+            worker.start();
+        } catch (RuntimeException | LinkageError failure) {
+            once("Cannot start panel warmup. Layouts will compile on demand.", failure);
         }
     }
 
@@ -284,6 +312,18 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void close() {
+        if (worker != null && worker.isAlive()) {
+            worker.interrupt();
+            boolean interrupted = false;
+            while (worker.isAlive()) {
+                try {
+                    worker.join();
+                } catch (InterruptedException stopped) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+        }
         motion.enabled(false);
         HandlerList.unregisterAll(this);
         images.clear();

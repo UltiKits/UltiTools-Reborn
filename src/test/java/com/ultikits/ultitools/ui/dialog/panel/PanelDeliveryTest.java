@@ -3,6 +3,9 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiPage;
+import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.UiBackend;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
@@ -17,6 +20,8 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
@@ -85,6 +90,92 @@ class PanelDeliveryTest {
         delivery.reload(config);
         assertThat(motion.enabled()).isFalse();
         verify(p, times(4)).setCooldown(net.kyori.adventure.key.Key.key("ultitools", "ui/layout/veil"), 0);
+    }
+
+    @Test
+    void warmsOnceOffThreadBeforeFirstPage() throws Exception {
+        var done = new CompletableFuture<Thread>();
+        var runs = new AtomicLong();
+        var compiled = new AtomicReference<PanelLayout.Page>();
+        try (var panels = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> panel, () -> {
+            runs.incrementAndGet();
+            compiled.set(PanelWarmup.compile());
+            done.complete(Thread.currentThread());
+        })) {
+            config.set("dialog-panel.mode", "merged");
+            panels.reload(config);
+            panels.reload(config);
+            assertThat(done.get(5, TimeUnit.SECONDS)).isNotSameAs(Thread.currentThread());
+            assertThat(compiled.get().body().children()).isNotEmpty();
+            assertPage(panels);
+        }
+        assertThat(runs.get()).isOne();
+        assertThat(done.join().isAlive()).isFalse();
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void noWarmupForUnusedOrDisabledPanels() throws Exception {
+        Runnable task = mock(Runnable.class);
+        try (var panels = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> panel, task)) {
+            panels.reload(config);
+            config.set("dialog-panel.mode", "off");
+            panels.reload(config);
+            panels.markUsed();
+            panels.reload(config);
+        }
+        verifyNoInteractions(task);
+    }
+
+    @Test
+    void firstUseWithAnOfferStartsWarmupAndCloseJoinsIt() throws Exception {
+        var worker = new CompletableFuture<Thread>();
+        try (var panels = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> panel, () -> {
+            worker.complete(Thread.currentThread());
+            try {
+                new java.util.concurrent.CountDownLatch(1).await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        })) {
+            panels.reload(config);
+            panels.markUsed();
+            worker.get(5, TimeUnit.SECONDS);
+            config.set("dialog-panel.mode", "merged");
+            panels.reload(config);
+            assertPage(panels);
+            assertThat(worker.join().isAlive()).isTrue();
+        }
+        assertThat(worker.join().isAlive()).isFalse();
+    }
+
+    @Test
+    void failedWarmupWarnsOnceAndDoesNotDisablePages() throws Exception {
+        var logged = new CompletableFuture<String>();
+        try (var panels = new PanelDelivery(dir, "7.15.0", message -> {
+            warnings.add(message);
+            logged.complete(message);
+        }, plain, theme -> panel, () -> { throw new IllegalStateException("private"); })) {
+            config.set("dialog-panel.mode", "merged");
+            panels.reload(config);
+            assertThat(logged.get(5, TimeUnit.SECONDS)).contains("warm").doesNotContain("private");
+            panels.reload(config);
+            assertPage(panels);
+        }
+        assertThat(warnings).hasSize(1);
+    }
+
+    private void assertPage(PanelDelivery panels) {
+        var viewer = player();
+        when(viewer.locale()).thenReturn(java.util.Locale.US);
+        var session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(viewer);
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class), eq(viewer))).thenReturn(Component.text("Read"));
+        var backend = ClockedDialogs.create(messages, panels, mock(Logger.class), "Test", System::nanoTime);
+        var title = Text.plain("Page");
+        var layout = Layout.builder(title).root(Node.text(title)).build();
+        assertThat(backend.prepare(session, layout, UiPage.Labels.DEFAULT).page()).isNotNull();
     }
 
     private void start() throws Exception {
