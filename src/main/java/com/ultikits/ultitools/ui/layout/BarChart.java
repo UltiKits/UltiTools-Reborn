@@ -4,6 +4,7 @@ import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -45,7 +46,7 @@ public record BarChart<A>(List<Bar> bars) implements UiComponent<A> {
             int available = scope.width() - scope.width(number, FontSize.BODY, false) - 4;
             if (available < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
             Node<A> label = Node.box(Style.builder().width(available).build(),
-                    new Node.Label<>(DataLabels.singleLine(scope, bar.label), FontSize.BODY, null, false, Node.Overflow.ELLIPSIS));
+                    new Node.Label<>(scope.singleLine(bar.label), FontSize.BODY, null, false, Node.Overflow.ELLIPSIS));
             rows.add(Node.column(2, Node.row(4, label, Node.text(number)), new ProgressBar<>((double) bar.value / max)));
         }
         return Node.column(4, rows);
@@ -55,6 +56,7 @@ public record BarChart<A>(List<Bar> bars) implements UiComponent<A> {
     @Override @ApiStatus.Experimental
     public Node<A> buildPlain(BuildScope scope) {
         return Node.column(1, bars.stream().map(bar ->
-                Node.<A>text(Text.plain(DataLabels.resolve(scope, bar.label) + ": " + bar.value))).toList());
+                Node.<A>text(Text.literal(Component.empty().append(DataLabels.resolve(scope, bar.label))
+                        .append(Component.text(": " + bar.value))))).toList());
     }
 }

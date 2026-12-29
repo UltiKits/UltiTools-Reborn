@@ -3,7 +3,10 @@ package com.ultikits.ultitools.ui.layout;
 import com.ultikits.ultitools.text.Text;
 import java.util.List;
 import java.util.Locale;
-import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -13,8 +16,33 @@ class DataComponentsTest {
     private static final Theme THEME = Theme.LIGHT;
 
     private BuildScope scope(int width) {
-        return new BuildScope(THEME, width, Locale.ENGLISH, (line, size, bold) -> line.length() * 5,
-                text -> ((TextComponent) ((Text.Literal) text).component()).content());
+        return new BuildScope(THEME, width, Locale.ENGLISH, (runs, size) -> runs.stream()
+                .mapToInt(run -> run.text().length() * 5).sum(),
+                text -> ((Text.Literal) text).component());
+    }
+
+    private static String content(DrawCommand.Line line) {
+        return line.runs().stream().map(DrawCommand.Run::text).collect(Collectors.joining());
+    }
+
+    private Table<String> styledTable() {
+        Text cell = Text.literal(Component.text("A", NamedTextColor.RED)
+                .append(Component.text("B", NamedTextColor.BLUE).decorate(TextDecoration.BOLD)));
+        return new Table<>(List.of(Table.Column.fixed(NAME, 40)),
+                List.of(new Table.Row<>(NAME, List.of(cell), null, false)), LONG);
+    }
+
+    private void assertCellStyles(Drawing<?> drawing) {
+        assertEquals(List.of(new DrawCommand.Run("A", NamedTextColor.RED.value(), false),
+                new DrawCommand.Run("B", NamedTextColor.BLUE.value(), true)), lines(drawing).getLast().runs());
+    }
+
+    @Test void canvasPreservesCellStyles() {
+        assertCellStyles(draw(styledTable(), 40, 25));
+    }
+
+    @Test void plainPreservesCellStyles() {
+        assertCellStyles(draw(styledTable().buildPlain(scope(40)), 40, 25));
     }
 
     @Test void progressPreservesEndpointsAndSmallValues() {
@@ -51,7 +79,7 @@ class DataComponentsTest {
             Rect rect = switch (command) {
                 case DrawCommand.Box b -> b.rect();
                 case DrawCommand.Hit h -> h.rect();
-                case DrawCommand.Line l -> new Rect(l.x(), l.y(), l.text().length() * 5, l.size().pixels());
+                case DrawCommand.Line l -> new Rect(l.x(), l.y(), content(l).length() * 5, l.size().pixels());
                 default -> throw new AssertionError(command);
             };
             assertTrue(rect.x() >= 0 && rect.y() >= 0 && rect.x() + rect.width() <= width
@@ -84,20 +112,20 @@ class DataComponentsTest {
                 var label = labels.get(index);
                 assertEquals(cell.x() + 2, label.x());
                 assertEquals(cell.y() + 2, label.y());
-                assertTrue(label.text().length() * 5 <= cell.width() - 4);
+                assertTrue(content(label).length() * 5 <= cell.width() - 4);
             }
-            assertTrue(labels.get(row * 3 + 2).text().endsWith("…"));
+            assertTrue(content(labels.get(row * 3 + 2)).endsWith("…"));
         }
-        assertEquals("姓名", labels.getFirst().text());
-        assertEquals("Cou…", labels.get(1).text());
-        assertEquals(THEME.accent(), labels.get(3).color());
+        assertEquals("姓名", content(labels.getFirst()));
+        assertEquals("Cou…", content(labels.get(1)));
+        assertEquals(THEME.accent(), labels.get(3).runs().getFirst().color());
         assertEquals(List.of("pick"), drawing.actions());
         var hit = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
-                .map(DrawCommand.Hit.class::cast).findFirst().orElseThrow();
+                .map(DrawCommand.Hit.class::cast).filter(h -> h.actionId() != null).findFirst().orElseThrow();
         assertEquals(NAME, hit.name());
         assertEquals(new Rect(0, 13, 101, 12), hit.rect());
-        assertEquals(THEME.muted(), lines(drawing).get(6).color());
-        assertEquals("Empty", lines(draw(table(List.of()), 101, 21)).getLast().text());
+        assertEquals(THEME.muted(), lines(drawing).get(6).runs().getFirst().color());
+        assertEquals("Empty", content(lines(draw(table(List.of()), 101, 21)).getLast()));
     }
 
     private List<Integer> fills(Node<?> node, int width) {
@@ -120,16 +148,16 @@ class DataComponentsTest {
     @Test void multilingualLabelsKeepValuesAndStepStates() {
         var steps = new StepBar<>(List.of(NAME, COUNT, LONG), 1);
         var labels = lines(draw(steps, 102, 12));
-        assertEquals(List.of("姓名", "Count", "超长超长超…"), labels.stream().map(DrawCommand.Line::text).toList());
+        assertEquals(List.of("姓名", "Count", "超长超长超…"), labels.stream().map(DataComponentsTest::content).toList());
         assertEquals(List.of(THEME.success(), THEME.accent(), THEME.muted()),
-                labels.stream().map(DrawCommand.Line::color).toList());
-        assertTrue(labels.get(1).bold());
+                labels.stream().map(line -> line.runs().getFirst().color()).toList());
+        assertTrue(labels.get(1).runs().getFirst().bold());
 
         var chart = new BarChart<>(List.of(new BarChart.Bar(NAME, 0), new BarChart.Bar(COUNT, 10),
                 new BarChart.Bar(Text.plain("Long".repeat(100)), 3)));
         var values = lines(draw(chart, 44, 56));
         assertEquals(List.of("姓名", "0", "Count", "10", "LongLo…", "3"),
-                values.stream().map(DrawCommand.Line::text).toList());
+                values.stream().map(DataComponentsTest::content).toList());
         assertEquals(List.of(39, 34, 39), List.of(values.get(1).x(), values.get(3).x(), values.get(5).x()));
     }
 
@@ -143,7 +171,7 @@ class DataComponentsTest {
     }
 
     private String literal(Node<?> node) {
-        return scope(101).resolve().apply(((Node.Label<?>) node).text());
+        return scope(101).plain(((Node.Label<?>) node).text());
     }
 
     @Test void plainDataAndActions() {
@@ -179,14 +207,14 @@ class DataComponentsTest {
 
     // Quarter-pixel advances from dialog-assets/widths.bin (ff0ff3db0), planes 4 and 5.
     private BuildScope fontScope(int width) {
-        return new BuildScope(THEME, width, Locale.ENGLISH, (line, size, bold) -> {
-            int quarters = line.chars().map(c -> switch (c) {
+        return new BuildScope(THEME, width, Locale.ENGLISH, (runs, size) -> {
+            int quarters = runs.stream().mapToInt(run -> run.text().chars().map(c -> (run.bold() ? 4 : 0) + switch (c) {
                 case '超', '长' -> size == FontSize.SMALL ? 28 : 32;
                 case '…' -> size == FontSize.SMALL ? 28 : 33;
                 case '0', '1' -> size == FontSize.SMALL ? 16 : 18;
                 default -> throw new AssertionError(c);
-            }).sum();
-            return Math.ceilDiv(quarters + (bold ? 4 * line.length() : 0), 4);
+            }).sum()).sum();
+            return Math.ceilDiv(quarters, 4);
         }, scope(width).resolve());
     }
 
@@ -194,17 +222,17 @@ class DataComponentsTest {
         var table = new Table<>(List.of(Table.Column.fixed(LONG, 16), Table.Column.weighted(LONG, 1)),
                 List.of(new Table.Row<>(NAME, List.of(LONG, Text.plain("10")), null, true)), LONG);
         var labels = lines(Drawing.record(table, fontScope(32), 25));
-        assertEquals(List.of("…", "…", "…", "10"), labels.stream().map(DrawCommand.Line::text).toList());
-        assertTrue(labels.stream().allMatch(DrawCommand.Line::bold));
+        assertEquals(List.of("…", "…", "…", "10"), labels.stream().map(DataComponentsTest::content).toList());
+        assertTrue(labels.stream().allMatch(line -> line.runs().stream().allMatch(DrawCommand.Run::bold)));
         assertThrows(IllegalArgumentException.class, () -> Table.Column.fixed(NAME, 15));
         assertThrows(IllegalArgumentException.class, () -> table.build(fontScope(31)));
     }
 
     @Test void minimumLabelWidthsFitDialogEllipsis() {
         var steps = new StepBar<>(List.of(LONG), 0);
-        assertEquals("…", lines(Drawing.record(steps, fontScope(8), 12)).getFirst().text());
+        assertEquals("…", content(lines(Drawing.record(steps, fontScope(8), 12)).getFirst()));
         var chart = new BarChart<>(List.of(new BarChart.Bar(LONG, 1)));
-        assertEquals("…", lines(Drawing.record(chart, fontScope(18), 16)).getFirst().text());
+        assertEquals("…", content(lines(Drawing.record(chart, fontScope(18), 16)).getFirst()));
         assertThrows(IllegalArgumentException.class, () -> chart.build(fontScope(17)));
     }
 
@@ -214,9 +242,9 @@ class DataComponentsTest {
                 List.of(new Table.Row<>(NAME, List.of(label), null, false)), label);
         var steps = new StepBar<>(List.of(label), 0);
         var chart = new BarChart<>(List.of(new BarChart.Bar(label, 1)));
-        assertEquals(List.of("A B C", "A B C"), lines(draw(table, 40, 25)).stream().map(DrawCommand.Line::text).toList());
-        assertEquals("A B C", lines(draw(steps, 40, 12)).getFirst().text());
-        assertEquals("A B C", lines(draw(chart, 40, 16)).getFirst().text());
+        assertEquals(List.of("A B C", "A B C"), lines(draw(table, 40, 25)).stream().map(DataComponentsTest::content).toList());
+        assertEquals("A B C", content(lines(draw(steps, 40, 12)).getFirst()));
+        assertEquals("A B C", content(lines(draw(chart, 40, 16)).getFirst()));
         assertEquals("A B C", literal(((Node.Flow<?>) table.buildPlain(scope(40))).children().getLast()));
     }
 

@@ -4,6 +4,7 @@ import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -97,7 +98,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
             int ink = row.action == null ? t.muted() : row.selected ? t.accent() : t.text();
             body.add(row.wrap(line(scope, row.cells, widths, row.selected ? t.background() : t.surface(), ink, row.selected)));
         }
-        if (rows.isEmpty()) body.add(new Node.Label<>(DataLabels.singleLine(scope, empty), FontSize.BODY, t.muted(), false, Node.Overflow.ELLIPSIS));
+        if (rows.isEmpty()) body.add(new Node.Label<>(scope.singleLine(empty), FontSize.BODY, t.muted(), false, Node.Overflow.ELLIPSIS));
         return Node.column(1, body);
     }
 
@@ -105,7 +106,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         List<Node<A>> nodes = new ArrayList<>();
         for (int i = 0; i < widths.length; i++) {
             nodes.add(Node.box(Style.builder().width(widths[i]).padding(2).fill(fill).build(),
-                    new Node.Label<>(DataLabels.singleLine(scope, cells.get(i)), FontSize.BODY, ink, bold, Node.Overflow.ELLIPSIS)));
+                    new Node.Label<>(scope.singleLine(cells.get(i)), FontSize.BODY, ink, bold, Node.Overflow.ELLIPSIS)));
         }
         return Node.row(0, nodes);
     }
@@ -116,12 +117,17 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         List<Node<A>> body = new ArrayList<>();
         body.add(plain(scope, columns.stream().map(Column::header).toList(), false));
         for (Row<A> row : rows) body.add(row.wrap(plain(scope, row.cells, row.selected)));
-        if (rows.isEmpty()) body.add(Node.text(DataLabels.singleLine(scope, empty)));
+        if (rows.isEmpty()) body.add(Node.text(scope.singleLine(empty)));
         return Node.column(1, body);
     }
 
     private Node<A> plain(BuildScope scope, List<Text> cells, boolean selected) {
-        return Node.text(Text.plain((selected ? "* " : "") + String.join(" | ",
-                cells.stream().map(cell -> DataLabels.resolve(scope, cell)).toList())));
+        var line = Component.text();
+        if (selected) line.append(Component.text("* "));
+        for (int i = 0; i < cells.size(); i++) {
+            if (i > 0) line.append(Component.text(" | "));
+            line.append(DataLabels.resolve(scope, cells.get(i)));
+        }
+        return Node.text(Text.literal(line.build()));
     }
 }
