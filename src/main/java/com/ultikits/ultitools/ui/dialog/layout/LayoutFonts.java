@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.dialog.layout;
 
 import com.ultikits.ultitools.ui.layout.DrawCommand;
 import com.ultikits.ultitools.ui.layout.FontSize;
+import com.ultikits.ultitools.ui.layout.Rect;
 import com.ultikits.ultitools.ui.layout.TextMeasure;
 import static com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.*;
 import java.util.*;
@@ -90,8 +91,38 @@ public final class LayoutFonts implements TextMeasure {
         return Character.getType(cp) == Character.PRIVATE_USE || cp >= 0x40000 || widths[cp] == 0 ? 0x25a1 : cp;
     }
 
+    // Vertical ink bounds relative to the client row, in quarter pixels, before provider shift.
+    // FreeType at 4x with the pack's size-dependent baseline, rounded outwards below.
+    // Plane 0 uses the vanilla bitmap envelope. Planes 4..7 are main, 8..9 extra.
+    private static final int[] TOP4 = {-12,0,0,0,-2,-4,-8,-10,0,-4};
+    private static final int[] BOTTOM4 = {36,0,0,0,35,38,40,43,32,36};
+
+    Rect inkBounds(DrawCommand.Line line, int width, int rowY, int dy) {
+        int top = Integer.MAX_VALUE, bottom = Integer.MIN_VALUE;
+        for (var part : line.runs()) {
+            String text = part.text();
+            for (int i=0; i<text.length();) {
+                int cp = text.codePointAt(i);
+                i += Character.charCount(cp);
+                if (skip(cp)) continue;
+                int plane = plane(cp,line.size().pixels()-3);
+                int y = rowY + shift(plane,dy);
+                top = Math.min(top,y + Math.floorDiv(TOP4[plane],4));
+                bottom = Math.max(bottom,y + Math.ceilDiv(BOTTOM4[plane],4));
+            }
+        }
+        if (top>bottom) return new Rect(line.x(),rowY,0,0);
+        // Ink can overhang either side by up to 3/4 px. Width includes bold overprint.
+        int left = Math.max(0,line.x()-1);
+        return new Rect(left,top,line.x()+width+1-left,bottom-top);
+    }
+
+    private static int shift(int plane, int dy) {
+        return switch (plane) { case 0 -> 0; case 8 -> dy/2*2; case 9 -> Math.round(dy/3f)*3; default -> dy; };
+    }
+
     private static Run run(StringBuilder text, int plane, int advance, int dy) {
-        int shift = switch (plane) { case 0 -> 0; case 8 -> dy/2*2; case 9 -> Math.round(dy/3f)*3; default -> dy; };
+        int shift = shift(plane,dy);
         return new Run(text.toString(),Key.key("ultitools",BASE+"t"+plane+"_"+shift),advance,dy-shift);
     }
 

@@ -251,9 +251,11 @@ public final class LayoutRenderer {
             case Line line -> {
                 int center = shift+line.y()+line.size().pixels()/2;
                 var row = rows[center/9];
-                paint.foreground(new Rect(line.x(),line.y()+shift,bounds.width(),bounds.height()),center/9,() -> {
+                int dy = control ? Math.clamp(center-10,-4,4) : center%9-4;
+                var ink = fonts.inkBounds(line,bounds.width(),control ? 6 : center/9*9,dy);
+                paint.foreground(ink,center/9,() -> {
                     row.kind = "Line";
-                    text(row,line,control ? Math.clamp(center-10,-4,4) : center%9-4);
+                    text(row,line,dy);
                 });
             }
             case Sprite s -> sprite(paint,s);
