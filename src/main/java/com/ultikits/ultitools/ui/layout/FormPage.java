@@ -311,6 +311,7 @@ public final class FormPage<A> implements UiComponent<A> {
         /**
          * Adds a single-action component as one native button below the panel inputs and Submit.
          * For example {@code builder.below("add", Node.button(Text.plain("+"), "add"))}.
+         * A direct Node.button fills the square-cornered 278 by 20 slot with its label centered.
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.
          * Build a fresh form for each record, even when sharing field constants. Only Submit validates the form.
@@ -319,6 +320,9 @@ public final class FormPage<A> implements UiComponent<A> {
          */
         @ApiStatus.Experimental
         public Builder<A> below(String key, Node<A> node) {
+            if (node instanceof Node.Target<A> target && target.child() instanceof DefaultButton<A> button)
+                node = new Node.Target<>(target.name(),target.action(),target.hint(),target.key(),
+                        new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(button.name())));
             if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(node)) != null)
                 throw new IllegalArgumentException("Expected a unique nonblank control key");
             return this;
@@ -329,7 +333,7 @@ public final class FormPage<A> implements UiComponent<A> {
         private Node<A> submitFace, leaveFace;
         private final Map<Integer,Integer> widths = new HashMap<>();
 
-        /** Replace the panel Submit face in a 108 by 20 slot. Nested actions are unsupported.
+        /** Replace the panel Submit face in a panel-colored 108 by 20 slot. Nested actions are unsupported.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> submitFace(Node<A> face) {
@@ -337,7 +341,7 @@ public final class FormPage<A> implements UiComponent<A> {
             return this;
         }
 
-        /** Replace the panel Leave face in a 108 by 20 slot. Nested actions are unsupported.
+        /** Replace the panel Leave face in a square-cornered 108 by 20 slot. Nested actions are unsupported.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> leaveFace(Node<A> face) {
@@ -407,7 +411,7 @@ public final class FormPage<A> implements UiComponent<A> {
             return this;
         }
 
-        /** Set the panel background tint (RGB). The translucent fill preserves native details.
+        /** Set the panel background color (RGB) with both packs active. The main pack alone applies a tint.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> background(TextInput input, int rgb) {
@@ -416,7 +420,7 @@ public final class FormPage<A> implements UiComponent<A> {
             return this;
         }
 
-        /** Set the panel border tint (RGB). The translucent fill preserves native details.
+        /** Set the panel border color (RGB) with both packs active. The main pack alone applies a tint.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> border(TextInput input, int rgb) {
@@ -425,7 +429,7 @@ public final class FormPage<A> implements UiComponent<A> {
             return this;
         }
 
-        /** Set the panel track tint (RGB). The translucent fill preserves native details.
+        /** Set the panel track color (RGB) with both packs active. The main pack alone applies a tint.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> track(SliderInput input, int rgb) {

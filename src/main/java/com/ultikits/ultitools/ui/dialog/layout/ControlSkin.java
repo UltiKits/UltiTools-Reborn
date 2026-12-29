@@ -13,6 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class ControlSkin {
     private static final String FONT = LayoutSprites.BASE + "fc";
+    static final int VALUE_BACKGROUND = 0x243651;
     private final LayoutRow row = new LayoutRow(LayoutSprites.INSTANCE, 0, false);
     private final Theme theme;
 
@@ -64,6 +65,11 @@ public final class ControlSkin {
                 "height",height,"ascent",7+delta,"chars",List.of(chars)));
     }
 
+    // These two exact grays identify the client's input text and shadow.
+    static int pigment(int rgb) {
+        return rgb == 0xe0e0e0 || rgb == 0x383838 ? rgb+1 : rgb;
+    }
+
     private void mask(int n, int delta, int x, int width, int color) {
         mask(n,delta,x,width,color,20);
     }
@@ -71,25 +77,33 @@ public final class ControlSkin {
     private void mask(int n, int delta, int x, int width, int color, int height) {
         if (width == 0) return;
         var tile = new LayoutSprites.Tile(Key.key("ultitools",LayoutSprites.BASE+font(height,delta)),"u2c"+n,(width+1)*4,width,delta == 6 ? 20 : 7+delta);
-        row.paint(x*4,tile,TextColor.color(color));
+        row.paint(x*4,tile,TextColor.color(pigment(color)));
+    }
+
+    static boolean countOverlapsValue(FormPage<?> page, int slider) {
+        return slider>0 && page.width(slider)==110 && page.width(slider-1)>=194
+                && page.form().inputs().get(slider-1) instanceof com.ultikits.ultitools.ui.TextInput text
+                && text.maxLines()>1;
     }
 
     public void previousText(int delta, int center, FormPage<?> page, int index, int height) {
         int width = page.width(index);
         int left = center-width/2;
+        // Three passes of the existing 205/255 border leave under 1% of the native rim.
+        int passes = page.border(index,-1)<0 ? 1 : 3;
         int radius = page.radius(index);
         int cut = LayoutPaint.pad(radius,0);
         for (int i=0; i<2; i++) {
             int x = left+(width-9)*i;
             int n = (radius < 4 ? radius & ~1 : radius)*6+i;
             mask(n,delta,x,9-i,page.background(index,theme.accent()),height);
-            mask(n+2,delta,x,9,page.border(index,theme.border()),height);
+            for (int pass=0; pass<passes; pass++) mask(n+2,delta,x,9,page.border(index,theme.border()),height);
             mask(n+4,delta,x,cut == 0 ? 0 : i == 0 ? cut : 9,theme.background(),height);
         }
         int strip = height == 20 ? 88 : 22;
         for (int x=left+9; x<left+width-9; x+=strip) {
             mask(62,delta,x,strip,page.background(index,theme.accent()),height);
-            mask(63,delta,x,strip,page.border(index,theme.border()),height);
+            for (int pass=0; pass<passes; pass++) mask(63,delta,x,strip,page.border(index,theme.border()),height);
         }
         // The native character count starts four pixels below the box. The next
         // widget covers it after ten pixels, but a caption needs the full fourteen.
@@ -107,6 +121,11 @@ public final class ControlSkin {
                 if (end-start == 8) mask(66,delta,start,8,theme.background(),height);
                 else for (int x=start; x<end; x+=strip)
                     mask(65,delta,Math.min(x,end-strip),strip,theme.background(),height);
+                // The last four rows of the count overlap the next widget. Restore
+                // the whole top of the separate value box, even for partial overlap.
+                if (countOverlapsValue(page,index+1))
+                    for (int x=center+78; x<center+134; x+=strip)
+                        mask(65,delta,Math.min(x,center+134-strip),strip,VALUE_BACKGROUND,height);
             }
         }
     }

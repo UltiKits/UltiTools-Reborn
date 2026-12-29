@@ -23,6 +23,9 @@ void main() {
     bool multiline = abs(halfSquared.y-81.0)<0.3;
     if (handleTop>0.9999 && edge<0.0001 && (multiline || abs(halfSquared.y-100.0)<0.3)) {
         // The 200px native nine-slice tiles its interior at 198px.
+        // The 178px and 266px tracks have separate one-pixel side tiles.
+        if (!multiline && abs(halfSquared.x-0.25)<0.1 &&
+            (abs(abs(mid.x)-88.5)<0.1 || abs(abs(mid.x)-132.5)<0.1)) discard;
         vec2 size = round(vec2(mid.x, sqrt(max(halfSquared.x,0.0))));
         if (abs(mid.x-size.x)>=0.1 || abs(halfSquared.x-size.y*size.y)>=0.5) {
             fragColor = sampleColor*ColorModulator;
@@ -32,15 +35,15 @@ void main() {
                         size==vec2(-41,99) || size==vec2(99,41));
         if (multiline) {
             // Only the black, opaque 18px interior tiles of the native text sprite.
-            if (band<16 && field && sampleColor==vec4(0,0,0,1)) sampleColor.rgb = vec3(1.0);
+            if (field && sampleColor==vec4(0,0,0,1)) discard;
             fragColor = sampleColor*ColorModulator;
             return;
         }
-        if (band<16 && field)
-            sampleColor.rgb = abs(bounds.y-mid.y)>9.0 ? vec3(0.42+sampleColor.r*0.35) : vec3(1.0);
-        if (abs(mid.x)<0.1 && abs(halfSquared.x-2916.0)<0.5) sampleColor.rgb = vec3(0.72,0.84,0.97);
-        if (size==vec2(0,88) || size==vec2(-33,99) || size==vec2(99,33))
-            sampleColor.rgb = vec3(0.24,0.34,0.46);
+        if (field) {
+            if (abs(bounds.y-mid.y)<9.0) discard;
+            if (band<16) sampleColor.rgb = vec3(0.42+sampleColor.r*0.35);
+        }
+        if (size==vec2(0,54) || size==vec2(0,88) || size==vec2(-33,99) || size==vec2(99,33)) discard;
         const vec3 thumbs[4] = vec3[4](vec3(16,42,89),vec3(0,66,54),vec3(98,26,52),vec3(53,23,96));
         // The final 8px tile of a centered 208px widget also has its center at +99.
         // Only a handle has a bright interior and a black or white right rim.
@@ -52,8 +55,13 @@ void main() {
                 return;
             }
         }
-        if (abs(mid.x)<129.1 && abs(halfSquared.x-16.0)<0.3)
-            sampleColor.rgb = thumbs[band%4]/255.0+sampleColor.rgb*0.07;
+        if (abs(mid.x)<129.1 && abs(halfSquared.x-16.0)<0.3) {
+            // A light outer rim against dark rails and a dark inner rim against light rails.
+            vec2 inset = vec2(4,10)-abs(bounds.xy-mid);
+            float distanceToEdge = min(inset.x,inset.y);
+            sampleColor.rgb = distanceToEdge<1.0 ? vec3(1.0) : distanceToEdge<2.0 ? vec3(0.0)
+                    : thumbs[band%4]/255.0+sampleColor.rgb*0.07;
+        }
     }
     fragColor = sampleColor*ColorModulator;
 }
