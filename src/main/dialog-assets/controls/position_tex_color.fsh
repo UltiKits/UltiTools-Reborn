@@ -16,6 +16,9 @@ void main() {
     // Recover both axes independently, regardless of batch offsets or winding.
     vec4 dx = dFdx(bounds), dy = dFdy(bounds);
     vec2 slope = vec2(dx.z,dy.w) / max(abs(vec2(dx.x,dy.y)),vec2(0.0001)) * sign(vec2(dx.x,dy.y));
+    // Native nine-slice endpoints are integral. Recover their sum before
+    // a derivative error can grow with distance from the tile center.
+    slope = round(slope);
     vec2 mid = slope*0.5;
     vec2 halfSquared = bounds.zw - slope*bounds.xy + mid*mid;
     float edge = fwidth(handleTop);
