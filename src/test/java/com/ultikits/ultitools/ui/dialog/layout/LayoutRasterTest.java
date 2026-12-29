@@ -632,6 +632,36 @@ class LayoutRasterTest {
         assertDoesNotThrow(() -> LayoutRow.verify(row,second));
     }
 
+    private void checkBorderlessSubmit(BufferedImage pixels,int top,int background) {
+        for (int x=106;x<214;x++) assertEquals(background,pixels.getRGB(x,top)&0xffffff);
+        for (int y=top;y<top+15;y++) {
+            assertEquals(background,pixels.getRGB(106,y)&0xffffff);
+            assertEquals(background,pixels.getRGB(213,y)&0xffffff);
+        }
+        outline(pixels,1,new Rect(107,top+1,106,14),scope.theme().accent(),0);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={true,false})
+    void submitWithExtraButtonOrWithoutPlateHasNoAddedLine(boolean plate) {
+        var form = Form.builder(layout.title()).input(ToggleInput.of("gift",layout.title(),false)).build();
+        var builder = FormPage.of(form,_ -> 1).contentFill(plate);
+        if (plate) builder.below("add",Controls.button(layout.title(),2));
+        var model = builder.build();
+        var drawing = Drawing.layout(model,scope.locale(),scope.measure(),scope.resolve());
+        var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(model,drawing,
+                LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
+        var pixels = new BufferedImage(320,40,BufferedImage.TYPE_INT_RGB);
+        rectangle(pixels,106,6,108,20,EDGE);
+        rectangle(pixels,107,7,106,18,INK);
+        paintSubmit(pixels,page.actions().getFirst().label(),0);
+        if (plate) checkBorderlessSubmit(pixels,6,scope.theme().background());
+        else {
+            outline(pixels,1,new Rect(106,6,108,20),EDGE,0);
+            for (int y=7;y<25;y++) assertEquals(scope.theme().accent(),pixels.getRGB(120,y)&0xffffff);
+        }
+    }
+
     @Test void letterPlateEndsAfterTheFinalAction() {
         for (int lines : List.of(1,3,4,6)) for (var mode : Layout.Appearance.values()) {
             for (int extra=0;extra<=2;extra++) {
@@ -658,7 +688,7 @@ class LayoutRasterTest {
                 for (int y=top;y<end-4;y++) assertEquals(EDGE,pixels.getRGB(6,y+6)&0xffffff,"y="+y);
                 assertEquals(INK,pixels.getRGB(160,end+2)&0xffffff);
                 assertEquals(EDGE,pixels.getRGB(160,end+5)&0xffffff);
-                assertEquals(0,pixels.getRGB(120,top+20)&0xffffff);
+                checkBorderlessSubmit(pixels,top+6,INK);
             }
         }
     }

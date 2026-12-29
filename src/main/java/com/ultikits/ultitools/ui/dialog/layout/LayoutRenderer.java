@@ -351,7 +351,7 @@ public final class LayoutRenderer {
         if (standard) PlatePaint.submitSides(this,row,edge,fill);
         Node<?> custom = root.face(scope.withSize(108,15),-1,FormPart.SUBMIT,-1,
                 Node.<A>text(root.form().submit()).overflow(Node.Overflow.ELLIPSIS));
-        submitFace(row,scope,custom,fill);
+        submitFace(row,scope,custom,fill,standard);
         submitBottom(row,layout,height,standard,theme);
         if (custom == null)
             centered(row,scope.resolve().apply(root.form().submit()),scope,FontSize.BODY,96,theme.surface(),-2);
@@ -369,7 +369,7 @@ public final class LayoutRenderer {
         }
     }
 
-    private void submitFace(LayoutRow row, BuildScope scope, Node<?> custom, int fill) {
+    private void submitFace(LayoutRow row, BuildScope scope, Node<?> custom, int fill, boolean standard) {
         if (custom != null) {
             band(row,-54,54,-6,16,fill);
             // Rows -6 through 8 belong to the face. Padding begins at row 9.
@@ -380,8 +380,8 @@ public final class LayoutRenderer {
         } else {
             var tile = sprites.tile("leave/0",0);
             row.paint(-2*tile.width(),tile,TextColor.color(scope.theme().accent()));
-            // The plate hides the native bottom rim. Close the last visible row.
-            band(row,-53,53,8,1,0);
+            // Only the standard plate hides just the bottom of the native rim.
+            if (standard) band(row,-53,53,8,1,0);
         }
     }
 
