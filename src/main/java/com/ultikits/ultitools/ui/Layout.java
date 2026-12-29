@@ -212,7 +212,7 @@ public final class Layout<A> implements UiIntent<A> {
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> appearance(Appearance value) { appearance = value; return this; }
-        /** Without the resource pack this intent takes precedence over automatic conversion
+        /** Without the pack or if preparing the drawing fails, this intent takes precedence over automatic conversion
          * through {@code UiComponent.buildPlain}. Supply a Choice, Confirm, Notice or Form.
          * @since 7.15.0 */
         @ApiStatus.Experimental

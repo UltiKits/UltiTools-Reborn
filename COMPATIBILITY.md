@@ -1294,7 +1294,10 @@ Server operators need no configuration changes.
 
 As of 7.15.0, module authors and external plugin developers can override any of eight
 texts starting from `UiPage.Labels.DEFAULT.withNext(text)`. Other labels retain their translations. A choice's own cancel label still wins.
-Without the pack, a layout uses its explicit fallback first. Otherwise, components supply
+Without the pack or when layout, drawing or compilation fails before display, a session tries
+the explicit fallback first. A row that no longer fits can still be selected in the plain view.
+If that view also fails, the session closes. Direct drawing and test-kit measurements still
+report the error to the caller. For automatic conversion, components supply
 `buildPlain` (by default `build`). Text and named actions are grouped into pages of eight
 entries, excluding graphics and navigation. Turning a page keeps the original idle deadline.
 The test kit exposes drawn lines and targets through `TestDialogs.layout`. Use

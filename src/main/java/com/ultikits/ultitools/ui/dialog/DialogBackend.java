@@ -50,10 +50,10 @@ public final class DialogBackend implements UiBackend {
     private final Logger logger;
     private final Function<? super UiSession<?>, String> ownerNames;
     private final Map<UUID, Active> layouts = new ConcurrentHashMap<>();
-    private record Warning(String owner, String site) {}
     private final Set<Warning> reported = ConcurrentHashMap.newKeySet();
     private final Map<UiSession<?>, DialogTicket> tickets = new ConcurrentHashMap<>();
 
+    private record Warning(String owner, String site) {}
     private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits, Text title) {}
 
     /** Creates an isolated backend; registration and message catalogues belong to runtime wiring. */
@@ -102,7 +102,7 @@ public final class DialogBackend implements UiBackend {
             nativeForm(owner, unavailable instanceof LayoutRenderer.Failure known ? known.kind() : "layout or text does not fit ("+unavailable.getClass().getSimpleName()+")");
         } catch (RuntimeException | LinkageError failure) {
             String type = failure.getClass().getName();
-            report(owner, "form/"+type, "Using native form after preflight failed with "+type);
+            report(owner, failureSite("form", failure), "Using native form after preflight failed with "+type);
         }
         return null;
     }
@@ -287,18 +287,22 @@ public final class DialogBackend implements UiBackend {
         if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
         boolean packed = presenter instanceof DialogPresenter.Capture
                 || presenter instanceof PanelDelivery delivery && delivery.ready(viewer);
-        var layout = displayLayout(original, retry, packed);
-        var root = layout.root() instanceof FormPage<A> form ? form : null;
-        var scope = layoutScope(layout.theme(), viewer, smooth);
+        var layout = original;
         if (packed) {
             String owner = ownerNames.apply(session);
             try {
+                layout = displayLayout(original, retry);
+                var scope = layoutScope(layout.theme(), viewer, smooth);
+                var root = layout.root() instanceof FormPage<A> form ? form : null;
                 var result = preparePacked(session, viewer, original, layout, root, scope, labels, retry, owner);
                 if (result != null) return result;
             } catch (LayoutFonts.Unmeasurable unsupported) {
                 report(owner, "text", "Using plain layout for unmeasurable text.");
+            } catch (RuntimeException | LinkageError failure) {
+                report(owner, failureSite("layout", failure), "Using plain layout. " + failure);
             }
         }
+        var scope = layoutScope(layout.theme(), viewer, false);
         TextMeasure plain = (line, size) -> {
             try { return scope.measure().width(line,size); }
             catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
@@ -306,9 +310,9 @@ public final class DialogBackend implements UiBackend {
         return new Prepared<>(layout,BuildScope.of(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve()),null,null,null,null);
     }
 
-    private <A> Layout<A> displayLayout(Layout<A> original, DialogMapper.Retry retry, boolean packed) {
+    private <A> Layout<A> displayLayout(Layout<A> original, DialogMapper.Retry retry) {
         var layout = original;
-        if (packed && original.explicitTheme() == null) {
+        if (original.explicitTheme() == null) {
             var defaults = defaultTheme();
             if (!Theme.LIGHT.equals(defaults)) layout = original.toBuilder().theme(defaults).build();
         }
@@ -330,15 +334,7 @@ public final class DialogBackend implements UiBackend {
     private <A> Prepared<A> preparePacked(UiSession<?> session, Player viewer, Layout<A> original,
                                           Layout<A> layout, FormPage<A> root, BuildScope scope,
                                           UiPage.Labels labels, DialogMapper.Retry retry, String owner) {
-        Drawing<A> drawing;
-        try {
-            drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
-        } catch (IllegalArgumentException failure) {
-            if (root == null) throw failure;
-            String reason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
-            report(owner, failureSite("form", failure), "Form layout unavailable. " + reason);
-            return new Prepared<>(layout, scope, null, null, null, null);
-        }
+        var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         if (root != null) root.checkDrawing(drawing);
         var hits = hitMap(session, viewer, layout, drawing);
         var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
@@ -387,17 +383,21 @@ public final class DialogBackend implements UiBackend {
         return LayoutHits.of(drawing, rows, prior != null && prior.session == session ? prior.hits : null);
     }
 
-    // Only fixed slot names and drawing roots may enter the key. Widths, labels and paths
-    // supplied by components belong in the first diagnostic, never in retained state.
+    // Keep the structural path, without the row number or the observed dimensions.
     private static String failureSite(String stage, Throwable failure) {
         String message = Objects.toString(failure.getMessage(), "");
         return stage + "/" + location(message) + "/" + failure.getClass().getName();
     }
 
     private static String location(String message) {
-        for (var part : FormPart.values()) if (message.startsWith(part.name() + ":")) return part.name();
-        for (var part : LayoutPart.values()) if (message.startsWith(part.name() + ":")) return part.name();
-        for (var root : List.of("title", "footer", "root")) if (message.startsWith(root + "/")) return root;
+        int end = message.indexOf(' ');
+        String first = end < 0 ? message : message.substring(0, end);
+        String part = first.endsWith(":") ? first.substring(0, first.length() - 1) : first;
+        for (var field : FormPart.values()) if (part.equals(field.name())) return part;
+        for (var slot : LayoutPart.values()) if (part.equals(slot.name())) return part;
+        if (first.startsWith("root/") || first.startsWith("title/") || first.startsWith("footer/")) {
+            return first.replaceAll("\\[[0-9]+\\]|:[0-9]+", "");
+        }
         return "page";
     }
 
