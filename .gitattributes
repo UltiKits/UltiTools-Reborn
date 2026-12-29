@@ -4,3 +4,4 @@ src/test/resources/config-golden/** -text
 src/test/resources/framework-config/** -text
 # Frozen protocol contracts are compared byte for byte; no checkout may convert their line endings.
 src/test/resources/ulticloud-contract/** -text
+src/main/dialog-assets/** -text
