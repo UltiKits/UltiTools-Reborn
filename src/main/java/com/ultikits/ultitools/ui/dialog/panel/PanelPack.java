@@ -67,10 +67,10 @@ public record PanelPack(byte[] bytes, String sha1) {
         files.put(ROOT + "font/" + FONT + ".json", json(Map.of("providers", providers)));
     }
 
-    private static PanelPack archive(Map<String, byte[]> files) throws IOException {
+    public static PanelPack archive(Map<String, byte[]> files) throws IOException {
         var out = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(out)) {
-            for (var file : files.entrySet()) {
+            for (var file : new TreeMap<>(files).entrySet()) {
                 var entry = new ZipEntry(file.getKey());
                 entry.setTimeLocal(LocalDateTime.of(2000, 1, 1, 0, 0));
                 entry.setMethod(ZipEntry.STORED);
