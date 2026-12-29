@@ -14,6 +14,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from fontTools import subset
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 from PIL import Image
@@ -50,14 +51,40 @@ def alphabet():
     tgh = {int(row.split(":")[1]): int(row.split()[0][2:], 16) for row in rows if "\tkTGH\t2013:" in row}
     primary = {tgh[i] for i in range(1, 3501)}
     primary.update(map(ord, "，。！？：；、（）【】《》“”‘’…—·「」『』〈〉〔〕～￥％＋－／＝＃＆＊＠　Ёё"))
+    primary.update(map(ord, "…⋯▲▼◀▶△▽✓✔✕✖×●○■□◆◇★☆♥♡→←↑↓•·—–※№℃￥€©®♪☀+−÷≤≥∞"))
     primary.update(range(32, 127), range(161, 256), range(0x410, 0x450))
     primary.remove(173)
     gb = {ord(c) for a in range(176, 248) for b in range(161, 255)
           for c in bytes([a, b]).decode("gb2312", "ignore")}
     kana = {i for i in range(0x3040, 0x3100) if unicodedata.category(chr(i))[0] != "C"}
     secondary = (gb | kana) - primary
-    assert (len(primary), len(secondary)) == (3794, 3454)
+    assert (len(primary), len(secondary)) == (3831, 3454)
     return primary, secondary
+
+
+def add_marks(font):
+    # Original full-em outlines for the three marks absent from Noto Sans SC.
+    assert font["head"].unitsPerEm == 1000
+    marks = {"✔": [(65, 350), (182, 467), (385, 264), (818, 720), (935, 607), (385, 30)]}
+    for mark, a in [("✕", 34), ("✖", 58)]:
+        # Rotate one arm clockwise around the same optical center as the ellipsis.
+        arm = [(-2*a, 0), (-320-a, 320-a), (-320+a, 320+a)]
+        marks[mark] = []
+        for _ in range(4):
+            marks[mark].extend((500+x, 380+y) for x, y in arm)
+            arm = [(y, -x) for x, y in arm]
+    for mark, points in marks.items():
+        name = f"uni{ord(mark):04X}"
+        pen = TTGlyphPen(None)
+        pen.moveTo(points[0])
+        for point in points[1:]:
+            pen.lineTo(point)
+        pen.closePath()
+        font["glyf"][name] = pen.glyph()
+        font["hmtx"][name] = (1000, min(x for x, _ in points))
+        for table in font["cmap"].tables:
+            if table.isUnicode():
+                table.cmap[ord(mark)] = name
 
 
 def face(cps, name):
@@ -71,6 +98,8 @@ def face(cps, name):
     cut.populate(unicodes=sorted(cps))
     cut.subset(font)
     instantiateVariableFont(font, {"wght": 550}, inplace=True)
+    if ord("✔") in cps:
+        add_marks(font)
     for table in ["STAT", "GPOS", "GSUB", "BASE", "vhea", "vmtx"]:
         if table in font:
             del font[table]
