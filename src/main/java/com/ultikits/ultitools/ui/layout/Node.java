@@ -228,7 +228,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Node<A> button(Text name, A action) {
-        return new Target<>(name, Objects.requireNonNull(action, "action"), null, null, new DefaultButton<>(name));
+        return new Target<>(name, Objects.requireNonNull(action, "action"), null, null, new Button<>(name));
     }
 
     /** Position relative to the enclosing stack.
@@ -321,7 +321,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     }
 }
 
-record DefaultButton<A>(Text name) implements UiComponent<A> {
+record Button<A>(Text name) implements UiComponent<A> {
     @Override public Node<A> build(BuildScope scope) {
         return Node.box(Style.builder().padding(4).fill(scope.theme().surface())
                 .border(scope.theme().border()).radius(2).build(), Node.text(name));
