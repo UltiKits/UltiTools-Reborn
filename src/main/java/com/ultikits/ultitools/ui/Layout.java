@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
+import java.time.Duration;
 import java.util.Objects;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -12,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Experimental
 public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Theme theme,
                         Appearance appearance, @Nullable UiIntent<? extends A> fallback,
-                        @Nullable String backgroundImage) implements UiIntent<A> {
+                        @Nullable String backgroundImage, Duration fadeIn) implements UiIntent<A> {
     /** Width of the content area in interface pixels.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -29,6 +30,9 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(theme, "theme");
         Objects.requireNonNull(appearance, "appearance");
+        if (fadeIn.isNegative() || fadeIn.compareTo(Duration.ofMillis(400)) > 0) {
+            throw new IllegalArgumentException("fadeIn must be between 0 and 400 ms");
+        }
     }
 
     /** @since 7.15.0 */
@@ -50,6 +54,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         private Appearance appearance = Appearance.PANEL;
         private UiIntent<? extends A> fallback;
         private String backgroundImage;
+        private Duration fadeIn = Duration.ofMillis(300);
 
         private Builder(Text title) { this.title = title; }
 
@@ -68,13 +73,20 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> fallback(UiIntent<? extends A> value) { fallback = value; return this; }
-        /** @since 7.15.0 */
+        /** Decorative image behind the page. It takes no layout space.
+         * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> backgroundImage(String id) { backgroundImage = id; return this; }
+        /** Defaults to 300 ms. Zero disables the fade. The maximum is 400 ms.
+         * A page too tall for the fade layer appears immediately without an error.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> fadeIn(Duration value) { fadeIn = Objects.requireNonNull(value, "fadeIn"); return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Layout<A> build() {
-            return new Layout<>(title, root, footer, theme, appearance, fallback, backgroundImage);
+            if (root == null) { throw new IllegalStateException("Layout requires a root"); }
+            return new Layout<>(title, root, footer, theme, appearance, fallback, backgroundImage, fadeIn);
         }
     }
 }
