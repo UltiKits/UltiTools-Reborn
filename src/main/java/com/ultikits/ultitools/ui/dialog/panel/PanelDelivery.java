@@ -81,7 +81,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public static @Nullable PanelDelivery install(Plugin plugin) {
         try {
             var delivery = new PanelDelivery(plugin.getDataFolder().toPath(), plugin.getPluginMeta().getVersion(),
-                    plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new);
+                    plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new, PanelWarmup::run);
             delivery.controls.plugin = plugin;
             delivery.reload(plugin.getConfig());
             plugin.getServer().getPluginManager().registerEvents(delivery, plugin);

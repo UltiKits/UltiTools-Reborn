@@ -25,15 +25,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickCallback;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * The only adapter that constructs server-owned Paper dialog registry objects.
- * Button callbacks expire after 12 hours of real elapsed time, whereas session timeouts use scheduler ticks.
- * Under severe server lag the buttons can therefore expire before the session timeout is processed.
+ * Buttons carry opaque ticket-local tokens and use the same event as text targets.
  */
 @ApiStatus.Internal
 public final class PaperDialogPresenter implements DialogPresenter {
@@ -124,10 +123,20 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private static DialogAction click(ButtonRole role, DialogTicket ticket) {
-        // Paper counts even ignored clicks. The ticket claims only the first eligible answer.
-        int uses = role instanceof ButtonRole.Control || ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
-        return DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
-                ClickCallback.Options.builder().uses(uses).lifetime(Duration.ofHours(12)).build());
+        return customClick(ticket.token(role));
+    }
+
+    private static DialogAction customClick(String token) {
+        return DialogAction.customClick(LayoutHits.KEY, LayoutHits.payload(token));
+    }
+
+    /** Build immutable parts off-thread. Only the returned task accesses the server registry. */
+    public static Runnable warmup(PanelLayout.Page page) {
+        var body = DialogBody.plainMessage(page.body(), page.width());
+        var base = DialogBase.builder(page.title()).body(List.of(body)).build();
+        var button = ActionButton.builder(page.actions().getFirst().label()).action(customClick("warmup")).build();
+        var type = DialogType.multiAction(List.of(button)).columns(1).build();
+        return () -> Dialog.create(builder -> builder.empty().base(base).type(type));
     }
 
     /** @since 7.15.0 */

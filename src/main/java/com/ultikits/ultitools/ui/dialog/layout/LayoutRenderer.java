@@ -13,7 +13,6 @@ import com.ultikits.ultitools.ui.layout.DrawCommand.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
-import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.event.*;
@@ -201,7 +200,7 @@ public final class LayoutRenderer {
         hits.regions().forEach((hit, area) -> {
             var style = Style.style();
             if (hit.actionId() != null) style.clickEvent(ClickEvent.custom(LayoutHits.KEY,
-                    BinaryTagHolder.binaryTagHolder("{u:\"" + hits.tokens().get(hit.actionId()) + "\"}")));
+                    LayoutHits.payload(hits.tokens().get(hit.actionId()))));
             if (hit.hint() != null) style.hoverEvent(HoverEvent.showText(hint(scope.resolve().apply(hit.hint()))));
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);

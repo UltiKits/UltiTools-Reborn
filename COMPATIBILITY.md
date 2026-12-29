@@ -986,13 +986,21 @@ use the plain view. A custom `fallback` must be a `Choice`, `Confirm`, `Notice` 
 A nested layout or chest grid fails at construction. Earlier versions only offered ordinary dialog pages.
 With the pack loaded, a panel covers the native focus outline and retains Escape
 and a separate Leave button. Each page accepts one answer. For rapid repeats,
-keep a unique target key and the same visible position across consecutive pages.
+keep a unique target key and the same visible position across consecutive pages
+and complete the action immediately. A pending action drops queued clicks, ignores
+further answers and restores the guard even for unchanged keys on the next page.
+For synchronous form controls, reusing the form, key and position lets rapid clicks
+advance the current state at most once per tick. Use a new form for each record.
 Change the key when the operation changes so the 300 ms guard applies.
 On pages 154 to 162 pixels tall, a gap of one to seven pixels above a popup
 ignores clicks. Other visible areas outside the popup still dismiss it.
 In a custom stack, start an overlapping foreground graphic on the same row as
 the graphic underneath or on a lower row. The client draws higher rows first.
 The build scope uses the message language, including a server language override.
+Labels wrap or truncate after at most 1,024 character clusters per line, even for
+invisible text. Truncated labels keep the full text on hover.
+With merged panels or an active automatic offer after first use, UltiTools warms up
+cards, controls, icons and a native dialog once without showing it to a player.
 Server owners need no new setting. Above 160 KiB of component JSON the server warns
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
@@ -1211,7 +1219,8 @@ confirmations, forms and notices without closing the dialog between steps. Exist
 still close on an answer. Server operators need no configuration changes.
 The returned `UiSession<Ack>` exposes `close()`, `closeCause()` and `result()`. Its `intent()`
 is the waiting notice. The first page accepts answers immediately. For 300 ms after sending
-each subsequent page, including one that follows a waiting screen, the server ignores answers.
+each subsequent page, including one that follows a waiting screen, the server ignores answers
+except for unchanged keyed targets after an immediate action as described above.
 The page stays open and players can retry. Escape and Leave work immediately.
 
 Each page accepts one answer and has a fresh ten-minute idle timeout. Escape exits even while
@@ -1272,7 +1281,8 @@ pixel outlines, and custom loading indicators reserve the requested space but us
 8 px tiles. If a later pack replaces both text shader stages, already encoded curves
 show pixel outlines. Replacing just one stage can break linking.
 `dialog-panel.controls` defaults to `auto`, which avoids offering the pack when another
-server pack is known. Check that pack and its overlays for text, position_tex_color and gui
+server pack is known. The server logs the first unknown pack once per process,
+including across configuration reloads. Check that pack and its overlays for text, position_tex_color and gui
 shaders in `assets/minecraft/shaders/core/` before using `"on"`. Local or unreported packs
 are invisible to the server. A later pack that replaces only `position_tex_color.vsh` may break shader linking because the fragment stage needs matching geometry and palette outputs. Snapshots skip the default release URL. After three distinct player download failures, offers pause until restart or a URL change. Use `controls-url` for an identical mirror or an empty string to
 disable the offer. A temporary viewer-specific game-time offset may cause short animations
@@ -5741,7 +5751,10 @@ close, owner unload and timeout retain `CLOSED_BY_CODE`, `OWNER_UNLOADED` and `T
 Paper has no notification for other ways a Dialog can be displaced, such as another plugin showing its own
 Dialog, so those still rely on `TIMED_OUT`. Timeout dismisses the visible Dialog, including one shown by
 another plugin. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout instead of relying on
-the ten-minute default. Button callbacks expire after 12 hours of wall-clock time; session timeouts count ticks.
+the ten-minute default. As of 7.15.0, native dialog buttons use the same custom click event
+as layout targets. Answer tokens expire on redraw or close. Leave and Escape belong to the
+session and remain valid across redraws. The server retains no Paper callbacks for these buttons.
+Session timeouts count ticks.
 
 Before showing either backend, if the player's current menu is their own survival or creative backpack and
 its cursor or 2x2 crafting inputs are nonempty, the framework closes that menu through vanilla's cleanup:

@@ -12,6 +12,28 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ControlDeliveryTest {
+    @Test void unknownPackWarningsAreBoundedAcrossReconnectsAndReloads() {
+        var delivery = new ControlDelivery(new java.util.concurrent.atomic.AtomicBoolean());
+        delivery.plugin = mock(Plugin.class);
+        var warnings = new ArrayList<String>();
+        var registry = new ImageRegistry();
+        for (int i = 0; i < 10; i++) {
+            var player = mock(Player.class);
+            when(player.getServer()).thenReturn(mock(Server.class));
+            var event = mock(PlayerResourcePackStatusEvent.class);
+            when(event.getPlayer()).thenReturn(player);
+            delivery.reload(new YamlConfiguration(), "7.15.0", warnings::add);
+            for (int j = 0; j < 50; j++) {
+                when(event.getID()).thenReturn(UUID.randomUUID());
+                delivery.status(event, registry);
+                delivery.offer(player, warnings::add);
+            }
+            verify(player, never()).addResourcePack(any(), anyString(), any(), isNull(String.class), anyBoolean());
+            delivery.quit(player);
+        }
+        assertEquals(1, warnings.size());
+    }
+
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
         assertEquals("0b56c20424b24649480245411ecd346f9c70c7dc",pack.sha1());
@@ -21,7 +43,7 @@ class ControlDeliveryTest {
     }
 
     @Test void unknownPackWarnsOnceUnlessAdministratorConfirmsCompatibility() {
-        var delivery = new ControlDelivery();
+        var delivery = new ControlDelivery(new java.util.concurrent.atomic.AtomicBoolean());
         delivery.plugin = mock(Plugin.class);
         var player = mock(Player.class);
         when(player.getServer()).thenReturn(mock(Server.class));
@@ -58,7 +80,7 @@ class ControlDeliveryTest {
     @Test void snapshotNeedsMirrorAndInvalidSettingsWarnWithoutEchoingUrl() {
         var config = new YamlConfiguration();
         var warnings = new ArrayList<String>();
-        var delivery = new ControlDelivery();
+        var delivery = new ControlDelivery(new java.util.concurrent.atomic.AtomicBoolean());
         delivery.plugin = mock(Plugin.class);
         var player = mock(Player.class);
         when(player.getServer()).thenReturn(mock(Server.class));

@@ -70,6 +70,7 @@ class RuntimeSession<R> implements UiSession<R> {
 
     final void requestClose(CloseReason reason) { requestChoose(new UiResult.Closed<>(Objects.requireNonNull(reason, "reason"))); }
     final void dispatch(Runnable task) { lane.execute(task); }
+    final void dispatchFrame(Runnable task) { lane.executeFrame(task); }
     final void requestChoose(UiResult<R> result) {
         if (choose(result)) { dispatch(this::closeAndComplete); }
     }

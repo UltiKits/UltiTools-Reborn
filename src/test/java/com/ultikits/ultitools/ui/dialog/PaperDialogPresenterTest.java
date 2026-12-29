@@ -15,8 +15,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickCallback;
-import org.mockito.ArgumentCaptor;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -57,8 +56,8 @@ class PaperDialogPresenterTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "true,false", "true,true"})
-    void panelKeepsPageAndCallbackPolicy(boolean page, boolean guarded) {
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void panelKeepsPageAndTokenPolicy(boolean page) {
         var label = Component.text("Pick");
         var pick = new DialogModel.Button(label, null, new ButtonRole.Pick(0));
         var exit = new DialogModel.Button(label, null, new ButtonRole.Cancel());
@@ -75,7 +74,6 @@ class PaperDialogPresenterTest {
         var dialog = mock(Dialog.class);
         var ticket = mock(DialogTicket.class);
         when(ticket.isPage()).thenReturn(page);
-        when(ticket.guardsAnswers()).thenReturn(guarded);
         try (var factory = mockStatic(DialogInstancesProvider.class);
              var dialogs = mockStatic(Dialog.class)) {
             factory.when(DialogInstancesProvider::instance).thenReturn(provider);
@@ -86,12 +84,12 @@ class PaperDialogPresenterTest {
         verify(layout).exitAction(any());
         verify(base).canCloseWithEscape(true);
         verify(base).pause(false);
-        verifyPolicy(provider, base, page, guarded);
+        verifyPolicy(provider, base, page);
     }
 
     @ParameterizedTest
-    @CsvSource({"1,false,false", "2,false,false", "3,false,false", "1,true,false", "2,true,true", "3,true,true"})
-    void showPassesTextAndLayoutToPaper(int columns, boolean page, boolean guarded) {
+    @CsvSource({"1,false", "2,false", "3,false", "1,true", "2,true", "3,true"})
+    void showPassesTextAndLayoutToPaper(int columns, boolean page) {
         var title = Component.text("Pick");
         var status = Component.text("Done");
         var summary = Component.text("1/3");
@@ -112,13 +110,12 @@ class PaperDialogPresenterTest {
         when(layout.build()).thenThrow(stop);
         var ticket = mock(DialogTicket.class);
         when(ticket.isPage()).thenReturn(page);
-        when(ticket.guardsAnswers()).thenReturn(guarded);
         try (var factory = mockStatic(DialogInstancesProvider.class)) {
             factory.when(DialogInstancesProvider::instance).thenReturn(provider);
             assertThatThrownBy(() -> new PaperDialogPresenter().show(mock(Player.class), model, ticket))
                     .isSameAs(stop);
         }
-        verifyPolicy(provider, base, page, guarded);
+        verifyPolicy(provider, base, page);
         var order = inOrder(provider);
         order.verify(provider).plainMessageDialogBody(status);
         order.verify(provider).plainMessageDialogBody(summary);
@@ -150,7 +147,6 @@ class PaperDialogPresenterTest {
         when(provider.multiAction(List.of(primary))).thenReturn(layout);
         var ticket = mock(DialogTicket.class);
         when(ticket.isPage()).thenReturn(true);
-        when(ticket.guardsAnswers()).thenReturn(true);
         var dialog = mock(Dialog.class);
         try (var factory = mockStatic(DialogInstancesProvider.class);
              var dialogs = mockStatic(Dialog.class)) {
@@ -163,15 +159,40 @@ class PaperDialogPresenterTest {
         verify(layout).columns(1);
         verify(layout).exitAction(exit);
         verify(base).canCloseWithEscape(true);
-        verifyPolicy(provider, base, true, true);
+        verifyPolicy(provider, base, true);
+    }
+
+    @Test void nativeWarmupDefersRegistryAccessAndRegistersNoCallback() {
+        var title = Component.text("Page");
+        var leave = new PanelLayout.Action(title, null, new ButtonRole.Cancel(), 108);
+        var page = new PanelLayout.Page(title, title, 300, List.of(leave), null, 1, true, true);
+        var provider = mock(DialogInstancesProvider.class);
+        var base = mock(DialogBase.Builder.class, RETURNS_SELF);
+        var button = mock(ActionButton.Builder.class, RETURNS_SELF);
+        var body = mock(io.papermc.paper.registry.data.dialog.body.PlainMessageDialogBody.class);
+        var type = mock(MultiActionType.Builder.class, RETURNS_SELF);
+        when(provider.dialogBaseBuilder(title)).thenReturn(base);
+        when(provider.plainMessageDialogBody(title, 300)).thenReturn(body);
+        when(provider.actionButtonBuilder(title)).thenReturn(button);
+        when(button.build()).thenReturn(mock(ActionButton.class));
+        when(provider.multiAction(anyList())).thenReturn(type);
+        try (var factory = mockStatic(DialogInstancesProvider.class);
+             var dialogs = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            var register = PaperDialogPresenter.warmup(page);
+            dialogs.verifyNoInteractions();
+            register.run();
+            dialogs.verify(() -> Dialog.create(any()));
+        }
+        verify(provider, never()).register(any(), any());
+        verify(provider).customClick(eq(LayoutHits.KEY), any());
+        verify(base).body(List.of(body));
     }
 
     private static void verifyPolicy(DialogInstancesProvider provider, DialogBase.Builder base,
-                                     boolean page, boolean guarded) {
-        var options = ArgumentCaptor.forClass(ClickCallback.Options.class);
-        verify(provider, times(2)).register(any(), options.capture());
-        assertThat(options.getAllValues()).extracting(ClickCallback.Options::uses)
-                .containsExactly(guarded ? ClickCallback.UNLIMITED_USES : 1, 1);
+                                     boolean page) {
+        verify(provider, never()).register(any(), any());
+        verify(provider, times(2)).customClick(eq(LayoutHits.KEY), any());
         verify(base).afterAction(page ? DialogBase.DialogAfterAction.NONE : DialogBase.DialogAfterAction.CLOSE);
     }
 }

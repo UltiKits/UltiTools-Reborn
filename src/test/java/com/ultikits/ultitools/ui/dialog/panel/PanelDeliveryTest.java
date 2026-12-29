@@ -106,7 +106,8 @@ class PanelDeliveryTest {
             panels.reload(config);
             panels.reload(config);
             assertThat(done.get(5, TimeUnit.SECONDS)).isNotSameAs(Thread.currentThread());
-            assertThat(compiled.get().body().children()).isNotEmpty();
+            var json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson().serialize(compiled.get().body());
+            assertThat(json).contains("player", "ultitools:layout");
             assertPage(panels);
         }
         assertThat(runs.get()).isOne();
