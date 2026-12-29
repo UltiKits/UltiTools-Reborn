@@ -5,6 +5,7 @@ import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
+import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.layout.Node;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.dialog.DialogResponseView;
@@ -167,7 +168,7 @@ class LayoutClickTest {
 
     @Test void eachCauseIsReportedOnceWithoutLeakingArbitraryText() {
         var logger = mock(Logger.class);
-        var delivery = mock(com.ultikits.ultitools.ui.dialog.panel.PanelDelivery.class);
+        var delivery = mock(PanelDelivery.class);
         when(delivery.ready(viewer)).thenReturn(true);
         var messages = mock(Messages.class);
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
