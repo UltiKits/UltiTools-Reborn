@@ -133,7 +133,8 @@ class PaperDialogPresenterTest {
         var hint = Component.text("Full label");
         var submit = new DialogModel.Button(title, hint, new ButtonRole.Submit());
         var leave = new DialogModel.Button(Component.text("Leave"), null, new ButtonRole.Cancel());
-        var model = new DialogModel(title, List.of(), List.of(), List.of(submit), leave,
+        var disabled = new DialogModel.Button(Component.text("Disabled"), null, new ButtonRole.Disabled());
+        var model = new DialogModel(title, List.of(), List.of(), List.of(submit, disabled), leave,
                 DialogModel.Kind.MULTI_ACTION, true);
         var provider = mock(DialogInstancesProvider.class);
         var base = mock(DialogBase.Builder.class, RETURNS_SELF);
@@ -143,8 +144,9 @@ class PaperDialogPresenterTest {
         var exit = mock(ActionButton.class);
         when(provider.dialogBaseBuilder(title)).thenReturn(base);
         when(provider.actionButtonBuilder(any())).thenReturn(button);
-        when(button.build()).thenReturn(primary, exit);
-        when(provider.multiAction(List.of(primary))).thenReturn(layout);
+        var inert = mock(ActionButton.class);
+        when(button.build()).thenReturn(primary, inert, exit);
+        when(provider.multiAction(List.of(primary, inert))).thenReturn(layout);
         var ticket = mock(DialogTicket.class);
         when(ticket.isPage()).thenReturn(true);
         var dialog = mock(Dialog.class);
@@ -155,6 +157,8 @@ class PaperDialogPresenterTest {
             new PaperDialogPresenter().showFormPage(mock(Player.class), model, ticket);
         }
         verify(button, times(2)).width(108);
+        verify(button).width(278);
+        verify(ticket, never()).payload(disabled.role());
         verify(button).tooltip(hint);
         verify(layout).columns(1);
         verify(layout).exitAction(exit);

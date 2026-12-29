@@ -236,7 +236,7 @@ final class LayoutEngine<A> {
         });
     }
 
-    private static String name(Node<?> node) {
+    static String name(Node<?> node) {
         Node<?> inner = node;
         while (inner instanceof Node.Target<?> target) inner = target.child();
         if (inner instanceof PartComponent<?, ?, ?> component) return component.name();

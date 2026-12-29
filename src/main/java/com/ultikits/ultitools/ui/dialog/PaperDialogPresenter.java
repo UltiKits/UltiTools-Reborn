@@ -113,6 +113,9 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private static ActionButton formButton(DialogModel.Button button, DialogTicket ticket) {
+        // With afterAction NONE an absent action keeps the same screen and its input widgets.
+        if (button.role() instanceof ButtonRole.Disabled)
+            return ActionButton.builder(button.label()).width(FormPageInputs.WIDTH).build();
         return panelButton(new PanelLayout.Action(button.label(), button.tooltip(), button.role(), button.role() instanceof ButtonRole.Control ? FormPageInputs.WIDTH : 108), ticket);
     }
 

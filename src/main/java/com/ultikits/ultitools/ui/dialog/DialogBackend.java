@@ -286,8 +286,8 @@ public final class DialogBackend implements UiBackend {
         boolean packed = presenter instanceof DialogPresenter.Capture
                 || presenter instanceof PanelDelivery delivery && delivery.ready(viewer);
         var layout = original;
+        String owner = ownerNames.apply(session);
         if (packed) {
-            String owner = ownerNames.apply(session);
             try {
                 layout = displayLayout(original, retry);
                 var scope = packedScope(layoutScope(layout.theme(), viewer, smooth));
@@ -297,13 +297,18 @@ public final class DialogBackend implements UiBackend {
             } catch (LayoutFonts.Unmeasurable unsupported) {
                 report(owner, "text", "Using plain layout for unmeasurable text.");
             } catch (RuntimeException | LinkageError failure) {
-                report(owner, failureSite("layout", failure), "Using plain layout. " + failure);
+                reportLayout(owner, failure);
             }
         }
-        return preparePlain(layout, viewer, retry, labels);
+        return preparePlain(layout, viewer, retry, labels, owner);
     }
 
-    private <A> Prepared<A> preparePlain(Layout<A> layout, Player viewer, DialogMapper.Retry retry, UiPage.Labels labels) {
+    private void reportLayout(String owner, Throwable failure) {
+        report(owner, failureSite("layout", failure), "Using plain layout. " + failure);
+    }
+
+    private <A> Prepared<A> preparePlain(Layout<A> layout, Player viewer, DialogMapper.Retry retry,
+                                         UiPage.Labels labels, String owner) {
         var scope = layoutScope(layout.theme(), viewer, false);
         TextMeasure plain = (line, size) -> {
             try { return scope.measure().width(line,size); }
@@ -315,7 +320,7 @@ public final class DialogBackend implements UiBackend {
                     : new DialogMapper.Retry(retry.values(),retry.error(),root);
             var base = mapper.page(root.form(),viewer,false,values,labels);
             var actions = new ArrayList<A>();
-            var model = LayoutFallback.form(root,base,text,actions);
+            var model = LayoutFallback.form(root,base,text,actions, failure -> reportLayout(owner, failure));
             return new Prepared<>(layout,text,null,null,model,null,List.copyOf(actions));
         }
         return new Prepared<>(layout,text,null,null,null,null);

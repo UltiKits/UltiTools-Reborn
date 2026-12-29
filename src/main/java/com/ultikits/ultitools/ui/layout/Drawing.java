@@ -15,6 +15,11 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 @ApiStatus.Internal
 public record Drawing<A>(List<DrawCommand> commands, List<A> actions, int height) {
+    /** Component path segment shared with native fallback diagnostics.
+     * @since 7.15.0 */
+    @ApiStatus.Internal
+    public static String nodeName(Node<?> node) { return LayoutEngine.name(node); }
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @ApiStatus.Internal

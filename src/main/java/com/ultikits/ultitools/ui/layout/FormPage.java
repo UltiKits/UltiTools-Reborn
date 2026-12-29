@@ -323,10 +323,7 @@ public final class FormPage<A> implements UiComponent<A> {
 
     private void checkHeader(Node<?> node) {
         switch (node) {
-            case Node.Target<?> target -> {
-                if (target.action() != null) checkNavigation();
-                checkHeader(target.child());
-            }
+            case Node.Target<?> target -> checkHeader(target.child());
             case Node.Align<?> align -> checkHeader(align.child());
             case Node.Box<?> box -> checkHeader(box.child());
             case Node.Fill<?> fill -> checkHeader(fill.child());
@@ -343,7 +340,7 @@ public final class FormPage<A> implements UiComponent<A> {
      * @since 7.15.0 */
     @ApiStatus.Internal
     public void checkDrawing(Drawing<?> drawing) {
-        if (!drawing.actions().isEmpty()) checkNavigation();
+        if (!drawing.actions().isEmpty()) checkNavigation(failure -> { throw failure; });
         int index = 0;
         for (var command : drawing.commands()) {
             if (command instanceof DrawCommand.NativeControl control
@@ -354,10 +351,14 @@ public final class FormPage<A> implements UiComponent<A> {
         if (index != form.inputs().size()) throw new IllegalArgumentException("Missing native field");
     }
 
-    private void checkNavigation() {
+    /** Applies the same header policy to both presentations.
+     * @since 7.15.0 */
+    @ApiStatus.Internal
+    public boolean checkNavigation(Consumer<IllegalArgumentException> warning) {
         if (!discard) {
-            throw new IllegalArgumentException("Header controls discard unsaved input. Use below(key, node) for native buttons below the inputs or allowDiscardOnNavigation() for navigation");
+            warning.accept(new IllegalArgumentException("Header controls discard unsaved input. Use below(key, node) for native buttons below the inputs or allowDiscardOnNavigation() for navigation"));
         }
+        return discard;
     }
 
     /** Native box height excluding the caption. Keep the interior a multiple of the 18-pixel sprite.
@@ -463,6 +464,7 @@ public final class FormPage<A> implements UiComponent<A> {
         /**
          * Adds a single-action component as one native button below the panel inputs and Submit.
          * For example {@code builder.below("add", Controls.button(Text.plain("+"), "add"))}.
+         * A disabled button retains its row on the panel and becomes text without the pack.
          * The component must fit the 278 by 20 slot. Keep content above the final five pixels reserved for plate padding and border on the last button.
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.

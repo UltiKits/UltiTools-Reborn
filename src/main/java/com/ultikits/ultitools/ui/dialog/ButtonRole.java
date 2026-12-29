@@ -16,6 +16,8 @@ public sealed interface ButtonRole {
     record No() implements ButtonRole {}
     /** Redraws a form without submitting it. */
     record Control(int index, String key) implements ButtonRole {}
+    /** Painted form row without a click token or queue identity. */
+    record Disabled() implements ButtonRole {}
     /** Submits a form. */
     @ApiStatus.Internal
     record Submit() implements ButtonRole {}
