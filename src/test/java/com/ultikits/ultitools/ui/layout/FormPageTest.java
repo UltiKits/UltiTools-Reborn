@@ -14,7 +14,8 @@ class FormPageTest {
     private final SliderInput qty = SliderInput.builder("qty", title, 1, 40).step(1).build();
     private final Form form = Form.builder(title).input(note).input(qty).required(note, title).build();
     private final BuildScope scope = new BuildScope(Theme.DARK, 288, Locale.CHINESE,
-            (s, f, b) -> s.length() * 6, t -> "留言");
+            (runs, _) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
+            t -> ((Text.Literal) t).component());
 
     @Test void plainFormRetainsRulesFieldsAndMapping() {
         var count = new AtomicInteger();
@@ -67,7 +68,8 @@ class FormPageTest {
         var root = (FormPage<String>) FormPage.of(form, r -> "save").build().root();
         var retry = draw(Layout.<String>builder(title).root(root.withError(title)).build());
         assertTrue(retry.commands().stream().anyMatch(c -> c instanceof DrawCommand.Line l
-                && l.color() == Theme.LIGHT.danger() && l.y() == 18));
+                && l.y() == 18 && !l.runs().isEmpty()
+                && l.runs().stream().allMatch(run -> run.color() == Theme.LIGHT.danger())));
         assertEquals(37, controls(retry).getFirst().rect().y());
     }
 
@@ -77,15 +79,14 @@ class FormPageTest {
     }
 
     private Drawing<?> draw(Layout<?> page) {
-        var drawing = Drawing.layout(page, scope.locale(), scope.measure(),
-                t -> ((net.kyori.adventure.text.TextComponent) ((Text.Literal) t).component()).content());
+        var drawing = Drawing.layout(page, scope.locale(), scope.measure(), scope.resolve());
         ((FormPage<?>) page.root()).checkDrawing(drawing);
         for (var command : drawing.commands()) {
             Rect r = switch (command) {
                 case DrawCommand.NativeControl c -> c.rect();
                 case DrawCommand.Box b -> b.rect();
                 case DrawCommand.Hit hit -> hit.rect();
-                case DrawCommand.Line l -> new Rect(l.x(), l.y(), scope.measure().width(l.text(), l.size(), l.bold()),
+                case DrawCommand.Line l -> new Rect(l.x(), l.y(), scope.measure().width(l.runs(), l.size()),
                         l.size().pixels());
                 default -> throw new AssertionError(command);
             };

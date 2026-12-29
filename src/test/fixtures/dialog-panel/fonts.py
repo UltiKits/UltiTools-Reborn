@@ -14,6 +14,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from fontTools import subset
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 from PIL import Image
@@ -47,17 +48,43 @@ def pack(name, data):
 def alphabet():
     db = ZipFile(checked("Unihan.zip", "b8f000df69de7828d21326a2ffea462b04bc7560022989f7cc704f10521ef3e0"))
     rows = db.read("Unihan_OtherMappings.txt").decode().splitlines()
-    tgh = {int(l.split(":")[1]): int(l.split()[0][2:], 16) for l in rows if "\tkTGH\t2013:" in l}
+    tgh = {int(row.split(":")[1]): int(row.split()[0][2:], 16) for row in rows if "\tkTGH\t2013:" in row}
     primary = {tgh[i] for i in range(1, 3501)}
     primary.update(map(ord, "，。！？：；、（）【】《》“”‘’…—·「」『』〈〉〔〕～￥％＋－／＝＃＆＊＠　Ёё"))
+    primary.update(map(ord, "…⋯▲▼◀▶△▽✓✔✕✖×●○■□◆◇★☆♥♡→←↑↓•·—–※№℃￥€©®♪☀+−÷≤≥∞"))
     primary.update(range(32, 127), range(161, 256), range(0x410, 0x450))
     primary.remove(173)
     gb = {ord(c) for a in range(176, 248) for b in range(161, 255)
           for c in bytes([a, b]).decode("gb2312", "ignore")}
     kana = {i for i in range(0x3040, 0x3100) if unicodedata.category(chr(i))[0] != "C"}
     secondary = (gb | kana) - primary
-    assert (len(primary), len(secondary)) == (3794, 3454)
+    assert (len(primary), len(secondary)) == (3831, 3454)
     return primary, secondary
+
+
+def add_marks(font):
+    # Original full-em outlines for the three marks absent from Noto Sans SC.
+    assert font["head"].unitsPerEm == 1000
+    marks = {"✔": [(65, 350), (182, 467), (385, 264), (818, 720), (935, 607), (385, 30)]}
+    for mark, a in [("✕", 34), ("✖", 58)]:
+        # Rotate one arm clockwise around the same optical center as the ellipsis.
+        arm = [(-2*a, 0), (-320-a, 320-a), (-320+a, 320+a)]
+        marks[mark] = []
+        for _ in range(4):
+            marks[mark].extend((500+x, 380+y) for x, y in arm)
+            arm = [(y, -x) for x, y in arm]
+    for mark, points in marks.items():
+        name = f"uni{ord(mark):04X}"
+        pen = TTGlyphPen(None)
+        pen.moveTo(points[0])
+        for point in points[1:]:
+            pen.lineTo(point)
+        pen.closePath()
+        font["glyf"][name] = pen.glyph()
+        font["hmtx"][name] = (1000, min(x for x, _ in points))
+        for table in font["cmap"].tables:
+            if table.isUnicode():
+                table.cmap[ord(mark)] = name
 
 
 def face(cps, name):
@@ -71,6 +98,8 @@ def face(cps, name):
     cut.populate(unicodes=sorted(cps))
     cut.subset(font)
     instantiateVariableFont(font, {"wght": 550}, inplace=True)
+    if ord("✔") in cps:
+        add_marks(font)
     for table in ["STAT", "GPOS", "GSUB", "BASE", "vhea", "vmtx"]:
         if table in font:
             del font[table]
@@ -89,13 +118,17 @@ def vanilla(jar):
     widths = bytearray(0x40000)
     definition = checked("402ded0eebd448033ef415e861a17513075f80e7",
                          "8b0624ab98ad3e6d4038b581f3cc83c497587a92e764da7784f7a4dfd528c1be")
-    jp, base = json.load(definition)["providers"]
+    _, base = json.load(definition)["providers"]
     archive = ZipFile(checked("ccd5ac4767ce0a9c71d1dd62f2dc25449789b5dd",
                               "aea3e9918b0d31de6f94623080f04c31c8c16a5b1a2e8d99ab39f1acdddd30f7"))
     for line in archive.read(next(x for x in archive.namelist() if x.endswith(".hex"))).splitlines():
         key, body = line.split(b":")
         cp, stride = int(key, 16), len(body)//16
         mask = reduce(operator.or_, (int(body[i:i+stride], 16) for i in range(0, len(body), stride)))
+        # Vanilla keeps a five-pixel advance for blank Unihex separators.
+        # U+0020 and U+3000 use the bundled face instead.
+        if not mask and cp not in (0x20, 0x3000) and unicodedata.category(chr(cp)) == "Zs":
+            widths[cp] = 256 - 5
         if cp >= len(widths) or not mask:
             continue
         span = mask.bit_length() - (mask & -mask).bit_length() + 1
@@ -126,7 +159,7 @@ for idx, cps in enumerate(alphabet()):
     data = face(cps, ["Ulti Dialog SC", "Ulti Dialog Extra"][idx])
     pack(["main.ttf", "extra.ttf"][idx], data)
     f = ft.Face(io.BytesIO(data))
-    for size in ([8] if idx else range(7, 11)):
+    for size in ([8, 10] if idx else range(7, 11)):
         table = bytearray(65536)
         f.set_pixel_sizes(size*4, size*4)
         for cp in sorted(cps):
@@ -134,7 +167,11 @@ for idx, cps in enumerate(alphabet()):
             advance, rem = divmod(f.glyph.advance.x, 64)
             assert rem == 0 and 0 <= advance < 128 and (advance or unicodedata.combining(chr(cp))), (cp, advance)
             table[cp] = advance
-        metrics.extend(table)
+        if idx:
+            assert all(table[cp] == (0 if cp in (0x3099, 0x309a) else size*4) for cp in cps)
+            print("extra", size, "px", table.count(size*4), "full-em advances")
+        if not idx or size == 8:  # The title face reuses the body coverage map.
+            metrics.extend(table)
 (dest / "widths.bin").write_bytes(metrics)
 print("metrics", len(metrics), hashlib.sha256(metrics).hexdigest())
 
@@ -160,8 +197,10 @@ items.sort()
 assert len(items) == len(set(item[0] for item in items)) < 6400
 print("Eligible icons", len(items))
 (dest / "items.txt").write_bytes("".join(f"{name} {width}\n" for name, _, width in items).encode())
+ITEM_SHIFTS = (1, 4, 7)
+(dest / "item-shifts.txt").write_bytes((" ".join(map(str, ITEM_SHIFTS)) + "\n").encode())
 for start in range(0, len(items), 128):
-    for offset in (1, 4, 7):
+    for offset in ITEM_SHIFTS:
         providers = [dict(type="bitmap", file="minecraft:"+file, height=16,
                           ascent=7-offset, chars=[chr(0xe000+i)])
                      for i, (_, file, _) in enumerate(items[start:start+128], start)]
@@ -176,3 +215,18 @@ for n in range(1, 19):
     scale = math.gcd(150, h)
     image = Image.new("L", (150//scale, h//scale), 255)
     image.save(dest / "plate" / f"{n}.png", compress_level=9)
+
+# Short strokes share transparent padding. Extended strokes carry a local y
+# offset in the pixel mask. Font ascent selects the whole nine-pixel band.
+paint = Image.new("LA", (8*128, 3*7))
+for row in range(3):
+    for col in range(8):
+        x, y = col*128, row*7
+        paint.paste((255, 255), (x, y, x+(1 << col), y+(1 << row)))
+paint.save(dest / "paint.png", compress_level=9)
+
+under = Image.new("LA", (15*16, 15*24))
+for i in range(225):
+    x, y = i%15*16, i//15*24 + i//25
+    under.paste((255, 255), (x, y, x+(1 << (i%5)), y+(1 << (i//5%5))))
+under.save(dest / "under.png", compress_level=9)

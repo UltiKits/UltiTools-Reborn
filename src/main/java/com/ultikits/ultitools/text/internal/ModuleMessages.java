@@ -31,7 +31,7 @@ public final class ModuleMessages implements Messages {
 
     /** Equality key for viewer-specific rendering across all published namespaces. */
     public Object renderVersion(Audience viewer) {
-        return new RenderVersion(resolver.resolve(viewer), resolver.fallback(), engine.catalogueVersion());
+        return new RenderVersion(resolvedLocale(viewer), resolver.fallback(), engine.catalogueVersion());
     }
 
     private record RenderVersion(Locale locale, Locale fallback, Object catalogues) { }
@@ -48,7 +48,13 @@ public final class ModuleMessages implements Messages {
 
     @Override public Component render(Text text, Audience viewer) {
         Objects.requireNonNull(text, "text");
-        return render(text, resolver.resolve(Objects.requireNonNull(viewer, "viewer")));
+        return render(text, resolvedLocale(viewer));
+    }
+
+    /** Language selected for viewer-specific messages, including server overrides.
+     * @since 7.15.0 */
+    public Locale resolvedLocale(Audience viewer) {
+        return resolver.resolve(Objects.requireNonNull(viewer, "viewer"));
     }
 
     @Override

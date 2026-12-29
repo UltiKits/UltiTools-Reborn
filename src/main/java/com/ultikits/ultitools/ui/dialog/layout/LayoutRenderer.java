@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
@@ -63,42 +64,23 @@ public final class LayoutRenderer {
             var style = Style.style();
             if (hit.actionId() != null) style.clickEvent(ClickEvent.custom(LayoutHits.KEY,
                     BinaryTagHolder.binaryTagHolder("{u:\"" + hits.tokens().get(hit.actionId()) + "\"}")));
-            if (hit.hint() != null) style.hoverEvent(HoverEvent.showText(Component.text(scope.resolve().apply(hit.hint()))));
+            if (hit.hint() != null) style.hoverEvent(HoverEvent.showText(hint(scope.resolve().apply(hit.hint()))));
             var event = style.build();
-            for (var r : area) blocks(r.x(),r.y()+shift,r.width(),r.height(),event,true);
+            for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
         rows[0].kind = "plate";
         var plate = sprites.tile("plate/"+hits.rows(),0);
         for (int x : new int[]{-150,0})
             rows[0].put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
-        // Client lines paint in vertical order. Cull covered foreground before deferring item glyphs.
+        var paint = new LayoutPaint(rows,sprites,shift);
+        var errors = new StringJoiner(", ");
         var commands = drawing.commands();
-        var icons = new ArrayList<Icon>();
-        for (int index=0; index<commands.size(); index++) {
-            var command = commands.get(index);
-            var bounds = switch (command) {
-                case Line l -> new Rect(l.x(),l.y(),fonts.width(l.text(),l.size(),l.bold()),l.size().pixels());
-                case Icon i -> new Rect(i.x(),i.y(),i.size(),i.size());
-                case Sprite sprite -> sprite.rect();
-                default -> null;
-            };
-            if (bounds != null && covered(bounds,commands.subList(index+1,commands.size()))) continue;
-            for (var row : rows) row.kind = command.getClass().getSimpleName();
-            switch (command) {
-                case Hit ignored -> { }
-                case Box b -> box(b);
-                case Icon i -> icons.add(i);
-                case Line line -> {
-                    int center = shift+line.y()+line.size().pixels()/2;
-                    text(rows[center/9],line,center%9-4);
-                }
-                case Sprite s -> sprite(s);
-                case Image image -> box(new Box(image.rect(),scope.theme().surface(),scope.theme().border(),0,false));
-                case NativeControl ignored -> { if (!form) throw new Failure("NativeControl needs a form page"); }
-            }
+        for (int i=0; i<commands.size(); i++) {
+            if (form && commands.get(i) instanceof NativeControl) continue;
+            layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,errors);
         }
-        for (var row : rows) row.kind = "Icon";
-        icons.forEach(this::icon);
+        paint.flush();
+        if (errors.length()>0) warn.accept("Icon alignment: "+errors);
         var body = Component.text();
         for (int i=0; i<count; i++) {
             if (i>0) body.appendNewline();
@@ -106,6 +88,7 @@ public final class LayoutRenderer {
         }
         LayoutRow.verify(rows);
         var title = title(layout,scope);
+        leave = leave(leave,scope);
         var message = body.build();
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
         var totals = new HashMap<String,Long>();
@@ -115,21 +98,54 @@ public final class LayoutRenderer {
         long bytes = totals.get("title")+totals.get("leave")+bytes(message.children(List.of(Component.newline())))
                 - bytes(Component.newline()) + (long)(count-1)*(bytes(Component.newline())+2);
         for (var row : rows) bytes += row.account(totals,sizes);
-        if (bytes > 65536) {
+        if (bytes > 160 * 1024) {
             String largest = Collections.max(totals.entrySet(),Map.Entry.comparingByValue()).getKey();
             String detail = "Layout size " + bytes + " bytes, largest category " + largest;
             if (bytes > 262144) throw new Failure(detail);
-            warn.accept(detail);
+            warn.accept(detail + ". Above 256 KiB the page falls back to a plain dialog.");
         }
-        var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),288);
+        var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
+    }
+
+    private void layer(LayoutPaint paint, DrawCommand command, List<DrawCommand> later, BuildScope scope, StringJoiner errors) {
+        var bounds = bounds(command);
+        if (bounds != null && covered(bounds,later)) return;
+        switch (command) {
+            case Hit _ -> { /* Clicks precede the plate. */ }
+            case Box b -> paint.box(b);
+            case Icon icon -> icon(paint,icon,errors);
+            case Line line -> {
+                int center = shift+line.y()+line.size().pixels()/2;
+                var row = rows[center/9];
+                paint.foreground(new Rect(line.x(),line.y()+shift,bounds.width(),bounds.height()),center/9,() -> {
+                    row.kind = "Line";
+                    text(row,line,center%9-4);
+                });
+            }
+            case Sprite s -> sprite(paint,s);
+            case Image image -> paint.box(new Box(image.rect(),scope.theme().surface(),scope.theme().border(),0,false));
+            case NativeControl _ -> throw new Failure("NativeControl needs a form page");
+        }
+    }
+
+    private Rect bounds(DrawCommand command) {
+        return switch (command) {
+            case Line l -> new Rect(l.x(),l.y(),fonts.width(l.runs(),l.size()),l.size().pixels());
+            case Icon i -> new Rect(i.x(),i.y(),i.size(),i.size());
+            case Sprite sprite -> sprite.rect();
+            case Image image -> image.rect();
+            default -> null;
+        };
     }
 
     private static boolean covered(Rect r, List<DrawCommand> later) {
         for (var command : later) if (command instanceof Box b && b.fill()!=null) {
             var box = b.rect();
-            if (box.x() <= r.x() && box.y() <= r.y() && box.x()+box.width() >= r.x()+r.width()
-                    && box.y()+box.height() >= r.y()+r.height()) return true;
+            int edge = Math.min(r.y()-box.y(),box.y()+box.height()-r.y()-r.height());
+            if (edge<0) continue;
+            int pad = LayoutPaint.pad(Math.min(b.radius(),Math.min(box.width(),box.height())/2),edge);
+            if (box.x()+pad <= r.x() && box.x()+box.width()-pad >= r.x()+r.width()) return true;
         }
         return false;
     }
@@ -146,25 +162,61 @@ public final class LayoutRenderer {
             for (int x=-960; x<960; x+=160)
                 row.put(x*4,glyph(tile).color(TextColor.color(scope.theme().background())),tile.advance4());
         }
-        String label = scope.resolve().apply(layout.title());
-        int w = fonts.width(label,FontSize.TITLE,true);
-        text(row,new Line(label,144-w/2,0,FontSize.TITLE,scope.theme().text(),true),0);
+        centered(row,scope.resolve().apply(layout.title()),scope,FontSize.TITLE,272,scope.theme().text());
         return row.finish();
+    }
+
+    private static Component hint(Component value) {
+        return value.clickEvent(null).hoverEvent(null).children(value.children().stream().map(LayoutRenderer::hint).toList());
+    }
+
+    private Component leave(Component label, BuildScope scope) {
+        var row = new LayoutRow(sprites,0,false);
+        for (int i=0; i<3; i++) {
+            var tile = sprites.tile("leave/"+i,0);
+            row.put(-2*tile.width(),glyph(tile).color(TextColor.color(scope.theme().accent())),tile.advance4());
+        }
+        centered(row,label,scope,FontSize.BODY,96,scope.theme().surface());
+        return row.finish();
+    }
+
+    private void centered(LayoutRow row, Component value, BuildScope scope, FontSize size, int width, int color) {
+        var local = new BuildScope(scope.theme(),width,scope.locale(),fonts,t -> ((Text.Literal)t).component());
+        var node = new Node.Label<>(local.singleLine(Text.literal(value)),size,color,true,Node.Overflow.ELLIPSIS);
+        var label = Drawing.record(node,local,size.pixels());
+        for (var c : label.commands()) if (c instanceof Line line) {
+            int w = fonts.width(line.runs(),size);
+            text(row,new Line(line.runs(),144-w/2,0,size),0);
+        }
     }
 
     private void text(LayoutRow row, Line line, int dy) {
         int pos = (line.x()-144)*4;
-        for (var run : fonts.runs(line.text(),line.size(),line.bold(),dy)) {
-            var value = Component.text(run.text(),TextColor.color(line.color())).font(run.font())
-                    .decoration(TextDecoration.BOLD,line.bold());
-            int[] steps = run.text().codePoints().map(cp -> fonts.runs(Character.toString(cp),line.size(),line.bold(),dy)
-                    .stream().mapToInt(LayoutFonts.Run::advance4).sum()).toArray();
-            row.put(pos,value,run.advance4(),steps);
-            pos += run.advance4();
+        var parts = line.runs();
+        for (int i=0; i<parts.size();) {
+            boolean bold = parts.get(i).bold();
+            var span = Component.text();
+            int advance = 0;
+            while (i<parts.size() && parts.get(i).bold()==bold) {
+                var part = parts.get(i++);
+                for (var run : fonts.runs(part.text(),line.size(),false,dy)) {
+                    span.append(Component.text(run.text(),TextColor.color(part.color())).font(run.font()));
+                    advance = Math.addExact(advance,run.advance4());
+                }
+            }
+            if (advance==0) continue;
+            // All advances in a text span are positive. The last glyph defines its peak.
+            var value = span.build().compact();
+            row.put(pos,value,advance);
+            if (bold) {
+                pos += LayoutFonts.BOLD_OFFSET4;
+                row.put(pos,value,advance);
+            }
+            pos += advance;
         }
     }
 
-    private void sprite(Sprite s) {
+    private void sprite(LayoutPaint paintOrder, Sprite s) {
         int y = s.rect().y()+shift;
         String id = !animations && s.id().startsWith("motion/") ? s.id()+"/static" : s.id();
         var paint = sprites.paint(id,y%9);
@@ -174,64 +226,54 @@ public final class LayoutRenderer {
         };
         int row = paint instanceof LayoutSprites.ObjectTile ? (y+4)/9 : y/9;
         int peak = paint instanceof LayoutSprites.Tile t && t.advance4()==0 ? (t.width()+1)*4 : paint.advance4();
-        rows[row].put((s.rect().x()-144)*4,image.color(TextColor.color(s.tint())),paint.advance4(),peak,paint.advance4()-peak);
+        var r = s.rect();
+        var area = new Rect(r.x(),paint instanceof LayoutSprites.ObjectTile ? row*9-1 : y,r.width(),r.height());
+        paintOrder.foreground(area,row,() -> {
+            rows[row].kind = "Sprite";
+            rows[row].put((r.x()-144)*4,image.color(TextColor.color(s.tint())),paint.advance4(),peak,paint.advance4()-peak);
+        });
     }
 
-    private void icon(Icon i) {
-        int y = i.y()+shift, x = i.x()-144;
+    private void icon(LayoutPaint paint, Icon i, StringJoiner errors) {
+        int y = i.y()+shift;
+        int x = i.x()-144;
         ObjectContents object;
         if (i.icon() instanceof UiIcon.Item item) {
             String name = item.material().name().toLowerCase(Locale.ROOT);
             if (i.size() == 16) {
                 var tile = sprites.item16(name,y%9);
                 if (tile.isPresent()) {
-                    rows[y/9].put(x*4,glyph(tile.get()),tile.get().advance4());
+                    paint.foreground(new Rect(i.x(),y-1,16,18),y/9,true,() -> {
+                        rows[y/9].kind = "Icon";
+                        rows[y/9].put(x*4,glyph(tile.get()),tile.get().advance4());
+                    });
                     return;
                 }
             }
             object = PanelLayout.sprite(name);
         } else object = ObjectContents.playerHead(((UiIcon.Head)i.icon()).playerId());
         int pad = (i.size()-8)/2;
-        if (object != null) rows[(y+pad+4)/9].put((x+pad)*4,Component.object(object),32);
-    }
-
-    private void box(Box b) {
-        var r = b.rect();
-        if (r.width()==0 || r.height()==0) return;
-        if (b.shadow()) round(r.x()+1,r.y()+shift+1,r.width(),r.height(),b.radius(),0x324059,false);
-        if (b.fill()!=null) round(r.x(),r.y()+shift,r.width(),r.height(),b.radius(),b.fill(),false);
-        if (b.border()!=null) round(r.x(),r.y()+shift,r.width(),r.height(),b.radius(),b.border(),true);
-    }
-
-    private void round(int x, int y, int w, int h, int radius, int tint, boolean outline) {
-        int r = Math.min(radius,Math.min(w,h)/2);
-        var style = Style.style(TextColor.color(tint));
-        for (int i=0; i<h;) {
-            int edge = Math.min(i,h-1-i);
-            int pad = edge >= r ? 0 : r-(int)Math.round(Math.sqrt(r*r-Math.pow(r-edge-0.5,2)));
-            int inset = Math.max(r,outline ? 1 : 0);
-            int span = i == inset ? Math.max(1,h-2*inset) : 1;
-            if (outline && edge>0) {
-                blocks(x+pad,y+i,1,span,style,false);
-                blocks(x+w-1-pad,y+i,1,span,style,false);
-            } else blocks(x+pad,y+i,w-2*pad,span,style,false);
-            i += span;
-        }
+        int row = LayoutHits.objectRow(y+pad);
+        int dy = row*9-1-y-pad;
+        if (Math.abs(dy)>1) errors.add("("+i.x()+","+i.y()+") dy="+dy);
+        if (object != null) paint.foreground(new Rect(i.x()+pad,row*9-1,8,8),row,() -> {
+            rows[row].kind = "Icon";
+            rows[row].put((x+pad)*4,Component.object(object),32);
+        });
     }
 
     // A click covers the advance, including the gap after the last opaque column.
-    private void blocks(int x, int y, int width, int height, Style style, boolean hit) {
+    private void clicks(int x, int y, int width, int height, Style style) {
         for (int bottom=y+height,h; y<bottom; y+=h) {
-            h = Integer.highestOneBit(Math.min(hit ? 64 : 128,bottom-y));
+            h = Integer.highestOneBit(Math.min(64,bottom-y));
             int first = Math.max(0,7-h);
             int row = Math.max(0,(y-first)/9);
             int dy = y-9*row;
-            String kind = hit ? "click/" : y < first ? "paint/" : "solid/";
             for (int left=x, end=x+width; left<end;) {
-                int w = Integer.highestOneBit(Math.min(128,end-left-(hit ? 1 : 0)));
-                var tile = sprites.tile(kind+Math.max(1,w)+"x"+h,dy);
+                int w = Integer.highestOneBit(Math.min(128,end-left-1));
+                var tile = sprites.tile("click/"+Math.max(1,w)+"x"+h,dy);
                 rows[row].put((left-144)*4,glyph(tile).style(style.font(tile.font())),tile.advance4());
-                left += hit ? tile.advance4()/4 : w;
+                left += tile.advance4()/4;
             }
         }
     }

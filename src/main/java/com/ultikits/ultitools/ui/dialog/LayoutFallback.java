@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
-import com.ultikits.ultitools.text.MessageKey;
+import net.kyori.adventure.text.Component;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
@@ -18,39 +18,72 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class LayoutFallback<A> {
     private static final int PAGE_SIZE = 8;
-    private static final int PREVIOUS = -1, NEXT = -2, CLOSE = -3;
-    private final List<Choice<Integer>> pages = new ArrayList<>();
-    private final List<A> actions = new ArrayList<>();
-    private final Text title;
-    private Choice.Builder<Integer> current;
-    private int count;
+    private static final int PREVIOUS = -1;
+    private static final int NEXT = -2;
+    private static final int CLOSE = -3;
+    /** Per-option identity keeps repeated actions distinct and exposes keys to the test kit.
+     * @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public record Selection<A>(int index, String key, A action) {}
+    /** Session failure handling for navigation after the initial render.
+     * @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public interface Navigation { void navigate(Runnable render); }
 
-    private LayoutFallback(Layout<A> layout, BuildScope scope) {
-        title = layout.title();
-        current = Choice.builder(title);
+    private record Entry<A>(Text text, A action, Text hint, String key) {}
+    private final List<Entry<A>> entries = new ArrayList<>();
+    private final List<Choice<Selection<A>>> pages = new ArrayList<>();
+
+    private LayoutFallback(Layout<A> layout, BuildScope scope, UiPage.Labels labels) {
         visit(layout.root(), scope);
         if (layout.footer() != null) { visit(layout.footer(), scope); }
-        if (actions.isEmpty() && pages.isEmpty()) {
-            current.option(CLOSE, label("ok"));
+        var current = Choice.<Selection<A>>builder(layout.title());
+        for (int i = 0; i < entries.size(); i++) {
+            if (i > 0 && i % PAGE_SIZE == 0) {
+                pages.add(current.option(new Selection<>(NEXT, null, null), labels.next()).build());
+                current = Choice.<Selection<A>>builder(layout.title())
+                        .option(new Selection<>(PREVIOUS, null, null), labels.previous());
+            }
+            var entry = entries.get(i);
+            if (entry.action == null) { current.addBody(entry.text); }
+            else { current.option(new ChoiceOption<>(new Selection<>(i, entry.key, entry.action), entry.text, entry.hint)); }
+        }
+        if (pages.isEmpty() && entries.stream().noneMatch(e -> e.action != null)) {
+            current.option(new Selection<>(CLOSE, null, null), labels.ok());
         }
         pages.add(current.build());
     }
 
-    private static Text label(String key) { return Text.of(MessageKey.of("ultitools", "ui." + key)); }
-
-    private void reserve() {
-        if (count == PAGE_SIZE) {
-            pages.add(current.option(NEXT, label("next")).build());
-            current = Choice.<Integer>builder(title).option(PREVIOUS, label("previous"));
-            count = 0;
+    private static Text join(BuildScope scope, List<Text> parts) {
+        if (parts.size() == 1) { return parts.getFirst(); }
+        var result = Component.text();
+        for (var part : parts) {
+            if (!result.children().isEmpty()) { result.append(Component.space()); }
+            result.append(scope.resolve().apply(part));
         }
-        count++;
+        return Text.literal(result.build());
     }
 
-    private void button(Text name, A action, Text hint) {
-        reserve();
-        current.option(new ChoiceOption<>(actions.size(), name, hint));
-        actions.add(action);
+    private void target(Node.Target<A> target, BuildScope scope) {
+        int start = entries.size();
+        visit(target.child(), scope);
+        var children = entries.subList(start, entries.size());
+        var text = children.stream().filter(e -> e.action == null).map(Entry::text).toList();
+        Text name = target.name();
+        Text hint = target.hint();
+        if (target.action() == null) {
+            if (text.isEmpty()) { entries.add(start, new Entry<>(name, null, null, null)); }
+            entries.add(new Entry<>(hint, null, null, null));
+            return;
+        }
+        children.removeIf(e -> e.action == null);
+        if (!text.isEmpty()) {
+            Text content = join(scope, text);
+            if (scope.plain(content).contains(scope.plain(name))) { name = content; }
+            else { hint = hint == null ? content : join(scope, List.of(hint, content)); }
+        }
+        if (scope.plain(name).matches("(?s).*\\R.*")) { name = scope.singleLine(name); }
+        entries.add(start, new Entry<>(name, target.action(), hint, target.key()));
     }
 
     private void visit(Node<A> node, BuildScope scope) {
@@ -64,16 +97,10 @@ public final class LayoutFallback<A> {
             case Node.Overlay<A> overlay -> {
                 visit(overlay.anchor(), scope);
                 visit(overlay.popup(), scope);
-                button(overlay.dismissName(), overlay.dismissAction(), null);
+                entries.add(new Entry<>(overlay.dismissName(), overlay.dismissAction(), null, null));
             }
-            case Node.Target<A> target -> {
-                if (target.action() != null) { button(target.name(), target.action(), target.hint()); }
-                else { visit(target.child(), scope); }
-            }
-            case Node.Label<A> line -> {
-                reserve();
-                current.addBody(line.text());
-            }
+            case Node.Target<A> target -> target(target, scope);
+            case Node.Label<A> line -> entries.add(new Entry<>(line.text(), null, null, null));
             case Node.NativeControl<A> ignored ->
                     throw new IllegalArgumentException("NativeControl requires an explicit form fallback");
             case Node.Space<A> ignored -> { }
@@ -87,7 +114,7 @@ public final class LayoutFallback<A> {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> List<UiIntent<?>> pages(Layout<A> layout, BuildScope scope) {
-        return layout.fallback() == null ? List.copyOf(new LayoutFallback<>(layout, scope).pages)
+        return layout.fallback() == null ? List.copyOf(new LayoutFallback<>(layout, scope, UiPage.Labels.DEFAULT).pages)
                 : List.of(layout.fallback());
     }
 
@@ -97,17 +124,21 @@ public final class LayoutFallback<A> {
     public static <A> void show(DialogBackend backend, UiSession<?> session, Layout<A> layout,
                          AtomicReference<Runnable> exit, Consumer<? super A> answer, BackendCallbacks<?> callbacks,
                          DialogMapper.Retry retry, BuildScope scope, UiPage.Labels labels) {
-        new LayoutFallback<>(layout, scope).display(0, backend, session, exit, answer, callbacks, labels);
+        new LayoutFallback<>(layout, scope, labels).display(0, backend, session, exit, answer, callbacks, labels);
     }
 
     private void display(int index, DialogBackend backend, UiSession<?> session, AtomicReference<Runnable> exit,
                          Consumer<? super A> answer, BackendCallbacks<?> callbacks, UiPage.Labels labels) {
         backend.page(session, pages.get(index), exit, selected -> {
-            switch (selected) {
-                case PREVIOUS, NEXT -> display(index + (selected == NEXT ? 1 : -1),
-                        backend, session, exit, answer, callbacks, labels);
+            switch (selected.index()) {
+                case PREVIOUS, NEXT -> {
+                    Runnable render = () -> display(index + (selected.index() == NEXT ? 1 : -1),
+                            backend, session, exit, answer, callbacks, labels);
+                    if (session instanceof Navigation navigation) { navigation.navigate(render); }
+                    else { render.run(); }
+                }
                 case CLOSE -> callbacks.closed(CloseReason.PLAYER);
-                default -> answer.accept(actions.get(selected));
+                default -> answer.accept(selected.action());
             }
         }, callbacks, null, labels);
     }
