@@ -68,7 +68,7 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
         return sprites;
     }
 
-    static @Nullable ObjectContents sprite(String name) {
+    public static @Nullable ObjectContents sprite(String name) {
         String type = SPRITES.getProperty(name);
         if (type == null) return null;
         return ObjectContents.sprite(Key.key("minecraft:" + type + "s"), Key.key("minecraft:" + type + "/" + name));

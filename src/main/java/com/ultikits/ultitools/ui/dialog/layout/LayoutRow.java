@@ -1,0 +1,68 @@
+package com.ultikits.ultitools.ui.dialog.layout;
+
+import net.kyori.adventure.text.*;
+import net.kyori.adventure.text.format.*;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.Tile;
+
+/** All horizontal distances are quarter pixels, including intermediate moves. */
+final class LayoutRow {
+    private final LayoutSprites sprites;
+    private final TextComponent.Builder row = Component.text().shadowColor(ShadowColor.none()).decoration(TextDecoration.BOLD,false);
+    private final int origin, width;
+    private final boolean header;
+    private int cursor, peak;
+    private float replay;
+
+    LayoutRow(LayoutSprites sprites, int start, boolean header) {
+        this.sprites = sprites;
+        this.header = header;
+        width = header ? 272*4 : start*8;
+        origin = start*4;
+        move(origin);
+    }
+
+    static Component glyph(Tile tile) {
+        return Component.translatable(tile.translationKey(), "").font(tile.font());
+    }
+
+    private void step(int dx) {
+        cursor = Math.addExact(cursor, dx);
+        peak = Math.max(cursor, peak);
+        replay += dx / 4f;
+        if (replay*4 != cursor || !header && cursor > 292*4)
+            throw new IllegalStateException("Layout prefix overflow at " + cursor);
+    }
+
+    private void move(int dx) {
+        int expected = cursor + dx;
+        if (dx != 0) for (Tile tile : sprites.move4(dx)) {
+            row.append(glyph(tile));
+            step(tile.advance4());
+        }
+        if (cursor != expected) throw new IllegalStateException("Layout move drift");
+    }
+
+    void put(int offset, Component glyph, int advance, int... steps) {
+        move(offset);
+        row.append(glyph);
+        if (steps.length == 0) step(advance);
+        else for (int dx : steps) step(dx);
+        move(-offset-advance);
+        if (cursor != origin) throw new IllegalStateException("Unbalanced layout run");
+    }
+
+    static void verify(LayoutRow... rows) {
+        int measured = 0, peak = 0;
+        for (var r : rows) {
+            measured = Math.max(measured, r.cursor);
+            peak = Math.max(peak, r.peak);
+        }
+        if (peak > measured || measured > 292*4) throw new IllegalStateException("Layout reflow");
+    }
+
+    Component finish() {
+        move(width-origin);
+        if (cursor != width) throw new IllegalStateException("Unbalanced layout row");
+        return row.build();
+    }
+}

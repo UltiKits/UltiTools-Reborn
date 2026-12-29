@@ -23,7 +23,8 @@ import org.jetbrains.annotations.ApiStatus;
  * dialog closes and asks the player to check later. Closing never cancels background work. Opening
  * another session can submit it again. Deduplicate charges and similar operations by business ID.
  * The first page accepts answers immediately. For 300 ms after sending each subsequent page,
- * even after a waiting screen, the server ignores answers. Players can retry on the same page.
+ * even after a waiting screen, the server ignores answers except for unique, unchanged
+ * layout keys with the same visible bounds and page position. Change the key when an operation changes. Players can retry on the same page.
  * Escape and Leave work immediately. An action that throws or completes with a
  * {@link com.ultikits.ultitools.exceptions.Refusal} interrupts the session and sends its text.
  * Any other action or view error closes the page, warns the player and logs the owner.
@@ -110,7 +111,7 @@ public final class UiPage<S, A> {
         private final S initial;
         private Initial(S initial) { this.initial = initial; }
 
-        /** Returns a choice, confirmation, form or notice for each state. Other intents end as unsupported.
+        /** Returns a layout, choice, confirmation, form or notice for each state. Other intents end as unsupported.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public <A> Actions<S, A> view(Function<S, UiIntent<? extends A>> view) {

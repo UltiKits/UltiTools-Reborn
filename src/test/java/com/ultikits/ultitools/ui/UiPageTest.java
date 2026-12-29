@@ -661,4 +661,20 @@ class UiPageTest implements DialogPresenter {
         assertThat(actions).isOne();
         assertThat(notice.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
     }
+
+    @Test void plainLayoutUsesButtonAndExit() {
+        var layout = Layout.<Integer>builder(Text.plain("Title"))
+                .root(com.ultikits.ultitools.ui.layout.Node.button(Text.plain("Go"), 7)).build();
+        var session = UiPage.of(1).view(n -> layout).on((n, value) -> {
+            actions = value;
+            return UiPage.end();
+        }).show(ui, player);
+        tick();
+        assertThat(models).hasSize(1);
+        assertThat(models.getFirst().exit().role()).isInstanceOf(ButtonRole.Cancel.class);
+        click(models.getFirst().buttons().getFirst().role());
+        tick();
+        assertThat(actions).isEqualTo(7);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
 }
