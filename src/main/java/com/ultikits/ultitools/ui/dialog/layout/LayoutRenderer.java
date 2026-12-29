@@ -5,6 +5,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
+import com.ultikits.ultitools.ui.dialog.panel.ImageFrame;
 import com.ultikits.ultitools.ui.layout.*;
 import com.ultikits.ultitools.ui.layout.DrawCommand.*;
 import java.nio.charset.StandardCharsets;
@@ -26,11 +27,21 @@ import static com.ultikits.ultitools.ui.dialog.layout.LayoutRow.glyph;
 public final class LayoutRenderer {
     private final LayoutFonts fonts;
     private final LayoutSprites sprites;
+    private final ImageFrame images;
     private LayoutRow[] rows;
     private int shift;
     private final boolean animations;
 
     public LayoutRenderer(LayoutFonts fonts, LayoutSprites sprites, boolean animations) {
+        this(fonts, sprites, animations, null);
+    }
+
+    public LayoutRenderer(LayoutFonts fonts, LayoutSprites sprites, ImageFrame images) {
+        this(fonts, sprites, true, images);
+    }
+
+    public LayoutRenderer(LayoutFonts fonts, LayoutSprites sprites, boolean animations, ImageFrame images) {
+        this.images = images;
         this.fonts = fonts;
         this.sprites = sprites;
         this.animations = animations;
@@ -181,7 +192,18 @@ public final class LayoutRenderer {
                 });
             }
             case Sprite s -> sprite(paint,s);
-            case Image image -> paint.box(new Box(image.rect(),scope.theme().surface(),scope.theme().border(),0,false));
+            case Image image -> {
+                var r = image.rect();
+                int y = r.y()+shift;
+                var tile = images == null ? null : images.image(image.reference(),r,y%9);
+                if (tile == null) paint.box(new Box(r,scope.theme().surface(),scope.theme().border(),0,false));
+                else if (!Component.empty().equals(tile.glyph())) {
+                    paint.foreground(new Rect(r.x(),y,r.width(),r.height()),y/9,() -> {
+                        rows[y/9].kind = "Image";
+                        rows[y/9].put((r.x()-144)*4,tile.glyph(),0,(r.width()+1)*4,-(r.width()+1)*4);
+                    });
+                }
+            }
             case NativeControl _ -> throw new Failure("control","NativeControl needs a form page");
         }
     }
@@ -212,13 +234,18 @@ public final class LayoutRenderer {
     }
 
     private Component title(Layout<?> layout, BuildScope scope) {
-        if (layout.appearance() == Layout.Appearance.PANEL) return Component.empty();
+        var image = images == null ? null : images.background(layout.backgroundImage());
+        if (image != null && Component.empty().equals(image.glyph())) image = null;
+        boolean panel = layout.appearance() == Layout.Appearance.PANEL;
+        if (panel && image == null) return Component.empty();
         var row = new LayoutRow(sprites,152,true);
-        for (int i=0; i<6; i++) {
+        if (!panel) for (int i=0; i<6; i++) {
             var tile = sprites.tile("full/"+i,0);
             for (int x=-960; x<960; x+=160)
                 row.put(x*4,glyph(tile).color(TextColor.color(scope.theme().background())),tile.advance4());
         }
+        if (image != null) row.put(-6*image.width(), image.glyph(), 0);
+        if (panel) return row.finish();
         centered(row,scope.resolve().apply(layout.title()),scope,FontSize.TITLE,272,scope.theme().text());
         return row.finish();
     }

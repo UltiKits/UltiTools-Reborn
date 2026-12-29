@@ -942,6 +942,37 @@ when reopened. Use separate rows for multiple placeholders. Panels fade from the
 first open and when the layout title changes. Same-title updates in a session, full
 layouts and pages over 17 body lines appear immediately. Low frame rates can skip the first opaque frame.
 
+As of 7.15.0, module authors and connected JavaPlugin authors can opt into dialog images.
+Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/` and call
+`DialogImages.generate()` once on the server thread at startup. Upload the logged ZIP unchanged
+and switch to `offer(httpsUrl, sha1)`. A missing or mismatched download leaves only local assets.
+One invalid PNG prevents generation of the entire pack. See the `DialogImages` Javadoc for names and limits.
+Earlier versions had no image registration. Existing plugins and server owners need no changes.
+
+As of 7.15.0, eligible players who load the framework pack can receive up to eight additional
+image packs (16,000,000 bytes total) in one optional request. This adds a client resource reload.
+Downloads are selected by case-sensitive owner name, ignoring the `module:` or `plugin:` prefix.
+The full key breaks ties. Merged sources use neither download slots nor download bytes.
+Clients connect directly to the download sites chosen by module and connected plugin authors.
+Server owners can block a source with `dialog-panel.images.disabled` or copy its generated
+`assets/uti_…` directory into their own pack and list it in `dialog-panel.images.merged`.
+Copy the exact logged key, including spaces and case, e.g. `"module:Star Bay"` or `"plugin:Harbor"`.
+Disabled wins. At the end of startup and on each settings reload, the server warns once per
+unmatched key. A typo leaves the intended source unchanged. Invalid lists disable all images
+and produce a warning on every reload.
+Global merged mode sends nothing. Copy `assets/ultitools` as well and list each merged owner.
+Reload settings and reconnect for new downloads. Both kinds of author can use
+`backgroundImage("bay")` with `dialog-images/background/bay.png`. Backgrounds render
+at triple scale, centered at the top. Keep essential text and controls in the layout.
+A failed pack leaves its placeholder. The same player can try again on reconnect. Failures
+from three distinct players without an intervening success pause downloads for that source
+until restart or a source change. Repeated failures from one player count once.
+
+As of 7.15.0, the client can discard every pending pack when a download fails, including packs sent by
+other plugins at the same time. Active packs stay loaded. UltiTools retries discarded companions
+once when its own image batch reports a failure. If only another plugin's download fails,
+discarded images wait for reconnect. Stagger downloads or merge the assets to avoid overlap.
+
 As of 7.15.0, module authors and external plugin developers can return a `Layout`
 from a `UiPage` view. Earlier versions only offered ordinary dialog pages.
 With the pack loaded, a panel covers the native focus outline and retains Escape
@@ -956,13 +987,6 @@ The build scope uses the message language, including a server language override.
 Server owners need no new setting. Above 160 KiB of component JSON the server warns
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
-
-As of 7.15.0, module authors and connected JavaPlugin authors can opt into dialog images.
-Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/` and call
-`DialogImages.generate()` once on the server thread at startup. Upload the logged ZIP unchanged
-and switch to `offer(httpsUrl, sha1)`. A missing or mismatched download leaves only local assets.
-One invalid PNG prevents generation of the entire pack. See the `DialogImages` Javadoc for names and limits.
-Earlier versions had no image registration. Existing plugins and server owners need no changes.
 
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.

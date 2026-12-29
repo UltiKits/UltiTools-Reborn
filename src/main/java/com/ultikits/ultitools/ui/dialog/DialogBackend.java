@@ -13,6 +13,7 @@ import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.runtime.UiRuntime;
 import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.UiBackend;
@@ -230,8 +231,10 @@ public final class DialogBackend implements UiBackend {
                 var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
                 if (capture && root == null) return new Prepared<>(layout, scope, drawing, hits, model, null);
                 try {
+                    var images = presenter instanceof PanelDelivery delivery
+                            ? delivery.imageFrame(viewer, UiRuntime.ownerToken(session)) : null;
                     var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,
-                            presenter instanceof PanelDelivery panels && panels.motion().enabled());
+                            presenter instanceof PanelDelivery panels && panels.motion().enabled(), images);
                     var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
                             message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
                     if (root != null) model = FormPageInputs.packed(mapper.page(root.form(), viewer, false, retry, labels),

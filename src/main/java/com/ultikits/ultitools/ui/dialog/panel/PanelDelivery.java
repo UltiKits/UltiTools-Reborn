@@ -31,6 +31,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -43,6 +44,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Map<Player, State> connections = new IdentityHashMap<>();
     private final Set<UUID> failedDownloads = new HashSet<>();
     private final Set<String> warnings = new HashSet<>();
+    final ImageDelivery images = new ImageDelivery();
     private final Path marker;
     private final String version;
     private final Consumer<String> warn;
@@ -53,8 +55,14 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private PanelSettings settings;
     private PanelPresenter panel;
     private boolean used;
+    private boolean started;
     private int downloadFailures;
     private int drawFailures;
+
+    public ImageRegistry imageRegistry() { return images.registry; }
+    public ImageFrame imageFrame(Player player, Object owner) {
+        return new ImageFrame(images.available(player, owner));
+    }
 
     public static @Nullable PanelDelivery install(Plugin plugin) {
         try {
@@ -90,7 +98,10 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                         if (!config.isSet(key)) warn.accept("Missing value for " + key + ". Use a quoted '#RRGGBB'.");
                     });
             PanelPresenter nextPanel = renderer.apply(next.theme());
-            if (settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url())) {
+            boolean changed = settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url());
+            images.reload(config, next, changed, warn);
+            if (started) images.checkKeys(warn);
+            if (changed) {
                 connections.replaceAll((player, state) -> State.STOPPED);
                 failedDownloads.clear();
                 downloadFailures = 0;
@@ -99,14 +110,28 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             settings = next;
             panel = nextPanel;
         } catch (RuntimeException | LinkageError unavailable) {
+            images.clear();
             panel = null;
             connections.replaceAll((player, state) -> State.STOPPED);
             warn.accept(diagnostic("Dialog panel settings could not be applied. Using plain dialogs.", unavailable));
         }
     }
 
+    // Owners register during enable, after the initial configuration read.
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void serverLoaded(ServerLoadEvent event) {
+        checkStartupKeys();
+    }
+
+    private void checkStartupKeys() {
+        if (started) return;
+        started = true;
+        images.checkKeys(warn);
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     public void join(PlayerJoinEvent event) {
+        checkStartupKeys();
         connections.putIfAbsent(event.getPlayer(), used && canOffer() ? State.CANDIDATE : State.STOPPED);
     }
 
@@ -138,7 +163,10 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void status(PlayerResourcePackStatusEvent event) {
-        if (!PanelPack.ID.equals(event.getID())) return;
+        if (!PanelPack.ID.equals(event.getID())) {
+            images.status(event);
+            return;
+        }
         Player player = event.getPlayer();
         State state = connections.get(player);
         if (state == null || state == State.STOPPED) return;
@@ -149,11 +177,13 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         switch (event.getStatus()) {
             case ACCEPTED, DOWNLOADED -> { }
             case SUCCESSFULLY_LOADED -> {
-                if (connections.replace(player, State.WAITING, State.LOADED) && downloadFailures < LIMIT) {
-                    downloadFailures = 0;
+                if (connections.replace(player, State.WAITING, State.LOADED)) {
+                    if (downloadFailures < LIMIT) downloadFailures = 0;
+                    images.offer(player);
                 }
             }
             case FAILED_DOWNLOAD -> {
+                images.quit(player);
                 connections.put(player, State.STOPPED);
                 if (!failedDownloads.add(player.getUniqueId()) || downloadFailures >= LIMIT) return;
                 downloadFailures++;
@@ -162,13 +192,17 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                             + "Change dialog-panel.mode or the custom URL, reload and reconnect.");
                 }
             }
-            default -> connections.put(player, State.STOPPED);
+            default -> {
+                images.quit(player);
+                connections.put(player, State.STOPPED);
+            }
         }
     }
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
         motion.quit(event.getPlayer());
+        images.quit(event.getPlayer());
         connections.remove(event.getPlayer());
     }
 
@@ -252,6 +286,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public void close() {
         motion.enabled(false);
         HandlerList.unregisterAll(this);
+        images.clear();
+        images.registry.clear();
         connections.clear();
         failedDownloads.clear();
         panel = null;

@@ -158,11 +158,12 @@ record ImagePack(PanelPack zip, String file, String namespace, Map<String, Size>
                 try { image = reader.read(0); }
                 catch (IOException | RuntimeException failure) { throw new Invalid("Cannot decode " + name + ".png"); }
                 int before = tiles;
+                int firstProvider = providers.size();
                 int step = background ? 85 : 256;
                 for (int y = 0; y < h; y += step)
                     for (int x = 0; x < w; x += step)
                         tile(name, image.getSubimage(x, y, Math.min(step,w-x), Math.min(step,h-y)), x, y, background);
-                sizes.put(name, new Size(w, h, tiles-before));
+                sizes.put(name, new Size(w, h, providers.size() == firstProvider ? 0 : tiles-before));
             } finally { reader.dispose(); }
         }
 

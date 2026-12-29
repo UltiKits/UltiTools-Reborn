@@ -7,6 +7,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.function.Supplier;
 import org.jetbrains.annotations.ApiStatus;
@@ -14,6 +15,7 @@ import org.jetbrains.annotations.ApiStatus;
 /** Server-thread registry, scoped to one UI manager. A service instance identifies one attachment. */
 @ApiStatus.Internal
 public final class ImageRegistry {
+    Consumer<Entry> removed = ignored -> {};
     final Map<Object, Entry> entries = new IdentityHashMap<>();
 
     public DialogImages bind(Object owner, String key, PluginCodeSource source, Supplier<Path> directory,
@@ -49,8 +51,11 @@ public final class ImageRegistry {
         };
     }
 
-    public void remove(Object owner) { entries.remove(owner); }
-    public void clear() { entries.clear(); }
+    public void remove(Object owner) {
+        var previous = entries.remove(owner);
+        if (previous != null) removed.accept(previous);
+    }
+    public void clear() { entries.values().forEach(removed); entries.clear(); }
 
     static final class Entry {
         final String key;
