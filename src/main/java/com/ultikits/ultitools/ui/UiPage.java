@@ -38,22 +38,35 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Experimental
 public final class UiPage<S, A> {
+    private final Labels labels;
+    private final S initial;
+    private final Function<S, UiIntent<? extends A>> view;
+    private final BiFunction<S, A, CompletionStage<Optional<S>>> action;
+
     /** Viewer-localized page text. A choice's own cancel label takes precedence.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static final class Labels {
         /** Framework translations for all page controls and messages.
          * @since 7.15.0 */
-        @ApiStatus.Experimental public static final Labels DEFAULT = new Labels(java.util.Map.of());
-        private final java.util.Map<String, Text> overrides;
-        private Labels(java.util.Map<String, Text> values) { overrides = java.util.Map.copyOf(values); }
+        @ApiStatus.Experimental public static final Labels DEFAULT = new Labels(java.util.Map.of(
+                "cancel", Text.of(MessageKey.of("ultitools", "ui.cancel")),
+                "leave", Text.of(MessageKey.of("ultitools", "ui.leave")),
+                "processing", Text.of(MessageKey.of("ultitools", "ui.processing")),
+                "pending", Text.of(MessageKey.of("ultitools", "ui.pending")),
+                "error", Text.of(MessageKey.of("ultitools", "ui.error")),
+                "next", Text.of(MessageKey.of("ultitools", "ui.next")),
+                "previous", Text.of(MessageKey.of("ultitools", "ui.previous")),
+                "ok", Text.of(MessageKey.of("ultitools", "ui.ok"))));
+        private final java.util.Map<String, Text> texts;
+        private Labels(java.util.Map<String, Text> values) { texts = java.util.Map.copyOf(values); }
         private Labels with(String key, Text value) {
-            var copy = new java.util.HashMap<>(overrides);
+            var copy = new java.util.HashMap<>(texts);
             copy.put(key, Objects.requireNonNull(value));
             return new Labels(copy);
         }
         private Text label(String key) {
-            return overrides.getOrDefault(key, Text.of(MessageKey.of("ultitools", "ui." + key)));
+            return texts.get(key);
         }
         /** Overrides the default cancel button on a choice or form.
          * @since 7.15.0 */
@@ -104,11 +117,6 @@ public final class UiPage<S, A> {
          * @since 7.15.0 */
         @ApiStatus.Internal @ApiStatus.Experimental public Text ok() { return label("ok"); }
     }
-
-    private final Labels labels;
-    private final S initial;
-    private final Function<S, UiIntent<? extends A>> view;
-    private final BiFunction<S, A, CompletionStage<Optional<S>>> action;
 
     private UiPage(Actions<S, A> builder, BiFunction<S, A, CompletionStage<Optional<S>>> action) {
         labels = Labels.DEFAULT;
