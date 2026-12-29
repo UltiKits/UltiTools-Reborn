@@ -29,7 +29,13 @@ import org.jetbrains.annotations.Nullable;
  * With no header or rules, both appearances fit three labeled text fields (33 pixels each),
  * or five toggles. Both appearances fit four sliders or choices.
  * Native labels retain colors but use regular weight because they cannot overprint bold text.
- * Hover Submit for the full text of shortened labels.
+ * Hover Submit for the full text of shortened labels. In panel mode Submit follows the
+ * fields inside the panel and Leave stays in the footer. Full mode keeps both in the footer.
+ * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
+ * header or validation scrolls when 56 + 43 per text field + 30 per slider or choice + 27 per
+ * toggle exceeds 174. Examples include three text fields, four sliders or choices, five toggles,
+ * or a toggle with one text field and two sliders or two text fields and one slider.
+ * At 204 pixels all supported panels fit.
  * <pre>{@code
  * var note = TextInput.builder("note", Text.plain("Note")).build();
  * var form = Form.builder(Text.plain("Order")).input(note)

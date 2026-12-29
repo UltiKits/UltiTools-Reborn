@@ -86,7 +86,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var session = open(packed,false);
         assertThat(frames).hasSize(1);
         var first = frames.getFirst();
-        assertThat(first.kind()).isEqualTo(packed ? DialogModel.Kind.CONFIRMATION : DialogModel.Kind.MULTI_ACTION);
+        assertThat(first.kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
         assertThat(first.buttons().getFirst().role()).isInstanceOf(ButtonRole.Submit.class);
         submit("x");
         assertThat(mapped).isZero();
@@ -134,7 +134,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
             }).show(service, viewer);
             fixture.advanceTicks(2);
             assertThat(paper.constructed()).hasSize(1);
-            assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+            assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
             if (lostPack) when(delivery.ready(viewer)).thenReturn(false);
             submit("x");
             assertThat(frames).hasSize(2);
@@ -180,13 +180,36 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         assertThat(actions).containsExactly("oktrue");
     }
 
-    @Test void confirmationNoIsAlsoTheVanillaEscapeAction() {
+    @Test void panelRetryRejectsOldAndEarlyClicksWithoutSpendingTheNewSubmit() {
+        open(true,false);
+        var old = ticket;
+        var role = frames.getFirst().buttons().getFirst().role();
+        submit("x");
+        var answer = mock(DialogResponseView.class);
+        when(answer.getText("i0")).thenReturn("valid");
+        when(answer.getBoolean("i1")).thenReturn(false);
+        now += 299_000_000L;
+        ticket.accept(role,answer,viewer);
+        now += 1_000_000L;
+        old.accept(role,answer,viewer);
+        fixture.advanceTicks(2);
+        assertThat(mapped).isZero();
+        ticket.accept(role,answer,viewer);
+        fixture.advanceTicks(2);
+        assertThat(actions).containsExactly("validfalse");
+    }
+
+    @Test void panelExitIsAlsoTheVanillaEscapeAction() {
         var session = open(true,false);
         var model = frames.getFirst();
-        assertThat(model.kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+        assertThat(model.kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
+        assertThat(model.columns()).isOne();
+        assertThat(model.buttons()).hasSize(1);
+        assertThat(model.buttons().getFirst().role()).isInstanceOf(ButtonRole.Submit.class);
+        assertThat(model.inputs()).hasSize(2);
         assertThat(model.escapeCloses()).isTrue();
-        assertThat(model.buttons().get(1).role()).isInstanceOf(ButtonRole.Cancel.class);
-        ticket.accept(model.buttons().get(1).role(),null,viewer);
+        assertThat(model.exit().role()).isInstanceOf(ButtonRole.Cancel.class);
+        ticket.accept(model.exit().role(),null,viewer);
         fixture.advanceTicks(2);
         assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
         assertThat(mapped).isZero();

@@ -113,7 +113,7 @@ class LayoutRasterTest {
     }
 
     private BufferedImage raster(Component body, int rows) {
-        var page = new BufferedImage(320,200,BufferedImage.TYPE_INT_RGB);
+        var page = new BufferedImage(320,210,BufferedImage.TYPE_INT_RGB);
         // FocusableTextWidget draws its 1px outline before drawing the centered text.
         int height = rows*9+8;
         rectangle(page,10,6,300,1,PAPER);
@@ -256,37 +256,72 @@ class LayoutRasterTest {
                 });
                 viewport += 10 + (field=='T' ? 33 : field=='B' ? 17 : 20);
             }
-            var panel = FormPage.of(form.build(),r -> 1).build();
-            var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
-            assertEquals(viewport,drawing.height()+8);
-            assertNull(firstFormPanelMismatch(panel,drawing,viewport,fields));
+            var original = form.build();
+            for (var theme : List.of(Theme.LIGHT, Theme.DARK)) {
+                var panel = FormPage.of(original,r -> 1).theme(theme).build();
+                var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+                assertEquals(viewport,drawing.height()+8);
+                assertTrue(viewport+30<=204);
+                assertEquals(List.of("TTT","SSSS","CCCC","BBBBB","TSSB","TTSB").contains(fields),viewport+30>174,fields);
+                assertNull(firstFormPanelMismatch(panel,drawing,viewport,fields));
+            }
         }
     }
 
     private String firstFormPanelMismatch(Layout<Integer> panel, Drawing<Integer> drawing, int height, String name) {
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
         var hits = LayoutHits.of(drawing,2,null);
-        var rounded = new Drawing<>(drawing.commands(),drawing.actions(),hits.rows()*9);
-        var leave = Component.text("Leave");
-        var before = renderer.compile(panel,rounded,hits,scope,leave,s -> fail(s));
-        var page = renderer.compile(panel,drawing,hits,scope,leave,s -> fail(s));
-        assertEquals(3,page.body().children().size()); // Two lines separated by one newline.
-        int bytes = LayoutRenderer.bytes(page.body());
-        int extra = bytes-LayoutRenderer.bytes(before.body());
-        System.out.printf("Form %s: body=%d extra=%d%n",name,bytes,extra);
-        assertTrue(extra<=30*1024);
-        if (height==hits.rows()*9+8) assertEquals(before.body(),page.body());
+        var local = new BuildScope(panel.theme(),288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("X"));
+        var page = renderer.compile(panel,drawing,hits,local,Component.text("Leave"),s -> fail(s));
+        assertEquals(3,page.body().children().size());
+        assertNotNull(page.exit());
+        assertEquals(108,page.exit().width());
+        var submit = page.actions().getFirst();
+        assertEquals(108,submit.width());
+        int bytes = LayoutRenderer.bytes(page.body()) + LayoutRenderer.bytes(submit.label()) + LayoutRenderer.bytes(page.exit().label());
+        System.out.printf("Form %s: body+buttons=%d%n",name,bytes);
+        assertTrue(bytes<=30*1024);
         var image = raster(page.body(),2);
-        var reference = raster(before.body(),2);
-        for (int x=10; x<310; x++) assertEquals(panel.theme().background(),image.getRGB(x,6+25)&0xffffff);
+        for (var command : drawing.commands()) {
+            if (command instanceof NativeControl control) {
+                var r = control.rect();
+                assertTrue(r.x()>=0 && r.x()+r.width()<=288);
+                assertTrue(r.y()+8+r.height()<=height);
+            }
+        }
+        int top = height+10;
+        rectangle(image,106,top+6,108,20,INK);
+        paintSubmit(image,submit.label(),top);
+        height += 30;
         for (int y=0; y<=height; y++) for (int x=0; x<320; x++) {
+            // Only the title ink is outside the plate and button masks under test.
+            if (y>=4 && y<20 && x>=16 && x<304) continue;
             int side = Math.min(x,319-x)-6;
-            int expected = y<26 ? reference.getRGB(x,y+6)&0xffffff :
-                    y==height ? 0 : panelPixel(panel.theme(),side,height-1-y);
+            int expected = y==height ? 0 : panelPixel(panel.theme(),side,Math.min(y,height-1-y));
+            if (y>=top && y<top+15 && x>=106 && x<214)
+                expected = y==top || x==106 || x==213 ? INK : panel.theme().accent();
             int actual = image.getRGB(x,y+6)&0xffffff;
             if (expected!=actual) return name+" at "+x+","+y+" expected "+expected+" got "+actual;
         }
         return null;
+    }
+
+    private void paintSubmit(BufferedImage image, Component label, int top) {
+        int cursor = 160*4;
+        for (var child : label.children()) {
+            if (child instanceof TranslatableComponent t) {
+                var face = fonts.computeIfAbsent(t.font().value(),this::font);
+                for (int cp : translations.get(t.key()).codePoints().toArray()) {
+                    var glyph = face.get(cp);
+                    glyph.paint(image,cursor/4,top+19,t.color()==null ? PAPER : t.color().value());
+                    cursor += glyph.advance();
+                }
+            } else {
+                var text = (TextComponent)child;
+                cursor += LayoutFonts.INSTANCE.runs(text.content(),FontSize.BODY,false,0).getFirst().advance4();
+            }
+        }
+        assertEquals(160*4,cursor);
     }
 
     @Test void fullKeepsTheSquareFocusCover() {
