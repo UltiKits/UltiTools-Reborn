@@ -9,7 +9,6 @@ import java.time.format.TextStyle;
 import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
@@ -124,15 +123,28 @@ public final class DatePicker<A> implements UiComponent<A> {
         return cursor.getMonthValue() + "/" + cursor.getYear();
     }
 
-    private static String weekday(DayOfWeek day, BuildScope scope) {
-        Locale locale = scope.locale();
-        if (locale.getLanguage().equals("zh")) return day.getDisplayName(TextStyle.NARROW, locale);
-        String name = day.getDisplayName(TextStyle.SHORT, locale);
+    private static List<String> weekdays(BuildScope scope, int width) {
+        var days = List.of(DayOfWeek.values());
+        var names = days.stream().map(day -> day.getDisplayName(TextStyle.SHORT, scope.locale())).toList();
+        if (fits(names, scope, width)) return names;
+        var prefixes = names.stream().map(DatePicker::prefix).toList();
+        if (fits(prefixes, scope, width)) return prefixes;
+        var narrow = days.stream().map(day -> day.getDisplayName(TextStyle.NARROW, scope.locale())).toList();
+        if (fits(narrow, scope, width)) return narrow;
+        return List.of("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su");
+    }
+
+    private static boolean fits(List<String> names, BuildScope scope, int width) {
+        return Set.copyOf(names).size() == 7 && names.stream().allMatch(name ->
+                !name.isBlank() && scope.width(Text.plain(name), FontSize.BODY, false) <= width);
+    }
+
+    private static String prefix(String name) {
         return name.substring(0, name.offsetByCodePoints(0, Math.min(2, name.codePointCount(0, name.length()))));
     }
 
     private String describe(LocalDate date, BuildScope scope) {
-        String name = date + " " + weekday(date.getDayOfWeek(), scope);
+        String name = date + " " + date.getDayOfWeek().getDisplayName(TextStyle.SHORT, scope.locale());
         if (date.equals(today)) name += " " + translated(scope, "today", "Today");
         if (date.equals(selected)) name += " " + translated(scope, "selected", "Selected");
         if (!enabled(date)) name += " " + translated(scope, "unavailable", "Unavailable");
@@ -154,9 +166,10 @@ public final class DatePicker<A> implements UiComponent<A> {
         layers.add(new Node.At<>(left, 0, monthButton(theme, pitch, first, true, scope)));
         layers.add(new Node.At<>(left + pitch, 0, cell(5 * pitch, heading(scope, pitch), theme.text(), true, null, null)));
         layers.add(new Node.At<>(left + 6 * pitch, 0, monthButton(theme, pitch, last, false, scope)));
+        var labels = weekdays(scope, pitch - 2);
         for (int i = 0; i < 7; i++) {
             layers.add(new Node.At<>(left + i * pitch, PITCH,
-                    cell(pitch, weekday(weekStart.plus(i), scope), theme.muted(), false, null, null)));
+                    cell(pitch, labels.get(weekStart.plus(i).ordinal()), theme.muted(), false, null, null)));
         }
         int offset = column(first);
         for (int i = 0; i < cursor.lengthOfMonth(); i++) {

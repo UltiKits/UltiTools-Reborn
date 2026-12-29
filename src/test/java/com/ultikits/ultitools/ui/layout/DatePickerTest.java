@@ -101,6 +101,40 @@ class DatePickerTest {
                 && t.action().equals("pick " + selected) && read(t.name()).endsWith(" Selected")));
     }
 
+    @Test void weekdayHeadingsAreDistinctAndFitEveryLocale() {
+        var dates = picker(FIRST, DayOfWeek.MONDAY);
+        for (Locale locale : Locale.getAvailableLocales()) {
+            var scope = new BuildScope(Theme.LIGHT, 112, locale, EN.measure(), EN.resolve());
+            var drawing = Drawing.record(dates, scope, 120);
+            var headings = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                    .map(DrawCommand.Line.class::cast).filter(line -> line.y() == 18).toList();
+            assertEquals(7, headings.size(), locale::toString);
+            assertEquals(7, headings.stream().map(DatePickerTest::content).distinct().count(), locale::toString);
+            for (var line : headings) {
+                String label = content(line);
+                assertFalse(label.isBlank() || label.contains("…"), locale::toString);
+                assertTrue(scope.width(Text.plain(label), FontSize.BODY, false) <= 14, locale::toString);
+            }
+        }
+    }
+
+    @Test void plainAndHoverKeepFullVietnameseWeekday() {
+        var scope = new BuildScope(Theme.LIGHT, 112, Locale.forLanguageTag("vi-VN"), EN.measure(), EN.resolve());
+        var dates = picker(FIRST.plusDays(1), DayOfWeek.MONDAY);
+        String name = "2024-09-02 Th 2 Selected";
+        assertEquals(name, read(hit(Drawing.record(dates, scope, 120), "pick 2024-09-02").name()));
+        var page = (Node.Flow<String>) dates.buildPlain(scope);
+        assertTrue(page.children().stream().anyMatch(n -> n instanceof Node.Target<String> t && read(t.name()).equals(name)));
+    }
+
+    @Test void nextMonthClampsWithinDestinationMonth() {
+        var dates = DatePicker.builder(LocalDate.of(2024, 10, 20), LocalDate::toString, d -> "move " + d)
+                .max(LocalDate.of(2024, 11, 5)).min(FIRST).build();
+        var page = actions(dates.buildPlain(EN));
+        assertTrue(page.contains("move 2024-11-05"));
+        assertFalse(page.contains("move 2024-11-20"));
+    }
+
     @Test void viewerLocaleAndBlankTranslation() {
         var scope = new BuildScope(Theme.LIGHT, 288, Locale.JAPAN, EN.measure(),
                 t -> t instanceof Text.Translated ? Component.text(" ") : EN.resolve().apply(t));
@@ -149,14 +183,14 @@ class DatePickerTest {
             var labels = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
                     .map(DrawCommand.Line.class::cast).map(DatePickerTest::content).toList();
             assertTrue(labels.contains(zh ? "2024年9月" : "9/2024"));
-            assertTrue(labels.containsAll(zh ? List.of("一", "二", "三", "四", "五", "六", "日")
+            assertTrue(labels.containsAll(zh ? List.of("周一", "周二", "周三", "周四", "周五", "周六", "周日")
                     : List.of("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")));
             for (int n = 1; n <= 30; n++) assertTrue(labels.contains(Integer.toString(n)));
             assertEquals(zh ? "上月" : "Previous month", read(hit(drawing, "move 2024-08-31").name()));
             assertEquals(zh ? "下月" : "Next month", read(hit(drawing, "move 2024-10-01").name()));
-            assertEquals(zh ? "2024-09-01 日 今天" : "2024-09-01 Su Today",
+            assertEquals(zh ? "2024-09-01 周日 今天" : "2024-09-01 Sun Today",
                     read(hit(drawing, "pick 2024-09-01").name()));
-            assertEquals(zh ? "2024-09-02 一 已选" : "2024-09-02 Mo Selected",
+            assertEquals(zh ? "2024-09-02 周一 已选" : "2024-09-02 Mon Selected",
                     read(hit(drawing, "pick 2024-09-02").name()));
         }
     }
@@ -177,7 +211,7 @@ class DatePickerTest {
                 if (command instanceof DrawCommand.Hit hit) assertFalse(read(hit.name()).isBlank());
             }
             assertTrue(lines.containsKey(monday ? "September 2024" : "2024年9月"));
-            assertEquals(19, center(lines.get(monday ? "Mo" : "日")));
+            assertEquals(19, center(lines.get(monday ? "Mon" : "周日")));
             for (int i = 0; i < 30; i++) {
                 int slot = i + (monday ? 6 : 0);
                 var line = lines.get(Integer.toString(i + 1));
