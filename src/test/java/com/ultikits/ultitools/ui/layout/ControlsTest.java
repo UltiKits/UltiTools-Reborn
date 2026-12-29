@@ -326,4 +326,17 @@ class ControlsTest {
                 Node.column(1, p.get(PagePart.NEXT), p.get(PagePart.PREVIOUS)));
         assertEquals(List.of(3, 1), draw(pages).actions());
     }
+
+    @Test void partsKeepBoxBoundsAndMinimumHeight() {
+        var button = Controls.button(NAME, "go").style(ButtonPart.BODY,
+                (s, st) -> s.margin(4).width(100).minHeight(40));
+        assertEquals(new Rect(4, 4, 100, 40), commands(draw(button), DrawCommand.Hit.class).getFirst().rect());
+
+        var custom = button.layout((scope, parts) -> parts.get(ButtonPart.LABEL))
+                .render(ButtonPart.LABEL, ctx -> new Node.Align<>(Node.Alignment.START,
+                        Node.Alignment.CENTER, new Node.Space<>(8, 10)));
+        var frame = Node.box(Style.builder().minHeight(60).padding(5).build(), custom);
+        assertEquals(new Rect(5, 5, SCOPE.width() - 10, 50),
+                commands(draw(frame), DrawCommand.Hit.class).getFirst().rect());
+    }
 }
