@@ -63,7 +63,7 @@ class TestLayoutTest {
     }
 
     @Test void laterHitsIncludingHoverRegionsBlockEarlierPixels() {
-        var snapshot = TestLayout.from(drawing, scope);
+        var snapshot = new TestLayout<>(drawing, scope);
         assertThat(LayoutHits.of(drawing,2,null).actions().values())
                 .containsExactlyInAnyOrderElementsOf(snapshot.clickableActionIds());
         assertThat(snapshot.clickableActionIds()).containsExactlyInAnyOrder(1, 2);

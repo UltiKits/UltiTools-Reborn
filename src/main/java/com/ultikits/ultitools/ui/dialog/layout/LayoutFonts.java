@@ -12,6 +12,10 @@ import org.jetbrains.annotations.ApiStatus;
 public final class LayoutFonts implements TextMeasure {
     public static final LayoutFonts INSTANCE = new LayoutFonts();
 
+    // Overprint the whole bold span a quarter pixel to the right, regardless of color or font changes.
+    static final int BOLD_OFFSET4 = 1;
+    private final byte[] widths = asset("widths.bin");
+
     @ApiStatus.Internal
     public record Run(String text, Key font, int advance4, int residualY) {}
 
@@ -20,11 +24,6 @@ public final class LayoutFonts implements TextMeasure {
     public static final class Unmeasurable extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
     }
-
-    private final byte[] widths = asset("widths.bin");
-
-    // Overprint the whole bold span a quarter pixel to the right, regardless of color or font changes.
-    static final int BOLD_OFFSET4 = 1;
 
     @Override public int width(List<DrawCommand.Run> line, FontSize size) {
         int advance = 0;
@@ -48,27 +47,15 @@ public final class LayoutFonts implements TextMeasure {
         if (dy < -4 || dy > 4) throw new IllegalArgumentException("dy");
         var result = new ArrayList<Run>();
         var text = new StringBuilder();
-        int current = -1, advance = 0;
+        int current = -1;
+        int advance = 0;
         for (int i=0; i<line.length();) {
             int cp = line.codePointAt(i);
             i += Character.charCount(cp);
-            if (Character.isISOControl(cp) || cp == 0xa7) continue;
-            int type = Character.getType(cp), dir = Character.getDirectionality(cp);
-            if (dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
-                    || type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
-                    || type == Character.COMBINING_SPACING_MARK || cp == 0x200d || cp == 0x200c) throw new Unmeasurable();
-            if (type == Character.FORMAT || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) continue;
-            int plane = size.pixels()-3;
-            int width = cp < 65536 ? widths[plane*65536+cp] : 0;
-            if (width == 0 && cp < 65536) {
-                plane = 8;
-                width = widths[plane*65536+cp];
-            }
-            if (width == 0) {
-                plane = 0;
-                if (type == Character.PRIVATE_USE || cp >= 0x40000 || widths[cp] == 0) cp = 0x25a1;
-                width = 4*Math.abs(widths[cp]);
-            }
+            if (skip(cp)) continue;
+            int plane = plane(cp, size.pixels()-3);
+            cp = displayCodePoint(cp, plane);
+            int width = plane == 0 ? 4*Math.abs(widths[cp]) : widths[plane*65536+cp];
             if (plane != current && !text.isEmpty()) {
                 result.add(run(text, current, advance, dy));
                 text.setLength(0);
@@ -80,6 +67,27 @@ public final class LayoutFonts implements TextMeasure {
         }
         if (!text.isEmpty()) result.add(run(text,current,advance + (bold ? BOLD_OFFSET4 : 0),dy));
         return result;
+    }
+
+    private static boolean skip(int cp) {
+        if (Character.isISOControl(cp) || cp == 0xa7) return true;
+        int type = Character.getType(cp);
+        int dir = Character.getDirectionality(cp);
+        if (dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+                || type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                || type == Character.COMBINING_SPACING_MARK || cp == 0x200d || cp == 0x200c) throw new Unmeasurable();
+        return type == Character.FORMAT || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+    }
+
+    private int plane(int cp, int main) {
+        if (cp >= 65536) return 0;
+        if (widths[main*65536+cp] != 0) return main;
+        return widths[8*65536+cp] != 0 ? 8 : 0;
+    }
+
+    private int displayCodePoint(int cp, int plane) {
+        if (plane != 0) return cp;
+        return Character.getType(cp) == Character.PRIVATE_USE || cp >= 0x40000 || widths[cp] == 0 ? 0x25a1 : cp;
     }
 
     private static Run run(StringBuilder text, int plane, int advance, int dy) {

@@ -47,7 +47,7 @@ def pack(name, data):
 def alphabet():
     db = ZipFile(checked("Unihan.zip", "b8f000df69de7828d21326a2ffea462b04bc7560022989f7cc704f10521ef3e0"))
     rows = db.read("Unihan_OtherMappings.txt").decode().splitlines()
-    tgh = {int(l.split(":")[1]): int(l.split()[0][2:], 16) for l in rows if "\tkTGH\t2013:" in l}
+    tgh = {int(row.split(":")[1]): int(row.split()[0][2:], 16) for row in rows if "\tkTGH\t2013:" in row}
     primary = {tgh[i] for i in range(1, 3501)}
     primary.update(map(ord, "，。！？：；、（）【】《》“”‘’…—·「」『』〈〉〔〕～￥％＋－／＝＃＆＊＠　Ёё"))
     primary.update(range(32, 127), range(161, 256), range(0x410, 0x450))
@@ -89,13 +89,17 @@ def vanilla(jar):
     widths = bytearray(0x40000)
     definition = checked("402ded0eebd448033ef415e861a17513075f80e7",
                          "8b0624ab98ad3e6d4038b581f3cc83c497587a92e764da7784f7a4dfd528c1be")
-    jp, base = json.load(definition)["providers"]
+    _, base = json.load(definition)["providers"]
     archive = ZipFile(checked("ccd5ac4767ce0a9c71d1dd62f2dc25449789b5dd",
                               "aea3e9918b0d31de6f94623080f04c31c8c16a5b1a2e8d99ab39f1acdddd30f7"))
     for line in archive.read(next(x for x in archive.namelist() if x.endswith(".hex"))).splitlines():
         key, body = line.split(b":")
         cp, stride = int(key, 16), len(body)//16
         mask = reduce(operator.or_, (int(body[i:i+stride], 16) for i in range(0, len(body), stride)))
+        # Vanilla keeps a five-pixel advance for blank Unihex separators.
+        # U+0020 and U+3000 use the bundled face instead.
+        if not mask and cp not in (0x20, 0x3000) and unicodedata.category(chr(cp)) == "Zs":
+            widths[cp] = 256 - 5
         if cp >= len(widths) or not mask:
             continue
         span = mask.bit_length() - (mask & -mask).bit_length() + 1
