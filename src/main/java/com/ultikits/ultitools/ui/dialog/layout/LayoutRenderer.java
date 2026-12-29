@@ -127,7 +127,7 @@ public final class LayoutRenderer {
         var bounds = bounds(command);
         if (bounds != null && covered(bounds,later)) return;
         switch (command) {
-            case Hit ignored -> { /* Clicks precede the plate. */ }
+            case Hit _ -> { /* Clicks precede the plate. */ }
             case Box b -> paint.box(b);
             case Icon icon -> icon(paint,icon,errors);
             case Line line -> {
@@ -140,7 +140,7 @@ public final class LayoutRenderer {
             }
             case Sprite s -> sprite(paint,s);
             case Image image -> paint.box(new Box(image.rect(),scope.theme().surface(),scope.theme().border(),0,false));
-            case NativeControl ignored -> throw new Failure("control","NativeControl needs a form page");
+            case NativeControl _ -> throw new Failure("control","NativeControl needs a form page");
         }
     }
 
