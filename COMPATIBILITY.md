@@ -994,7 +994,7 @@ plugin calling `Player.showDialog` directly. A late result may cover that dialog
 may dismiss it.
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
-`FormPage` for one column of single-line text, sliders and single choices. The header and
+`FormPage` for one column of single-line text, toggles, sliders and single choices. The header and
 validation message share space with the inputs. A page that cannot fit reports the field
 at construction or layout time. Only submission sends field values. Header navigation
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original

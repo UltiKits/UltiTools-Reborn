@@ -3,7 +3,9 @@ package com.ultikits.ultitools.ui.layout;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.ChoiceInput;
 import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.FormInput;
 import com.ultikits.ultitools.ui.FormResponse;
+import com.ultikits.ultitools.ui.ToggleInput;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.TextInput;
@@ -35,7 +37,10 @@ public final class FormPage<A> implements UiComponent<A> {
     private static final int LINE = 9;
     private static final int GAP = 10;
     private static final int HEIGHT = 20;
-    private static final int PITCH = HEIGHT + GAP;
+    // Vanilla Checkbox uses a 17px square and four pixels of spacing even with an empty label.
+    private static final int CHECKBOX = 17;
+    private static final int TOGGLE_WIDTH = CHECKBOX + 4;
+    private final int top;
     private final Form form;
     private final Function<? super FormResponse, ? extends A> mapper;
     private final Node<A> header;
@@ -50,24 +55,27 @@ public final class FormPage<A> implements UiComponent<A> {
         headerHeight = builder.height;
         discard = builder.discard;
         error = null;
+        top = builder.appearance == Layout.Appearance.PANEL ? FontSize.TITLE.pixels() + 4 : 0;
         checkHeader(header);
-        int y = firstRow();
+        int y = top + firstRow();
         int row = 0;
         for (var field : form.inputs()) {
             if (!(field instanceof TextInput text && text.maxLines() == 1
-                    || field instanceof SliderInput || field instanceof ChoiceInput<?>)) {
-                throw new IllegalArgumentException("Field " + field.key() + " needs single-line text, slider or choice");
+                    || field instanceof ToggleInput || field instanceof SliderInput || field instanceof ChoiceInput<?>)) {
+                throw new IllegalArgumentException("Field " + field.key() + " needs single-line text, toggle, slider or choice");
             }
             row++;
-            if (y + HEIGHT > Layout.CONTENT_HEIGHT) {
+            int height = height(field);
+            if (y + height > Layout.CONTENT_HEIGHT) {
                 throw new IllegalArgumentException("Field " + field.key() + " (row " + row + ") needs "
-                        + HEIGHT + " pixels, remaining " + Math.max(0, Layout.CONTENT_HEIGHT - y));
+                        + height + " pixels, remaining " + Math.max(0, Layout.CONTENT_HEIGHT - y));
             }
-            y += PITCH;
+            y += height + GAP;
         }
     }
 
     private FormPage(FormPage<A> source, Text message) {
+        top = source.top;
         form = source.form;
         mapper = source.mapper;
         header = source.header;
@@ -141,9 +149,11 @@ public final class FormPage<A> implements UiComponent<A> {
         }
     }
 
+    private static int height(FormInput<?> input) { return input instanceof ToggleInput ? CHECKBOX : HEIGHT; }
+
     // A whole number of body lines, followed by the native gap. Reserve a line for validation.
     private int firstRow() {
-        return Math.max(1, Math.ceilDiv(headerHeight, LINE) + (form.hasRules() ? 1 : 0)) * LINE + GAP;
+        return Math.max(1, Math.ceilDiv(top + headerHeight, LINE) + (form.hasRules() ? 1 : 0)) * LINE + GAP - top;
     }
 
     /** @since 7.15.0 */
@@ -162,15 +172,20 @@ public final class FormPage<A> implements UiComponent<A> {
                     scope.theme().danger(), false, Node.Overflow.WRAP)));
         }
         for (var input : form.inputs()) {
-            int inset = 5;
-            if (input instanceof TextInput) {
-                inset = Math.min(72, width / 4);
+            int height = height(input);
+            int controlWidth = switch (input) {
+                case ToggleInput ignored -> TOGGLE_WIDTH;
+                case TextInput ignored -> width - 2 * Math.min(72, width / 4);
+                default -> width - 10;
+            };
+            int inset = (width - controlWidth) / 2;
+            if (input instanceof TextInput || input instanceof ToggleInput) {
                 var label = new Node.Label<A>(input.label(), FontSize.BODY, null, false, Node.Overflow.ELLIPSIS);
                 var style = Style.builder().width(inset - 8).height(FontSize.BODY.pixels()).build();
-                layers.add(new Node.At<>(4, y + 6, Node.box(style, label)));
+                layers.add(new Node.At<>(4, y + (height - FontSize.BODY.pixels()) / 2, Node.box(style, label)));
             }
-            layers.add(new Node.At<>(inset, y, new Node.NativeControl<>(input, width - 2 * inset, HEIGHT)));
-            y += PITCH;
+            layers.add(new Node.At<>(inset, y, new Node.NativeControl<>(input, controlWidth, height)));
+            y += height + GAP;
         }
         return new Node.Stack<>(width, y - GAP, layers);
     }
@@ -184,7 +199,7 @@ public final class FormPage<A> implements UiComponent<A> {
         if (error != null) nodes.add(Node.text(error));
         if (headerHeight > 0) nodes.add(header);
         for (var line : form.body()) nodes.add(Node.text(line));
-        for (var input : form.inputs()) nodes.add(new Node.NativeControl<>(input, scope.width(), HEIGHT));
+        for (var input : form.inputs()) nodes.add(new Node.NativeControl<>(input, scope.width(), height(input)));
         return Node.column(GAP, nodes);
     }
 
@@ -196,6 +211,7 @@ public final class FormPage<A> implements UiComponent<A> {
         private final Layout.Builder<A> layout;
         private Node<A> header = new Node.Space<>(0, 0);
         private int height;
+        private Layout.Appearance appearance = Layout.Appearance.PANEL;
         private boolean discard;
 
         private Builder(Form form, Function<? super FormResponse, ? extends A> mapper) {
@@ -221,7 +237,7 @@ public final class FormPage<A> implements UiComponent<A> {
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> appearance(Layout.Appearance value) { layout.appearance(value); return this; }
+        public Builder<A> appearance(Layout.Appearance value) { appearance = Objects.requireNonNull(value); return this; }
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental
@@ -233,6 +249,6 @@ public final class FormPage<A> implements UiComponent<A> {
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Layout<A> build() { return layout.root(new FormPage<>(this)).build(); }
+        public Layout<A> build() { return layout.appearance(appearance).root(new FormPage<>(this)).build(); }
     }
 }
