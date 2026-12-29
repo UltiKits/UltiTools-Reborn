@@ -36,8 +36,27 @@ public record PanelPack(byte[] bytes, String sha1) {
         files.put(ROOT + "lang/en_us.json", new byte[0]);
         LayoutSprites.INSTANCE.write(files, lang);
         files.put(ROOT + "lang/en_us.json", json(lang));
-        files.put("pack.mcmeta", json(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
-                "min_format", 90, "max_format", 9999)))));
+        var version = List.of(97,1);
+        var overlay = new TreeMap<>(Map.of("directory","trial","min_format",version,"max_format",version));
+        files.put("pack.mcmeta", json(new TreeMap<>(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
+                "min_format", 90, "max_format", 9999)), "overlays", Map.of("entries",List.of(overlay))))));
+        for (String file : List.of("position_tex_color.vsh","position_tex_color.fsh","text.vsh","gui.vsh")) {
+            try (var stream = PanelPack.class.getResourceAsStream("/dialog-assets/trial/"+file)) {
+                files.put("trial/assets/minecraft/shaders/core/"+file, Objects.requireNonNull(stream).readAllBytes());
+            }
+        }
+        String dictionary = ROOT+"lang/en_us.json";
+        byte[] bytes = files.get(dictionary);
+        var crc = new CRC32();
+        crc.update(bytes);
+        try (var out = new ByteArrayOutputStream(); var deflater = new Deflater(9,true);
+             var zip = new DeflaterOutputStream(out,deflater)) {
+            zip.write(bytes);
+            zip.finish();
+            out.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt((int)crc.getValue()).putInt(bytes.length).array());
+            files.put(dictionary,out.toByteArray());
+            compressed.add(dictionary);
+        }
         return archive(files, compressed);
     }
 

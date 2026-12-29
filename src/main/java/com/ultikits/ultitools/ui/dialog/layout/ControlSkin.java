@@ -21,24 +21,27 @@ public final class ControlSkin {
     public ControlSkin(Theme theme) { this.theme = theme; }
 
     static void write(Map<String,byte[]> files, Map<String,String> lang) {
-        var sheet = new BufferedImage(139, CELL*20, BufferedImage.TYPE_INT_ARGB);
+        var sheet = new BufferedImage(139, CELL*32, BufferedImage.TYPE_INT_ARGB);
         var chars = new ArrayList<String>();
-        for (int n=0;n<20;n++) {
+        for (int n=0;n<32;n++) {
             String code = Character.toString(0xe000+n);
             chars.add(code);
             lang.put("ultitools.control."+n,code);
             for (int y=0;y<20;y++) for (int x=0;x<139;x++) {
                 int depth = Math.min(y,19-y);
-                int side = n%2==0 ? x : 138-x;
+                int half = n>=20 ? 97 : 139;
+                int side = n%2==0 ? x : half-1-x;
+                if (n>=20 && n<28 && x>=half) continue;
                 int pad = depth==0 ? 3 : depth==1 ? 1 : 0;
                 boolean edge = depth==0 || side==pad || side<3 && depth==1;
                 int alpha = switch(n/2) {
-                    case 0,1 -> side<pad ? 0 : edge ? 160 : 70;
+                    case 0,1,10,11 -> side<pad ? 0 : edge ? 160 : 70;
                     case 2 -> side<pad ? 255 : 0;
                     case 3 -> side<pad ? 0 : 255;
-                    case 4 -> side<pad ? 0 : edge ? 150 : 255;
+                    case 4 -> side<pad ? 0 : (depth==0 || side==0) ? 150 : 255;
+                    case 14,15 -> x>=110 ? 0 : n%2==0 ? (depth<7 ? 255 : 0) : (depth>=7 ? 44 : 0);
                     case 5,9 -> x>=128 ? 0 : n%2==0 ? (depth<7 ? 255 : 0) : (depth>=7 ? 44 : 0);
-                    case 6,7 -> side<pad ? 255 : 0;
+                    case 6,7,12,13 -> side<pad ? 255 : 0;
                     default -> {
                         int radius = n==16 ? 7 : 5;
                         int dx = Math.max(0, Math.abs(x-16)-(n==16?9:0));
@@ -46,8 +49,8 @@ public final class ControlSkin {
                     }
                 };
                 int offset = switch(n/2) {
-                    case 0,6,9 -> 6;
-                    case 1,5,7 -> 0;
+                    case 0,6,9,10,12,15 -> 6;
+                    case 1,5,7,11,13,14 -> 0;
                     case 2,3,4,8 -> 30;
                     default -> throw new AssertionError();
                 };
@@ -68,25 +71,29 @@ public final class ControlSkin {
     }
 
     public void previousText(boolean textLabel) {
-        int tint = theme.equals(Theme.DARK) ? 0x78a8ff : 0x7aabe8;
+        boolean light = theme.equals(Theme.LIGHT);
+        int half = light ? 97 : 139;
         for (int i=0;i<2;i++) {
-            int x = (textLabel?0:-139)+139*i;
-            mask((textLabel?0:2)+i,x,139,tint);
-            mask((textLabel?12:14)+i,x,i==0?3:139,theme.background());
+            int x = (textLabel?0:-half)+half*i;
+            mask((light?20:0)+(textLabel?0:2)+i,x,half,light ? 0x7aabe8 : 0x78a8ff);
+            mask((light?24:12)+(textLabel?0:2)+i,x,i==0?3:half,theme.background());
         }
     }
 
     public void previousSlider(boolean text) {
-        int x = text ? 75 : -64;
-        mask(text ? 18 : 10,x,128,theme.background());
-        mask(text ? 19 : 11,x,128,theme.accent());
+        boolean light = theme.equals(Theme.LIGHT);
+        int width = light ? 110 : 128;
+        int x = (text ? (light ? 97 : 139) : 0)-width/2;
+        int tile = light ? (text ? 30 : 28) : (text ? 18 : 10);
+        mask(tile,x,width,theme.background());
+        mask(tile+1,x,width,light ? 0x3074ca : theme.accent());
     }
 
-    public void face(boolean hover) {
+    public void face() {
         for (int i=0;i<2;i++) {
             int x = i*139-139;
             mask(4+i,x,i==0?3:139,theme.background());
-            mask((hover?8:6)+i,x,139,theme.surface());
+            mask(8+i,x,139,theme.surface());
         }
     }
 

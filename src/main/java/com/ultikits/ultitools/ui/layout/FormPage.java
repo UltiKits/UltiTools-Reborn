@@ -192,7 +192,12 @@ public final class FormPage<A> implements UiComponent<A> {
         }
         for (var input : form.inputs()) {
             int height = height(input);
-            int w = top!=0 && input instanceof SliderInput ? 128 : width-10;
+            int w = width-10;
+            if (top!=0) {
+                boolean light = scope.theme().equals(Theme.LIGHT);
+                if (input instanceof SliderInput) w = light ? 110 : 128;
+                if (light && input instanceof TextInput) w = 194;
+            }
             layers.add(new Node.At<>((width-w)/2, y, new Node.NativeControl<>(input, w, height)));
             y += height + GAP;
         }

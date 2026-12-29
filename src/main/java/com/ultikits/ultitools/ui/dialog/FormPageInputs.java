@@ -74,19 +74,21 @@ final class FormPageInputs {
     }
 
     private static DialogModel.Input panel(DialogModel.Input field, DialogModel.Input prior, Theme theme, List<Component> hints) {
-        var label = caption(field.label(),field instanceof DialogModel.Range ? 44 : field instanceof DialogModel.Text ? WIDTH : 152,
+        boolean light = theme.equals(Theme.LIGHT);
+        int width = light ? 194 : WIDTH;
+        var label = caption(field.label(),field instanceof DialogModel.Range ? (light ? 61 : 52) : field instanceof DialogModel.Text ? width : 152,
                 TextColor.color(theme.text()),hints);
         if (field instanceof DialogModel.Text text) {
             var skin = new ControlSkin(theme);
             cover(skin,prior,true);
-            return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines());
+            return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines(),width);
         }
         if (field instanceof DialogModel.Range range) {
             // Vanilla centers value + label. A negative advance centers the value at +106.
             var skin = new ControlSkin(theme);
-            skin.text(-242,label,width4(label));
+            skin.text(-250,label,width4(label));
             return new DialogModel.Range(range.key(),skin.finish().append(ControlSkin.move(-212)),
-                    range.start(),range.end(),range.step(),range.initial());
+                    range.start(),range.end(),range.step(),range.initial(),light ? 110 : 128);
         }
         var options = field instanceof DialogModel.Toggle toggle
                 ? List.of(new DialogModel.Option("false",Component.empty(),!toggle.initial()),
@@ -96,8 +98,7 @@ final class FormPageInputs {
         for (var option : options) {
             var skin = new ControlSkin(theme);
             cover(skin,prior,false);
-            // The A fixture sets info equal to accent to request the opaque comparison.
-            skin.face(theme.info()!=theme.accent());
+            skin.face();
             skin.text(-130,label,width4(label));
             if (field instanceof DialogModel.Toggle) skin.toggle(option.id().equals("true"));
             else {

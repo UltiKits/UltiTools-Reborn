@@ -189,7 +189,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
             case DialogModel.Range range -> {
                 var builder = DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
                     .step(range.step()).initial(range.initial());
-                if (panel) builder.width(128).labelFormat("%2$s%1$s");
+                if (panel) builder.width(range.panelWidth()).labelFormat("%2$s%1$s");
                 else if (packed) builder.width(FormPageInputs.WIDTH);
                 yield builder.build();
             }
@@ -200,7 +200,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private static TextDialogInput text(DialogModel.Text text, boolean packed) {
         TextDialogInput.Builder builder = DialogInput.text(text.key(), text.label())
                 .initial(text.initial()).maxLength(text.maxLength());
-        if (packed) builder.width(FormPageInputs.WIDTH).labelVisible(true);
+        if (packed) builder.width(text.panelWidth()).labelVisible(true);
         if (text.maxLines() > 1) {
             builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), boxHeight(text)));
         }

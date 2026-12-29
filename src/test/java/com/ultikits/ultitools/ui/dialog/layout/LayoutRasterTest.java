@@ -230,7 +230,7 @@ class LayoutRasterTest {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
         var panel = FormPage.of(form,r -> 1).build();
-        var commands = List.<DrawCommand>of(new NativeControl(field,new Rect(5,28,278,33)));
+        var commands = List.<DrawCommand>of(new NativeControl(field,new Rect(47,28,194,33)));
         for (int cut=0; cut<=8; cut++) {
             // Include the tallest possible plate to exercise the last available font band.
             int height = 162-cut;
@@ -285,7 +285,9 @@ class LayoutRasterTest {
         for (var command : drawing.commands()) {
             if (command instanceof NativeControl control) {
                 var r = control.rect();
-                assertEquals(control.input() instanceof SliderInput ? 128 : 278,r.width());
+                boolean light = panel.theme().equals(Theme.LIGHT);
+                assertEquals(control.input() instanceof SliderInput ? (light ? 110 : 128)
+                        : light && control.input() instanceof TextInput ? 194 : 278,r.width());
                 assertTrue(r.x()>=0 && r.x()+r.width()<=288);
                 assertTrue(r.y()+8+r.height()<=height);
             }
