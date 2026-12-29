@@ -25,7 +25,8 @@ public final class LayoutSprites {
     private final Map<String, Cell> cells = new TreeMap<>();
     private final Map<String, Sheet> sheets = new TreeMap<>();
     private final Map<String, List<String>> runs = new TreeMap<>();
-    private final Map<String, String> glyphs = new HashMap<>();
+    private final Map<String, Integer> offsets = new HashMap<>();
+    private final Map<String, String> glyphs = new TreeMap<>();
     private final Map<String, String> keys = new HashMap<>();
     private final Map<String, byte[]> images = new TreeMap<>();
 
@@ -144,22 +145,37 @@ public final class LayoutSprites {
 
     /** Relative PNG under dialog-assets, empty identifiers skip cells. */
     void registerAtlas(String path, int cellPx, int size, List<String> ids) {
-        validateAtlas(path, cellPx, size);
+        registerAtlas(path, size, ids, cellPx, cellPx, size, 0, i -> 0);
+    }
+
+    /** Keep the logical square and advance while storing only the ink-bearing rectangle at 2x. */
+    void registerCroppedAtlas(String path, int size, List<String> ids, int width, int height,
+                              int top, java.util.function.IntUnaryOperator left) {
+        registerAtlas(path, size, ids, 2*width, 2*height, height, top, left);
+    }
+
+    private void registerAtlas(String path, int size, List<String> ids, int pw, int ph, int height,
+                               int top, java.util.function.IntUnaryOperator left) {
+        validateAtlas(path, pw, size);
+        if (ph < 1 || ph > 256 || top < 0 || top+height > size) throw new IllegalArgumentException(path);
         byte[] png = asset(path);
         var reader = ImageIO.getImageReadersByFormatName("png").next();
         try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(png))) {
             reader.setInput(stream, true, true);
             var image = reader.read(0);
-            int cols = image.getWidth()/cellPx;
-            if (image.getWidth()%cellPx != 0 || image.getHeight()%cellPx != 0 || cols*(image.getHeight()/cellPx) != ids.size()
+            int cols = image.getWidth()/pw;
+            if (image.getWidth()%pw != 0 || image.getHeight()%ph != 0 || cols*(image.getHeight()/ph) != ids.size()
                     || images.putIfAbsent(path,png) != null) throw new IllegalArgumentException(path);
             int start = Math.max(0,7-size);
             for (int i=0; i<ids.size(); i++) {
                 if (ids.get(i).isEmpty()) continue;
-                int right = rightEdge(image, i%cols*cellPx, i/cols*cellPx, cellPx);
-                add(ids.get(i), new Cell(size,size,Math.round(right*((float)size/cellPx))+1,start,9));
+                int offset = left.applyAsInt(i);
+                if (offset < 0 || offset + pw*height/ph > size) throw new IllegalArgumentException(path);
+                if (offset != 0) offsets.put(ids.get(i),offset);
+                int right = rightEdge(image, i%cols*pw, i/cols*ph, pw, ph);
+                add(ids.get(i), new Cell(size,size,offset+Math.round(right*((float)height/ph))+1,start,9));
             }
-            sheets.put("@"+path,new Sheet(path,size,7-start,9,cols,List.copyOf(ids)));
+            sheets.put("@"+path,new Sheet(path,height,7-start-top,9,cols,List.copyOf(ids)));
         } catch (IOException e) { throw new UncheckedIOException(e); }
         finally { reader.dispose(); }
     }
@@ -169,9 +185,9 @@ public final class LayoutSprites {
             throw new IllegalArgumentException(path);
     }
 
-    private static int rightEdge(BufferedImage image, int left, int top, int cellPx) {
+    private static int rightEdge(BufferedImage image, int left, int top, int pw, int ph) {
         int right = 0;
-        for (int y=0; y<cellPx; y++) for (int x=cellPx-1; x>=right; x--)
+        for (int y=0; y<ph; y++) for (int x=pw-1; x>=right; x--)
             if (image.getRGB(left+x,top+y) >>> 24 != 0) right = x+1;
         return right;
     }
@@ -219,6 +235,15 @@ public final class LayoutSprites {
         return result;
     }
 
+    private static String shift(Map<Integer,String> advances, int distance) {
+        if (distance == 0) return "";
+        // Sprite glyphs end before U+F800. Allocate the remaining private-use codes by distance.
+        return advances.computeIfAbsent(distance, d -> {
+            if (advances.size() >= 256) throw new IllegalArgumentException("Sprite shift range exhausted");
+            return Character.toString(0xf800 + advances.size());
+        });
+    }
+
     private static String move(int d) { return Character.toString(0xe600+d); }
     static byte[] asset(String name) {
         try (var in = LayoutSprites.class.getResourceAsStream("/dialog-assets/"+name)) {
@@ -235,25 +260,27 @@ public final class LayoutSprites {
         for (int i=0; i<items.size(); i++) lang.put(itemKey(i),Character.toString(0xe000+i));
         writeUnder(files,lang);
         images.forEach((path,png) -> files.put(ROOT+"textures/"+BASE+path,png.clone()));
-        glyphs.forEach((id,g) -> lang.put(keys.get(id),g));
+        var shifts = new TreeMap<Integer,String>();
+        glyphs.forEach((id,g) -> lang.put(keys.get(id),shift(shifts, offsets.getOrDefault(id,0))+g));
         var advances = new TreeMap<String,Number>();
         for (int d=-1304; d<=1304; d++) if (d%4 == 0 || Math.abs(d)<4) {
             advances.put(move(d),d/4.0);
             lang.put(PREFIX+"m."+d,move(d));
         }
         font(files,"m",List.of(new TreeMap<>(Map.of("type","space","advances",advances))));
-        var backs = new TreeMap<String,Integer>();
         runs.forEach((id, parts) -> {
             var line = new StringBuilder();
+            int cursor = 0;
             for (String part : parts) {
-                int back = -cells.get(part).advance;
-                String space = Character.toString(0xf8ff+back);
-                backs.put(space,back);
-                line.append(glyphs.get(part)).append(space);
+                line.append(shift(shifts, offsets.getOrDefault(part,0)-cursor)).append(glyphs.get(part));
+                cursor = cells.get(part).advance;
             }
+            line.append(shift(shifts,-cursor));
             lang.put(keys.get(id),line.toString());
         });
-        for (int n : new int[]{-4,0,1,2,3,4,5,6,7,8}) writeFont(files, backs, n);
+        var spaces = new TreeMap<String,Integer>();
+        shifts.forEach((distance,code) -> spaces.put(code,distance));
+        for (int n : new int[]{-4,0,1,2,3,4,5,6,7,8}) writeFont(files, spaces, n);
         contributions.forEach((path,bytes) -> {
             if (files.putIfAbsent(path,bytes.clone()) != null) throw new IllegalArgumentException(path);
         });

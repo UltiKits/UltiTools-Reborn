@@ -46,6 +46,7 @@ class LayoutPackTest {
         assertTrue(new String(files.get(ROOT+"OFL.txt"),UTF_8).contains("Adobe"));
         assertTrue(new String(files.get(ROOT+"UNICODE.txt"),UTF_8).contains("Unicode"));
         var lang = JsonParser.parseString(new String(files.get(ROOT+"lang/en_us.json"),UTF_8)).getAsJsonObject();
+        long decoded = 0;
         int main=0;
         var extra = new TreeSet<String>();
         int icons=0;
@@ -84,7 +85,7 @@ class LayoutPackTest {
                     assertEquals(lang.get(tile.translationKey()).getAsString(),p.getAsJsonArray("chars").get(0).getAsString());
                     assertTrue(file.matches("minecraft:(item|block)/[a-z0-9_]+[.]png"));
                 } else {
-                    checkBitmap(files, file, p.getAsJsonArray("chars"), height);
+                    decoded += checkBitmap(files, file, p.getAsJsonArray("chars"), height);
                 }
             }
         }
@@ -92,6 +93,7 @@ class LayoutPackTest {
         assertEquals(36,main);
         assertEquals(Set.of("8_-4","8_-2","8_0","8_2","8_4","10_-3","10_0","10_3"),extra);
         assertEquals(3*1984,icons);
+        assertTrue(decoded <= 74_000_000L, "Pack bitmap providers decode to " + decoded + " bytes");
         assertThrows(IllegalArgumentException.class, () -> INSTANCE.tile("click/1x128",0));
     }
 
@@ -111,7 +113,7 @@ class LayoutPackTest {
         }
     }
 
-    private static void checkBitmap(Map<String,byte[]> files, String file, JsonArray grid, int height)
+    private static long checkBitmap(Map<String,byte[]> files, String file, JsonArray grid, int height)
             throws IOException {
         var image = ImageIO.read(new ByteArrayInputStream(files.get(ROOT+"textures/"+file.substring(10))));
         String first = grid.get(0).getAsString();
@@ -119,10 +121,13 @@ class LayoutPackTest {
         assertEquals(0,image.getWidth()%cols,file);
         assertEquals(0,image.getHeight()%grid.size(),file);
         assertTrue(image.getWidth()/cols <= 256 && image.getHeight()/grid.size() <= 256,file);
-        if (!file.startsWith("ultitools:"+BASE+"c/") && !file.startsWith("ultitools:"+BASE+"r/")) return;
+        // Each bitmap provider retains its own RGBA image, even for repeated paths.
+        long bytes = 4L * image.getWidth() * image.getHeight();
+        if (!file.startsWith("ultitools:"+BASE+"c/") && !file.startsWith("ultitools:"+BASE+"r/")) return bytes;
         assertEquals(file.contains("/c/") ? 1 : 255,image.getRGB(0,0) >>> 24);
         double width = (double) image.getWidth()*height/image.getHeight();
         assertTrue(width == Math.rint(width) || (file.contains("/c/") && width < 0.5));
+        return bytes;
     }
 
     @Test void archiveStoresArbitraryPayloadsInOrder() throws Exception {
