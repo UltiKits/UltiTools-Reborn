@@ -201,25 +201,36 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
             weekdays.add(cell(scope, parts, Piece.WEEKDAY, ItemState.builder(date).column(i).build(),
                     labels.get(weekStart.plus(i).ordinal()), defaults(pitch, theme.muted())));
         }
-        var days = new ArrayList<Cell<A>>();
+        var items = new ArrayList<Node<A>>();
         for (int i = 0; i < cursor.lengthOfMonth(); i++) {
-            LocalDate date = first.plusDays(i);
-            var state = ItemState.builder(date).row((offset + i) / 7).column((offset + i) % 7)
-                    .selected(date.equals(selected)).clickable(true).enabled(enabled(date)).current(date.equals(today)).build();
-            int ink = !state.enabled() ? theme.muted() : state.selected() ? theme.surface() : theme.text();
-            var style = defaults(pitch, ink).bold(state.selected());
-            if (state.enabled() && state.selected()) style.fill(theme.accent());
-            if (state.current()) style.border(theme.info());
-            var day = cell(scope, parts, Piece.DAY, state, Integer.toString(i + 1), style);
-            days.add(state.enabled() ? day.with(target(describe(date, scope), pick.apply(date), day.node)) : day);
+            int index = i;
+            items.add((UiComponent<A>) local -> day(local, parts, first, offset, index, local.width(), true).node);
         }
         var names = change == null ? grid(scope, weekdays, 0, pitch)
                 : change.apply(scope, weekdays.stream().map(Cell::node).toList());
-        var dates = parts.arrangeItems(scope, true, days.stream().map(Cell::node).toList(),
-                () -> grid(scope, days, offset, pitch));
+        var dates = parts.arrangeItems(scope, true, items, () -> {
+            var days = new ArrayList<Cell<A>>();
+            for (int i = 0; i < items.size(); i++) days.add(day(scope, parts, first, offset, i, pitch - GAP, false));
+            return grid(scope, days, offset, pitch);
+        });
         return parts.arrange(scope, ItemState.builder(cursor).build(), true, java.util.Map.of(Piece.PREVIOUS, previous.node, Piece.TITLE, title.node,
                 Piece.NEXT, next.node, Piece.WEEKDAY, names, Piece.DAY, dates),
                 () -> Node.column(0, grid(scope, List.of(previous, title, next), 0, pitch), names, dates));
+    }
+
+    private Cell<A> day(BuildScope scope, PartComponent<A, Piece, ItemState<LocalDate>> parts,
+                        LocalDate first, int offset, int i, int width, boolean custom) {
+        var theme = scope.theme();
+        LocalDate date = first.plusDays(i);
+        var state = ItemState.builder(date).row((offset + i) / 7).column((offset + i) % 7)
+                .selected(date.equals(selected)).clickable(true).enabled(enabled(date)).current(date.equals(today)).build();
+        int ink = !state.enabled() ? theme.muted() : state.selected() ? theme.surface() : theme.text();
+        var style = defaults(width + GAP, ink).bold(state.selected());
+        if (state.enabled() && state.selected()) style.fill(theme.accent());
+        if (state.current()) style.border(theme.info());
+        if (custom) style.margin(0);
+        var day = cell(scope, parts, Piece.DAY, state, Integer.toString(i + 1), style);
+        return state.enabled() ? day.with(target(describe(date, scope), pick.apply(date), day.node)) : day;
     }
 
     private static Style.Builder defaults(int pitch, int color) {

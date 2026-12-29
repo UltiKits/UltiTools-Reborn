@@ -45,8 +45,11 @@ public record ProgressBar<A>(double fraction) implements DataComponent<A, Progre
         int filled = pixels(fraction, track.width());
         var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         nodes.put(Piece.TRACK, parts.resolvedPart(Piece.TRACK, state, true, track, new Node.Space<>(0, 0)));
-        if (filled > 0) nodes.put(Piece.FILL, parts.part(Piece.FILL, state, true,
-                strip(filled, track.height(), scope.theme().accent()), new Node.Space<>(0, 0)));
+        if (filled > 0) {
+            var fill = parts.resolve(scope, Piece.FILL, state, strip(filled, track.height(), scope.theme().accent()));
+            if (fill.width() == filled) fill = fill.toBuilder().width(Math.max(0, filled - fill.marginLeft() - fill.marginRight())).build();
+            nodes.put(Piece.FILL, parts.resolvedPart(Piece.FILL, state, true, fill, new Node.Space<>(0, 0)));
+        }
         return parts.arrange(scope, state, true, nodes, () -> {
             List<Node.At<A>> layers = new ArrayList<>();
             layers.add(new Node.At<>(0, 0, nodes.get(Piece.TRACK)));

@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * A full-width choice with an optional second line. A null action disables the card.
+ * Side actions, including replacements for LEADING and TRAILING, work even when the card is disabled.
  * Side nodes take their natural width before the center receives the remaining space.
  * Nested targets take priority within their bounds. A hover-only target blocks card clicks there.
  * Long lines use ellipses while the target retains its full name.
@@ -101,8 +102,11 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
         return PartComponent.<A, Piece, ItemState<Text>>builder("SelectCard").repeated()
                 .plain(scope -> Node.column(2, items)).packed((scope, parts) -> {
                     var rows = new ArrayList<Node<A>>();
-                    for (var item : items) rows.add(item.targetContent(scope, parts, rows.size(), items.size(), true));
-                    return parts.arrangeItems(scope, true, rows, () -> Node.column(0, rows));
+                    for (var item : items) {
+                        int index = rows.size();
+                        rows.add((UiComponent<A>) local -> item.targetContent(local, parts, index, true));
+                    }
+                    return parts.arrangeItems(scope, true, rows, () -> Node.column(2, rows));
                 }).build();
     }
 
@@ -114,19 +118,19 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
-        return targetContent(scope, parts, 0, 1, true);
+        return targetContent(scope, parts, 0, true);
     }
 
     ItemState<Text> state(int row) {
         return ItemState.builder(name).selected(selected).clickable(true).enabled(action != null).row(row).build();
     }
 
-    Node<A> targetContent(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int index, int count, boolean wrap) {
+    Node<A> targetContent(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int index, boolean wrap) {
         var state = state(index);
         Theme theme = scope.theme();
         var style = parts.resolve(scope, Piece.CARD, state, Style.builder().width(scope.width()).padding(4)
                 .radius(3).fill(theme.surface()).border(selected ? theme.accent() : theme.border())
-                .marginBottom(index + 1 < count ? 2 : 0).build());
+                .build());
         if (!parts.customized(scope, Piece.class) && scope.width() <= style.paddingLeft() + style.paddingRight()) {
             throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
                     + " or more including padding");
@@ -145,9 +149,9 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
             nodes.put(Piece.DETAIL, info);
             text = Node.column(0, label, info);
         }
-        if (leading != null) nodes.put(Piece.LEADING, parts.part(Piece.LEADING, state, state.enabled(),
+        if (leading != null) nodes.put(Piece.LEADING, parts.part(Piece.LEADING, state, true,
                 Style.builder().fontSize(FontSize.BODY).marginRight(4).build(), leading));
-        if (trailing != null) nodes.put(Piece.TRAILING, parts.part(Piece.TRAILING, state, state.enabled(),
+        if (trailing != null) nodes.put(Piece.TRAILING, parts.part(Piece.TRAILING, state, true,
                 Style.builder().fontSize(FontSize.BODY).marginLeft(4).build(), trailing));
         if (leading != null || trailing != null) text = withSides(text, scope, nodes);
         var card = parts.resolvedPart(Piece.CARD, state, state.enabled(), style.toBuilder().margin(0).build(), text);

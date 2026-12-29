@@ -124,18 +124,19 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
             var state = ItemState.builder(row.name).row(i).clickable(true).enabled(row.action != null).selected(row.selected).build();
-            var style = parts.resolve(scope, Piece.ROW, state,
-                    Style.builder().marginBottom(i + 1 < rows.size() ? 1 : 0).build());
-            var content = parts.resolvedPart(Piece.ROW, state, state.enabled(), style.toBuilder().margin(0).build(),
-                    line(scope, parts, widths, i, change));
-            body.add(Node.box(Style.builder().fontSize(FontSize.BODY).marginTop(style.marginTop()).marginBottom(style.marginBottom())
-                    .marginLeft(style.marginLeft()).marginRight(style.marginRight()).build(), row.wrap(content)));
+            body.add((UiComponent<A>) local -> {
+                var style = parts.resolve(local, Piece.ROW, state, Style.builder().build());
+                var content = parts.resolvedPart(Piece.ROW, state, state.enabled(), style.toBuilder().margin(0).build(),
+                        line(local, parts, widths(local.width(), false), state.row(), change));
+                return Node.box(Style.builder().fontSize(FontSize.BODY).marginTop(style.marginTop()).marginBottom(style.marginBottom())
+                        .marginLeft(style.marginLeft()).marginRight(style.marginRight()).build(), row.wrap(content));
+            });
         }
         Node<A> data = rows.isEmpty()
                 ? parts.part(Piece.EMPTY, ItemState.builder(empty).build(), true,
                         Style.builder().textColor(scope.theme().muted()).fontSize(FontSize.BODY).bold(false).build(),
                         new Node.Label<>(scope.singleLine(empty), null, null, null, Node.Overflow.ELLIPSIS))
-                : parts.arrangeItems(scope, true, body, () -> Node.column(0, body));
+                : parts.arrangeItems(scope, true, body, () -> Node.column(1, body));
         var groups = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         groups.put(Piece.HEADER, header);
         if (rows.isEmpty()) groups.put(Piece.EMPTY, data);

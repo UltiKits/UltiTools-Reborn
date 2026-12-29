@@ -23,7 +23,9 @@ final class LayoutEngine<A> {
     private FontSize fontSize = FontSize.BODY;
     private Integer textColor;
     private boolean bold;
-    private boolean disabledPart;
+    private static final Style EMPTY = Style.builder().build();
+    private final java.util.Set<PartComponent<A, ?, ?>> disabled =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private boolean nativeControl;
     private boolean overlay;
     private boolean panel;
@@ -99,12 +101,16 @@ final class LayoutEngine<A> {
         if (++depth > 64) { throw new IllegalArgumentException(path + " exceeds nesting depth 64 (recursive component?)"); }
         Tile tile = switch (node) {
             case PartComponent.Slot<A> slot -> {
-                boolean previous = disabledPart;
-                disabledPart |= !slot.enabled();
-                var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
-                Tile child = measure(slot.build(local), w, h, path, minHeight);
-                disabledPart = previous;
-                yield child;
+                // A side slot can lift its own card's restriction, never an enclosing control's.
+                var owner = slot.owner();
+                boolean changed = slot.enabled() ? disabled.remove(owner) : disabled.add(owner);
+                try {
+                    var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
+                    yield measure(slot.build(local), w, h, path, minHeight);
+                } finally {
+                    if (changed && slot.enabled()) disabled.add(owner);
+                    if (changed && !slot.enabled()) disabled.remove(owner);
+                }
             }
             case UiComponent<A> component -> {
                 var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
@@ -129,7 +135,7 @@ final class LayoutEngine<A> {
                     (x, y) -> commands.add(new DrawCommand.Icon(icon.icon(), x, y, icon.size())));
             case Node.Target<A> target -> {
                 Tile child = measure(target.child(), w, h, path, minHeight);
-                boolean passive = disabledPart;
+                boolean passive = !disabled.isEmpty();
                 if (passive && target.hint() == null) yield child;
                 yield new Tile(child.w, child.h, child.box, (x, y) -> {
                     var outer = targetHints;
@@ -189,7 +195,7 @@ final class LayoutEngine<A> {
     }
 
     private Tile overlay(Node.Overlay<A> layer, int w, int h, String path) {
-        if (disabledPart) return measure(layer.anchor(), w, h, path + ".anchor");
+        if (!disabled.isEmpty()) return measure(layer.anchor(), w, h, path + ".anchor");
         if (overlay) { throw new IllegalArgumentException(path + " allows only one Overlay per drawing"); }
         overlay = true;
         Tile anchor = measure(layer.anchor(), w, h, path + ".anchor");
@@ -248,6 +254,8 @@ final class LayoutEngine<A> {
         fontSize = priorSize;
         textColor = priorColor;
         bold = priorBold;
+        if ((s.textColor() != null || s.fontSize() != null || s.bold() != null)
+                && s.toBuilder().textColor(null).fontSize(null).bold(null).build().equals(EMPTY)) return child;
         int bw = s.width() == 0 ? Math.max(s.minWidth(), child.w + px) : outerW;
         int bh = s.height() == 0 ? Math.max(s.minHeight(), child.h + py) : outerH;
         return new Tile(bw + mx, bh + my, new Rect(s.marginLeft(), s.marginTop(), bw, bh), (x, y) -> {

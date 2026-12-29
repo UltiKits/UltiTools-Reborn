@@ -37,8 +37,12 @@ public record Skeleton<A>(Text label, int width) implements DataComponent<A, Ske
                     var state = ItemState.builder(label).build();
                     var style = parts.resolve(scope, Piece.SHIMMER, state, Style.builder()
                             .width(width).height(8).textColor(scope.theme().muted()).build());
-                    UiComponent<A> animation = local -> Shape.shimmer().width(style.width())
-                            .color(Objects.requireNonNullElse(style.textColor(), scope.theme().muted())).build();
+                    UiComponent<A> animation = local -> {
+                        if (local.width() < 8 || local.width() > 288 || local.width() % 8 != 0)
+                            throw new IllegalArgumentException("Skeleton.SHIMMER content width must be a multiple of 8 in [8, 288]");
+                        return Shape.shimmer().width(local.width())
+                                .color(Objects.requireNonNullElse(style.textColor(), scope.theme().muted())).build();
+                    };
                     var node = parts.resolvedPart(Piece.SHIMMER, state, true, style, animation);
                     return parts.arrange(scope, state, true, java.util.Map.of(Piece.SHIMMER, node), () -> node);
                 }).build();

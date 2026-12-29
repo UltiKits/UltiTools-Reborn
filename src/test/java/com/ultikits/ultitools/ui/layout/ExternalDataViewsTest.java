@@ -42,6 +42,7 @@ class ExternalDataViewsTest {
                             .style(TogglePart.THUMB, (s, st) -> s.radius(0)),
                         Controls.toggle(x, false, b -> b.toString())
                             .render(TogglePart.THUMB, ctx -> new Node.Icon<>(ctx.state().on() ? sun : moon, 8)),
+                        SelectCard.<String>of(x,null).trailing(Node.button(x,"view")).render(SelectCard.Piece.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
                         card.layout(c -> c.wrapBody(c.get(SelectCard.Piece.LABEL))), SelectCard.list(List.of(card,card)),
                         PopupMenu.builder(x,List.of(card)).openAction("open").open(true).dismiss(x,"close").build(),
                         DatePicker.builder(date, LocalDate::toString, LocalDate::toString).selected(date).build(),

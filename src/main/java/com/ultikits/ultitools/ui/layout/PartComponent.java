@@ -120,7 +120,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Node<A> part(P part, S state, boolean enabled, Style defaults, Node<A> content) {
-        return new Slot<>(name + "." + part.name(), enabled, scope ->
+        return new Slot<>(this, name + "." + part.name(), enabled, scope ->
                 resolvedPart(part, state, enabled, resolve(scope, part, state, defaults), content));
     }
 
@@ -141,7 +141,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     public Node<A> resolvedPart(P part, S state, boolean enabled, Style style, Node<A> content) {
         Node<A> styled = style.equals(EMPTY) ? content : Node.box(style, content);
         var replacement = replacements.get(part);
-        return new Slot<>(name + "." + part.name(), enabled, scope -> replacement == null ? styled :
+        return new Slot<>(this, name + "." + part.name(), enabled, scope -> replacement == null ? styled :
                 checked(part.name(), () -> replacement.apply(new RenderContext<>(scope, state, styled))));
     }
 
@@ -243,7 +243,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
 
     private Node<A> arranged(String operation, boolean enabled, java.util.function.Supplier<Node<A>> callback) {
         Node<A> result = checked(operation, callback);
-        return enabled ? result : new Slot<>(name, false, ignored -> result);
+        return enabled ? result : new Slot<>(this, name, false, ignored -> result);
     }
 
     private <T> T checked(String path, java.util.function.Supplier<T> callback) {
@@ -265,7 +265,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
 
     private static final Style EMPTY = Style.builder().build();
 
-    record Slot<A>(String path, boolean enabled, Function<BuildScope, Node<A>> layout) implements UiComponent<A> {
+    record Slot<A>(PartComponent<A, ?, ?> owner, String path, boolean enabled, Function<BuildScope, Node<A>> layout) implements UiComponent<A> {
         @Override public Node<A> build(BuildScope scope) { return layout.apply(scope); }
     }
 

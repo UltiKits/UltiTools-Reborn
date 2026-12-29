@@ -26,6 +26,76 @@ class DataPartsTest {
     static final StepBar<String> STEP = new StepBar<>(List.of(X,X,X),1);
     static final Tooltip<String> TIP = new Tooltip<>(X,X,Node.text(X));
     static final ProgressBar<String> PROGRESS = new ProgressBar<>(.5);
+    @Test void independentSideActions() {
+        var card = SelectCard.<String>of(X,null).leading(Node.button(X,"left")).trailing(Node.button(X,"right"));
+        var menu = PopupMenu.builder(X,List.of(card)).openAction("go").dismiss(X,"close").open(true).build();
+        for (var view : List.of(card.parts(), card.style(SelectCard.Piece.CARD,(s,x) -> s.radius(1)),
+                card.render(SelectCard.Piece.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
+                card.layout(c -> Node.row(0,c.get(SelectCard.Piece.LEADING),c.get(SelectCard.Piece.TRAILING))),
+                SelectCard.list(List.of(card)), menu.parts())) {
+            var expected = Drawing.record(view.buildPlain(S), S,180).actions();
+            assertTrue(expected.containsAll(List.of("left","right")));
+            assertEquals(view.name().equals("PopupMenu") ? List.of("close","left","right") : expected,
+                    Drawing.record(view,S,180).actions());
+        }
+        for (var part : List.of(SelectCard.Piece.CARD,SelectCard.Piece.LABEL))
+            assertFalse(Drawing.record(card.render(part,c -> Controls.button(X,"bad")),S,180).actions().contains("bad"));
+        assertTrue(Drawing.record(Controls.<String>radio(List.of(X),0,null)
+                .render(RadioPart.LABEL,c -> Controls.button(X,"bad")),S,180).actions().isEmpty());
+        assertTrue(Drawing.record(Controls.<String>tabs(List.of(X),0,null)
+                .render(TabPart.LABEL,c -> Controls.button(X,"bad")),S,180).actions().isEmpty());
+        assertTrue(Drawing.record(Controls.<String>toggle(X,true,null)
+                .render(TogglePart.LABEL,c -> Controls.button(X,"bad")),S,180).actions().isEmpty());
+    }
+
+    @Test void dividedItems() {
+        var menu = PopupMenu.builder(X,List.of(CARD,CARD)).openAction("go").dismiss(X,"close").open(true).build();
+        var pie = Chart.<String>pie(List.of(new Chart.Entry(X,1,1),new Chart.Entry(X,1,2)));
+        var table = new Table<String>(List.of(Table.Column.weighted(X,1)), TABLE.rows(), X);
+        for (var v : List.<PartComponent<String,?,?>>of(SelectCard.list(List.of(CARD,CARD)), BAR.parts(),
+                TREE.parts(),table.parts(),DATE.parts(),menu.parts(),pie.parts(),STEP.parts())) {
+            for (boolean grid : List.of(true,false)) {
+                var drawing = Drawing.record(v.items((s,n) -> {
+                    assertEquals(v.name().equals("PopupMenu") ? 192 : v.name().equals("Chart") ? 126 : 196,s.width());
+                    var pair = n.subList(0,2);
+                    return grid ? Node.grid(2,4,pair) : Node.row(4,Node.fill(pair.getFirst()),Node.fill(pair.getLast()));
+                }),S,180);
+                assertFalse(drawing.commands().isEmpty());
+                if (v.name().equals("DatePicker")) assertEquals(2, drawing.commands().stream()
+                        .filter(c -> c instanceof DrawCommand.Hit hit && hit.rect().width() == 96).count());
+                if (v.name().equals("SelectCard")) assertEquals(List.of(new Rect(0,0,96,25),new Rect(100,0,96,25)),
+                        drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                                .map(c -> ((DrawCommand.Hit)c).rect()).toList());
+            }
+        }
+        unchanged(menu.parts(), PopupMenu.Piece.OPTION,S);
+    }
+
+    @Test void textOnlyWrapperPreservesInnerBounds() {
+        var child = Node.<String>box(Style.builder().margin(3).build(),new Node.Space<>(10,10));
+        var tip = new Tooltip<>(X,X,child);
+        unchanged(tip.parts(),Tooltip.Piece.CONTENT,S);
+        for (boolean fill : List.of(true,false)) {
+            var view = tip.style(Tooltip.Piece.CONTENT,(s,x) -> fill ? s.fill(1) : s.padding(1));
+            var hit = (DrawCommand.Hit)Drawing.record(view,S,180).commands().getFirst();
+            assertEquals(fill ? new Rect(0,0,16,16) : new Rect(0,0,18,18),hit.rect());
+        }
+    }
+
+    @Test void paddedPlotsAndShimmer() {
+        var data = List.of(new Chart.Entry(X,1,1),new Chart.Entry(X,1,2));
+        for (var chart : List.of(Chart.<String>line(data),Chart.<String>pie(data),Chart.<String>ring(data)))
+            Drawing.record(chart.style(Chart.Piece.PLOT,(s,x) -> s.padding(4)),S,180);
+        var skeleton = new Skeleton<String>(X);
+        Drawing.record(skeleton.style(Skeleton.Piece.SHIMMER,(s,x) -> s.padding(4).height(16)),S,180);
+        for (var view : List.of(skeleton.style(Skeleton.Piece.SHIMMER,(s,x) -> s.width(20)),
+                Chart.<String>line(data).style(Chart.Piece.PLOT,(s,x) -> s.width(0)))) {
+            var error = assertThrows(IllegalArgumentException.class, () -> Drawing.record(view,S,180));
+            assertTrue(error.getMessage().contains(view.name().equals("Chart") ? "Chart.PLOT" : "Skeleton.SHIMMER"));
+        }
+        Drawing.record(new ProgressBar<String>(1).style(ProgressBar.Piece.FILL,
+                (s,x) -> s.height(4).marginTop(1).marginLeft(1)),S,180);
+    }
     @Test void layoutStateAndErrors() {
         assertFalse(ItemState.builder(X).enabled(false).clickable(true).build().clickable());
         var failure = assertThrows(IllegalArgumentException.class, () ->

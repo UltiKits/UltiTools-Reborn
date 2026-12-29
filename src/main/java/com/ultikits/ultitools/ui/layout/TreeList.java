@@ -106,6 +106,7 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
 
     private Node<A> render(BuildScope scope, boolean plain, PartComponent<A, Piece, ItemState<Entry<?>>> parts) {
         var nodes = new ArrayList<Node<A>>();
+        boolean custom = !plain && parts.customized(scope, Piece.class);
         for (var row : rows) {
             var entry = row.entry();
             boolean chosen = entry.id().equals(selected);
@@ -120,7 +121,11 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
             if (plain) {
                 Node<A> text = Node.text(name);
                 nodes.add(entry.action() == null ? text : new Node.Target<>(name, entry.action(), null, entry.id(), text));
-            } else nodes.add(packedRow(scope, parts, row, nodes.size(), chosen, marker, label, name));
+            } else {
+                int index = nodes.size();
+                UiComponent<A> item = local -> packedRow(local, parts, row, index, chosen, marker, label, name);
+                nodes.add(custom ? item : item.build(scope));
+            }
         }
         return parts.arrangeItems(scope, true, nodes, () -> Node.column(0, nodes));
     }

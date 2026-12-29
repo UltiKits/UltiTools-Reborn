@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
  * A left-click menu. Pass the current value as the dropdown name, or a descriptive
  * name for the compact ellipsis button. A null open action disables the trigger.
  * The page handles the open, dismiss and option actions and supplies the next open state.
+ * Each option is an independent card. Its side buttons remain active even without a card action.
  * Only one menu may be open per page, and an open menu excludes native inputs.
  * A dropdown takes the available width. Wrap it in {@code Node.fill(menu)} in a row.
  * Test the open state. The entire popup must fit above or below the trigger.
@@ -167,10 +168,10 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
         for (var option : options) {
             int i = items.size();
             var item = option.state(i);
-            UiComponent<A> view = local -> option.targetContent(local, optionParts.apply(option.parts()), i, options.size(), false);
-            items.add(option.target(parts.part(Piece.OPTION, item, item.enabled(), Style.builder().build(), view)));
+            UiComponent<A> view = local -> option.targetContent(local, optionParts.apply(option.parts()), i, false);
+            items.add(option.target(parts.part(Piece.OPTION, item, true, Style.builder().build(), view)));
         }
-        Node<A> list = parts.arrangeItems(scope, enabled, items, () -> Node.column(0, items));
+        UiComponent<A> list = local -> parts.arrangeItems(local, enabled, items, () -> Node.column(2, items));
         UiComponent<A> popup = canvas -> parts.part(Piece.PANEL, state, true, Style.builder().width(Math.min(canvas.width(),
                 Math.max(width, 112))).padding(2).radius(4).shadow(true).fill(theme.surface())
                 .border(theme.border()).build(), list);

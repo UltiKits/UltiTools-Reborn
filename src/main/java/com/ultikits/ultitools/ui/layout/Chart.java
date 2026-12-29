@@ -144,7 +144,7 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
                 new Node.Label<>(visible, null, null, null, Node.Overflow.ELLIPSIS));
         if (legend) child = Node.row(0, marker(parts, state, marker), Node.fill(child));
         child = parts.part(Piece.LEGEND, state, true, Style.builder().fontSize(FontSize.SMALL)
-                .marginBottom(legend && index + 1 < data.size() ? 2 : 0).build(), child);
+                .build(), child);
         // When even the figures overflow, the engine supplies the original styled line on hover.
         if (visible != full || (legend && !clipped)) return hover(full, child);
         return child;
@@ -180,9 +180,11 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
 
     private Node<A> compact(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts) {
         int columns = data.size() > 16 ? 2 : 1;
-        int width = (scope.width() - (columns - 1) * 2) / columns;
         var items = new ArrayList<Node<A>>();
-        for (int i = 0; i < data.size(); i++) items.add(caption(scope, data.get(i), width, false, parts, i, null));
+        for (var entry : data) {
+            int index = items.size();
+            items.add((UiComponent<A>) local -> caption(local, entry, local.width(), false, parts, index, null));
+        }
         var list = parts.arrangeItems(scope, true, items, () -> Node.grid(columns, 2, items));
         return parts.arrange(scope, state(0), true, java.util.Map.of(Piece.LEGEND, list, Piece.LABEL, list), () -> list);
     }
@@ -237,7 +239,9 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
         var points = new ArrayList<Node.At<A>>();
         var min = data.stream().map(Entry::number).min(BigDecimal::compareTo).orElseThrow();
         var max = data.stream().map(Entry::number).max(BigDecimal::compareTo).orElseThrow();
-        int width = style.width(), height = style.height();
+        int width = style.width() - style.paddingLeft() - style.paddingRight();
+        int height = style.height() - style.paddingTop() - style.paddingBottom();
+        if (width < 4 || height < 4) throw new IllegalArgumentException("Chart.PLOT requires 4x4 content for markers");
         var line = Shape.polyline().width(width).height(height).lineWidth(lineWidth)
                 .color(Objects.requireNonNullElse(style.textColor(), scope.theme().accent()));
         for (int i = 0; i < data.size(); i++) {
@@ -257,8 +261,8 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
     }
 
     private Node<A> circle(BuildScope scope, PartComponent<A, Piece, ItemState<Entry>> parts, Style style) {
-        int size = style.width();
-        if (size != style.height()) throw new IllegalArgumentException("Chart.PLOT requires a square for pie and ring charts");
+        int size = style.width() - style.paddingLeft() - style.paddingRight();
+        if (size < 1 || size != style.height() - style.paddingTop() - style.paddingBottom()) throw new IllegalArgumentException("Chart.PLOT requires a square for pie and ring charts");
         int hole = innerDiameter == null ? Math.min(size - 1, Math.round(size * 38f / 64)) : innerDiameter;
         if (hole >= size) throw new IllegalArgumentException("Chart.PLOT innerDiameter must be smaller than " + size);
         record Arc<A>(int order, Shape<A> shape) {}
@@ -279,7 +283,9 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
                         .color(Objects.requireNonNullElse(marker.textColor(), entry.color)).build()));
                 start = end;
             }
-            legend.add(caption(scope, entry, scope.width() - size - style.marginRight() - 7, true, parts, legend.size(), marker));
+            int index = legend.size();
+            legend.add((UiComponent<A>) local -> caption(local, entry, local.width() - 4 - marker.marginRight(),
+                    true, parts, index, marker));
         }
         var layers = new ArrayList<Node.At<A>>();
         arcs.sort(Comparator.comparingInt(Arc::order));
@@ -298,11 +304,11 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
             }
         }
         if (!parts.customized(scope, Piece.class)) return Node.row(style.marginRight(), new Node.Stack<>(size, size, layers),
-                Node.fill(Node.column(0, legend)));
+                Node.fill(Node.column(2, legend)));
         var plot = parts.resolvedPart(Piece.PLOT, state(0), true, style, new Node.Stack<>(size, size, layers));
-        var list = parts.arrangeItems(scope, true, legend, () -> Node.column(0, legend));
+        UiComponent<A> list = local -> parts.arrangeItems(local, true, legend, () -> Node.column(2, legend));
         return parts.arrange(scope, state(0), true, java.util.Map.of(Piece.PLOT, plot, Piece.LEGEND, list),
-                () -> scope.width() < size + style.marginRight() + 26 ? compact(scope, parts)
+                () -> scope.width() < style.width() + style.marginLeft() + style.marginRight() + 26 ? compact(scope, parts)
                         : Node.row(0, plot, Node.fill(list)));
     }
 
